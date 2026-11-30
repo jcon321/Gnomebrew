@@ -234,6 +234,24 @@ FrontEnd::FrontEnd(FrontEndArt &art, const EqText &strings, TextRenderer &text, 
 		return AskInGame(text, timeout_ms, std::move(answer));
 	};
 	m_guild.Attach(m_zone, m_ui.eqstr, std::move(guild_host));
+
+	// The setup panel beside the start screen: a new login server turns CONNECT on (or off), a new
+	// TAKP folder needs the host to start again (everything here was loaded from the old one).
+	std::string login_server = m_config.login_host.empty() ? "" : m_config.login_host + ":" + std::to_string(m_config.login_port);
+	m_setup.Configure(m_ui.setup, m_ui.eq_dir, m_ui.eq_dir_fixed, login_server);
+	m_setup.on_login_server = [this](const std::string &value) {
+		size_t colon = value.rfind(':');
+		m_config.login_host = colon == std::string::npos ? value : value.substr(0, colon);
+		if (colon != std::string::npos)
+			m_config.login_port = static_cast<uint16_t>(std::stoi(value.substr(colon + 1)));
+		UpdateStartButtons();
+	};
+	m_setup.on_eq_dir = [this](const std::string &dir) {
+		ShowMessage("Gnomebrew will start again to load the game from " + dir + ".", [this](bool) {
+			if (m_ui.restart)
+				m_ui.restart();
+		});
+	};
 	EnterStart();
 }
 
@@ -271,19 +289,31 @@ void FrontEnd::EnterStart()
 	m_opening_played = false;
 
 	// displayLuclinOptionsScreen: five 228x34 buttons in a column at x=400.
-	const char *keys[] = {"SISATEXT_CONNECTBUTTON", "SISATEXT_ACCOUNTBUTTON", "SISATEXT_CREDITSBUTTON",
-		"SISATEXT_CONFIGBUTTON", "SISATEXT_EXITBUTTON"};
+	// Ours: SINGLE PLAYER where eqmain has ACCOUNT.
+	const char *keys[] = {"SISATEXT_CONNECTBUTTON", nullptr, "SISATEXT_CREDITSBUTTON", "SISATEXT_CONFIGBUTTON",
+		"SISATEXT_EXITBUTTON"};
 	const int ys[] = {0xd2, 0xff, 300, 0x159, 0x186};
 	m_start_buttons.assign(5, Button{});
 	std::vector<std::string> labels;
 	for (int i = 0; i < 5; ++i) {
 		m_start_buttons[i].Place(400, ys[i], Art(2));
-		m_start_buttons[i].label = m_strings.Get(keys[i]);
+		m_start_buttons[i].label = keys[i] ? m_strings.Get(keys[i]) : "SINGLE PLAYER";
 		labels.push_back(m_start_buttons[i].label);
 	}
 	int height = FitTextHeight(m_text, labels, 0xd2, 0x22);
 	for (auto &button : m_start_buttons)
 		button.text_height = height;
+	UpdateStartButtons();
+	if (m_sp.step != SinglePlayerFlow::Step::Working)
+		m_sp.step = SinglePlayerFlow::Step::None;
+}
+
+void FrontEnd::UpdateStartButtons()
+{
+	if (m_start_buttons.size() < 2)
+		return;
+	m_start_buttons[0].enabled = !m_config.login_host.empty();
+	m_start_buttons[1].enabled = static_cast<bool>(m_ui.single_player);
 }
 
 void FrontEnd::EnterLogin()
@@ -571,6 +601,15 @@ void FrontEnd::OnEvent(const InputEvent &given)
 	if (!m_mouse_turn && !m_mouse_pan)
 		m_mouse_grabbed = false;
 
+	// SINGLE PLAYER's message takes everything while it's up.
+	if (m_sp_notice.IsOpen()) {
+		m_sp_notice.OnEvent(event);
+		return;
+	}
+	// The setup panel beside the start screen takes what's on it, and the keys while it's typed in.
+	if (m_screen == Screen::Start && !m_dialog.open && m_setup.OnEvent(event))
+		return;
+
 	// Handlers see positions relative to the area they're laid out in.
 	Rect area = m_dialog.open ? DialogArea() : ScreenArea();
 	InputEvent local = event;
@@ -612,7 +651,7 @@ void FrontEnd::StartEvent(const InputEvent &event)
 	};
 
 	if (event.type == InputEvent::Type::Key) {
-		if (event.key == InputEvent::Key::Enter)
+		if (event.key == InputEvent::Key::Enter && m_start_buttons[0].enabled)
 			EnterLogin();
 		else if (event.key == InputEvent::Key::Escape)
 			quit_prompt();
@@ -629,6 +668,8 @@ void FrontEnd::StartEvent(const InputEvent &event)
 		EnterLogin();
 		break;
 	case 1:
+		StartSinglePlayer();
+		break;
 	case 2:
 	case 3:
 		ShowMessage(m_strings.Get("SISATEXT_NOT_IMPLEMENTED"));
@@ -807,6 +848,115 @@ void FrontEnd::PlaySelected()
 	m_session.Play(m_worlds[m_names.selected]);
 }
 
+// ---------------------------------------------------------------- single player (ours)
+
+void FrontEnd::StartSinglePlayer()
+{
+	const SinglePlayerHooks &hooks = m_ui.single_player;
+	if (!hooks)
+		return;
+	SinglePlayerHooks::Status status = hooks.status();
+	if (status.state == SinglePlayerHooks::Status::State::Ready) {
+		SinglePlayerLogin(); // already up (back from server select)
+		return;
+	}
+	if (status.state == SinglePlayerHooks::Status::State::Working) {
+		m_sp.step = SinglePlayerFlow::Step::Working;
+		ShowSinglePlayerProgress(status.text);
+		return;
+	}
+	m_sp_notice.Open("SINGLE PLAYER", hooks.plan(), {"OK", "Cancel"}, [this](int button) {
+		if (button != 0)
+			return;
+		m_ui.single_player.start();
+		m_sp.step = SinglePlayerFlow::Step::Working;
+		ShowSinglePlayerProgress("Starting");
+	});
+}
+
+void FrontEnd::ShowSinglePlayerProgress(const std::string &text)
+{
+	// Its text follows the launcher (SinglePlayerFrame); Cancel stops it, or our login.
+	m_sp_notice.Open("SINGLE PLAYER", text, {"Cancel"}, [this](int) {
+		if (m_sp.step == SinglePlayerFlow::Step::Working) {
+			m_ui.single_player.cancel();
+			ShowSinglePlayerProgress("Cancelling");
+		}
+		else if (m_sp.step == SinglePlayerFlow::Step::LoggingIn) {
+			m_sp.step = SinglePlayerFlow::Step::None;
+			m_session.Close();
+		}
+	});
+}
+
+void FrontEnd::ShowSinglePlayerMessage(const std::string &text)
+{
+	m_sp_notice.Open("SINGLE PLAYER", text, {"OK"}, nullptr);
+}
+
+void FrontEnd::SinglePlayerLogin()
+{
+	m_sp.login = m_ui.single_player.login();
+	m_sp.retries = 0;
+	m_sp.retry_at_ms = 0;
+	m_sp.step = SinglePlayerFlow::Step::LoggingIn;
+	ShowSinglePlayerProgress(m_strings.Get("CONNECT_LOGIN"));
+	m_session.Close();
+	if (!m_session.Begin(m_sp.login.host, m_sp.login.port, m_sp.login.user, m_sp.login.password)) {
+		m_sp.step = SinglePlayerFlow::Step::None;
+		ShowSinglePlayerMessage(m_strings.Get("SISATEXT_CONNECT_FAILED"));
+	}
+}
+
+void FrontEnd::SinglePlayerFrame()
+{
+	if (m_sp.step == SinglePlayerFlow::Step::LoggingIn && m_sp.retry_at_ms && m_now_ms >= m_sp.retry_at_ms) {
+		m_sp.retry_at_ms = 0;
+		m_session.Close();
+		if (!m_session.Begin(m_sp.login.host, m_sp.login.port, m_sp.login.user, m_sp.login.password)) {
+			m_sp.step = SinglePlayerFlow::Step::None;
+			ShowSinglePlayerMessage(m_strings.Get("SISATEXT_CONNECT_FAILED"));
+		}
+		return;
+	}
+	if (m_sp.step == SinglePlayerFlow::Step::ServerList && m_now_ms - m_sp.list_since_ms > 90000) {
+		m_sp.step = SinglePlayerFlow::Step::None;
+		ShowSinglePlayerMessage("The Single Player world didn't come up in the server list. Its logs are in "
+		                        "singleplayer-data\\runtime\\logs next to Gnomebrew.");
+		return;
+	}
+	if (m_sp.step != SinglePlayerFlow::Step::Working)
+		return;
+	SinglePlayerHooks::Status status = m_ui.single_player.status();
+	using State = SinglePlayerHooks::Status::State;
+	if (status.state == State::Working) {
+		if (m_sp_notice.IsOpen() && m_sp_notice.Text() != "Cancelling")
+			m_sp_notice.SetText(status.text);
+		return;
+	}
+	m_sp.step = SinglePlayerFlow::Step::None;
+	m_sp_notice.Close();
+	if (status.state == State::Ready)
+		SinglePlayerLogin();
+	else if (status.state == State::Failed)
+		ShowSinglePlayerMessage("Single Player couldn't start.\n\n" + status.text);
+}
+
+bool FrontEnd::SinglePlayerPick()
+{
+	// Its world (the name the launcher gave; the login server may add to it), once it's up.
+	for (size_t i = 0; i < m_worlds.size(); ++i) {
+		const WorldListing &world = m_worlds[i];
+		if (world.name.rfind(m_sp.login.server, 0) != 0 || world.status == -1)
+			continue;
+		m_names.selected = static_cast<int>(i);
+		m_sp.step = SinglePlayerFlow::Step::None;
+		PlaySelected();
+		return true;
+	}
+	return false;
+}
+
 void FrontEnd::RebuildServerLists()
 {
 	m_worlds = m_session.Worlds();
@@ -858,12 +1008,23 @@ void FrontEnd::HandleSessionEvents(const std::vector<LoginSession::Event> &event
 		case Type::LoggedIn:
 			break;
 		case Type::ServerList:
-			if (m_screen == Screen::Login) {
+			if (m_sp.step == SinglePlayerFlow::Step::LoggingIn) {
+				// Our own login's in: the server list, and its world picked as soon as it's up.
+				m_sp_notice.Close();
+				EnterServerSelect();
+				m_sp.step = SinglePlayerFlow::Step::ServerList;
+				m_sp.list_since_ms = m_now_ms;
+				SinglePlayerPick();
+			}
+			else if (m_screen == Screen::Login) {
 				m_logging_in = false;
 				EnterServerSelect();
 			}
-			else if (m_screen == Screen::ServerSelect)
+			else if (m_screen == Screen::ServerSelect) {
 				RebuildServerLists();
+				if (m_sp.step == SinglePlayerFlow::Step::ServerList)
+					SinglePlayerPick();
+			}
 			break;
 		case Type::PlayApproved: {
 			// eqmain hands over to eqgame here, which runs WorldAuthenticate against the chosen server.
@@ -879,6 +1040,17 @@ void FrontEnd::HandleSessionEvents(const std::vector<LoginSession::Event> &event
 			break;
 		}
 		case Type::Error: {
+			if (m_sp.step == SinglePlayerFlow::Step::LoggingIn && m_sp.retries < 2 && event.error != Error::ConnectFailed) {
+				// The login server makes the account on the first try, and turns that try down.
+				++m_sp.retries;
+				m_sp.retry_at_ms = m_now_ms + 1500;
+				Log("single player: login turned down (" + event.text + "); trying again");
+				break;
+			}
+			if (m_sp.step != SinglePlayerFlow::Step::None && m_sp.step != SinglePlayerFlow::Step::Working) {
+				m_sp.step = SinglePlayerFlow::Step::None;
+				m_sp_notice.Close();
+			}
 			m_logging_in = false;
 			m_login_status.clear();
 			std::string text = event.text;
@@ -919,6 +1091,7 @@ void FrontEnd::Update(uint64_t now_ms)
 	// first character button off (Delete's), SetButtonsEnabledState(1).
 	if (m_screen == Screen::CharacterSelect && !m_confirm.open && !m_buttons_enabled)
 		SetButtonsEnabledState(true);
+	SinglePlayerFrame();
 	std::vector<LoginSession::Event> events;
 	m_session.Pump(0, events);
 	if (!events.empty())
@@ -1334,11 +1507,20 @@ void FrontEnd::Render(Canvas &canvas, uint64_t now_ms)
 		break;
 	}
 
+	if (m_screen == Screen::Start) {
+		m_setup.Layout(canvas.Width(), canvas.Height(), &area, m_text);
+		m_setup.Draw(canvas, m_text, now_ms);
+	}
+
 	if (m_dialog.open) {
 		canvas.DarkenAll();
 		Rect area = DialogArea();
 		Canvas dialog = canvas.Sub(area);
 		RenderDialog(dialog);
+	}
+	if (m_sp_notice.IsOpen()) {
+		canvas.DarkenAll();
+		m_sp_notice.Draw(canvas, m_text);
 	}
 
 	// The item or button on the cursor, over everything but the cursor (RenderZone's own, when it

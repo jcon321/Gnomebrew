@@ -12,7 +12,7 @@ void Button::Draw(Canvas &canvas, TextRenderer &text) const
 {
 	if (!visible)
 		return;
-	const Image *image = m_pressed && m_hover ? art.down : (m_hover ? art.over : art.normal);
+	const Image *image = !enabled ? art.normal : m_pressed && m_hover ? art.down : (m_hover ? art.over : art.normal);
 	if (!image)
 		image = art.normal;
 	if (image)
@@ -24,12 +24,18 @@ void Button::Draw(Canvas &canvas, TextRenderer &text) const
 		text.Draw(canvas, rect.x + rect.w / 2 - size.w / 2, rect.y + rect.h / 2 - size.h / 2, label, text_height,
 			Colors::ButtonText);
 	}
+	if (!enabled)
+		canvas.Darken(rect);
 }
 
 bool Button::OnMouse(const InputEvent &event)
 {
 	if (!visible)
 		return false;
+	if (!enabled) {
+		m_hover = m_pressed = false;
+		return false;
+	}
 	bool inside = rect.Contains(event.x, event.y);
 	switch (event.type) {
 	case InputEvent::Type::MouseMove:

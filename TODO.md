@@ -984,8 +984,9 @@ no rules of its own.
       `CEverQuest_Camp`'s HP remembered (`DAT_0079875c`) and `DAT_00798744`, whose readers aren't
       traced.
 43. **The front end's other screens** (eqmain.dll's `new_dll_main` @10025300). The start
-    screen's ACCOUNT, CREDITS and OPTIONS and server select's NEWS say "not implemented"
-    (`SISATEXT_NOT_IMPLEMENTED`), and server select's CHAT button isn't drawn:
+    screen's CREDITS and OPTIONS and server select's NEWS say "not implemented"
+    (`SISATEXT_NOT_IMPLEMENTED`), and server select's CHAT button isn't drawn. (ACCOUNT is our
+    SINGLE PLAYER, 45; the TAKP folder and login server are set in our setup panel.)
     - Credits (`displayCreditsScreen` @10021eb0, `processNextCreditLine` @10021df0, the folder's
       `credits.txt`).
     - Options (`handleModelPreferencesOptionsScreen` @1001e620 and
@@ -1309,6 +1310,26 @@ no rules of its own.
       (`third_party/rdplib`), `SoundManager`'s Miles calls, `CXStr`, the XML and SIDL
       loaders' internals (`XMLDocument`, `CParseTokenXML`, `UIElement` and the generated
       `*Control` and `UI*` classes), the C runtime.
+
+45. **Single player** (`singleplayer/`, the start screen's SINGLE PLAYER, `frontend/setup_panel.*`).
+    The launcher downloads the Gnomebrew-SinglePlayer-Server bundle pinned in
+    `singleplayer/singleplayer.ini`, checks its SHA-256, unpacks it, makes the MariaDB database and
+    imports the world, applies the bundle's `sql/migrations`, writes the servers' config and starts
+    MariaDB, the login server, world and `eqlaunch singleplayer` on 127.0.0.1; the front end logs in
+    by itself and picks the world. Checked on Linux end to end (`sp_check`,
+    `frontend_preview --singleplayer`, a bundle from the native server build). Still to do:
+    - A first server release, then its tag, SHA-256 and sizes in `singleplayer.ini` (`sha256=` is
+      empty, so the download is refused).
+    - Everything Windows-only is untested on Windows: `platform_win32.cpp` (WinHTTP, the job object,
+      Ctrl+C through `AttachConsole`), `mariadb-install-db.exe`'s flags and its `my.ini`, the folder
+      picker, the restart on a new TAKP folder, and the server's MSVC build and bundle (the server
+      repo's `windows/build.ps1`, `singleplayer/package.ps1`).
+    - A download that stops starts over (no HTTP range resume).
+    - A newer MariaDB in a later bundle opens the old `db/` without `mariadb-upgrade`.
+    - No GM status for the local account (the server repo's `native/gm.sh` does it natively).
+    - UCS and QueryServ aren't started (no chat channels, no query logging).
+    - Quitting from the zone without camping: the zone gets Ctrl+C and shuts down, but whatever it
+      hadn't saved since the last save is lost (as when a server stops).
 
 ## Order
 

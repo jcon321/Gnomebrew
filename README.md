@@ -208,10 +208,16 @@ WeatherSounds=1
   `eqstr_en.txt` (the server message strings), and for the 3D character select scene
   `load2.s3d`, `load2_obj.s3d`, `sky.s3d` and `global_chr.s3d` / `global4_chr.s3d` /
   `global7_chr.s3d`, and in the zone `<zone>.s3d` and `<zone>_obj.s3d`. Only assets are read from it; the client never loads or reads `eqgame.exe`.
-  Nothing from the install is copied into this repo. If `EQDir` isn't
-  set, the GUI tries the current folder, then the exe's folder.
-- `Server` is the login server. It isn't read from `eqhost.txt`, so you can't hit the live TAKP
-  server by accident.
+  Nothing from the install is copied into this repo. It's required: with `EQDir` empty (or not
+  holding `eqfeart1.pak` and `eqtext.txt`) the GUI opens on the setup panel alone (below, Custom
+  changes) until a folder is picked; `--eqdir` sets it for the run and the panel can't change it.
+- `Server` is the login server CONNECT logs in to (empty by default: CONNECT is off until it's
+  set, in the ini or the setup panel). It isn't read from `eqhost.txt`, so you can't hit the live
+  TAKP server by accident.
+- `[SinglePlayer]`: SINGLE PLAYER's `Folder` (empty: `singleplayer-data` next to the exe; relative
+  paths are from the exe's folder too, so the whole game stays in one folder),
+  `BundleFile` / `BundleDir` (a server bundle on disk instead of the download, for testing), and
+  the local `Account`, `Password` and `DbPassword` it makes the first time.
 - `Width` and `Height` are the game resolution, which is the window's size (default 1920x1080);
   the monitor's own size is the whole monitor without a frame. The Video Modes window changes it
   in the game. `FullScreenMode=1` stretches it over the monitor (Alt+Enter toggles it in the game).
@@ -640,12 +646,34 @@ Command-line flags override the ini: `--eqdir`, `--login`, `--size WxH`, `--repl
 username as `[Login] User=` and the selected character as `[Defaults] LastCharSel=`, and writes a log to `my-client.log` next to the exe.
 
 Like the real client on an EQMacEmu server with `auto_create_accounts`, the first login of a new
-name creates the account but is still rejected. Click CONNECT again.
+name creates the account but is still rejected. Click CONNECT again. (SINGLE PLAYER's own login
+tries again by itself.)
 
 ## Custom changes
 
 Everything else in this README follows the original client. These are deliberate changes and
 additions of ours, or ones taken from TAKP's eqgame.dll or Zeal rather than stock eqgame:
+
+- **Start screen buttons:** CONNECT, SINGLE PLAYER, CREDITS, OPTIONS, EXIT. eqmain's
+  `displayLuclinOptionsScreen` has ACCOUNT where SINGLE PLAYER is. CONNECT is off (drawn dimmed,
+  no hover, Enter doesn't go to the login screen) until `[Login] Server` is set; SINGLE PLAYER is
+  off in a build without the launcher (`GNOMEBREW_SINGLE_PLAYER`). eqmain's buttons are never off.
+- **Setup panel** (`frontend/setup_panel.*`): in the black left of the 640x480 start screen (over
+  its top left corner when the window's too narrow), drawn with fills and TrueType text, no EQ art.
+  The TAKP folder (Browse: Windows' folder picker; a new one restarts the GUI, since the art and the
+  UI come from it) and the login server (typed, Enter saves it), both kept in my-client.ini. With no
+  TAKP folder the window shows only the panel, with Windows' arrow cursor, because there's no art
+  to draw anything else.
+- **SINGLE PLAYER** (`singleplayer/`, its README): a private server on this PC. Clicked, it asks
+  with the launcher's plan (what it downloads, from where, where it unpacks, the database, the
+  folders; OK or Cancel), shows each step with Cancel, and
+  once the server's up logs in by itself (`127.0.0.1:6000`, the local account; again if the first
+  try only made the account), picks its world from the server list when it's up and goes on as
+  PLAY does. Closing the GUI stops the server. The server bundle is a GitHub release of
+  Gnomebrew-SinglePlayer-Server, pinned with its SHA-256 in `singleplayer/singleplayer.ini`.
+  Its messages are our own panel (`frontend/notice_panel.*`, centered, sized to the text, 20 px type),
+  not eqmain's dialog, whose `dialogmedium.bmp` holds far less. The setup panel and it share
+  `frontend/panel_style.*` (26/20/17 px type, wrapping that breaks long paths).
 
 - **Settings in `my-client.ini`:** nothing is read from or written to `eqclient.ini`, and the login
   server is `[Login] Server`, not `eqhost.txt`, so the live TAKP server can't be reached by accident.
@@ -808,7 +836,14 @@ build/eqclient -u USER -p PASS [options]
 ```
 build/frontend_preview EQDIR OUTDIR [HOST:PORT USER PASSWORD [charselect|create|createluclin|explore|shop|train|ground|commands|group|duel|bazaar|raid|guild|skills|aa]]
 build/frontend_preview EQDIR OUTDIR --replay FILE [SECONDS [options|settings|mounts|mountsluclin|mountshorse|pet|boats|death|rez|cameras|packets|spells|switches|itemdisplay|slash|mouse|friends|chatwindows|multiline|inspect|tracking|breath|ladder|videomodes|reload]]
+build/frontend_preview EQDIR OUTDIR --singleplayer BUNDLE_DIR ROOT
 ```
+
+Without a server it snapshots the setup panel alone (`0-setup`), the start screen at 1920x1080 and
+1280x720 (CONNECT off), the panel's login server typed in (CONNECT on), then the login screen.
+`--singleplayer` clicks SINGLE PLAYER with the real launcher on a Linux test bundle (the server
+repo's `singleplayer/linux-test-bundle.sh`; ROOT as `sp_check` uses it, `sp_check.ini` its
+settings), snapshots the question and the steps, and stops at character select.
 
 This drives the real front-end code with scripted input and writes PNG snapshots. Text is drawn
 with Arial or Liberation Sans (same metrics) when `FontTextRenderer::FindArial` finds one

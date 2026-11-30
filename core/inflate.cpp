@@ -209,6 +209,33 @@ namespace
 	}
 }
 
+namespace
+{
+	// The deflate blocks after the header, to the last one.
+	bool Blocks(BitReader &br, std::vector<uint8_t> &out)
+	{
+		size_t start = out.size();
+		for (;;) {
+			uint32_t last = br.Get(1);
+			uint32_t type = br.Get(2);
+			if (br.overrun)
+				return false;
+
+			bool ok = false;
+			if (type == 0)
+				ok = Stored(br, out);
+			else if (type == 1)
+				ok = Fixed(br, out, start);
+			else if (type == 2)
+				ok = Dynamic(br, out, start);
+			if (!ok)
+				return false;
+			if (last)
+				return true;
+		}
+	}
+}
+
 bool Inflate::Zlib(const uint8_t *in, size_t in_size, std::vector<uint8_t> &out)
 {
 	if (in_size < 2)
@@ -218,23 +245,11 @@ bool Inflate::Zlib(const uint8_t *in, size_t in_size, std::vector<uint8_t> &out)
 		return false;
 
 	BitReader br{in + 2, in_size - 2};
-	size_t start = out.size();
-	for (;;) {
-		uint32_t last = br.Get(1);
-		uint32_t type = br.Get(2);
-		if (br.overrun)
-			return false;
+	return Blocks(br, out); // adler32 trailer ignored; PFS also records the expected size
+}
 
-		bool ok = false;
-		if (type == 0)
-			ok = Stored(br, out);
-		else if (type == 1)
-			ok = Fixed(br, out, start);
-		else if (type == 2)
-			ok = Dynamic(br, out, start);
-		if (!ok)
-			return false;
-		if (last)
-			return true; // adler32 trailer ignored; PFS also records the expected size
-	}
+bool Inflate::Raw(const uint8_t *in, size_t in_size, std::vector<uint8_t> &out)
+{
+	BitReader br{in, in_size};
+	return Blocks(br, out);
 }

@@ -19,6 +19,13 @@
 #include "tga.h"
 #include "wld.h"
 #include "xml.h"
+#include "setup_panel.h"
+#ifdef GNOMEBREW_SINGLE_PLAYER
+#include "launcher.h"
+#include "pins.h"
+#include "sha256.h"
+#include "zip_reader.h"
+#endif
 
 #include <cstdio>
 #include <cstdlib>
@@ -565,6 +572,154 @@ TEST(RealFilesWhenThere)
 	std::string error;
 	CHECK(!xml.empty() && ParseXml(xml, error) != nullptr);
 }
+
+TEST(SetupPanelChecksItsFields)
+{
+	// [Login] Server as the setup panel takes it: host[:port], tidied; anything else isn't one.
+	CHECK(SetupPanel::NormalizeLoginServer(" 127.0.0.1:6000 ") == "127.0.0.1:6000");
+	CHECK(SetupPanel::NormalizeLoginServer("login.takproject.net") == "login.takproject.net:6000");
+	CHECK(SetupPanel::NormalizeLoginServer("example.org : 06000") == "example.org:6000");
+	CHECK(SetupPanel::NormalizeLoginServer("").empty());
+	CHECK(SetupPanel::NormalizeLoginServer("host:0").empty());
+	CHECK(SetupPanel::NormalizeLoginServer("host:70000").empty());
+	CHECK(SetupPanel::NormalizeLoginServer("bad host:6000").empty());
+	CHECK(SetupPanel::NormalizeLoginServer(":6000").empty());
+
+	// The TAKP folder: eqfeart1.pak and eqtext.txt make it one.
+	CHECK(!SetupPanel::CheckEqDir("").empty());
+	std::filesystem::path dir = TempDir() / "takp";
+	std::filesystem::create_directories(dir);
+	CHECK(!SetupPanel::CheckEqDir(dir.u8string()).empty());
+	std::ofstream(dir / "eqfeart1.pak") << "x";
+	CHECK(!SetupPanel::CheckEqDir(dir.u8string()).empty());
+	std::ofstream(dir / "eqtext.txt") << "x";
+	CHECK(SetupPanel::CheckEqDir(dir.u8string()).empty());
+}
+
+#ifdef GNOMEBREW_SINGLE_PLAYER
+TEST(SinglePlayerSha256)
+{
+	auto hash = [](const std::string &text) {
+		sp::Sha256 sha;
+		sha.Update(text.data(), text.size());
+		return sha.HexDigest();
+	};
+	CHECK(hash("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+	CHECK(hash("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+	CHECK(hash("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq") ==
+	      "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+	std::string million(1000000, 'a'); // across many 64-byte blocks, fed in odd pieces
+	sp::Sha256 sha;
+	for (size_t at = 0; at < million.size(); at += 777)
+		sha.Update(million.data() + at, std::min<size_t>(777, million.size() - at));
+	CHECK(sha.HexDigest() == "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+}
+
+TEST(SinglePlayerZipReader)
+{
+	// A zip made here: a stored entry, a deflated one (raw deflate, no zlib header) and a folder.
+	const uint8_t deflated[] = {0xf3, 0x48, 0xcd, 0xc9, 0xc9, 0xd7, 0x51, 0xf0, 0xcb, 0x2f, 0x2a, 0x4a, 0x2c, 0xc9, 0x50,
+		0x54, 0xf0, 0xc0, 0xcf, 0x07, 0x00};
+	const std::string norrath = "Hello, Norrath! Hello, Norrath! Hello, Norrath!";
+	struct File
+	{
+		std::string name;
+		uint16_t method;
+		std::vector<uint8_t> data;
+		std::string plain;
+	};
+	std::vector<File> files = {{"bundle.ini", 0, Text("[bundle]\nformat=1\n"), "[bundle]\nformat=1\n"},
+		{"bin\\conf\\a.txt", 8, std::vector<uint8_t>(deflated, deflated + sizeof(deflated)), norrath}, {"empty/", 0, {}, ""}};
+	std::vector<uint8_t> zip, central;
+	auto u16 = [](std::vector<uint8_t> &v, uint32_t x) {
+		v.push_back(static_cast<uint8_t>(x));
+		v.push_back(static_cast<uint8_t>(x >> 8));
+	};
+	auto u32 = [&](std::vector<uint8_t> &v, uint32_t x) {
+		u16(v, x & 0xffff);
+		u16(v, x >> 16);
+	};
+	for (const auto &f : files) {
+		uint32_t crc = sp::Crc32(reinterpret_cast<const uint8_t *>(f.plain.data()), f.plain.size());
+		uint32_t offset = static_cast<uint32_t>(zip.size());
+		u32(zip, 0x04034b50);
+		u16(zip, 20);
+		u16(zip, 0);
+		u16(zip, f.method);
+		u32(zip, 0);
+		u32(zip, crc);
+		u32(zip, static_cast<uint32_t>(f.data.size()));
+		u32(zip, static_cast<uint32_t>(f.plain.size()));
+		u16(zip, static_cast<uint32_t>(f.name.size()));
+		u16(zip, 0);
+		zip.insert(zip.end(), f.name.begin(), f.name.end());
+		zip.insert(zip.end(), f.data.begin(), f.data.end());
+		u32(central, 0x02014b50);
+		u16(central, 20);
+		u16(central, 20);
+		u16(central, 0);
+		u16(central, f.method);
+		u32(central, 0);
+		u32(central, crc);
+		u32(central, static_cast<uint32_t>(f.data.size()));
+		u32(central, static_cast<uint32_t>(f.plain.size()));
+		u16(central, static_cast<uint32_t>(f.name.size()));
+		u16(central, 0);
+		u16(central, 0);
+		u16(central, 0);
+		u16(central, 0);
+		u32(central, 0);
+		u32(central, offset);
+		central.insert(central.end(), f.name.begin(), f.name.end());
+	}
+	uint32_t cd_offset = static_cast<uint32_t>(zip.size());
+	zip.insert(zip.end(), central.begin(), central.end());
+	u32(zip, 0x06054b50);
+	u16(zip, 0);
+	u16(zip, 0);
+	u16(zip, static_cast<uint32_t>(files.size()));
+	u16(zip, static_cast<uint32_t>(files.size()));
+	u32(zip, static_cast<uint32_t>(central.size()));
+	u32(zip, cd_offset);
+	u16(zip, 0);
+	std::filesystem::path path = TempDir() / "bundle.zip";
+	std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char *>(zip.data()), static_cast<std::streamsize>(zip.size()));
+
+	sp::ZipReader reader;
+	std::string error;
+	CHECK(reader.Open(path.u8string(), error));
+	CHECK(reader.Entries().size() == 3);
+	CHECK(reader.Entries().size() == 3 && reader.Entries()[1].name == "bin/conf/a.txt"); // '\' made '/'
+	std::filesystem::path out = TempDir() / "unzipped";
+	uint64_t last = 0;
+	CHECK(reader.ExtractAll(out.u8string(), [&](uint64_t done, uint64_t) { last = done; return true; }, error));
+	std::ifstream a(out / "bin" / "conf" / "a.txt", std::ios::binary);
+	std::string text((std::istreambuf_iterator<char>(a)), std::istreambuf_iterator<char>());
+	CHECK(text == norrath);
+	CHECK(std::filesystem::is_directory(out / "empty"));
+	CHECK(last == norrath.size() + files[0].plain.size());
+
+	// Paths that would leave the folder aren't unpacked.
+	CHECK(sp::ZipReader::SafePath("a/./b//c.txt") == "a/b/c.txt");
+	CHECK(sp::ZipReader::SafePath("../evil.txt").empty());
+	CHECK(sp::ZipReader::SafePath("a/../../evil.txt").empty());
+	CHECK(sp::ZipReader::SafePath("/etc/passwd").empty());
+	CHECK(sp::ZipReader::SafePath("C:/Windows/evil.dll").empty());
+}
+
+TEST(SinglePlayerPins)
+{
+	sp::Pins pins;
+	std::string error;
+	CHECK(sp::ParsePins(sp::BuiltInPins(), pins, error));
+	CHECK(!pins.version.empty() && pins.url.find("https://github.com/") == 0);
+	CHECK(pins.url.find(pins.version) != std::string::npos);
+	CHECK(pins.db_port != 0 && pins.login_port == 6000 && !pins.server_name.empty());
+	CHECK(pins.sha256.empty() || pins.sha256.size() == 64);
+	sp::Pins bad;
+	CHECK(!sp::ParsePins("[bundle]\nversion=v1\n", bad, error)); // no url
+}
+#endif
 
 int main()
 {

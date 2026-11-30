@@ -71,6 +71,9 @@
 #include "zone_session.h"
 #include "zone_view.h"
 #include "widgets.h"
+#include "setup_panel.h"
+#include "notice_panel.h"
+#include "single_player_hooks.h"
 
 #include <array>
 #include <chrono>
@@ -84,7 +87,7 @@
 
 struct FrontEndConfig
 {
-	std::string login_host = "127.0.0.1";
+	std::string login_host; // [Login] Server's host; empty: not set, so CONNECT is off
 	uint16_t login_port = 6000;
 	std::string username; // pre-filled on the login screen
 	int last_character = 0; // character select slot to start on (LastCharSel)
@@ -137,6 +140,14 @@ struct GameData
 	// The host's sound: the mix our sound plays into (unset: none), and its volumes.
 	audio::Mixer *mixer = nullptr;
 	audio::EqSound::Settings sound;
+	// Ours: the start screen's setup panel (the TAKP folder and [Login] Server, kept by the host),
+	// whether --eqdir fixed the folder, and how the host restarts on a new folder (the art and the
+	// UI are loaded once, from the folder it started with).
+	SetupPanel::Hooks setup;
+	bool eq_dir_fixed = false;
+	std::function<void()> restart;
+	// Ours: SINGLE PLAYER (the button's off without them).
+	SinglePlayerHooks single_player;
 };
 
 class IniFile;
@@ -209,6 +220,10 @@ public:
 	// The confirmation dialog over character select and creation (CConfirmationDialog).
 	bool ConfirmationOpen() const { return m_confirm.open; }
 	bool ButtonsEnabled() const { return m_buttons_enabled; } // SetButtonsEnabledState's
+	const SetupPanel &Setup() const { return m_setup; }          // ours: beside the start screen
+	bool NoticeOpen() const { return m_sp_notice.IsOpen(); }     // ours: SINGLE PLAYER's message
+	const std::string &NoticeText() const { return m_sp_notice.Text(); }
+	bool StartButtonEnabled(int i) const { return i >= 0 && i < static_cast<int>(m_start_buttons.size()) && m_start_buttons[i].enabled; }
 	std::string ConfirmationText() const
 	{
 		const SidlWindow::Control *output = m_confirm.window.Find("TextOutput");
@@ -766,7 +781,30 @@ private:
 	int m_game_width = Width, m_game_height = Height;
 
 	// start screen
-	std::vector<Button> m_start_buttons; // CONNECT, ACCOUNT, CREDITS, OPTIONS, EXIT
+	std::vector<Button> m_start_buttons; // CONNECT, SINGLE PLAYER (eqmain: ACCOUNT), CREDITS, OPTIONS, EXIT
+	SetupPanel m_setup; // ours: beside the start screen
+	void UpdateStartButtons(); // CONNECT on with a login server, SINGLE PLAYER with the launcher
+
+	// Ours: SINGLE PLAYER's way in. Asked (the launcher's plan, OK or CANCEL), then the launcher at
+	// work behind a dialog that follows it, then our own login to the local server (twice the first
+	// time: the login server makes the account on the first try and turns it down), then its world
+	// picked from the server list as soon as it's up, and on to character select as PLAY does.
+	struct SinglePlayerFlow
+	{
+		enum class Step { None, Working, LoggingIn, ServerList };
+		Step step = Step::None;
+		SinglePlayerHooks::Login login;
+		int retries = 0;
+		uint64_t retry_at_ms = 0;
+		uint64_t list_since_ms = 0;
+	} m_sp;
+	NoticePanel m_sp_notice; // its messages, larger than eqmain's dialog holds
+	void StartSinglePlayer();
+	void ShowSinglePlayerProgress(const std::string &text);
+	void ShowSinglePlayerMessage(const std::string &text);
+	void SinglePlayerLogin();
+	void SinglePlayerFrame();
+	bool SinglePlayerPick(); // true once its world's picked (or given up on)
 
 	// login screen
 	Button m_connect, m_cancel, m_help;

@@ -15,12 +15,13 @@ namespace
 	// In the file's order. The [Debug] defaults after RecordPackets are DebugMenu's own.
 	const Setting Settings[] = {
 		{"Paths", "EQDir", "",
-			"The EverQuest folder the art, sounds and zones are read from (eqfeart*.pak, eqtext.txt,\n"
+			"The TAKP install folder the art, sounds and zones are read from (eqfeart*.pak, eqtext.txt,\n"
 			"uifiles, the .s3d files). Only assets: eqgame.exe and its eqclient.ini are never read.\n"
-			"Empty: the current folder if it has eqfeart1.pak, else this exe's. --eqdir overrides it."},
+			"Required: empty, the start screen's setup panel asks for it (Browse). --eqdir overrides it."},
 
-		{"Login", "Server", "127.0.0.1:6000",
-			"The login server, host:port (eqhost.txt isn't read). --login overrides it."},
+		{"Login", "Server", "",
+			"The login server CONNECT logs in to, host:port (eqhost.txt isn't read). Empty: CONNECT is off\n"
+			"until it's set (the start screen's setup panel sets it too). --login overrides it."},
 		{"Login", "User", "", "The account name, filled in at the login screen; kept from the last login."},
 
 		{"Display", "Width", "1920",
@@ -38,6 +39,18 @@ namespace
 		{"Display", "VSync", "1",
 			"1: wait for the monitor's refresh (d3d11). 0: run as fast as it can. The debug menu (/debug)\n"
 			"toggles it, kept on exit."},
+
+		{"SinglePlayer", "Folder", "",
+			"SINGLE PLAYER's files: the server it downloads, its database (your characters) and logs.\n"
+			"Empty: singleplayer-data next to this exe (a relative path is too)."},
+		{"SinglePlayer", "BundleFile", "",
+			"A server bundle zip already on disk, used instead of downloading one (for testing)."},
+		{"SinglePlayer", "BundleDir", "", "An unpacked server bundle, used as it is (for testing)."},
+		{"SinglePlayer", "Account", "",
+			"The local login Single Player made for you, and its password and the database's (made the\n"
+			"first time; the database won't open without DbPassword)."},
+		{"SinglePlayer", "Password", "", ""},
+		{"SinglePlayer", "DbPassword", "", ""},
 
 		{"Sound", "Sound", "1", "0: no sound at all (eqclient.ini's Sound=FALSE)."},
 		{"Sound", "MusicVolume", "10",

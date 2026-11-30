@@ -34,6 +34,10 @@
 #include "eqstr.h"
 #include "spell_file.h"
 #include "frontend.h"
+#ifdef GNOMEBREW_SINGLE_PLAYER
+#include "frontend_hooks.h"
+#include "ini_file.h"
+#endif
 #include "font_text.h"
 #include "inventory.h"
 #include "opcodes.h"
@@ -5135,8 +5139,9 @@ int main(int argc, char **argv)
 	if (!replay && argc != 3 && argc != 6 && argc != 7) {
 		fprintf(stderr,
 			"usage: %s EQDIR OUTDIR [HOST:PORT USER PASSWORD [charselect|create]]\n"
-			"       %s EQDIR OUTDIR --replay FILE [SECONDS [options|settings|mounts|mountsluclin|mountshorse|packets|inspect|tracking|breath|ladder]]\n",
-			argv[0], argv[0]);
+			"       %s EQDIR OUTDIR --replay FILE [SECONDS [options|settings|mounts|mountsluclin|mountshorse|packets|inspect|tracking|breath|ladder]]\n"
+			"       %s EQDIR OUTDIR --singleplayer BUNDLE_DIR ROOT   (SINGLE PLAYER to character select; sp_check's ROOT)\n",
+			argv[0], argv[0], argv[0]);
 		return 2;
 	}
 	std::string eq_dir = argv[1];
@@ -5214,7 +5219,11 @@ int main(int argc, char **argv)
 	bool switches_test = argc == 7 && std::string(argv[6]) == "switches";
 	bool slash_test = argc == 7 && std::string(argv[6]) == "slash";
 	bool item_display_test = argc == 7 && std::string(argv[6]) == "itemdisplay";
-	if (argc >= 6 && !replay) {
+	// --singleplayer: the start screen's SINGLE PLAYER with the real launcher, on a bundle made from the
+	// native server build (the server repo's singleplayer/linux-test-bundle.sh); its settings in
+	// ROOT/sp_check.ini, as sp_check keeps them.
+	bool sp_mode = argc == 6 && std::string(argv[3]) == "--singleplayer";
+	if (argc >= 6 && !replay && !sp_mode) {
 		std::string login = argv[3];
 		size_t colon = login.rfind(':');
 		config.login_host = login.substr(0, colon);
@@ -5252,6 +5261,41 @@ int main(int argc, char **argv)
 		ui.video_mode = [] { return VideoMode{0, 0, 60, 0x16}; };
 		config.settings_ini = std::string(argv[2]) + "/my-client.ini";
 	}
+#ifdef GNOMEBREW_SINGLE_PLAYER
+	std::unique_ptr<sp::Launcher> launcher;
+	IniFile sp_ini;
+	std::string sp_ini_path;
+	if (sp_mode) {
+		sp::Pins pins;
+		std::string source, pins_error;
+		if (!sp::LoadPins("", pins, source, pins_error)) {
+			fprintf(stderr, "[preview] %s\n", pins_error.c_str());
+			return 1;
+		}
+		sp::Settings settings;
+		settings.bundle_dir = argv[4];
+		settings.root = argv[5];
+		sp_ini_path = settings.root + "/sp_check.ini";
+		sp_ini.Load(sp_ini_path);
+		settings.account = sp_ini.Get("SinglePlayer", "Account");
+		settings.password = sp_ini.Get("SinglePlayer", "Password");
+		settings.db_password = sp_ini.Get("SinglePlayer", "DbPassword");
+		launcher = std::make_unique<sp::Launcher>(pins, settings);
+		launcher->log = [](const std::string &line) { printf("[preview] %s\n", line.c_str()); };
+		launcher->save_settings = [&](const sp::Settings &saved) {
+			sp_ini.Set("SinglePlayer", "Account", saved.account);
+			sp_ini.Set("SinglePlayer", "Password", saved.password);
+			sp_ini.Set("SinglePlayer", "DbPassword", saved.db_password);
+			sp_ini.Save(sp_ini_path);
+		};
+		ui.single_player = sp::MakeHooks(*launcher);
+	}
+#else
+	if (sp_mode) {
+		fprintf(stderr, "[preview] built without GNOMEBREW_SINGLE_PLAYER\n");
+		return 1;
+	}
+#endif
 	// Arial (or Liberation Sans) through FreeType when it's found, else boxes.
 	BoxTextRenderer boxes;
 	FontTextRenderer fonts;
@@ -7037,8 +7081,85 @@ int main(int argc, char **argv)
 		return 0;
 	}
 
+#ifdef GNOMEBREW_SINGLE_PLAYER
+	if (sp_mode) {
+		// The longest the question gets: a first run, with the download (made-up SHA-256, a folder like
+		// a Windows player's), drawn alone at 1280x720.
+		{
+			sp::Pins pins = launcher->GetPins();
+			pins.sha256 = std::string(64, '0');
+			sp::Settings fresh;
+			fresh.root = "C:\\Users\\Player\\Games\\Gnomebrew\\singleplayer-data";
+			sp::Launcher first_run(pins, fresh);
+			NoticePanel notice;
+			notice.Open("SINGLE PLAYER", first_run.Plan(), {"OK", "Cancel"}, nullptr);
+			std::vector<uint32_t> pixels(1280 * 720, 0);
+			Canvas canvas(pixels.data(), 1280, 720, 1280);
+			notice.Draw(canvas, text);
+			std::string path = std::string(argv[2]) + "/sp-0-plan-first-run.png";
+			printf("[preview] %s %s\n", WritePng(path, pixels, 1280, 720) ? "wrote" : "FAILED", path.c_str());
+		}
+		h.Snapshot("sp-1-start");
+		h.Click(400 + 114, 0xff + 17); // SINGLE PLAYER: its plan, OK or CANCEL
+		printf("[preview] sp: question %s:\n%s\n", frontend.NoticeOpen() ? "open" : "NOT open", frontend.NoticeText().c_str());
+		h.Snapshot("sp-2-plan");
+		h.Key(InputEvent::Key::Enter); // OK
+		std::string last;
+		bool ok = h.RunUntil([&] {
+			if (frontend.NoticeOpen() && frontend.NoticeText() != last) {
+				last = frontend.NoticeText();
+				printf("[preview] sp: dialog \"%s\" (screen %d)\n", last.c_str(), static_cast<int>(frontend.CurrentScreen()));
+				if (last.find("Loading the world") != std::string::npos)
+					h.Snapshot("sp-3-working");
+			}
+			return frontend.CurrentScreen() == Screen::CharacterSelect && !frontend.Characters().empty();
+		}, 300000);
+		h.RunUntil([] { return false; }, 1500);
+		printf("[preview] sp: %s, screen %d, %zu characters\n", ok ? "at character select" : "DIDN'T get to character select",
+			static_cast<int>(frontend.CurrentScreen()), frontend.Characters().size());
+		for (const auto &c : frontend.Characters())
+			printf("[preview] sp:   %s\n", c.name.c_str());
+		h.Snapshot("sp-4-charselect");
+		launcher->Stop();
+		return ok ? 0 : 1;
+	}
+#endif
+
+	// The setup screen alone (no TAKP folder yet: no art at all), as the host shows it first.
+	{
+		SetupPanel panel;
+		panel.Configure({}, "", false, "");
+		panel.Layout(1280, 720, nullptr, text);
+		std::vector<uint32_t> pixels(1280 * 720, 0);
+		Canvas canvas(pixels.data(), 1280, 720, 1280);
+		panel.Draw(canvas, text, 0);
+		std::string path = std::string(argv[2]) + "/0-setup.png";
+		printf("[preview] %s %s\n", WritePng(path, pixels, 1280, 720) ? "wrote" : "FAILED", path.c_str());
+	}
+
+	// The start screen: CONNECT off until there's a login server, SINGLE PLAYER off without a launcher
+	// (the preview has none). The panel beside it, at the default 1920x1080 and at 1280x720.
+	printf("[preview] start: CONNECT %s, SINGLE PLAYER %s\n", frontend.StartButtonEnabled(0) ? "on" : "off",
+		frontend.StartButtonEnabled(1) ? "on" : "off");
+	frontend.SetGameResolution(1920, 1080);
+	h.Snapshot("1-start-1080");
+	frontend.SetGameResolution(1280, 720);
 	h.Snapshot("1-start");
-	h.Click(400 + 114, 0xff + 17); // ACCOUNT -> "not implemented" dialog
+	if (!frontend.StartButtonEnabled(0)) {
+		// The login server typed into the panel turns CONNECT on.
+		h.Render();
+		Rect field = frontend.Setup().LoginField();
+		int x = field.x + field.w / 2, y = field.y + field.h / 2;
+		frontend.OnEvent({InputEvent::Type::MouseMove, x, y});
+		frontend.OnEvent({InputEvent::Type::MouseDown, x, y});
+		frontend.OnEvent({InputEvent::Type::MouseUp, x, y});
+		h.Type("127.0.0.1:6000");
+		h.Key(InputEvent::Key::Enter);
+		printf("[preview] login server \"%s\": CONNECT %s\n", frontend.Setup().LoginServer().c_str(),
+			frontend.StartButtonEnabled(0) ? "on" : "off");
+		h.Snapshot("1b-start-login-set");
+	}
+	h.Click(400 + 114, 300 + 17); // CREDITS -> "not implemented" dialog
 	h.Snapshot("2-dialog");
 	h.Key(InputEvent::Key::Enter);
 	h.Click(400 + 114, 0xd2 + 17); // CONNECT

@@ -207,16 +207,29 @@ add_library(eqfrontend STATIC
     frontend/key_map.cpp
     frontend/options_window.cpp
     frontend/font_text.cpp
+    frontend/setup_panel.cpp
+    frontend/notice_panel.cpp
+    frontend/panel_style.cpp
 )
 target_include_directories(eqfrontend PUBLIC frontend)
 target_link_libraries(eqfrontend PUBLIC eqcore eqrender eqaudio freetype)
 target_compile_options(eqfrontend PRIVATE ${MYCLIENT_WARNINGS})
+
+# Single player (singleplayer/): the launcher for the local server behind the start screen's
+# SINGLE PLAYER button. Off: the button is off.
+option(GNOMEBREW_SINGLE_PLAYER "Build the single player launcher" ON)
+if(GNOMEBREW_SINGLE_PLAYER)
+    add_subdirectory(singleplayer)
+endif()
 
 # parser_tests: the file and data parsers (tests/parser_tests.cpp); ctest runs it where it can.
 # MYCLIENT_EQDIR in the environment adds checks against a real EQ install.
 enable_testing()
 add_executable(parser_tests tests/parser_tests.cpp)
 target_link_libraries(parser_tests PRIVATE eqfrontend)
+if(GNOMEBREW_SINGLE_PLAYER)
+    target_link_libraries(parser_tests PRIVATE gnomebrew_singleplayer)
+endif()
 target_compile_options(parser_tests PRIVATE ${MYCLIENT_WARNINGS})
 if(MINGW)
     target_link_options(parser_tests PRIVATE -static)
@@ -229,7 +242,10 @@ if(WIN32)
     # Direct3D 11 draws the 3D views and presents; d3dcompiler_47.dll is loaded at runtime.
     add_executable(eqclient_gui WIN32 frontend/win32_main.cpp frontend/win32_strings.cpp frontend/win32_crash.cpp frontend/win32_d3d11.cpp
         frontend/win32_audio.cpp)
-    target_link_libraries(eqclient_gui PRIVATE eqfrontend gdi32 user32 shell32 winmm d3d11 dxgi)
+    target_link_libraries(eqclient_gui PRIVATE eqfrontend gdi32 user32 shell32 ole32 uuid winmm d3d11 dxgi)
+    if(GNOMEBREW_SINGLE_PLAYER)
+        target_link_libraries(eqclient_gui PRIVATE gnomebrew_singleplayer)
+    endif()
     target_compile_options(eqclient_gui PRIVATE ${MYCLIENT_WARNINGS})
     if(MINGW)
         # Self-contained exe: no libstdc++/libgcc/libwinpthread DLLs to ship.
@@ -240,6 +256,9 @@ else()
     # Linux-only developer tool: drives the front end headlessly and writes PNG snapshots.
     add_executable(frontend_preview tools/frontend_preview.cpp)
     target_link_libraries(frontend_preview PRIVATE eqfrontend)
+    if(GNOMEBREW_SINGLE_PLAYER)
+        target_link_libraries(frontend_preview PRIVATE gnomebrew_singleplayer) # --singleplayer
+    endif()
     target_compile_options(frontend_preview PRIVATE ${MYCLIENT_WARNINGS})
 
     # Linux-only developer tool: plays the client's sound headlessly and writes a WAV.

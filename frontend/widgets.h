@@ -68,6 +68,8 @@ public:
 	std::string label;
 	int text_height = FontSize::Large;
 	bool visible = true;
+	// Ours (eqmain's buttons are never off): drawn dimmed, no hover or press, clicks ignored.
+	bool enabled = true;
 
 	void Place(int x, int y, const ButtonArt &button_art); // size comes from the art
 	void Draw(Canvas &canvas, TextRenderer &text) const;

@@ -23,9 +23,14 @@
 #include "textures.h"
 #include "win32_crash.h"
 #include "font_text.h"
+#include "setup_panel.h"
+#ifdef GNOMEBREW_SINGLE_PLAYER
+#include "frontend_hooks.h"
+#endif
 
 #include <windows.h>
 #include <shellapi.h>
+#include <shobjidl.h>
 
 #include <algorithm>
 #include <vector>
@@ -55,6 +60,8 @@ namespace
 		bool grabbed = false; // FrontEnd::MouseGrab: the cursor is held at grab_x, grab_y
 		int grab_x = 0, grab_y = 0;
 		FrontEnd *frontend = nullptr;
+		SetupPanel *setup = nullptr; // the setup screen's panel, before there's a front end
+		bool restart = false;        // a new TAKP folder: start again once everything's closed
 		D3d11Device *gpu = nullptr; // null: GDI presents the DIB
 		FILE *log = nullptr;
 		// eqw's window: the client area the game resolution (the surface's size), or the whole
@@ -81,12 +88,6 @@ namespace
 		wchar_t buffer[MAX_PATH] = {};
 		GetPrivateProfileStringW(section, key, L"", buffer, MAX_PATH, ini.c_str());
 		return buffer;
-	}
-
-	bool FileExists(const std::wstring &path)
-	{
-		DWORD attributes = GetFileAttributesW(path.c_str());
-		return attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY);
 	}
 
 	void Log(const std::string &line)
@@ -141,8 +142,11 @@ namespace
 
 	void Send(InputEvent event)
 	{
-		if (!g_app.frontend)
+		if (!g_app.frontend) {
+			if (g_app.setup)
+				g_app.setup->OnEvent(event);
 			return;
+		}
 		g_app.frontend->OnEvent(event);
 		// While a drag holds the mouse, keep the cursor where it started (so it can turn as far
 		// as it likes, and the next move measures from there), and leave it there afterwards.
@@ -309,7 +313,8 @@ namespace
 		switch (message) {
 		case WM_SETCURSOR:
 			if (LOWORD(lparam) == HTCLIENT) {
-				SetCursor(nullptr); // the front end draws cursor.bmp itself
+				// The front end draws cursor.bmp itself; the setup screen (no art yet) has Windows'.
+				SetCursor(g_app.frontend ? nullptr : LoadCursorW(nullptr, IDC_ARROW));
 				return TRUE;
 			}
 			break;
@@ -525,6 +530,90 @@ namespace
 	}
 }
 
+namespace
+{
+	// The setup panel's Browse: Windows' folder picker (IFileOpenDialog, FOS_PICKFOLDERS).
+	std::string PickFolder(const std::string &current)
+	{
+		std::string result;
+		HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+		IFileOpenDialog *dialog = nullptr;
+		if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) {
+			DWORD options = 0;
+			dialog->GetOptions(&options);
+			dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+			dialog->SetTitle(L"The TAKP install folder (the one with eqgame.exe and eqfeart1.pak)");
+			if (!current.empty()) {
+				IShellItem *start = nullptr;
+				if (SUCCEEDED(SHCreateItemFromParsingName(Widen(current).c_str(), nullptr, IID_PPV_ARGS(&start)))) {
+					dialog->SetFolder(start);
+					start->Release();
+				}
+			}
+			if (SUCCEEDED(dialog->Show(g_app.window))) {
+				IShellItem *item = nullptr;
+				if (SUCCEEDED(dialog->GetResult(&item))) {
+					PWSTR path = nullptr;
+					if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)) && path) {
+						result = Narrow(path);
+						CoTaskMemFree(path);
+					}
+					item->Release();
+				}
+			}
+			dialog->Release();
+		}
+		if (SUCCEEDED(com))
+			CoUninitialize();
+		return result;
+	}
+
+	// The window with only the setup panel, until a folder that holds the TAKP client is picked
+	// (true, `chosen` set) or the window's closed (false).
+	bool RunSetupScreen(const SetupPanel::Hooks &hooks, const std::string &eq_dir, bool fixed, const std::string &login,
+		TextRenderer &text, Canvas &canvas, D3d11Device *gpu, std::string &chosen)
+	{
+		SetupPanel panel;
+		panel.Configure(hooks, eq_dir, fixed, login);
+		bool done = false;
+		panel.on_eq_dir = [&](const std::string &dir) {
+			chosen = dir;
+			done = true;
+		};
+		g_app.setup = &panel;
+		MSG message{};
+		bool open = true;
+		while (open && !done) {
+			while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+				if (message.message == WM_QUIT) {
+					open = false;
+					break;
+				}
+				TranslateMessage(&message);
+				DispatchMessageW(&message);
+			}
+			if (!open || done)
+				break;
+			uint64_t now = NowMs();
+			if (gpu)
+				gpu->BeginFrame();
+			canvas.Fill({0, 0, canvas.Width(), canvas.Height()}, 0x000000);
+			panel.Layout(canvas.Width(), canvas.Height(), nullptr, text);
+			panel.Draw(canvas, text, now);
+			if (gpu)
+				gpu->Present({});
+			else {
+				HDC dc = GetDC(g_app.window);
+				Present(dc);
+				ReleaseDC(g_app.window, dc);
+			}
+			MsgWaitForMultipleObjects(0, nullptr, FALSE, 30, QS_ALLINPUT);
+		}
+		g_app.setup = nullptr;
+		return done;
+	}
+}
+
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
 {
 	SetProcessDPIAware(); // the window is sized in real pixels; don't let Windows blur-scale it
@@ -590,11 +679,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
 	std::wstring soundfont = IniString(ini, L"Sound", L"SoundFont");
 
 	int argc = 0;
+	bool eq_dir_fixed = false; // --eqdir: the setup panel shows it, but doesn't change it
 	wchar_t **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
 	for (int i = 1; argv && i + 1 < argc; ++i) {
 		std::wstring arg = argv[i];
-		if (arg == L"--eqdir")
+		if (arg == L"--eqdir") {
 			eq_dir = argv[++i];
+			eq_dir_fixed = true;
+		}
 		else if (arg == L"--login")
 			login = argv[++i];
 		else if (arg == L"--size")
@@ -607,8 +699,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
 	if (argv)
 		LocalFree(argv);
 
-	if (eq_dir.empty())
-		eq_dir = FileExists(L"eqfeart1.pak") ? L"." : exe_dir;
+	// No EQDir: the setup panel asks for it (no guessing at the current folder or the exe's).
 
 	if (width <= 0 || height <= 0) {
 		width = 1920;
@@ -642,53 +733,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
 	}
 	Log("EQDir: " + Narrow(eq_dir) + ", login server " + config.login_host + ":" + std::to_string(config.login_port));
 
-	FrontEndArt art;
-	std::string error;
-	if (!art.Open(Narrow(eq_dir), error)) {
-		Fatal(Widen(error) + L"\n\nSet EQDir in " + ini + L" or pass --eqdir.");
-		return 1;
-	}
-	EqText strings;
-	if (!strings.Load(Narrow(eq_dir) + "/eqtext.txt")) {
-		Fatal(L"Couldn't read eqtext.txt in " + eq_dir);
-		return 1;
-	}
-
-	// Character select is built from the SIDL UI files, like eqgame: CDisplay::InitNewUI's skin,
-	// [Defaults] UISkin (Default unless it says; in my-client.ini, where eqgame has eqclient.ini),
-	// written back.
-	wchar_t skin_name[512];
-	GetPrivateProfileStringW(L"Defaults", L"UISkin", L"Default", skin_name, 512, ini.c_str());
-	WritePrivateProfileStringW(L"Defaults", L"UISkin", skin_name, ini.c_str());
-	SidlSkin skin;
 	GameData ui;
-	ui.eq_dir = Narrow(eq_dir);
-	std::string sidl_error;
-	if (LoadSidlSkin(Narrow(eq_dir), Narrow(skin_name), skin, ui.skin_message, sidl_error)) {
-		ui.definitions = skin.definitions.get();
-		ui.textures = skin.textures.get();
-		ui.skin = skin.name;
-		if (skin.fell_back)
-			Log("SIDL: skin " + skin.name + ": " + sidl_error + "; the default skin instead");
-	}
-	else {
-		ui.error = sidl_error;
-		Log("SIDL: " + sidl_error);
-	}
-	if (skin.definitions)
-		for (const auto &warning : skin.definitions->Warnings())
-			Log("SIDL: " + warning);
-	EqStr eqstr;
-	if (eqstr.Load(Narrow(eq_dir) + "/eqstr_en.txt"))
-		ui.eqstr = &eqstr;
-	else
-		Log("eqstr_en.txt not found; server messages will show string ids");
-	SpellFile spells;
-	if (spells.Load(Narrow(eq_dir) + "/spells_en.txt"))
-		ui.spells = &spells;
-	else
-		Log("spells_en.txt not found; the item display won't name spells");
-
 	DWORD style = WindowedStyle & ~WS_VISIBLE;
 	PickResolution(width, height, style);
 	Log("resolution " + std::to_string(width) + "x" + std::to_string(height) + ", 640x480 screens at native size");
@@ -737,6 +782,106 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
 	else
 		Log("software renderer (Renderer=software)");
 
+	FontTextRenderer text;
+	{
+		std::string regular, bold, font_error;
+		if (!FontTextRenderer::FindArial(regular, bold)) {
+			Fatal(L"Couldn't find Arial (arial.ttf) in the Windows Fonts folder.");
+			return 1;
+		}
+		if (!text.Open(regular, bold, font_error)) {
+			Fatal(Widen(font_error));
+			return 1;
+		}
+		Log("text: " + regular + (bold.empty() ? std::string() : ", " + bold));
+	}
+	PlaceWindow(width, height);
+	ShowWindow(g_app.window, show);
+
+	Canvas canvas(g_app.surface.pixels, g_app.surface.width, g_app.surface.height, g_app.surface.width);
+	if (gpu)
+		canvas.Track(gpu->CanvasDrawn());
+	// The TAKP folder: everything from here on is loaded from it, so until it's set (and holds the
+	// client) the window shows only the setup panel.
+	SetupPanel::Hooks setup_hooks;
+	setup_hooks.pick_folder = PickFolder;
+	setup_hooks.save_eq_dir = [&ini](const std::string &dir) {
+		WritePrivateProfileStringW(L"Paths", L"EQDir", Widen(dir).c_str(), ini.c_str());
+	};
+	setup_hooks.save_login_server = [&ini](const std::string &value) {
+		WritePrivateProfileStringW(L"Login", L"Server", Widen(value).c_str(), ini.c_str());
+	};
+	ui.setup = setup_hooks;
+	ui.eq_dir_fixed = eq_dir_fixed;
+	ui.restart = [] { g_app.restart = true; };
+	if (!SetupPanel::CheckEqDir(Narrow(eq_dir)).empty()) {
+		Log("EQDir not set (or not the TAKP client): the setup panel first");
+		std::string chosen;
+		if (!RunSetupScreen(setup_hooks, Narrow(eq_dir), eq_dir_fixed, Narrow(login), text, canvas, gpu.get(), chosen)) {
+			Log("exit: closed at the setup panel");
+			DestroySurface(g_app.surface);
+			if (g_app.log)
+				fclose(g_app.log);
+			return 0;
+		}
+		eq_dir = Widen(chosen);
+		login = IniString(ini, L"Login", L"Server"); // the panel may have set it too
+		if (!login.empty()) {
+			std::string value = Narrow(login);
+			size_t colon = value.rfind(':');
+			config.login_host = value.substr(0, colon);
+			if (colon != std::string::npos)
+				config.login_port = static_cast<uint16_t>(atoi(value.c_str() + colon + 1));
+		}
+		Log("EQDir: " + Narrow(eq_dir));
+	}
+
+	FrontEndArt art;
+	std::string error;
+	if (!art.Open(Narrow(eq_dir), error)) {
+		Fatal(Widen(error) + L"\n\nSet EQDir in " + ini + L" or pass --eqdir.");
+		return 1;
+	}
+	EqText strings;
+	if (!strings.Load(Narrow(eq_dir) + "/eqtext.txt")) {
+		Fatal(L"Couldn't read eqtext.txt in " + eq_dir);
+		return 1;
+	}
+
+	// Character select is built from the SIDL UI files, like eqgame: CDisplay::InitNewUI's skin,
+	// [Defaults] UISkin (Default unless it says; in my-client.ini, where eqgame has eqclient.ini),
+	// written back.
+	wchar_t skin_name[512];
+	GetPrivateProfileStringW(L"Defaults", L"UISkin", L"Default", skin_name, 512, ini.c_str());
+	WritePrivateProfileStringW(L"Defaults", L"UISkin", skin_name, ini.c_str());
+	SidlSkin skin;
+	ui.eq_dir = Narrow(eq_dir);
+	std::string sidl_error;
+	if (LoadSidlSkin(Narrow(eq_dir), Narrow(skin_name), skin, ui.skin_message, sidl_error)) {
+		ui.definitions = skin.definitions.get();
+		ui.textures = skin.textures.get();
+		ui.skin = skin.name;
+		if (skin.fell_back)
+			Log("SIDL: skin " + skin.name + ": " + sidl_error + "; the default skin instead");
+	}
+	else {
+		ui.error = sidl_error;
+		Log("SIDL: " + sidl_error);
+	}
+	if (skin.definitions)
+		for (const auto &warning : skin.definitions->Warnings())
+			Log("SIDL: " + warning);
+	EqStr eqstr;
+	if (eqstr.Load(Narrow(eq_dir) + "/eqstr_en.txt"))
+		ui.eqstr = &eqstr;
+	else
+		Log("eqstr_en.txt not found; server messages will show string ids");
+	SpellFile spells;
+	if (spells.Load(Narrow(eq_dir) + "/spells_en.txt"))
+		ui.spells = &spells;
+	else
+		Log("spells_en.txt not found; the item display won't name spells");
+
 	// The sound: the mix, its synth for the XMI music, and waveOut. Both outlive the front end.
 	audio::Mixer mixer;
 	WaveOutDevice sound_device;
@@ -784,19 +929,42 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
 	ui.video_modes = DisplayModes;
 	ui.video_mode = CurrentDisplayMode;
 
-	FontTextRenderer text;
+#ifdef GNOMEBREW_SINGLE_PLAYER
+	// SINGLE PLAYER's launcher: singleplayer.ini next to the exe if there's one, else the built-in
+	// pins; its folders and account from [SinglePlayer].
+	std::unique_ptr<sp::Launcher> launcher;
 	{
-		std::string regular, bold, font_error;
-		if (!FontTextRenderer::FindArial(regular, bold)) {
-			Fatal(L"Couldn't find Arial (arial.ttf) in the Windows Fonts folder.");
-			return 1;
+		sp::Pins pins;
+		std::string source, pins_error;
+		if (sp::LoadPins(Narrow(exe_dir + L"\\singleplayer.ini"), pins, source, pins_error)) {
+			sp::Settings settings;
+			// singleplayer-data next to the exe, unless [SinglePlayer] Folder says (relative: to the exe).
+			std::wstring folder = IniString(ini, L"SinglePlayer", L"Folder");
+			if (folder.empty())
+				folder = L"singleplayer-data";
+			if (!(folder.size() > 1 && (folder[1] == L':' || (folder[0] == L'\\' && folder[1] == L'\\'))))
+				folder = exe_dir + L"\\" + folder;
+			settings.root = Narrow(folder);
+			settings.bundle_file = Narrow(IniString(ini, L"SinglePlayer", L"BundleFile"));
+			settings.bundle_dir = Narrow(IniString(ini, L"SinglePlayer", L"BundleDir"));
+			settings.account = Narrow(IniString(ini, L"SinglePlayer", L"Account"));
+			settings.password = Narrow(IniString(ini, L"SinglePlayer", L"Password"));
+			settings.db_password = Narrow(IniString(ini, L"SinglePlayer", L"DbPassword"));
+			launcher = std::make_unique<sp::Launcher>(pins, settings);
+			launcher->log = Log;
+			launcher->save_settings = [ini](const sp::Settings &saved) {
+				WritePrivateProfileStringW(L"SinglePlayer", L"Account", Widen(saved.account).c_str(), ini.c_str());
+				WritePrivateProfileStringW(L"SinglePlayer", L"Password", Widen(saved.password).c_str(), ini.c_str());
+				WritePrivateProfileStringW(L"SinglePlayer", L"DbPassword", Widen(saved.db_password).c_str(), ini.c_str());
+			};
+			ui.single_player = sp::MakeHooks(*launcher);
+			Log("single player: " + pins.version + " (" + source + "), folder " + launcher->Root());
 		}
-		if (!text.Open(regular, bold, font_error)) {
-			Fatal(Widen(font_error));
-			return 1;
-		}
-		Log("text: " + regular + (bold.empty() ? std::string() : ", " + bold));
+		else
+			Log("single player: " + pins_error);
 	}
+#endif
+
 	FrontEnd frontend(art, strings, text, config, ui);
 	frontend.log = Log;
 	frontend.SetGameResolution(width, height);
@@ -808,12 +976,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
 			return 1;
 		}
 	}
-	PlaceWindow(width, height);
-	ShowWindow(g_app.window, show);
-
-	Canvas canvas(g_app.surface.pixels, g_app.surface.width, g_app.surface.height, g_app.surface.width);
-	if (gpu)
-		canvas.Track(gpu->CanvasDrawn());
 	// A video mode the front end asked for, between frames (eqw's 0x4644): the surface, the swap
 	// chain and the window that size, then the front end told what it got.
 	auto change_mode = [&](VideoMode mode) {
@@ -857,7 +1019,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
 		}
 		if (!running)
 			break;
-		if (frontend.QuitRequested()) {
+		if (frontend.QuitRequested() || g_app.restart) {
 			DestroyWindow(g_app.window); // WM_DESTROY posts WM_QUIT, which ends the loop
 			g_app.window = nullptr;
 			running = false;
@@ -927,9 +1089,32 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
 	mixer.SetSynth(nullptr);
 	Log("exit: sound closed");
 
+#ifdef GNOMEBREW_SINGLE_PLAYER
+	if (launcher) {
+		Log("exit: stopping the single player server");
+		launcher->Stop();
+	}
+#endif
+
 	g_app.frontend = nullptr;
 	g_app.gpu = nullptr;
 	DestroySurface(g_app.surface);
+	if (g_app.restart) {
+		// A new TAKP folder (saved): the same exe, with the same arguments, loads it.
+		wchar_t exe[MAX_PATH] = {};
+		GetModuleFileNameW(nullptr, exe, MAX_PATH);
+		std::wstring command = GetCommandLineW();
+		STARTUPINFOW startup{};
+		startup.cb = sizeof(startup);
+		PROCESS_INFORMATION info{};
+		if (CreateProcessW(exe, command.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &info)) {
+			CloseHandle(info.hThread);
+			CloseHandle(info.hProcess);
+			Log("exit: started again for the new TAKP folder");
+		}
+		else
+			Log("exit: couldn't start again");
+	}
 	Log("exit: done");
 	if (g_app.log)
 		fclose(g_app.log);
