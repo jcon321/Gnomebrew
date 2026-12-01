@@ -4591,3 +4591,12 @@ A rejected world login gets no error packet. The server just drops the connectio
   - [eqgame_dll_takp](https://github.com/EQMacEmu/eqgame_dll_takp) (the client fixes TAKP's eqgame.dll makes)
   - [eqw_takp](https://github.com/CoastalRedwood/eqw_takp) (eqgame's input globals and focus handling)
   - [rdp](https://github.com/solar984/rdp) (rdplib, the RDP library vendored in `third_party/rdplib`)
+
+## License
+
+Gnomebrew is free software: you can redistribute it and/or modify it under the terms of the GNU
+General Public License as published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version (`LICENSE`). It comes with no warranty.
+
+The vendored libraries keep their own licenses: FreeType (the FreeType License, `third_party/freetype/FTL.TXT`;
+GPLv3-compatible), TinySoundFont and rdplib (MIT), minimp3 (CC0). Release zips carry them in `LICENSES/`.

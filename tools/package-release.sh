@@ -33,6 +33,7 @@ stage="dist/$name"
 rm -rf "$stage" "dist/$name.zip"
 mkdir -p "$stage/LICENSES"
 cp "$exe" "$stage/Gnomebrew.exe"
+sed 's/$/\r/' LICENSE > "$stage/LICENSE.txt"
 sed "s/@VERSION@/$version/" release/README.txt | sed 's/$/\r/' > "$stage/README.txt"
 cp third_party/freetype/FTL.TXT "$stage/LICENSES/FreeType-FTL.txt"
 cp third_party/minimp3/LICENSE "$stage/LICENSES/minimp3-LICENSE.txt"
@@ -59,6 +60,8 @@ OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FR
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 EOF
 cat > "$stage/LICENSES/README.txt" <<'EOF'
+Gnomebrew itself: GPL-3.0-or-later (LICENSE.txt, one folder up).
+
 Libraries built into Gnomebrew.exe:
 - FreeType 2.14.2 (text): the FreeType License (FreeType-FTL.txt). Portions of this software are
   copyright (c) The FreeType Project (www.freetype.org). All rights reserved.

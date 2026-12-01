@@ -34,7 +34,12 @@ What it makes, all next to Gnomebrew.exe
 
 Nothing is installed into Windows. To remove Gnomebrew, delete the folder.
 
-Licenses
---------
+License
+-------
+
+Gnomebrew is free software: you can redistribute it and/or modify it under the terms of the GNU
+General Public License as published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version. It comes with ABSOLUTELY NO WARRANTY. See
+LICENSE.txt, and the source at https://github.com/jcon321/Gnomebrew.
 
 LICENSES\ has the licenses of the libraries built into Gnomebrew.exe.
