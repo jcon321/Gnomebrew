@@ -1,25 +1,28 @@
 #pragma once
 
-// Gnomebrew's single player launcher: gets the single player server bundle (a GitHub release of
-// Gnomebrew-SinglePlayer-Server, pinned in singleplayer.ini), sets it up once (unpacks it, makes the
-// MariaDB database and imports the world), and starts the server on 127.0.0.1 for the client to
-// log in to; stops it all again when Gnomebrew closes. The bundle's layout is the server repo's
-// contract (its singleplayer/README.md); this side only knows that layout.
+// Gnomebrew's single player launcher: lists the Gnomebrew-SinglePlayer-Server releases on GitHub,
+// gets the one the player picks (its zip, checked against its SHA-256), sets it up once (unpacks
+// it, makes the MariaDB database and imports the world), and starts the server on 127.0.0.1 for the
+// client to log in to; stops it all again when Gnomebrew closes. The release the player starts
+// stays theirs ([SinglePlayer] Release) until they pick another, whatever comes out after it. The
+// bundle's layout is the server repo's contract (its singleplayer/README.md).
 //
 // Everything lives under one folder (Settings::root: Gnomebrew's singleplayer-data, next to its exe):
-//   downloads/            the bundle's zip while it's fetched and checked (deleted once unpacked)
-//   server/<version>/     the unpacked bundle; replaced by the next version's
-//   db/                   MariaDB's data: the world and your characters, kept across versions
+//   downloads/            a release's zip while it's fetched and checked (deleted once unpacked)
+//   server/<tag>/         the unpacked release; replaced by the next one picked
+//   db/                   MariaDB's data: the world and your characters, kept across releases
 //   runtime/              the servers' working folder: their config, logs/, shared/
-//   launcher.log          what the launcher did, and every program's console output is in runtime/logs/console/
+//   launcher.log          what the launcher did
 //
-// Start() runs on a thread of its own; the UI polls GetStatus().
+// Refresh(), Select() and Start() work on threads of their own; the UI polls GetCatalog() and
+// GetStatus().
 
 #include "platform.h"
 
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -28,21 +31,20 @@
 
 namespace sp
 {
-	// singleplayer.ini: which bundle, and what its config uses.
+	// singleplayer.ini: where the releases are, and what the bundle's config uses.
 	struct Pins
 	{
-		std::string version;      // the release tag
-		std::string url;          // the zip's download
-		std::string sha256;       // the zip's (empty: no release pinned yet)
-		uint64_t size = 0;        // the zip's bytes
-		uint64_t unpacked = 0;    // its files' bytes
-		std::string page;         // the release's page, for the message
+		std::string repository = "jcon321/Gnomebrew-SinglePlayer-Server";
+		std::string releases_url; // GitHub's API list (empty: made from repository)
+		std::string zip_prefix = "gnomebrew-sp-server-", zip_suffix = "-win64.zip";
+		std::string info_asset = "bundle-info.ini";
 		uint16_t db_port = 3316;  // MariaDB's, on 127.0.0.1 (@DB_PORT@ in the bundle's config)
 		uint16_t login_port = 6000;
 		uint16_t world_port = 9000;
 		uint16_t world_login_port = 5998; // the login server's port for the world
 		std::string launcher = "singleplayer"; // eqlaunch's launcher (its dynamic zones are in the DB)
 		std::string server_name = "Gnomebrew Single Player";
+		std::string ReleasesUrl() const;
 	};
 	bool ParsePins(const std::string &ini_text, Pins &pins, std::string &error);
 
@@ -50,10 +52,32 @@ namespace sp
 	struct Settings
 	{
 		std::string root;        // the folder everything goes in (the host's singleplayer-data)
-		std::string bundle_file; // BundleFile: a bundle zip already on disk, used instead of the download
+		std::string release;     // Release: the one the player started last, used until they pick another
+		std::string bundle_file; // BundleFile: a bundle zip already on disk, used instead of a release (testing)
 		std::string bundle_dir;  // BundleDir: an unpacked bundle, used as it is (testing)
 		std::string account, password; // the local login (made the first time)
 		std::string db_password;        // MariaDB's root password (made with the database)
+	};
+
+	// One folder of a release ([contents] in its bundle-info.ini).
+	struct BundleFolder
+	{
+		std::string folder, description;
+		uint64_t files = 0, bytes = 0;
+	};
+
+	// A release, as GitHub lists it, and what its bundle-info.ini says once it's read.
+	struct Release
+	{
+		std::string tag, name, date, page; // date: YYYY-MM-DD
+		std::string zip_name, zip_url, info_url, digest; // digest: GitHub's sha256 of the zip, if it gives one
+		uint64_t zip_size = 0;
+		bool on_github = false; // in the list (an installed one may not be, or the list didn't come)
+		enum class Info { None, Loading, Ready, Failed } info = Info::None;
+		std::string info_error;
+		std::string sha256, mariadb;
+		uint64_t unpacked = 0;
+		std::vector<BundleFolder> contents;
 	};
 
 	class Launcher
@@ -65,6 +89,18 @@ namespace sp
 			State state = State::Idle;
 			std::string text; // Working: the step; Failed: why
 		};
+		// What the SINGLE PLAYER question shows: the releases (GitHub's, newest first, and any
+		// installed one it doesn't list), which is picked, and whether it can start.
+		struct Catalog
+		{
+			bool loading = false;
+			std::string error; // the list didn't come (offline?): only what's installed
+			std::vector<Release> releases;
+			std::string newest, selected, chosen;
+			std::vector<std::string> installed;
+			bool startable = false;
+			uint64_t revision = 0; // changes whenever any of it does
+		};
 
 		Launcher(Pins pins, Settings settings);
 		~Launcher(); // stops the servers
@@ -73,17 +109,24 @@ namespace sp
 		std::string Root() const { return m_root; }
 		std::string LogPath() const;
 
-		// What Start() will do from where things stand, for the user to OK.
+		// GitHub's list again (in the background), and the selected release's bundle-info.ini.
+		void Refresh();
+		Catalog GetCatalog() const;
+		// The release Start() would use (and its bundle-info.ini fetched in the background).
+		void Select(const std::string &tag);
+		// What Start() will do with the selected release: every download, every file and folder it
+		// makes, changes or deletes, with sizes, and the programs it starts. For the player to OK.
 		std::string Plan() const;
-		void Start();
+
+		void Start(); // the selected release, which becomes the player's (save_settings)
 		void Cancel();
 		Status GetStatus() const;
 		// The servers stopped (each asked nicely, then killed), MariaDB last. Blocks.
 		void Stop();
 
-		// The local account and MariaDB password, once Start() has made them: for my-client.ini.
+		// The release, the local account and MariaDB password, once made: for my-client.ini.
 		Settings CurrentSettings() const;
-		// Called (on the launcher's thread) when CurrentSettings() changed and should be saved.
+		// Called (on a launcher thread) when CurrentSettings() changed and should be saved.
 		std::function<void(const Settings &)> save_settings;
 		std::function<void(const std::string &)> log; // also into launcher.log
 
@@ -100,8 +143,16 @@ namespace sp
 		void Log(const std::string &line);
 		bool Cancelled() const { return m_cancel; }
 
+		void FetchList();
+		void FetchInfo(const std::string &tag);
+		void Background(std::function<void()> work);
+		std::vector<std::string> InstalledTags() const;
+		bool Startable() const; // m_mutex held
+		Release *Find(const std::string &tag); // m_mutex held
+		const Release *Find(const std::string &tag) const;
+
 		bool PrepareBundle(std::string &error);
-		bool UseZip(const std::string &zip, bool check_hash, std::string &error);
+		bool UseZip(const std::string &zip, const std::string &sha256, std::string &error);
 		bool PrepareDatabase(std::string &error);
 		bool StartDatabase(std::string &error);
 		// The mariadb client on `file` (its stdin) or `sql` (-e), in `database`; output: what it printed.
@@ -113,10 +164,10 @@ namespace sp
 		bool WaitForPort(uint16_t port, int timeout_ms, Running *watch, std::string &error);
 		void StopAll();
 
-		std::string BundleDir() const;
+		std::string ServerDir(const std::string &tag) const;
 		std::string Exe(const std::string &dir, const std::string &name) const;
 		ProcessSpec Spec(const std::string &exe, std::vector<std::string> args, const std::string &log_name) const;
-		bool BundleUnpacked() const;
+		bool Unpacked(const std::string &tag) const;
 		bool DatabaseMade() const;
 
 		Pins m_pins;
@@ -129,5 +180,15 @@ namespace sp
 		std::vector<Running> m_running; // in start order
 		std::unique_ptr<Process> m_mariadb;
 		std::string m_bundle; // the bundle folder in use
+
+		// The catalog (m_mutex): GitHub's releases, newest first; which one's picked.
+		std::vector<Release> m_releases;
+		bool m_list_loading = false;
+		std::string m_list_error;
+		std::string m_selected;
+		uint64_t m_revision = 1;
+		std::string m_target; // the tag Start() is working on
+		std::mutex m_threads_mutex;
+		std::vector<std::thread> m_threads; // Refresh's and Select's, joined at the end
 	};
 }

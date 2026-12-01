@@ -223,6 +223,7 @@ public:
 	const SetupPanel &Setup() const { return m_setup; }          // ours: beside the start screen
 	bool NoticeOpen() const { return m_sp_notice.IsOpen(); }     // ours: SINGLE PLAYER's message
 	const std::string &NoticeText() const { return m_sp_notice.Text(); }
+	NoticePanel &NoticeForTests() { return m_sp_notice; }
 	bool StartButtonEnabled(int i) const { return i >= 0 && i < static_cast<int>(m_start_buttons.size()) && m_start_buttons[i].enabled; }
 	std::string ConfirmationText() const
 	{
@@ -794,12 +795,17 @@ private:
 		enum class Step { None, Working, LoggingIn, ServerList };
 		Step step = Step::None;
 		SinglePlayerHooks::Login login;
+		bool asking = false;        // the question's up: its list and plan follow the launcher's catalog
+		uint64_t revision = 0;      // the catalog's, last shown
+		std::vector<std::string> tags; // the list's rows' releases
+		std::string shown;          // the release the plan was last shown for
 		int retries = 0;
 		uint64_t retry_at_ms = 0;
 		uint64_t list_since_ms = 0;
 	} m_sp;
 	NoticePanel m_sp_notice; // its messages, larger than eqmain's dialog holds
 	void StartSinglePlayer();
+	void UpdateSinglePlayerQuestion(); // the question's list and plan, when the catalog changed
 	void ShowSinglePlayerProgress(const std::string &text);
 	void ShowSinglePlayerMessage(const std::string &text);
 	void SinglePlayerLogin();

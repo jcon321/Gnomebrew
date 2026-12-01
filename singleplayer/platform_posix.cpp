@@ -1,5 +1,5 @@
 // The launcher's OS layer on Linux: only for testing the launcher against the native server build
-// (sp_check). No download: point [SinglePlayer] BundleDir or BundleFile at a bundle instead.
+// (sp_check, frontend_preview --singleplayer). Downloads are curl's.
 
 #include "platform.h"
 
@@ -18,6 +18,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <thread>
 
 extern char **environ;
@@ -145,10 +146,65 @@ int sp::Run(const ProcessSpec &spec, int timeout_ms, std::string &error)
 	return process->ExitCode();
 }
 
-bool sp::Download(const std::string &, const std::string &, const std::function<bool(uint64_t, uint64_t)> &, std::string &error)
+namespace
 {
-	error = "downloading is only built for Windows; set [SinglePlayer] BundleDir or BundleFile in my-client.ini";
-	return false;
+	// curl, for the Linux test builds (Gnomebrew's real downloads are WinHTTP's).
+	bool Curl(const std::string &url, const std::string &out, std::string &error)
+	{
+		std::string log = out + ".curl.log";
+		sp::ProcessSpec spec;
+		spec.exe = "/usr/bin/curl";
+		spec.args = {"-fsSL", "--retry", "2", "-A", "Gnomebrew", "-H", "Accept: application/vnd.github+json", "-o", out, url};
+		spec.log = log;
+		int code = sp::Run(spec, 60 * 60 * 1000, error);
+		std::ifstream text(log);
+		std::string said((std::istreambuf_iterator<char>(text)), std::istreambuf_iterator<char>());
+		std::remove(log.c_str());
+		if (code != 0) {
+			if (error.empty())
+				error = url + ": curl " + std::to_string(code) + (said.empty() ? "" : ": " + said);
+			return false;
+		}
+		return true;
+	}
+}
+
+bool sp::Download(const std::string &url, const std::string &path, const std::function<bool(uint64_t, uint64_t)> &progress,
+	std::string &error)
+{
+	std::string part = path + ".part";
+	if (!Curl(url, part, error)) {
+		std::remove(part.c_str());
+		return false;
+	}
+	std::error_code ec;
+	uint64_t size = std::filesystem::file_size(part, ec);
+	if (progress)
+		progress(size, size);
+	std::filesystem::rename(part, path, ec);
+	if (ec) {
+		error = "can't rename " + part + ": " + ec.message();
+		return false;
+	}
+	return true;
+}
+
+bool sp::HttpGet(const std::string &url, std::string &body, std::string &error)
+{
+	char name[] = "/tmp/gnomebrew-get-XXXXXX";
+	int fd = mkstemp(name);
+	if (fd < 0) {
+		error = "can't make a temporary file";
+		return false;
+	}
+	close(fd);
+	bool ok = Curl(url, name, error);
+	if (ok) {
+		std::ifstream file(name, std::ios::binary);
+		body.assign((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+	}
+	std::remove(name);
+	return ok;
 }
 
 bool sp::TcpListening(uint16_t port)

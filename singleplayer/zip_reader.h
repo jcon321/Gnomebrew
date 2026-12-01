@@ -22,6 +22,8 @@ namespace sp
 			uint64_t header = 0; // the local header's offset
 			uint16_t method = 0, flags = 0;
 			uint32_t crc = 0;
+			uint16_t made_by = 0;  // the high byte is the host: 3 is Unix
+			uint32_t external = 0; // Unix: the file's mode in the high 16 bits
 			bool Directory() const { return !name.empty() && name.back() == '/'; }
 		};
 

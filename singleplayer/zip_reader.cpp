@@ -128,6 +128,8 @@ bool sp::ZipReader::Open(const std::string &path, std::string &error)
 		}
 		const uint8_t *h = &cd[pos];
 		Entry entry;
+		entry.made_by = U16(h + 4);
+		entry.external = U32(h + 38);
 		entry.flags = U16(h + 8);
 		entry.method = U16(h + 10);
 		entry.crc = U32(h + 16);
@@ -271,6 +273,12 @@ bool sp::ZipReader::ExtractAll(const std::string &dir, const std::function<bool(
 			error = "can't write " + target.u8string();
 			return false;
 		}
+		out.close();
+		// A Unix zip's executables stay executable (the Linux test bundles' programs); Windows has
+		// no such bit.
+		if ((entry.made_by >> 8) == 3 && ((entry.external >> 16) & 0111))
+			fs::permissions(target, fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec,
+				fs::perm_options::add, ec);
 		done += entry.size;
 		if (progress && !progress(done, total)) {
 			error = "cancelled";

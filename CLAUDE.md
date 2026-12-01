@@ -20,7 +20,9 @@ except for `win32_*.cpp`.
 `README.md`): it downloads, sets up and runs the Gnomebrew-SinglePlayer-Server bundle
 (`../my-eqmac-server`) on 127.0.0.1. Keep it self-contained: the front end sees only
 `frontend/single_player_hooks.h`, and `win32_main.cpp` wires it in under `GNOMEBREW_SINGLE_PLAYER`.
-The bundle release it downloads is pinned in `singleplayer/singleplayer.ini`. The start screen's
+The player picks the server release in SINGLE PLAYER's question (GitHub's list of the server repo's
+releases); the one started is kept in `[SinglePlayer] Release`. `singleplayer/singleplayer.ini` only
+says where the releases are. The start screen's
 setup panel (`frontend/setup_panel.*`: the TAKP folder, required, and `[Login] Server`, which
 CONNECT needs) is ours too.
 
@@ -63,11 +65,13 @@ There's no GUI on Linux, so check changes with the tools (full flags in `README.
   character in a zone (spawns, doors, weather, spell effects, jumps, debug draws). Look at the PNG.
 - **Sound:** `build/sound_preview EQDIR OUT.wav --zone NAME --at X Y Z ...` mixes and prints what
   plays.
-- **Single player:** `../my-eqmac-server/singleplayer/linux-test-bundle.sh /tmp/sp-bundle`, then
-  `build/singleplayer/sp_check --bundle-dir /tmp/sp-bundle --root /tmp/sp-root --hold 120` (the
-  launcher alone; log in with `eqclient` meanwhile) or `build/frontend_preview EQDIR OUT
-  --singleplayer /tmp/sp-bundle /tmp/sp-root` (the button through to character select). Same
-  ports as the native server, so stop that first; loopback needs the sandbox off.
+- **Single player:** see `singleplayer/README.md`'s Testing: a bundle from the native build
+  (`../my-eqmac-server/singleplayer/linux-test-bundle.sh`), fake releases of it
+  (`linux-test-release.sh`, a `releases.json` of `file://` URLs), then
+  `build/singleplayer/sp_check` (the launcher alone: the list, the plan, the steps; log in with
+  `eqclient` meanwhile) or `build/frontend_preview EQDIR OUT --singleplayer PINS.ini ROOT` (the
+  button, picking a release, through to character select). Same ports as the native server, so
+  stop that first; loopback needs the sandbox off.
 
 Pipe long runs through `stdbuf -oL` so output isn't lost on a timeout.
 

@@ -216,8 +216,10 @@ WeatherSounds=1
   TAKP server by accident.
 - `[SinglePlayer]`: SINGLE PLAYER's `Folder` (empty: `singleplayer-data` next to the exe; relative
   paths are from the exe's folder too, so the whole game stays in one folder),
-  `BundleFile` / `BundleDir` (a server bundle on disk instead of the download, for testing), and
-  the local `Account`, `Password` and `DbPassword` it makes the first time.
+  `Release` (the server release last started from SINGLE PLAYER's question, kept until another is
+  picked there: Gnomebrew writes it, nobody has to), `BundleFile` / `BundleDir` (a server bundle on
+  disk instead of a release, for testing), and the local `Account`, `Password` and `DbPassword` it
+  makes the first time.
 - `Width` and `Height` are the game resolution, which is the window's size (default 1920x1080);
   the monitor's own size is the whole monitor without a frame. The Video Modes window changes it
   in the game. `FullScreenMode=1` stretches it over the monitor (Alt+Enter toggles it in the game).
@@ -664,15 +666,21 @@ additions of ours, or ones taken from TAKP's eqgame.dll or Zeal rather than stoc
   UI come from it) and the login server (typed, Enter saves it), both kept in my-client.ini. With no
   TAKP folder the window shows only the panel, with Windows' arrow cursor, because there's no art
   to draw anything else.
-- **SINGLE PLAYER** (`singleplayer/`, its README): a private server on this PC. Clicked, it asks
-  with the launcher's plan (what it downloads, from where, where it unpacks, the database, the
-  folders; OK or Cancel), shows each step with Cancel, and
+- **SINGLE PLAYER** (`singleplayer/`, its README): a private server on this PC. Clicked, it asks,
+  every time: a list of the server releases (Gnomebrew-SinglePlayer-Server's GitHub releases, the
+  newest first, read as the question opens, with what's already downloaded even offline), the
+  player's own release picked and marked, and under it everything starting the picked one does:
+  each download with its size and source, each file and folder made, changed or deleted with sizes
+  (the release's folders from its `bundle-info.ini`), the database, the settings written, the
+  programs started and their ports, and the totals. OK is off until a release is picked and its
+  SHA-256 is known. The one started becomes `[SinglePlayer] Release` and stays picked, whatever
+  comes out later, until another is picked there. Then it shows each step with Cancel, and
   once the server's up logs in by itself (`127.0.0.1:6000`, the local account; again if the first
   try only made the account), picks its world from the server list when it's up and goes on as
-  PLAY does. Closing the GUI stops the server. The server bundle is a GitHub release of
-  Gnomebrew-SinglePlayer-Server, pinned with its SHA-256 in `singleplayer/singleplayer.ini`.
-  Its messages are our own panel (`frontend/notice_panel.*`, centered, sized to the text, 20 px type),
-  not eqmain's dialog, whose `dialogmedium.bmp` holds far less. The setup panel and it share
+  PLAY does. Closing the GUI stops the server.
+  Its messages are our own panel (`frontend/notice_panel.*`, centered, as tall as the text up to the
+  window, then scrolled with the wheel or the arrow keys; 20 px type; a list to pick from), not
+  eqmain's dialog, whose `dialogmedium.bmp` holds far less. The setup panel and it share
   `frontend/panel_style.*` (26/20/17 px type, wrapping that breaks long paths).
 
 - **Settings in `my-client.ini`:** nothing is read from or written to `eqclient.ini`, and the login
@@ -836,14 +844,17 @@ build/eqclient -u USER -p PASS [options]
 ```
 build/frontend_preview EQDIR OUTDIR [HOST:PORT USER PASSWORD [charselect|create|createluclin|explore|shop|train|ground|commands|group|duel|bazaar|raid|guild|skills|aa]]
 build/frontend_preview EQDIR OUTDIR --replay FILE [SECONDS [options|settings|mounts|mountsluclin|mountshorse|pet|boats|death|rez|cameras|packets|spells|switches|itemdisplay|slash|mouse|friends|chatwindows|multiline|inspect|tracking|breath|ladder|videomodes|reload]]
-build/frontend_preview EQDIR OUTDIR --singleplayer BUNDLE_DIR ROOT
+build/frontend_preview EQDIR OUTDIR --singleplayer BUNDLE_DIR|PINS.ini ROOT
 ```
 
 Without a server it snapshots the setup panel alone (`0-setup`), the start screen at 1920x1080 and
 1280x720 (CONNECT off), the panel's login server typed in (CONNECT on), then the login screen.
-`--singleplayer` clicks SINGLE PLAYER with the real launcher on a Linux test bundle (the server
-repo's `singleplayer/linux-test-bundle.sh`; ROOT as `sp_check` uses it, `sp_check.ini` its
-settings), snapshots the question and the steps, and stops at character select.
+`--singleplayer` clicks SINGLE PLAYER with the real launcher, on a Linux test bundle (the server
+repo's `singleplayer/linux-test-bundle.sh`) or on releases (a singleplayer.ini whose `[source]
+releases_url` is the server repo's `linux-test-release.sh` list): waits for the list, picks the
+player's release or else the last row, snapshots the question (and scrolled), OKs it, snapshots
+the steps, and stops at character select. ROOT is as `sp_check` uses it (`sp_check.ini` its
+settings).
 
 This drives the real front-end code with scripted input and writes PNG snapshots. Text is drawn
 with Arial or Liberation Sans (same metrics) when `FontTextRenderer::FindArial` finds one

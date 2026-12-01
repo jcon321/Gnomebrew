@@ -1,5 +1,6 @@
 #include "launcher.h"
 
+#include "json.h"
 #include "sha256.h"
 #include "zip_reader.h"
 
@@ -99,38 +100,42 @@ namespace
 	const char *const ImportedMarker = "gnomebrew-imported"; // in db/, once the world's in
 }
 
+std::string sp::Pins::ReleasesUrl() const
+{
+	return releases_url.empty() ? "https://api.github.com/repos/" + repository + "/releases?per_page=30" : releases_url;
+}
+
 bool sp::ParsePins(const std::string &ini_text, Pins &pins, std::string &error)
 {
-	pins.version = IniValue(ini_text, "bundle", "version");
-	pins.url = IniValue(ini_text, "bundle", "url");
-	pins.sha256 = IniValue(ini_text, "bundle", "sha256");
-	std::transform(pins.sha256.begin(), pins.sha256.end(), pins.sha256.begin(), [](unsigned char c) { return std::tolower(c); });
-	pins.page = IniValue(ini_text, "bundle", "page");
-	auto number = [&](const char *section, const char *key, auto &field) {
+	auto text = [&](const char *section, const char *key, std::string &field) {
 		std::string value = IniValue(ini_text, section, key);
 		if (!value.empty())
-			field = static_cast<std::remove_reference_t<decltype(field)>>(std::stoull(value));
+			field = value;
+	};
+	text("source", "repository", pins.repository);
+	text("source", "releases_url", pins.releases_url);
+	text("source", "zip_prefix", pins.zip_prefix);
+	text("source", "zip_suffix", pins.zip_suffix);
+	text("source", "info_asset", pins.info_asset);
+	text("server", "launcher", pins.launcher);
+	text("server", "server_name", pins.server_name);
+	auto number = [&](const char *section, const char *key, uint16_t &field) {
+		std::string value = IniValue(ini_text, section, key);
+		if (!value.empty())
+			field = static_cast<uint16_t>(std::stoul(value));
 	};
 	try {
-		number("bundle", "size", pins.size);
-		number("bundle", "unpacked", pins.unpacked);
 		number("server", "db_port", pins.db_port);
 		number("server", "login_port", pins.login_port);
 		number("server", "world_port", pins.world_port);
 		number("server", "world_login_port", pins.world_login_port);
 	}
 	catch (...) {
-		error = "singleplayer.ini: a number isn't one";
+		error = "singleplayer.ini: a port isn't a number";
 		return false;
 	}
-	std::string launcher = IniValue(ini_text, "server", "launcher");
-	if (!launcher.empty())
-		pins.launcher = launcher;
-	std::string name = IniValue(ini_text, "server", "server_name");
-	if (!name.empty())
-		pins.server_name = name;
-	if (pins.version.empty() || pins.url.empty()) {
-		error = "singleplayer.ini: [bundle] needs version and url";
+	if (pins.repository.empty() && pins.releases_url.empty()) {
+		error = "singleplayer.ini: [source] needs repository";
 		return false;
 	}
 	return true;
@@ -140,11 +145,20 @@ sp::Launcher::Launcher(Pins pins, Settings settings) : m_pins(std::move(pins)), 
 {
 	// The host says where (Gnomebrew: singleplayer-data next to its exe); else the working folder's.
 	m_root = m_settings.root.empty() ? "singleplayer-data" : m_settings.root;
+	m_selected = m_settings.release;
 }
 
 sp::Launcher::~Launcher()
 {
 	Stop();
+	std::vector<std::thread> threads;
+	{
+		std::lock_guard<std::mutex> lock(m_threads_mutex);
+		threads.swap(m_threads);
+	}
+	for (auto &thread : threads)
+		if (thread.joinable())
+			thread.join();
 }
 
 std::string sp::Launcher::LogPath() const
@@ -187,19 +201,19 @@ sp::Settings sp::Launcher::CurrentSettings() const
 	return m_settings;
 }
 
-std::string sp::Launcher::BundleDir() const
+std::string sp::Launcher::ServerDir(const std::string &tag) const
 {
 	if (!m_settings.bundle_dir.empty())
 		return m_settings.bundle_dir;
-	return Join(Join(m_root, "server"), m_pins.version);
+	return Join(Join(m_root, "server"), tag);
 }
 
-bool sp::Launcher::BundleUnpacked() const
+bool sp::Launcher::Unpacked(const std::string &tag) const
 {
 	std::error_code ec;
 	if (!m_settings.bundle_dir.empty())
 		return fs::is_regular_file(P(Join(m_settings.bundle_dir, "bundle.ini")), ec);
-	return fs::is_regular_file(P(Join(BundleDir(), ".complete")), ec);
+	return !tag.empty() && fs::is_regular_file(P(Join(ServerDir(tag), ".complete")), ec);
 }
 
 bool sp::Launcher::DatabaseMade() const
@@ -208,34 +222,436 @@ bool sp::Launcher::DatabaseMade() const
 	return fs::is_regular_file(P(Join(Join(m_root, "db"), ImportedMarker)), ec);
 }
 
-std::string sp::Launcher::Plan() const
+std::vector<std::string> sp::Launcher::InstalledTags() const
 {
-	std::string db = Join(m_root, "db");
-	std::ostringstream plan;
-	plan << "SINGLE PLAYER runs your own server on this computer, reachable from this computer only.\n\n";
-	plan << "Gnomebrew will:\n";
-	if (!m_settings.bundle_dir.empty())
-		plan << "- Use the server in " << m_settings.bundle_dir << " (BundleDir)\n";
-	else if (!BundleUnpacked()) {
-		std::string where = Join(m_root, "server");
-		if (!m_settings.bundle_file.empty())
-			plan << "- Unpack " << m_settings.bundle_file << " (BundleFile) into " << where << "\n";
-		else if (m_pins.sha256.empty())
-			plan << "- (It can't: this Gnomebrew has no single player server release pinned yet.)\n";
-		else {
-			std::string from = m_pins.page.empty() ? m_pins.url : m_pins.page;
-			plan << "- Download the server " << m_pins.version << " (" << Mb(m_pins.size) << ") from " << from
-			     << " and check its SHA-256\n";
-			plan << "- Unpack it into " << where << " (" << Mb(m_pins.unpacked)
-			     << "): the server programs, MariaDB, the quests and the zone maps\n";
+	std::vector<std::string> tags;
+	std::error_code ec;
+	for (const auto &dir : fs::directory_iterator(P(Join(m_root, "server")), ec)) {
+		std::string tag = S(dir.path().filename());
+		if (dir.is_directory(ec) && Unpacked(tag))
+			tags.push_back(tag);
+	}
+	return tags;
+}
+
+// ---------------------------------------------------------------- the releases
+
+void sp::Launcher::Background(std::function<void()> work)
+{
+	std::lock_guard<std::mutex> lock(m_threads_mutex);
+	m_threads.emplace_back(std::move(work));
+}
+
+sp::Release *sp::Launcher::Find(const std::string &tag)
+{
+	for (auto &release : m_releases)
+		if (release.tag == tag)
+			return &release;
+	return nullptr;
+}
+
+const sp::Release *sp::Launcher::Find(const std::string &tag) const
+{
+	for (const auto &release : m_releases)
+		if (release.tag == tag)
+			return &release;
+	return nullptr;
+}
+
+void sp::Launcher::Refresh()
+{
+	{
+		std::lock_guard<std::mutex> lock(m_mutex);
+		if (m_list_loading)
+			return;
+		m_list_loading = true;
+		m_list_error.clear();
+		++m_revision;
+	}
+	Background([this] { FetchList(); });
+}
+
+namespace
+{
+	// file:// (the server repo's linux-test-release.sh) read here; https through the platform.
+	bool Get(const std::string &url, std::string &body, std::string &error)
+	{
+		if (url.rfind("file://", 0) == 0) {
+			if (!ReadFile(url.substr(7), body)) {
+				error = "can't read " + url;
+				return false;
+			}
+			return true;
+		}
+		return sp::HttpGet(url, body, error);
+	}
+}
+
+void sp::Launcher::FetchList()
+{
+	std::string body, error;
+	std::vector<Release> releases;
+	bool ok = Get(m_pins.ReleasesUrl(), body, error);
+	Json list;
+	if (ok && !Json::Parse(body, list, error))
+		ok = false;
+	if (ok && list.type != Json::Type::Array) {
+		error = "GitHub's answer isn't a list of releases";
+		ok = false;
+	}
+	if (ok) {
+		for (const Json &item : list.array) {
+			if (item.Bool("draft"))
+				continue;
+			Release release;
+			release.tag = item.Str("tag_name");
+			release.name = item.Str("name");
+			release.date = item.Str("published_at").substr(0, 10);
+			release.page = item.Str("html_url");
+			release.on_github = true;
+			for (const Json &asset : item["assets"].array) {
+				std::string name = asset.Str("name");
+				if (name == m_pins.info_asset)
+					release.info_url = asset.Str("browser_download_url");
+				else if (name.rfind(m_pins.zip_prefix, 0) == 0 && name.size() > m_pins.zip_suffix.size() &&
+				         name.compare(name.size() - m_pins.zip_suffix.size(), std::string::npos, m_pins.zip_suffix) == 0) {
+					release.zip_name = name;
+					release.zip_url = asset.Str("browser_download_url");
+					release.zip_size = static_cast<uint64_t>(asset.Num("size"));
+					std::string digest = asset.Str("digest");
+					if (digest.rfind("sha256:", 0) == 0)
+						release.digest = digest.substr(7);
+				}
+			}
+			// A release without the bundle (a tag still building, say) isn't one to offer.
+			if (!release.tag.empty() && !release.zip_url.empty())
+				releases.push_back(std::move(release));
 		}
 	}
-	if (!DatabaseMade())
-		plan << "- Make the database in " << db << " and load the world into it (a minute or two)\n";
-	plan << "- Start MariaDB and the login, world and zone servers, on 127.0.0.1 only\n";
-	plan << "- Log you in with a local account and go to character select\n";
-	plan << "- Stop them all when you close Gnomebrew\n\n";
-	plan << "Your characters stay in " << db << ". Nothing is installed into Windows or changed anywhere else.";
+	std::string fetch_info;
+	{
+		std::lock_guard<std::mutex> lock(m_mutex);
+		m_list_loading = false;
+		if (ok) {
+			// Keep what's been read of each one already.
+			for (auto &release : releases)
+				if (const Release *old = Find(release.tag); old && old->info == Release::Info::Ready) {
+					release.info = old->info;
+					release.sha256 = old->sha256;
+					release.mariadb = old->mariadb;
+					release.unpacked = old->unpacked;
+					release.contents = old->contents;
+				}
+			m_releases = std::move(releases);
+		}
+		else
+			m_list_error = error;
+		++m_revision;
+		if (Release *selected = Find(m_selected); selected && selected->info == Release::Info::None) {
+			selected->info = Release::Info::Loading;
+			fetch_info = m_selected;
+		}
+	}
+	Log(ok ? "releases: " + std::to_string(m_releases.size()) + " from " + m_pins.ReleasesUrl() : "releases: " + error);
+	if (!fetch_info.empty())
+		FetchInfo(fetch_info);
+}
+
+void sp::Launcher::FetchInfo(const std::string &tag)
+{
+	std::string url;
+	{
+		std::lock_guard<std::mutex> lock(m_mutex);
+		if (const Release *release = Find(tag))
+			url = release->info_url;
+	}
+	std::string body, error;
+	bool ok = !url.empty();
+	if (!ok)
+		error = "the release has no " + m_pins.info_asset;
+	if (ok)
+		ok = Get(url, body, error);
+	std::lock_guard<std::mutex> lock(m_mutex);
+	Release *release = Find(tag);
+	if (!release)
+		return;
+	++m_revision;
+	if (!ok) {
+		release->info = Release::Info::Failed;
+		release->info_error = error;
+		return;
+	}
+	release->info = Release::Info::Ready;
+	release->sha256 = IniValue(body, "zip", "sha256");
+	std::transform(release->sha256.begin(), release->sha256.end(), release->sha256.begin(),
+		[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+	release->mariadb = IniValue(body, "bundle", "mariadb");
+	try {
+		std::string unpacked = IniValue(body, "zip", "unpacked");
+		release->unpacked = unpacked.empty() ? 0 : std::stoull(unpacked);
+	}
+	catch (...) {
+	}
+	// [contents]: folder=files bytes description
+	release->contents.clear();
+	std::istringstream in(body);
+	std::string line, section;
+	while (std::getline(in, line)) {
+		line = Trim(line);
+		if (line.empty() || line[0] == ';')
+			continue;
+		if (line.front() == '[') {
+			section = line;
+			continue;
+		}
+		size_t eq = line.find('=');
+		if (section != "[contents]" || eq == std::string::npos)
+			continue;
+		BundleFolder folder;
+		folder.folder = line.substr(0, eq);
+		std::istringstream fields(line.substr(eq + 1));
+		fields >> folder.files >> folder.bytes;
+		std::getline(fields, folder.description);
+		folder.description = Trim(folder.description);
+		release->contents.push_back(folder);
+	}
+}
+
+void sp::Launcher::Select(const std::string &tag)
+{
+	bool fetch = false;
+	{
+		std::lock_guard<std::mutex> lock(m_mutex);
+		if (m_selected == tag)
+			return;
+		m_selected = tag;
+		++m_revision;
+		if (Release *release = Find(tag); release && release->info != Release::Info::Ready && release->info != Release::Info::Loading) {
+			release->info = Release::Info::Loading;
+			fetch = true;
+		}
+	}
+	if (fetch)
+		Background([this, tag] { FetchInfo(tag); });
+}
+
+bool sp::Launcher::Startable() const
+{
+	if (!m_settings.bundle_dir.empty() || !m_settings.bundle_file.empty())
+		return true;
+	if (m_selected.empty())
+		return false;
+	if (Unpacked(m_selected))
+		return true;
+	const Release *release = Find(m_selected);
+	// Not unpacked: it has to be on GitHub, and its SHA-256 known to check the download against.
+	return release && !release->zip_url.empty() &&
+	       (release->info == Release::Info::Ready ? !release->sha256.empty() : !release->digest.empty() && release->info == Release::Info::Failed);
+}
+
+sp::Launcher::Catalog sp::Launcher::GetCatalog() const
+{
+	std::vector<std::string> installed = InstalledTags();
+	std::lock_guard<std::mutex> lock(m_mutex);
+	Catalog catalog;
+	catalog.loading = m_list_loading;
+	catalog.error = m_list_error;
+	catalog.releases = m_releases;
+	catalog.newest = m_releases.empty() ? "" : m_releases.front().tag;
+	// What's unpacked here, and the player's release, are offered even when GitHub doesn't list
+	// them (offline, or a release since taken down).
+	auto add = [&](const std::string &tag) {
+		if (tag.empty() || Find(tag))
+			return;
+		for (const auto &release : catalog.releases)
+			if (release.tag == tag)
+				return;
+		Release local;
+		local.tag = tag;
+		catalog.releases.push_back(local);
+	};
+	for (const auto &tag : installed)
+		add(tag);
+	add(m_settings.release);
+	catalog.installed = installed;
+	catalog.selected = m_selected;
+	catalog.chosen = m_settings.release;
+	catalog.startable = Startable();
+	catalog.revision = m_revision + installed.size() * 1000003;
+	return catalog;
+}
+
+namespace
+{
+	// Bytes and files under `dir` (0 when it isn't there).
+	std::pair<uint64_t, uint64_t> DiskUse(const std::string &dir)
+	{
+		uint64_t bytes = 0, files = 0;
+		std::error_code ec;
+		for (fs::recursive_directory_iterator it(P(dir), ec), end; !ec && it != end; it.increment(ec))
+			if (it->is_regular_file(ec)) {
+				bytes += it->file_size(ec);
+				++files;
+			}
+		return {bytes, files};
+	}
+
+	std::string Size(uint64_t bytes)
+	{
+		if (bytes >= 1000000000ull) {
+			char text[32];
+			std::snprintf(text, sizeof(text), "%.1f GB", bytes / 1e9);
+			return text;
+		}
+		if (bytes >= 1000000)
+			return std::to_string((bytes + 500000) / 1000000) + " MB";
+		return std::to_string((bytes + 999) / 1000) + " KB";
+	}
+
+	std::string Native(std::string path)
+	{
+#ifdef _WIN32
+		std::replace(path.begin(), path.end(), '/', '\\');
+#endif
+		return path;
+	}
+
+	std::string Sep()
+	{
+#ifdef _WIN32
+		return "\\";
+#else
+		return "/";
+#endif
+	}
+}
+
+std::string sp::Launcher::Plan() const
+{
+	std::lock_guard<std::mutex> lock(m_mutex);
+	const std::string root = Native(m_root), sep = Sep();
+	const std::string tag = m_selected;
+	const Release *release = Find(tag);
+	const bool unpacked = Unpacked(tag);
+	const bool dev = !m_settings.bundle_dir.empty() || !m_settings.bundle_file.empty();
+	std::ostringstream plan;
+
+	if (!dev && tag.empty()) {
+		plan << "Pick a server release above. Gnomebrew keeps the one you start, even when newer ones come "
+		        "out, until you pick another one here.\n\n"
+		     << "Everything Single Player downloads and makes goes in " << root << ", next to Gnomebrew; "
+		     << "the rest of this computer isn't touched.";
+		return plan.str();
+	}
+	if (!dev) {
+		plan << "Server release " << tag;
+		if (release && !release->date.empty())
+			plan << ", published " << release->date;
+		if (!m_releases.empty() && m_releases.front().tag == tag)
+			plan << " (the newest)";
+		plan << ". ";
+		if (tag == m_settings.release)
+			plan << "It's your release: Gnomebrew keeps using it, even when newer ones come out, until you pick another one here.";
+		else
+			plan << "Once started, it's your release: Gnomebrew keeps it, even when newer ones come out, until you pick "
+			        "another one here.";
+		plan << "\n";
+		if (!m_settings.release.empty() && m_settings.release != tag)
+			plan << "Changing from " << m_settings.release << ": your characters and the database are kept, and " << tag
+			     << "'s new database changes are applied. An older release than the database has had may not work with it.\n";
+	}
+
+	// The downloads.
+	uint64_t downloaded = 0, written = 0, freed = 0;
+	plan << "\n# Downloads\n";
+	if (!m_settings.bundle_dir.empty())
+		plan << "- None: the server is the one in " << Native(m_settings.bundle_dir) << " (BundleDir in my-client.ini).\n";
+	else if (!m_settings.bundle_file.empty() && !unpacked)
+		plan << "- None: the server is unpacked from " << Native(m_settings.bundle_file) << " (BundleFile in my-client.ini).\n";
+	else if (unpacked)
+		plan << "- None: " << tag << " is already unpacked in " << root << sep << "server" << sep << tag << ".\n";
+	else {
+		plan << "- The list of releases from api.github.com (" << m_pins.repository << ") and " << tag << "'s "
+		     << m_pins.info_asset << " (a few KB), already read to show you this.\n";
+		if (release && !release->zip_name.empty()) {
+			downloaded = release->zip_size;
+			plan << "- " << release->zip_name << ", " << Size(release->zip_size) << ", from " << (release->page.empty() ? release->zip_url : release->page)
+			     << " (GitHub). Checked against its SHA-256 before anything is unpacked.\n";
+		}
+		else
+			plan << "- " << tag << " isn't on GitHub's list (offline?), so it can't be downloaded now.\n";
+	}
+
+	// The files.
+	plan << "\n# Files, all in " << root << "\n";
+	if (!m_settings.bundle_dir.empty()) {
+	}
+	else if (unpacked)
+		plan << "- server" << sep << tag << sep << ": the server, already there (" << Size(DiskUse(ServerDir(tag)).first) << "). Unchanged.\n";
+	else {
+		if (downloaded)
+			plan << "- downloads" << sep << (release ? release->zip_name : "") << ": " << Size(downloaded)
+			     << " while it's checked and unpacked, then deleted.\n";
+		uint64_t unpacked_bytes = release ? release->unpacked : 0;
+		plan << "- server" << sep << tag << sep << ": made, " << (unpacked_bytes ? Size(unpacked_bytes) : std::string("its size not known yet"))
+		     << ", unpacked from the download:\n";
+		written += unpacked_bytes;
+		if (release && release->info == Release::Info::Loading)
+			plan << "    - (reading what the release holds...)\n";
+		else if (release && release->info == Release::Info::Failed)
+			plan << "    - (what it holds couldn't be read: " << release->info_error << ")\n";
+		else if (release)
+			for (const auto &folder : release->contents)
+				plan << "    - " << folder.folder << sep << ": " << folder.description << " (" << folder.files << " files, "
+				     << Size(folder.bytes) << ")\n";
+		plan << "    - bundle.ini: which release it is\n";
+		std::error_code ec;
+		for (const auto &old : fs::directory_iterator(P(Join(m_root, "server")), ec)) {
+			std::string old_tag = S(old.path().filename());
+			if (old_tag == tag)
+				continue;
+			uint64_t old_bytes = DiskUse(S(old.path())).first;
+			freed += old_bytes;
+			plan << "- server" << sep << old_tag << sep << ": deleted once " << tag << " is unpacked (" << Size(old_bytes)
+			     << (old_tag == m_settings.release ? ", the release you had" : "") << ").\n";
+		}
+	}
+	if (DatabaseMade())
+		plan << "- db" << sep << ": your database (" << Size(DiskUse(Join(m_root, "db")).first)
+		     << ", the world and your characters). Kept; any new database changes the release brings are applied.\n";
+	else {
+		plan << "- db" << sep << ": the MariaDB database, made and loaded with the world, about 400 MB, a minute or "
+		        "two. Your characters will live here; it's kept when you change releases.\n";
+		written += 400000000ull;
+	}
+	plan << "- runtime" << sep << ": the servers' working folder, about 20 MB: their config (written again each start), "
+	     << "shared" << sep << " (the game data the servers share) and logs" << sep << " (which grow as you play).\n";
+	plan << "- launcher.log: what Single Player did.\n";
+	std::error_code ec;
+	if (!fs::exists(P(Join(m_root, "runtime")), ec))
+		written += 20000000ull;
+
+	plan << "\n# Settings\n";
+	plan << "- my-client.ini, next to Gnomebrew, [SinglePlayer]: Release=" << (dev ? std::string("(BundleDir / BundleFile)") : tag)
+	     << ", and the first time a local account (Account, Password) and the database's password (DbPassword).\n";
+
+	plan << "\n# Programs, on 127.0.0.1 only (nothing reachable from the network), stopped when you close Gnomebrew\n";
+	plan << "- MariaDB (port " << m_pins.db_port << "), shared_memory (runs once), the login server (ports " << m_pins.login_port
+	     << " and " << m_pins.world_login_port << "), world (" << m_pins.world_port << "), and eqlaunch with 3 zones (7000 and up).\n";
+
+	plan << "\nThen Gnomebrew logs you in with the local account and goes to character select. ";
+	if (downloaded || written || freed) {
+		plan << "In all: ";
+		if (downloaded)
+			plan << Size(downloaded) << " downloaded; about " << Size(written + downloaded) << " more on disk while it's unpacked, "
+			     << Size(written) << " once the download's deleted";
+		else
+			plan << "about " << Size(written) << " more on disk";
+		if (freed)
+			plan << ", and " << Size(freed) << " freed";
+		plan << ". ";
+	}
+	plan << "Nothing is installed into Windows or changed outside " << root << " and my-client.ini.";
 	return plan.str();
 }
 
@@ -248,6 +664,10 @@ void sp::Launcher::Start()
 	}
 	if (GetStatus().state == State::Ready)
 		return;
+	{
+		std::lock_guard<std::mutex> lock(m_mutex);
+		m_target = m_selected;
+	}
 	m_cancel = false;
 	Set(State::Working, "Starting");
 	m_thread = std::thread([this] { Work(); });
@@ -271,7 +691,7 @@ void sp::Launcher::Work()
 	if (safe.empty())
 		return fail(error);
 	m_root = safe;
-	Log("root " + m_root + ", bundle " + m_pins.version);
+	Log("root " + m_root + ", release " + (m_target.empty() ? std::string("(BundleDir / BundleFile)") : m_target));
 
 	for (uint16_t port : {m_pins.db_port, m_pins.world_port, m_pins.world_login_port})
 		if (TcpListening(port))
@@ -280,6 +700,16 @@ void sp::Launcher::Work()
 
 	if (!PrepareBundle(error) || Cancelled())
 		return fail(error);
+	if (!m_target.empty() && m_settings.bundle_dir.empty()) {
+		// It's the player's release now, until they pick another.
+		{
+			std::lock_guard<std::mutex> lock(m_mutex);
+			m_settings.release = m_target;
+			++m_revision;
+		}
+		if (save_settings)
+			save_settings(CurrentSettings());
+	}
 	if (!PrepareDatabase(error) || Cancelled())
 		return fail(error);
 	if (!Migrate(error) || Cancelled())
@@ -295,23 +725,40 @@ void sp::Launcher::Work()
 
 bool sp::Launcher::PrepareBundle(std::string &error)
 {
-	if (BundleUnpacked()) {
-		m_bundle = BundleDir();
+	if (!m_settings.bundle_dir.empty()) {
+		if (!Unpacked("")) {
+			error = "BundleDir " + m_settings.bundle_dir + " has no bundle.ini.";
+			return false;
+		}
+		m_bundle = m_settings.bundle_dir;
 		Log("bundle " + m_bundle);
 		return true;
 	}
-	if (!m_settings.bundle_dir.empty()) {
-		error = "BundleDir " + m_settings.bundle_dir + " has no bundle.ini.";
-		return false;
+	if (!m_settings.bundle_file.empty() && !Unpacked(m_target))
+		return UseZip(m_settings.bundle_file, "", error);
+	if (Unpacked(m_target)) {
+		m_bundle = ServerDir(m_target);
+		Log("bundle " + m_bundle);
+		return true;
 	}
-	if (!m_settings.bundle_file.empty())
-		return UseZip(m_settings.bundle_file, false, error);
 
-	if (m_pins.sha256.empty()) {
-		error = "This Gnomebrew has no single player server release pinned yet (singleplayer.ini has no sha256).";
+	Release release;
+	{
+		std::lock_guard<std::mutex> lock(m_mutex);
+		const Release *found = Find(m_target);
+		if (found)
+			release = *found;
+	}
+	std::string sha256 = release.info == Release::Info::Ready && !release.sha256.empty() ? release.sha256 : release.digest;
+	if (m_target.empty() || release.zip_url.empty()) {
+		error = "No server release picked, or it isn't on GitHub's list.";
 		return false;
 	}
-	uint64_t need = m_pins.size + m_pins.unpacked + 600000000ull; // and the database
+	if (sha256.empty()) {
+		error = "Release " + m_target + "'s SHA-256 isn't known (no " + m_pins.info_asset + "), so its download can't be checked.";
+		return false;
+	}
+	uint64_t need = release.zip_size + release.unpacked + 600000000ull; // and the database
 	uint64_t free = FreeSpace(m_root);
 	if (free && free < need) {
 		error = "Not enough disk space in " + m_root + ": it needs about " + Mb(need) + ", and " + Mb(free) + " is free.";
@@ -320,37 +767,43 @@ bool sp::Launcher::PrepareBundle(std::string &error)
 	std::string downloads = Join(m_root, "downloads");
 	std::error_code ec;
 	fs::create_directories(P(downloads), ec);
-	std::string name = m_pins.url.substr(m_pins.url.find_last_of('/') + 1);
-	std::string zip = Join(downloads, name);
-	if (!fs::is_regular_file(P(zip), ec) || Sha256File(zip) != m_pins.sha256) {
-		Log("downloading " + m_pins.url);
-		bool ok = Download(m_pins.url, zip,
-			[&](uint64_t done, uint64_t total) {
-				uint64_t of = total ? total : m_pins.size;
-				std::string text = "Downloading the server: " + Mb(done);
-				if (of)
-					text = "Downloading the server: " + std::to_string(done * 100 / std::max<uint64_t>(of, 1)) + "% (" + Mb(done) +
-					       " of " + Mb(of) + ")";
-				std::lock_guard<std::mutex> lock(m_mutex);
-				m_status.text = text;
-				return !m_cancel.load();
-			},
-			error);
+	std::string zip = Join(downloads, release.zip_name);
+	if (!fs::is_regular_file(P(zip), ec) || Sha256File(zip) != sha256) {
+		Log("downloading " + release.zip_url);
+		auto progress = [&](uint64_t done, uint64_t total) {
+			uint64_t of = total ? total : release.zip_size;
+			std::string text = "Downloading the server " + m_target + ": " + Mb(done);
+			if (of)
+				text = "Downloading the server " + m_target + ": " + std::to_string(done * 100 / std::max<uint64_t>(of, 1)) + "% (" +
+				       Mb(done) + " of " + Mb(of) + ")";
+			std::lock_guard<std::mutex> lock(m_mutex);
+			m_status.text = text;
+			return !m_cancel.load();
+		};
+		bool ok;
+		if (release.zip_url.rfind("file://", 0) == 0) {
+			fs::copy_file(P(release.zip_url.substr(7)), P(zip), fs::copy_options::overwrite_existing, ec);
+			ok = !ec;
+			if (!ok)
+				error = "can't copy " + release.zip_url + ": " + ec.message();
+		}
+		else
+			ok = Download(release.zip_url, zip, progress, error);
 		if (!ok)
 			return false;
 	}
-	return UseZip(zip, true, error);
+	return UseZip(zip, sha256, error);
 }
 
-bool sp::Launcher::UseZip(const std::string &zip, bool check_hash, std::string &error)
+bool sp::Launcher::UseZip(const std::string &zip, const std::string &sha256, std::string &error)
 {
-	if (check_hash) {
+	if (!sha256.empty()) {
 		Step("Checking the download");
 		std::string hash = Sha256File(zip, [&](uint64_t, uint64_t) { return !m_cancel.load(); });
-		if (hash != m_pins.sha256) {
+		if (hash != sha256) {
 			std::error_code ec;
 			fs::remove(P(zip), ec);
-			error = "The download's SHA-256 (" + hash + ") isn't the one this Gnomebrew expects, so it was deleted. Try again.";
+			error = "The download's SHA-256 (" + hash + ") isn't the release's (" + sha256 + "), so it was deleted. Try again.";
 			return false;
 		}
 	}
@@ -372,12 +825,12 @@ bool sp::Launcher::UseZip(const std::string &zip, bool check_hash, std::string &
 		error = zip + " is a bundle this Gnomebrew can't use (format " + format + "; it knows " + std::to_string(BundleFormat) + ").";
 		return false;
 	}
-	if (check_hash && version != m_pins.version)
-		Log("note: the bundle says it's " + version + ", singleplayer.ini says " + m_pins.version);
-	m_pins.version = version;
+	if (!m_target.empty() && version != m_target && m_settings.bundle_file.empty())
+		Log("note: the bundle says it's " + version + ", the release is " + m_target);
+	std::string tag = m_target.empty() || !m_settings.bundle_file.empty() ? version : m_target;
 
 	std::string servers = Join(m_root, "server");
-	std::string target = Join(servers, version);
+	std::string target = Join(servers, tag);
 	std::string partial = target + ".partial";
 	std::error_code ec;
 	fs::remove_all(P(partial), ec);
@@ -385,7 +838,7 @@ bool sp::Launcher::UseZip(const std::string &zip, bool check_hash, std::string &
 	bool ok = reader.ExtractAll(partial,
 		[&](uint64_t done, uint64_t total) {
 			std::lock_guard<std::mutex> lock(m_mutex);
-			m_status.text = "Unpacking the server: " + std::to_string(done * 100 / std::max<uint64_t>(total, 1)) + "%";
+			m_status.text = "Unpacking the server " + tag + ": " + std::to_string(done * 100 / std::max<uint64_t>(total, 1)) + "%";
 			return !m_cancel.load();
 		},
 		error);
@@ -393,7 +846,7 @@ bool sp::Launcher::UseZip(const std::string &zip, bool check_hash, std::string &
 		fs::remove_all(P(partial), ec);
 		return false;
 	}
-	WriteFile(Join(partial, ".complete"), version + "\n");
+	WriteFile(Join(partial, ".complete"), tag + "\n");
 	fs::remove_all(P(target), ec);
 	fs::rename(P(partial), P(target), ec);
 	if (ec) {
@@ -401,13 +854,14 @@ bool sp::Launcher::UseZip(const std::string &zip, bool check_hash, std::string &
 		return false;
 	}
 	m_bundle = target;
-	// The older versions' folders and the download go.
+	m_target = tag;
+	// The other releases' folders and the download go.
 	for (const auto &old : fs::directory_iterator(P(servers), ec))
-		if (old.path().filename() != P(version)) {
+		if (old.path().filename() != P(tag)) {
 			Log("removing " + S(old.path()));
 			fs::remove_all(old.path(), ec);
 		}
-	if (check_hash)
+	if (!sha256.empty())
 		fs::remove(P(zip), ec);
 	return true;
 }
@@ -573,7 +1027,7 @@ bool sp::Launcher::PrepareDatabase(std::string &error)
 			return false;
 		}
 	}
-	WriteFile(Join(db, ImportedMarker), m_pins.version + "\n");
+	WriteFile(Join(db, ImportedMarker), m_target + "\n");
 	return true;
 }
 

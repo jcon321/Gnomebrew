@@ -865,13 +865,49 @@ void FrontEnd::StartSinglePlayer()
 		ShowSinglePlayerProgress(status.text);
 		return;
 	}
-	m_sp_notice.Open("SINGLE PLAYER", hooks.plan(), {"OK", "Cancel"}, [this](int button) {
+	// The question, every time: the releases to pick from (the player's own picked already), and
+	// everything starting the picked one does. Its list fills in as GitHub answers.
+	m_sp_notice.Open("SINGLE PLAYER", "", {"OK", "Cancel"}, [this](int button) {
+		m_sp.asking = false;
 		if (button != 0)
 			return;
 		m_ui.single_player.start();
 		m_sp.step = SinglePlayerFlow::Step::Working;
 		ShowSinglePlayerProgress("Starting");
 	});
+	m_sp.asking = true;
+	m_sp.revision = 0;
+	m_sp.shown.clear();
+	hooks.refresh();
+	UpdateSinglePlayerQuestion();
+}
+
+void FrontEnd::UpdateSinglePlayerQuestion()
+{
+	if (!m_sp.asking || !m_sp_notice.IsOpen()) {
+		m_sp.asking = false;
+		return;
+	}
+	const SinglePlayerHooks &hooks = m_ui.single_player;
+	SinglePlayerHooks::Catalog catalog = hooks.catalog();
+	if (catalog.revision == m_sp.revision && m_sp.revision != 0)
+		return;
+	m_sp.revision = catalog.revision;
+	std::vector<NoticePanel::Choice> choices;
+	m_sp.tags.clear();
+	for (const auto &release : catalog.releases) {
+		choices.push_back({release.label, release.badge});
+		m_sp.tags.push_back(release.tag);
+	}
+	m_sp_notice.SetChoices("Server release", std::move(choices), catalog.selected, catalog.note);
+	m_sp_notice.on_choose = [this](int row) {
+		if (row >= 0 && row < static_cast<int>(m_sp.tags.size()))
+			m_ui.single_player.select(m_sp.tags[row]);
+	};
+	std::string selected = catalog.selected >= 0 ? m_sp.tags[catalog.selected] : "";
+	m_sp_notice.SetText(hooks.plan(), selected != m_sp.shown);
+	m_sp.shown = selected;
+	m_sp_notice.EnableButton(0, catalog.startable);
 }
 
 void FrontEnd::ShowSinglePlayerProgress(const std::string &text)
@@ -910,6 +946,8 @@ void FrontEnd::SinglePlayerLogin()
 
 void FrontEnd::SinglePlayerFrame()
 {
+	if (m_sp.asking)
+		UpdateSinglePlayerQuestion();
 	if (m_sp.step == SinglePlayerFlow::Step::LoggingIn && m_sp.retry_at_ms && m_now_ms >= m_sp.retry_at_ms) {
 		m_sp.retry_at_ms = 0;
 		m_session.Close();

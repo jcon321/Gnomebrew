@@ -23,7 +23,17 @@ std::vector<PanelStyle::Line> PanelStyle::Wrap(TextRenderer &renderer, const std
 	while (start <= text.size()) {
 		size_t end = text.find('\n', start);
 		std::string paragraph = text.substr(start, end == std::string::npos ? std::string::npos : end - start);
-		int indent = paragraph.rfind("- ", 0) == 0 ? renderer.Measure("- ", height).w : 0;
+		bool heading = paragraph.rfind("# ", 0) == 0;
+		if (heading)
+			paragraph = paragraph.substr(2);
+		size_t lead = paragraph.find_first_not_of(' ');
+		if (lead == std::string::npos)
+			lead = 0;
+		int indent = 0;
+		if (paragraph.compare(lead, 2, "- ") == 0)
+			indent = renderer.Measure(paragraph.substr(0, lead) + "- ", height).w;
+		else if (lead)
+			indent = renderer.Measure(paragraph.substr(0, lead), height).w;
 		if (paragraph.empty())
 			lines.push_back({});
 		bool first = true;
@@ -51,7 +61,7 @@ std::vector<PanelStyle::Line> PanelStyle::Wrap(TextRenderer &renderer, const std
 				}
 				fit = take;
 			}
-			lines.push_back({paragraph.substr(at, fit - at), first ? 0 : indent});
+			lines.push_back({paragraph.substr(at, fit - at), first ? 0 : indent, heading});
 			first = false;
 			at = fit;
 			while (at < paragraph.size() && paragraph[at] == ' ')
@@ -70,7 +80,7 @@ int PanelStyle::DrawLines(Canvas &canvas, TextRenderer &renderer, const std::vec
 	int step = LineHeight(renderer, height);
 	for (const auto &line : lines) {
 		if (!line.text.empty())
-			renderer.Draw(canvas, x + line.indent, y, line.text, height, color);
+			renderer.Draw(canvas, x + line.indent, y, line.text, height, line.heading ? Gold : color);
 		y += step;
 	}
 	return y;

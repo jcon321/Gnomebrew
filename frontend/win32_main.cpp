@@ -945,6 +945,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
 			if (!(folder.size() > 1 && (folder[1] == L':' || (folder[0] == L'\\' && folder[1] == L'\\'))))
 				folder = exe_dir + L"\\" + folder;
 			settings.root = Narrow(folder);
+			settings.release = Narrow(IniString(ini, L"SinglePlayer", L"Release"));
 			settings.bundle_file = Narrow(IniString(ini, L"SinglePlayer", L"BundleFile"));
 			settings.bundle_dir = Narrow(IniString(ini, L"SinglePlayer", L"BundleDir"));
 			settings.account = Narrow(IniString(ini, L"SinglePlayer", L"Account"));
@@ -953,12 +954,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
 			launcher = std::make_unique<sp::Launcher>(pins, settings);
 			launcher->log = Log;
 			launcher->save_settings = [ini](const sp::Settings &saved) {
+				WritePrivateProfileStringW(L"SinglePlayer", L"Release", Widen(saved.release).c_str(), ini.c_str());
 				WritePrivateProfileStringW(L"SinglePlayer", L"Account", Widen(saved.account).c_str(), ini.c_str());
 				WritePrivateProfileStringW(L"SinglePlayer", L"Password", Widen(saved.password).c_str(), ini.c_str());
 				WritePrivateProfileStringW(L"SinglePlayer", L"DbPassword", Widen(saved.db_password).c_str(), ini.c_str());
 			};
 			ui.single_player = sp::MakeHooks(*launcher);
-			Log("single player: " + pins.version + " (" + source + "), folder " + launcher->Root());
+			Log("single player: releases from " + pins.ReleasesUrl() + " (" + source + "), release " +
+				(settings.release.empty() ? std::string("not picked yet") : settings.release) + ", folder " + launcher->Root());
 		}
 		else
 			Log("single player: " + pins_error);

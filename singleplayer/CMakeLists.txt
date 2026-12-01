@@ -9,6 +9,7 @@ configure_file(pins.cpp.in ${CMAKE_CURRENT_BINARY_DIR}/pins.cpp @ONLY)
 
 add_library(gnomebrew_singleplayer STATIC
     launcher.cpp
+    json.cpp
     sha256.cpp
     zip_reader.cpp
     frontend_hooks.cpp

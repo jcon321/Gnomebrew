@@ -1311,16 +1311,21 @@ no rules of its own.
       loaders' internals (`XMLDocument`, `CParseTokenXML`, `UIElement` and the generated
       `*Control` and `UI*` classes), the C runtime.
 
-45. **Single player** (`singleplayer/`, the start screen's SINGLE PLAYER, `frontend/setup_panel.*`).
-    The launcher downloads the Gnomebrew-SinglePlayer-Server bundle pinned in
-    `singleplayer/singleplayer.ini`, checks its SHA-256, unpacks it, makes the MariaDB database and
-    imports the world, applies the bundle's `sql/migrations`, writes the servers' config and starts
-    MariaDB, the login server, world and `eqlaunch singleplayer` on 127.0.0.1; the front end logs in
-    by itself and picks the world. Checked on Linux end to end (`sp_check`,
-    `frontend_preview --singleplayer`, a bundle from the native server build). Still to do:
-    - A first server release, then its tag, SHA-256 and sizes in `singleplayer.ini` (`sha256=` is
-      empty, so the download is refused).
-    - Everything Windows-only is untested on Windows: `platform_win32.cpp` (WinHTTP, the job object,
+45. **Single player** (`singleplayer/`, the start screen's SINGLE PLAYER, `frontend/setup_panel.*`,
+    `frontend/notice_panel.*`). Its question lists the Gnomebrew-SinglePlayer-Server releases
+    (GitHub's API, plus what's downloaded), keeps the player's release (`[SinglePlayer] Release`)
+    picked until they pick another, and spells out every download, file and folder change with
+    sizes (each release's `bundle-info.ini`). The launcher downloads the picked release, checks its
+    SHA-256, unpacks it, makes the MariaDB database and imports the world, applies the bundle's
+    `sql/migrations`, writes the servers' config and starts MariaDB, the login server, world and
+    `eqlaunch singleplayer` on 127.0.0.1; the front end logs in by itself and picks the world.
+    Checked on Linux end to end (`sp_check`, `frontend_preview --singleplayer`, fake releases from
+    the native server build, and GitHub's real, still empty, list). Still to do:
+    - A first server release (the list is empty until the server repo pushes a `v*` tag).
+    - The plan's database and `runtime/` sizes are estimates measured once (about 400 and 20 MB),
+      not the release's own.
+    - Everything Windows-only is untested on Windows: `platform_win32.cpp` (WinHTTP for GitHub's API
+      and the downloads, the job object,
       Ctrl+C through `AttachConsole`), `mariadb-install-db.exe`'s flags and its `my.ini`, the folder
       picker, the restart on a new TAKP folder, and the server's MSVC build and bundle (the server
       repo's `windows/build.ps1`, `singleplayer/package.ps1`).

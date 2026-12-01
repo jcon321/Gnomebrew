@@ -14,10 +14,11 @@ its `add_subdirectory`, leaves the button off and changes nothing else.
 
 | File | What |
 |------|------|
-| `singleplayer.ini` | The pins: which bundle release (tag, URL, SHA-256, sizes), and the ports and names its config uses. Built into the exe (`pins.cpp.in`); a `singleplayer.ini` next to `eqclient_gui.exe` replaces it |
-| `launcher.*` | The work, on a thread of its own: bundle, database, migrations, config, servers; the plan text; stopping |
-| `platform.h`, `platform_win32.cpp` | Starting the programs hidden (`CREATE_NO_WINDOW`, a job object that kills them with Gnomebrew), stopping them with Ctrl+C (`AttachConsole`), WinHTTP, folders |
-| `platform_posix.cpp` | The same on Linux, only for testing against the native server build. No download |
+| `singleplayer.ini` | Where the releases are (`[source]`: the GitHub repository, or a `releases_url`; the asset names) and the ports and names the bundle's config uses. Built into the exe (`pins.cpp.in`); a `singleplayer.ini` next to `eqclient_gui.exe` replaces it. No release is pinned: the player picks one |
+| `launcher.*` | The work, on threads of its own: the release list and each release's `bundle-info.ini`, the plan text, then bundle, database, migrations, config, servers; stopping |
+| `json.*` | A small JSON reader, for GitHub's release list |
+| `platform.h`, `platform_win32.cpp` | Starting the programs hidden (`CREATE_NO_WINDOW`, a job object that kills them with Gnomebrew), stopping them with Ctrl+C (`AttachConsole`), WinHTTP (the list, `bundle-info.ini`, the zip), folders |
+| `platform_posix.cpp` | The same on Linux, only for testing against the native server build; downloads through `curl` |
 | `zip_reader.*`, `sha256.*` | Unpacking (core's `Inflate::Raw`, zip64, CRC checked, no paths out of the folder) and the download's hash |
 | `frontend_hooks.*` | The launcher as `SinglePlayerHooks`, and loading the pins |
 | `sp_check.cpp` | Linux tool: the launcher without the game |
@@ -33,10 +34,28 @@ ASCII (a folder with accented letters), its 8.3 short form is used instead, beca
 and MariaDB open paths through ANSI calls. The folder has to be writable, so not under Program
 Files.
 
+The question (every time SINGLE PLAYER is clicked, unless its server is already up):
+- The list: GitHub's `GET /repos/<repository>/releases` (no drafts; only releases with the zip,
+  `<zip_prefix><tag><zip_suffix>`), newest first, plus any release unpacked here or the player's own
+  that the list doesn't have (offline, or taken down). Each row: the tag, its date and the zip's
+  size, marked "your release", "downloaded", "newest".
+- Picked: the player's release (`[SinglePlayer] Release`) as it opens, or nothing the first time;
+  a click picks another. A picked release's `bundle-info.ini` is read for its SHA-256 and its
+  `[contents]` (each folder's files and bytes).
+- The plan, for the picked release: the downloads (with sizes and where from), every file and
+  folder made, changed or deleted in `singleplayer-data` (the release's folders one by one, the old
+  release's folder, `db/`, `runtime/`, `launcher.log`) with sizes, the my-client.ini keys written,
+  the programs and ports, and the totals (downloaded, added on disk, freed).
+- OK is on once a release is picked and either unpacked here or its SHA-256 is known.
+
+Then, on OK:
+
 1. Refuse if the DB, world or login-for-world port is already taken.
 2. The bundle: `BundleDir` as it is, or `server/<tag>/.complete`, or unpack `BundleFile`, or
-   download the pinned URL, check its SHA-256, and unpack into `server/<tag>.partial`, then rename.
-   `bundle.ini` must say `format=1`.
+   download the release's zip, check it against `bundle-info.ini`'s SHA-256 (GitHub's own asset
+   digest if that file couldn't be read), and unpack into `server/<tag>.partial`, then rename and
+   remove the other `server/*`. `bundle.ini` must say `format=1`. The release is now the player's
+   (`[SinglePlayer] Release`, saved), and stays picked until they pick another, whatever's newer.
 3. The database: the first time (no `db/gnomebrew-imported`), `mariadb-install-db` with a random
    root password (saved as `DbPassword`), then `peq` and the dump's `alkabor_`, `data_tables_`,
    `login_tables_`, `player_tables_` files in that order, then the marker. After that, only
@@ -57,24 +76,33 @@ too), `world` and `loginserver`, each given 10 to 15 seconds before it's killed;
 
 ## Releasing a new server bundle
 
-1. Tag the server repo (`vX.Y.Z`). Its workflow builds and publishes
-   `gnomebrew-sp-server-vX.Y.Z-win64.zip` and `.sha256`, and prints the sizes.
-2. Here, set `[bundle] version`, `url`, `page`, `sha256`, `size` and `unpacked` in
-   `singleplayer.ini`, and rebuild. Existing players get the new bundle on their next SINGLE
-   PLAYER: it unpacks next to `db/`, applies the new migrations, and removes the old folder.
+Tag the server repo (`vX.Y.Z`). Its workflow builds and publishes
+`gnomebrew-sp-server-vX.Y.Z-win64.zip`, its `.sha256` and `bundle-info.ini` as the tag's release.
+Nothing changes here: the next time a player opens the question it's in the list, marked
+"newest". Players stay on their own release until they pick the new one; then it unpacks, the
+database is kept and the new migrations are applied, and the old folder is removed.
 
 ## Testing on Linux
 
-From the server repo, make a bundle out of the native build (symlinks, plus the system's MariaDB):
+From the server repo, make a bundle out of the native build (symlinks, plus the system's MariaDB),
+and, to test the release list, download, SHA-256 check and unpacking, fake releases of it (zips
+with `bundle-info.ini` and a GitHub-style `releases.json` of `file://` URLs):
 
 ```bash
 ../my-eqmac-server/singleplayer/linux-test-bundle.sh /tmp/sp-bundle
+../my-eqmac-server/singleplayer/linux-test-release.sh /tmp/sp-bundle /tmp/sp-releases v0.0.1 --no-maps
+../my-eqmac-server/singleplayer/linux-test-release.sh /tmp/sp-bundle /tmp/sp-releases v0.0.2 --no-maps
+printf '[source]\nreleases_url=file:///tmp/sp-releases/releases.json\n' > /tmp/sp-pins.ini
+
+build/singleplayer/sp_check --pins /tmp/sp-pins.ini --root /tmp/sp-root --release v0.0.1 --hold 120
+build/singleplayer/sp_check --pins /tmp/sp-pins.ini --root /tmp/sp-root --plan     # the question's text
 build/singleplayer/sp_check --bundle-dir /tmp/sp-bundle --root /tmp/sp-root --hold 120
-build/frontend_preview ../TAKP-Client/TAKPv2-1 OUT --singleplayer /tmp/sp-bundle /tmp/sp-root
+build/frontend_preview ../TAKP-Client/TAKPv2-1 OUT --singleplayer /tmp/sp-pins.ini /tmp/sp-root
 ```
 
-`sp_check` prints each step and the login, holds the server up (log in with `build/eqclient -u
-singleplayer -p <password> --login 127.0.0.1:6000`), then stops it. `frontend_preview
---singleplayer` clicks through the real front end to character select. Both keep their
-`[SinglePlayer]` settings in `<root>/sp_check.ini`. The native server mustn't be running (same
+`sp_check` prints the list, the plan, each step and the login, holds the server up (log in with
+`build/eqclient -u singleplayer -p <password> --login 127.0.0.1:6000`), then stops it. Without
+`--pins` it reads GitHub's real list. `frontend_preview --singleplayer` clicks through the real
+front end (picking a release) to character select. Both keep their `[SinglePlayer]` settings in
+`<root>/sp_check.ini`. The native server mustn't be running (same
 ports). Loopback connections need the sandbox off when run from Claude Code.

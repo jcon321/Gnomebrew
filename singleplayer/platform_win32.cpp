@@ -254,96 +254,118 @@ int sp::Run(const ProcessSpec &spec, int timeout_ms, std::string &error)
 	return process->ExitCode();
 }
 
+namespace
+{
+	// An https GET: what comes back goes to `sink` a piece at a time (false stops it), with
+	// progress(done, total; total 0 when not said). GitHub's release downloads redirect (https to
+	// https), which WinHTTP follows by itself; its API wants a User-Agent, which this is.
+	bool Fetch(const std::string &url, const std::function<bool(const char *, size_t)> &sink,
+		const std::function<bool(uint64_t, uint64_t)> &progress, std::string &error)
+	{
+		std::wstring wide_url = Wide(url);
+		URL_COMPONENTS parts{};
+		parts.dwStructSize = sizeof(parts);
+		wchar_t host[256] = {}, url_path[2048] = {};
+		parts.lpszHostName = host;
+		parts.dwHostNameLength = 256;
+		parts.lpszUrlPath = url_path;
+		parts.dwUrlPathLength = 2048;
+		wchar_t extra[2048] = {};
+		parts.lpszExtraInfo = extra; // the ?query
+		parts.dwExtraInfoLength = 2048;
+		if (!WinHttpCrackUrl(wide_url.c_str(), 0, 0, &parts) || parts.nScheme != INTERNET_SCHEME_HTTPS) {
+			error = "not an https address: " + url;
+			return false;
+		}
+		std::wstring object = std::wstring(url_path) + extra;
+
+		HINTERNET session = WinHttpOpen(L"Gnomebrew", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+		if (!session) // older Windows 10 without the automatic proxy type
+			session = WinHttpOpen(L"Gnomebrew", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+		HINTERNET connection = session ? WinHttpConnect(session, host, parts.nPort, 0) : nullptr;
+		HINTERNET request = connection ? WinHttpOpenRequest(connection, L"GET", object.c_str(), nullptr, WINHTTP_NO_REFERER,
+		                                     WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE)
+		                               : nullptr;
+		auto close = [&] {
+			if (request)
+				WinHttpCloseHandle(request);
+			if (connection)
+				WinHttpCloseHandle(connection);
+			if (session)
+				WinHttpCloseHandle(session);
+		};
+		const wchar_t *headers = L"Accept: application/vnd.github+json, */*\r\n";
+		if (!request || !WinHttpSendRequest(request, headers, static_cast<DWORD>(-1L), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+		    !WinHttpReceiveResponse(request, nullptr)) {
+			error = LastError(url);
+			close();
+			return false;
+		}
+		DWORD status = 0, size = sizeof(status);
+		WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status,
+			&size, WINHTTP_NO_HEADER_INDEX);
+		if (status != 200) {
+			error = url + ": the server said " + std::to_string(status) + (status == 403 ? " (GitHub's limit on requests? try in an hour)" : "");
+			close();
+			return false;
+		}
+		uint64_t total = 0;
+		wchar_t length[32] = {};
+		size = sizeof(length);
+		if (WinHttpQueryHeaders(request, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_HEADER_NAME_BY_INDEX, length, &size, WINHTTP_NO_HEADER_INDEX))
+			total = _wcstoui64(length, nullptr, 10);
+
+		std::vector<char> buffer(1 << 20);
+		uint64_t done = 0;
+		bool ok = true;
+		for (;;) {
+			DWORD got = 0;
+			if (!WinHttpReadData(request, buffer.data(), static_cast<DWORD>(buffer.size()), &got)) {
+				error = LastError(url);
+				ok = false;
+				break;
+			}
+			if (got == 0)
+				break;
+			if (!sink(buffer.data(), got)) {
+				ok = false;
+				break;
+			}
+			done += got;
+			if (progress && !progress(done, total)) {
+				error = "cancelled";
+				ok = false;
+				break;
+			}
+		}
+		close();
+		if (ok && total && done != total) {
+			error = url + " ended early (" + std::to_string(done) + " of " + std::to_string(total) + " bytes)";
+			ok = false;
+		}
+		return ok;
+	}
+}
+
 bool sp::Download(const std::string &url, const std::string &path, const std::function<bool(uint64_t, uint64_t)> &progress,
 	std::string &error)
 {
-	std::wstring wide_url = Wide(url);
-	URL_COMPONENTS parts{};
-	parts.dwStructSize = sizeof(parts);
-	wchar_t host[256] = {}, url_path[2048] = {};
-	parts.lpszHostName = host;
-	parts.dwHostNameLength = 256;
-	parts.lpszUrlPath = url_path;
-	parts.dwUrlPathLength = 2048;
-	if (!WinHttpCrackUrl(wide_url.c_str(), 0, 0, &parts) || parts.nScheme != INTERNET_SCHEME_HTTPS) {
-		error = "not an https address: " + url;
-		return false;
-	}
-
-	HINTERNET session = WinHttpOpen(L"Gnomebrew", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-	if (!session) // older Windows 10 without the automatic proxy type
-		session = WinHttpOpen(L"Gnomebrew", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-	HINTERNET connection = session ? WinHttpConnect(session, host, parts.nPort, 0) : nullptr;
-	HINTERNET request = connection ? WinHttpOpenRequest(connection, L"GET", url_path, nullptr, WINHTTP_NO_REFERER,
-	                                     WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE)
-	                               : nullptr;
-	auto close = [&] {
-		if (request)
-			WinHttpCloseHandle(request);
-		if (connection)
-			WinHttpCloseHandle(connection);
-		if (session)
-			WinHttpCloseHandle(session);
-	};
-	// GitHub's release downloads redirect (https to https), which WinHTTP follows by itself.
-	if (!request || !WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
-	    !WinHttpReceiveResponse(request, nullptr)) {
-		error = LastError("download of " + url);
-		close();
-		return false;
-	}
-	DWORD status = 0, size = sizeof(status);
-	WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &size,
-		WINHTTP_NO_HEADER_INDEX);
-	if (status != 200) {
-		error = "download of " + url + ": the server said " + std::to_string(status);
-		close();
-		return false;
-	}
-	uint64_t total = 0;
-	wchar_t length[32] = {};
-	size = sizeof(length);
-	if (WinHttpQueryHeaders(request, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_HEADER_NAME_BY_INDEX, length, &size, WINHTTP_NO_HEADER_INDEX))
-		total = _wcstoui64(length, nullptr, 10);
-
 	std::wstring part = Wide(path + ".part");
 	HANDLE file = CreateFileW(part.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
 	if (file == INVALID_HANDLE_VALUE) {
 		error = LastError("can't write " + path + ".part");
-		close();
 		return false;
 	}
-	std::vector<char> buffer(1 << 20);
-	uint64_t done = 0;
-	bool ok = true;
-	for (;;) {
-		DWORD got = 0;
-		if (!WinHttpReadData(request, buffer.data(), static_cast<DWORD>(buffer.size()), &got)) {
-			error = LastError("download of " + url);
-			ok = false;
-			break;
-		}
-		if (got == 0)
-			break;
-		DWORD wrote = 0;
-		if (!WriteFile(file, buffer.data(), got, &wrote, nullptr) || wrote != got) {
+	bool ok = Fetch(url,
+		[&](const char *data, size_t size) {
+			DWORD wrote = 0;
+			if (WriteFile(file, data, static_cast<DWORD>(size), &wrote, nullptr) && wrote == size)
+				return true;
 			error = LastError("can't write " + path + ".part");
-			ok = false;
-			break;
-		}
-		done += got;
-		if (progress && !progress(done, total)) {
-			error = "cancelled";
-			ok = false;
-			break;
-		}
-	}
+			return false;
+		},
+		progress, error);
 	CloseHandle(file);
-	close();
-	if (ok && total && done != total) {
-		error = "download of " + url + " ended early (" + std::to_string(done) + " of " + std::to_string(total) + " bytes)";
-		ok = false;
-	}
 	if (ok && !MoveFileExW(part.c_str(), Wide(path).c_str(), MOVEFILE_REPLACE_EXISTING)) {
 		error = LastError("can't rename " + path + ".part");
 		ok = false;
@@ -351,6 +373,21 @@ bool sp::Download(const std::string &url, const std::string &path, const std::fu
 	if (!ok)
 		DeleteFileW(part.c_str());
 	return ok;
+}
+
+bool sp::HttpGet(const std::string &url, std::string &body, std::string &error)
+{
+	body.clear();
+	return Fetch(url,
+		[&](const char *data, size_t size) {
+			if (body.size() + size > (16u << 20)) {
+				error = url + " is bigger than expected";
+				return false;
+			}
+			body.append(data, size);
+			return true;
+		},
+		{}, error);
 }
 
 bool sp::TcpListening(uint16_t port)

@@ -21,6 +21,7 @@
 #include "xml.h"
 #include "setup_panel.h"
 #ifdef GNOMEBREW_SINGLE_PLAYER
+#include "json.h"
 #include "launcher.h"
 #include "pins.h"
 #include "sha256.h"
@@ -712,12 +713,32 @@ TEST(SinglePlayerPins)
 	sp::Pins pins;
 	std::string error;
 	CHECK(sp::ParsePins(sp::BuiltInPins(), pins, error));
-	CHECK(!pins.version.empty() && pins.url.find("https://github.com/") == 0);
-	CHECK(pins.url.find(pins.version) != std::string::npos);
+	CHECK(pins.repository == "jcon321/Gnomebrew-SinglePlayer-Server");
+	CHECK(pins.ReleasesUrl() == "https://api.github.com/repos/jcon321/Gnomebrew-SinglePlayer-Server/releases?per_page=30");
 	CHECK(pins.db_port != 0 && pins.login_port == 6000 && !pins.server_name.empty());
-	CHECK(pins.sha256.empty() || pins.sha256.size() == 64);
-	sp::Pins bad;
-	CHECK(!sp::ParsePins("[bundle]\nversion=v1\n", bad, error)); // no url
+	CHECK(pins.zip_suffix == "-win64.zip" && pins.info_asset == "bundle-info.ini");
+	sp::Pins other;
+	CHECK(sp::ParsePins("[source]\nreleases_url=file:///tmp/releases.json\n", other, error));
+	CHECK(other.ReleasesUrl() == "file:///tmp/releases.json");
+	CHECK(!sp::ParsePins("[server]\ndb_port=many\n", other, error));
+}
+
+TEST(SinglePlayerJson)
+{
+	sp::Json json;
+	std::string error;
+	CHECK(sp::Json::Parse(R"([{"tag_name": "v1.0.0", "draft": false, "size": 312000000, "name": "caf\u00e9 \ud83d\ude00",
+		"assets": [{"name": "a\"b", "x": null}], "n": -1.5e2}])", json, error));
+	CHECK(json.type == sp::Json::Type::Array && json.array.size() == 1);
+	const sp::Json &release = json.array[0];
+	CHECK(release.Str("tag_name") == "v1.0.0" && !release.Bool("draft") && release.Num("size") == 312000000);
+	CHECK(release.Str("name") == "caf\xc3\xa9 \xf0\x9f\x98\x80"); // UTF-8, the surrogate pair joined
+	CHECK(release["assets"].array.size() == 1 && release["assets"].array[0].Str("name") == "a\"b");
+	CHECK(release.Num("n") == -150);
+	CHECK(release["missing"].type == sp::Json::Type::Null && release.Str("missing").empty());
+	CHECK(!sp::Json::Parse("[1, 2", json, error));
+	CHECK(!sp::Json::Parse("{\"a\": 1} x", json, error));
+	CHECK(!sp::Json::Parse("", json, error));
 }
 #endif
 

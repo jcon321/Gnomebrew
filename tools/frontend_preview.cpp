@@ -5266,23 +5266,30 @@ int main(int argc, char **argv)
 	IniFile sp_ini;
 	std::string sp_ini_path;
 	if (sp_mode) {
+		// SOURCE: a test bundle folder (BundleDir), or a singleplayer.ini whose releases_url lists
+		// releases (the server repo's linux-test-release.sh), to pick one from the question.
+		std::string source_arg = argv[4];
+		bool releases = source_arg.size() > 4 && source_arg.compare(source_arg.size() - 4, 4, ".ini") == 0;
 		sp::Pins pins;
 		std::string source, pins_error;
-		if (!sp::LoadPins("", pins, source, pins_error)) {
+		if (!sp::LoadPins(releases ? source_arg : "", pins, source, pins_error)) {
 			fprintf(stderr, "[preview] %s\n", pins_error.c_str());
 			return 1;
 		}
 		sp::Settings settings;
-		settings.bundle_dir = argv[4];
+		if (!releases)
+			settings.bundle_dir = source_arg;
 		settings.root = argv[5];
 		sp_ini_path = settings.root + "/sp_check.ini";
 		sp_ini.Load(sp_ini_path);
+		settings.release = sp_ini.Get("SinglePlayer", "Release");
 		settings.account = sp_ini.Get("SinglePlayer", "Account");
 		settings.password = sp_ini.Get("SinglePlayer", "Password");
 		settings.db_password = sp_ini.Get("SinglePlayer", "DbPassword");
 		launcher = std::make_unique<sp::Launcher>(pins, settings);
 		launcher->log = [](const std::string &line) { printf("[preview] %s\n", line.c_str()); };
 		launcher->save_settings = [&](const sp::Settings &saved) {
+			sp_ini.Set("SinglePlayer", "Release", saved.release);
 			sp_ini.Set("SinglePlayer", "Account", saved.account);
 			sp_ini.Set("SinglePlayer", "Password", saved.password);
 			sp_ini.Set("SinglePlayer", "DbPassword", saved.db_password);
@@ -7083,26 +7090,27 @@ int main(int argc, char **argv)
 
 #ifdef GNOMEBREW_SINGLE_PLAYER
 	if (sp_mode) {
-		// The longest the question gets: a first run, with the download (made-up SHA-256, a folder like
-		// a Windows player's), drawn alone at 1280x720.
-		{
-			sp::Pins pins = launcher->GetPins();
-			pins.sha256 = std::string(64, '0');
-			sp::Settings fresh;
-			fresh.root = "C:\\Users\\Player\\Games\\Gnomebrew\\singleplayer-data";
-			sp::Launcher first_run(pins, fresh);
-			NoticePanel notice;
-			notice.Open("SINGLE PLAYER", first_run.Plan(), {"OK", "Cancel"}, nullptr);
-			std::vector<uint32_t> pixels(1280 * 720, 0);
-			Canvas canvas(pixels.data(), 1280, 720, 1280);
-			notice.Draw(canvas, text);
-			std::string path = std::string(argv[2]) + "/sp-0-plan-first-run.png";
-			printf("[preview] %s %s\n", WritePng(path, pixels, 1280, 720) ? "wrote" : "FAILED", path.c_str());
-		}
 		h.Snapshot("sp-1-start");
-		h.Click(400 + 114, 0xff + 17); // SINGLE PLAYER: its plan, OK or CANCEL
-		printf("[preview] sp: question %s:\n%s\n", frontend.NoticeOpen() ? "open" : "NOT open", frontend.NoticeText().c_str());
-		h.Snapshot("sp-2-plan");
+		h.Click(400 + 114, 0xff + 17); // SINGLE PLAYER: the question
+		NoticePanel &notice = frontend.NoticeForTests();
+		// The list from the releases (or what's here), then the player's release picked, or else the
+		// last row (the oldest, so a later run can show changing to the newer one).
+		h.RunUntil([&] { return notice.ChoiceCount() > 0 || frontend.NoticeText().find("BundleDir") != std::string::npos; }, 30000);
+		h.RunUntil([] { return false; }, 500);
+		h.Render();
+		if (notice.ChoiceCount() > 0 && !notice.ButtonEnabled(0)) {
+			Rect row = notice.ChoiceRect(notice.ChoiceCount() - 1);
+			frontend.OnEvent({InputEvent::Type::MouseMove, row.x + 40, row.y + row.h / 2});
+			frontend.OnEvent({InputEvent::Type::MouseDown, row.x + 40, row.y + row.h / 2});
+			frontend.OnEvent({InputEvent::Type::MouseUp, row.x + 40, row.y + row.h / 2});
+		}
+		h.RunUntil([&] { return notice.ButtonEnabled(0); }, 30000);
+		h.RunUntil([] { return false; }, 500);
+		printf("[preview] sp: question %s, %d releases, OK %s:\n%s\n", frontend.NoticeOpen() ? "open" : "NOT open",
+			notice.ChoiceCount(), notice.ButtonEnabled(0) ? "on" : "off", frontend.NoticeText().c_str());
+		h.Snapshot("sp-2-question");
+		frontend.OnEvent({InputEvent::Type::Wheel, 640, 600, -3});
+		h.Snapshot("sp-2-question-scrolled");
 		h.Key(InputEvent::Key::Enter); // OK
 		std::string last;
 		bool ok = h.RunUntil([&] {

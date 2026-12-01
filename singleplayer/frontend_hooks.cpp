@@ -2,6 +2,7 @@
 
 #include "pins.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -10,6 +11,44 @@ SinglePlayerHooks sp::MakeHooks(Launcher &launcher)
 {
 	SinglePlayerHooks hooks;
 	hooks.plan = [&launcher] { return launcher.Plan(); };
+	hooks.refresh = [&launcher] { launcher.Refresh(); };
+	hooks.select = [&launcher](const std::string &tag) { launcher.Select(tag); };
+	hooks.catalog = [&launcher] {
+		Launcher::Catalog catalog = launcher.GetCatalog();
+		SinglePlayerHooks::Catalog out;
+		out.revision = catalog.revision;
+		out.startable = catalog.startable;
+		if (catalog.loading)
+			out.note = "Checking GitHub for server releases...";
+		else if (!catalog.error.empty())
+			out.note = "GitHub's list of releases didn't come (" + catalog.error + "). What's already here can still start.";
+		else if (catalog.releases.empty())
+			out.note = "There are no server releases on GitHub yet.";
+		for (const auto &release : catalog.releases) {
+			SinglePlayerHooks::Release row;
+			row.tag = release.tag;
+			row.label = release.tag;
+			if (!release.date.empty())
+				row.label += "     " + release.date;
+			if (release.zip_size)
+				row.label += "     " + std::to_string((release.zip_size + 500000) / 1000000) + " MB";
+			std::vector<std::string> badges;
+			if (release.tag == catalog.chosen)
+				badges.push_back("your release");
+			if (std::find(catalog.installed.begin(), catalog.installed.end(), release.tag) != catalog.installed.end())
+				badges.push_back("downloaded");
+			if (release.tag == catalog.newest)
+				badges.push_back("newest");
+			if (!release.on_github && !catalog.loading && catalog.error.empty())
+				badges.push_back("not on GitHub");
+			for (size_t i = 0; i < badges.size(); ++i)
+				row.badge += (i ? ", " : "") + badges[i];
+			if (release.tag == catalog.selected)
+				out.selected = static_cast<int>(out.releases.size());
+			out.releases.push_back(row);
+		}
+		return out;
+	};
 	hooks.start = [&launcher] { launcher.Start(); };
 	hooks.cancel = [&launcher] { launcher.Cancel(); };
 	hooks.status = [&launcher] {

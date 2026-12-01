@@ -1,7 +1,7 @@
 #pragma once
 
 // What the single player launcher needs from the OS: starting the server programs (hidden, output
-// to a log), stopping them nicely, a download, and a TCP probe. platform_win32.cpp is the real one;
+// to a log), stopping them nicely, downloads, and a TCP probe. platform_win32.cpp is the real one;
 // platform_posix.cpp runs the same launcher on Linux against the native server build, for testing
 // (tools: sp_check).
 
@@ -41,9 +41,12 @@ namespace sp
 	// Runs it to the end (or timeout_ms, then kills it); its exit code, or -1 (error says why).
 	int Run(const ProcessSpec &spec, int timeout_ms, std::string &error);
 
-	// url to path. progress(done, total; total 0 when unknown) every so often, false cancels.
+	// An https url to path (through path.part). progress(done, total; total 0 when unknown) every so
+	// often, false cancels. On Linux it's curl's.
 	bool Download(const std::string &url, const std::string &path, const std::function<bool(uint64_t, uint64_t)> &progress,
 		std::string &error);
+	// A small https GET (GitHub's release list, a bundle-info.ini) into body.
+	bool HttpGet(const std::string &url, std::string &body, std::string &error);
 
 	// Whether something accepts TCP connections on 127.0.0.1:port.
 	bool TcpListening(uint16_t port);

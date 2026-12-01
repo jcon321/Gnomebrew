@@ -43,6 +43,9 @@ namespace
 		{"SinglePlayer", "Folder", "",
 			"SINGLE PLAYER's files: the server it downloads, its database (your characters) and logs.\n"
 			"Empty: singleplayer-data next to this exe (a relative path is too)."},
+		{"SinglePlayer", "Release", "",
+			"The server release Single Player uses: the one you last started from its question, kept\n"
+			"until you pick another there (written by Gnomebrew)."},
 		{"SinglePlayer", "BundleFile", "",
 			"A server bundle zip already on disk, used instead of downloading one (for testing)."},
 		{"SinglePlayer", "BundleDir", "", "An unpacked server bundle, used as it is (for testing)."},

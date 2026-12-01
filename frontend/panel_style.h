@@ -39,9 +39,11 @@ namespace PanelStyle
 	{
 		std::string text;
 		int indent = 0;
+		bool heading = false; // a "# " paragraph: drawn in gold, without the "# "
 	};
 	// `text` broken into lines that fit `width` at `height`: at '\n', between words, and inside a
-	// word too long for a line (a path).
+	// word too long for a line (a path). A paragraph's leading spaces and "- " indent its later
+	// lines under its text; "# " makes it a heading.
 	std::vector<Line> Wrap(TextRenderer &renderer, const std::string &text, int height, int width);
 	int LineHeight(TextRenderer &renderer, int height);
 	// The lines drawn from (x, y) down; returns the y under the last.
