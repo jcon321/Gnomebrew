@@ -12,7 +12,7 @@
 //
 // Sets up (the first time: the database and the world) and starts the server as Single Player does,
 // prints each step, says the login once it's up, keeps it running for --hold seconds (or until
-// Enter), then stops it all. The settings Gnomebrew would keep in my-client.ini's [SinglePlayer]
+// Enter), then stops it all. The settings Gnomebrew would keep in Gnomebrew.ini's [SinglePlayer]
 // go in <root>/sp_check.ini instead. While it's held, log in with build/eqclient.
 
 #include "frontend_hooks.h"

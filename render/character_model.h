@@ -47,7 +47,7 @@ namespace render
 	};
 
 	// Which player races use their Luclin model, as eqclient.ini's [Defaults] UseLuclin<Race>Male /
-	// Female and friends say (my-client.ini keeps the same names). CDisplay::InitWorld loads
+	// Female and friends say (Gnomebrew.ini keeps the same names). CDisplay::InitWorld loads
 	// global<tag>_chr2.s3d and global<tag>_chr.s3d for each that ShouldLoad, before global_chr.s3d,
 	// and the first model of a name loaded is the one used.
 	struct LuclinModels

@@ -1502,7 +1502,7 @@ namespace
 		press("ConfirmationDialogBox", "OK_Button");
 		dialog();
 		IniFile ini;
-		ini.Load(out_dir + "/my-client.ini");
+		ini.Load(out_dir + "/Gnomebrew.ini");
 		printf("[preview] ShowAlarmWindow=%s\n", ini.Get("Defaults", "ShowAlarmWindow").c_str());
 		return 0;
 	}
@@ -5160,9 +5160,9 @@ int main(int argc, char **argv)
 
 	FrontEndConfig config;
 	config.ui_dir = argv[2];
-	// "settings": the plain replay, reading OUTDIR/my-client.ini (its [Filters] and the rest).
+	// "settings": the plain replay, reading OUTDIR/Gnomebrew.ini (its [Filters] and the rest).
 	if (replay && argc >= 7 && (std::string(argv[6]) == "options" || std::string(argv[6]) == "settings" || std::string(argv[6]) == "mouse" || std::string(argv[6]) == "alarm" || std::string(argv[6]) == "keys"))
-		config.settings_ini = std::string(argv[2]) + "/my-client.ini"; // the keymap's saves
+		config.settings_ini = std::string(argv[2]) + "/Gnomebrew.ini"; // the keymap's saves
 	if (replay && argc >= 7 && std::string(argv[6]) == "keys") {
 		// Toggle help window isn't on the Keyboard page and has no default key: Ctrl+H, from the ini.
 		IniFile ini;
@@ -5259,7 +5259,7 @@ int main(int argc, char **argv)
 				{1920, 1080, 60, 0x17}, {800, 600, 0, 0x16}, {640, 480, 60, 0x18}, {320, 240, 60, 0x16}};
 		};
 		ui.video_mode = [] { return VideoMode{0, 0, 60, 0x16}; };
-		config.settings_ini = std::string(argv[2]) + "/my-client.ini";
+		config.settings_ini = std::string(argv[2]) + "/Gnomebrew.ini";
 	}
 #ifdef GNOMEBREW_SINGLE_PLAYER
 	std::unique_ptr<sp::Launcher> launcher;

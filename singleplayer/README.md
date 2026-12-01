@@ -14,7 +14,7 @@ its `add_subdirectory`, leaves the button off and changes nothing else.
 
 | File | What |
 |------|------|
-| `singleplayer.ini` | Where the releases are (`[source]`: the GitHub repository, or a `releases_url`; the asset names) and the ports and names the bundle's config uses. Built into the exe (`pins.cpp.in`); a `singleplayer.ini` next to `eqclient_gui.exe` replaces it. No release is pinned: the player picks one |
+| `singleplayer.ini` | Where the releases are (`[source]`: the GitHub repository, or a `releases_url`; the asset names) and the ports and names the bundle's config uses. Built into the exe (`pins.cpp.in`); a `singleplayer.ini` next to `Gnomebrew.exe` replaces it. No release is pinned: the player picks one |
 | `launcher.*` | The work, on threads of its own: the release list and each release's `bundle-info.ini`, the plan text, then bundle, database, migrations, config, servers; stopping |
 | `json.*` | A small JSON reader, for GitHub's release list |
 | `platform.h`, `platform_win32.cpp` | Starting the programs hidden (`CREATE_NO_WINDOW`, a job object that kills them with Gnomebrew), stopping them with Ctrl+C (`AttachConsole`), WinHTTP (the list, `bundle-info.ini`, the zip), folders |
@@ -25,7 +25,7 @@ its `add_subdirectory`, leaves the button off and changes nothing else.
 
 ## What it does
 
-Everything lives in `singleplayer-data` next to `eqclient_gui.exe` (or `[SinglePlayer] Folder`, a
+Everything lives in `singleplayer-data` next to `Gnomebrew.exe` (or `[SinglePlayer] Folder`, a
 relative one from the exe's folder), so the whole game is one folder to move or delete:
 `downloads/` (the zip, deleted once unpacked), `server/<tag>/` (the unpacked bundle; older tags
 removed), `db/` (MariaDB's data: the world and the characters, kept), `runtime/` (the servers'
@@ -44,7 +44,7 @@ The question (every time SINGLE PLAYER is clicked, unless its server is already 
   `[contents]` (each folder's files and bytes).
 - The plan, for the picked release: the downloads (with sizes and where from), every file and
   folder made, changed or deleted in `singleplayer-data` (the release's folders one by one, the old
-  release's folder, `db/`, `runtime/`, `launcher.log`) with sizes, the my-client.ini keys written,
+  release's folder, `db/`, `runtime/`, `launcher.log`) with sizes, the Gnomebrew.ini keys written,
   the programs and ports, and the totals (downloaded, added on disk, freed).
 - OK is on once a release is picked and either unpacked here or its SHA-256 is known.
 
@@ -66,7 +66,7 @@ Then, on OK:
    `@WORLD_KEY@` filled in, in the `.json` files.
 6. `shared_memory` (to the end), `loginserver` (waits for 5998), `world` (waits for 9000),
    `eqlaunch singleplayer` (three dynamic zones). The local account is made then (`singleplayer`,
-   a random password, kept in my-client.ini).
+   a random password, kept in Gnomebrew.ini).
 7. Ready: the front end logs in to `127.0.0.1:6000` (a second time if the first only made the
    account), waits for the world in the server list, and plays it.
 

@@ -1,6 +1,7 @@
 #include "setup_panel.h"
 
 #include "panel_style.h"
+#include "login_guard.h"
 
 #include <algorithm>
 #include <cctype>
@@ -96,9 +97,16 @@ void SetupPanel::Configure(Hooks hooks, const std::string &eq_dir, bool eq_dir_f
 	if (m_eq_ok)
 		m_eq_status = "Found the TAKP client.";
 	m_login_saved = NormalizeLoginServer(login_server);
+	m_login_status.clear();
+	if (!m_login_saved.empty()) {
+		std::string host = m_login_saved.substr(0, m_login_saved.rfind(':'));
+		if (std::string why = LoginGuard::DeniedByName(host); !why.empty()) {
+			m_login_saved.clear();
+			m_login_status = why;
+		}
+	}
 	m_login.text = m_login_saved;
 	m_login.focused = false;
-	m_login_status.clear();
 }
 
 void SetupPanel::Layout(int window_w, int window_h, const Rect *art, TextRenderer &text)
@@ -115,7 +123,7 @@ void SetupPanel::Layout(int window_w, int window_h, const Rect *art, TextRendere
 	                 : m_login.focused       ? "Enter saves it, Esc puts it back."
 	                                         : "The server CONNECT logs in to, like 127.0.0.1:6000. Single Player doesn't need it.";
 	m_hint_lines = Wrap(text, hint, Small, width);
-	m_hint_bad = !m_login_status.empty() && m_login_status != "Saved.";
+	m_hint_bad = !m_login_status.empty() && m_login_status != "Saved." && m_login_status.rfind("Cleared", 0) != 0;
 
 	// Top to bottom, from the panel's top.
 	const int title = LineHeight(text, Title), body = LineHeight(text, Body), small = LineHeight(text, Small);
@@ -206,7 +214,7 @@ void SetupPanel::Draw(Canvas &canvas, TextRenderer &text, uint64_t now_ms) const
 	}
 	DrawLines(canvas, text, m_hint_lines, left, r.y + m_hint_y, Small, m_hint_bad ? Bad : Dim);
 
-	text.Draw(canvas, left, r.y + m_footer_y, "Kept in my-client.ini.", Small, Dim);
+	text.Draw(canvas, left, r.y + m_footer_y, "Kept in Gnomebrew.ini.", Small, Dim);
 }
 
 bool SetupPanel::Click(Box &box, const InputEvent &event)
@@ -252,6 +260,12 @@ void SetupPanel::CommitLogin()
 	if (!value.empty() && normalized.empty()) {
 		m_login_status = "That isn't host:port (like 127.0.0.1:6000).";
 		return;
+	}
+	if (!normalized.empty()) {
+		if (std::string why = LoginGuard::DeniedByName(normalized.substr(0, normalized.rfind(':'))); !why.empty()) {
+			m_login_status = why;
+			return;
+		}
 	}
 	m_login.focused = false;
 	m_login.text = normalized;

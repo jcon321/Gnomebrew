@@ -6,7 +6,7 @@
 // with 0x10000000 for Shift, 0x20000000 for Ctrl and 0x40000000 for Alt; NoKey for none.
 //
 // The Options window's keyboard page lists them (initkeyboardassignments @0042a9d7: the eqstr name
-// and the categories of each), they're kept in my-client.ini's [KeyMaps] the way eqgame keeps them
+// and the categories of each), they're kept in Gnomebrew.ini's [KeyMaps] the way eqgame keeps them
 // in eqclient.ini's (_writeKeyMapToIni @0052505a, readKeyMapFromIni @00525520), and a key pressed
 // in the zone runs whatever it's bound to (ProcessMovementKeys @005257fa, ProcessKeyUp @0052462a).
 

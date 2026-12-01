@@ -2,7 +2,7 @@
 
 // What eqgame prints in the chat, and in which colors.
 //   - ChatColors is CChatManager::GetRGBAFromIndex: a type under 256 is a fixed color; 256 + n is
-//     the player's text color n, User_<n+1> in my-client.ini's [TextColors] (as eqgame's
+//     the player's text color n, User_<n+1> in Gnomebrew.ini's [TextColors] (as eqgame's
 //     loadUserDefinedColors reads them from eqclient.ini), or else GetDefaultUserDefinedColor's built-in one.
 //   - ChannelLine is msg_new_text (@004e25a1): an OP_ChannelMessage as a line of chat.
 
@@ -49,7 +49,7 @@ public:
 	static constexpr int UserColors = 72;
 
 	ChatColors(); // the built-in colors
-	// my-client.ini's [TextColors], over the built-in ones; false if the file can't be read.
+	// Gnomebrew.ini's [TextColors], over the built-in ones; false if the file can't be read.
 	bool Load(const std::string &settings_ini);
 	uint32_t Get(int type) const; // 0xRRGGBB
 	// The player's color n (0..71) as it stands, and CDisplay_SetUserDefinedColor.

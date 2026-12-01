@@ -17,7 +17,7 @@
 //   Top right, the radar: spawns within RadarRange, north up.
 // Frame rates and traffic are averaged over a second, so they read steadily.
 // Its settings (open, the folded sections, RENDER's toggles and vision, SOUND's switches) live in
-// my-client.ini's [Debug], kept as they change; settings_file.cpp lists them. VSync stays
+// Gnomebrew.ini's [Debug], kept as they change; settings_file.cpp lists them. VSync stays
 // [Display]'s, which the host keeps.
 
 #include "canvas.h"

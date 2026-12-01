@@ -49,6 +49,7 @@ endif()
 add_library(eqcore STATIC
     core/rdp_session.cpp
     core/login_client.cpp
+    core/login_guard.cpp
     core/world_client.cpp
     core/zone_names.cpp
     core/zone_session.cpp
@@ -247,6 +248,7 @@ if(WIN32)
         target_link_libraries(eqclient_gui PRIVATE gnomebrew_singleplayer)
     endif()
     target_compile_options(eqclient_gui PRIVATE ${MYCLIENT_WARNINGS})
+    set_target_properties(eqclient_gui PROPERTIES OUTPUT_NAME Gnomebrew) # Gnomebrew.exe
     if(MINGW)
         # Self-contained exe: no libstdc++/libgcc/libwinpthread DLLs to ship.
         target_link_options(eqclient_gui PRIVATE -static -municode) # -municode: wWinMain entry point

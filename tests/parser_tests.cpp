@@ -20,6 +20,7 @@
 #include "wld.h"
 #include "xml.h"
 #include "setup_panel.h"
+#include "login_guard.h"
 #ifdef GNOMEBREW_SINGLE_PLAYER
 #include "json.h"
 #include "launcher.h"
@@ -741,6 +742,23 @@ TEST(SinglePlayerJson)
 	CHECK(!sp::Json::Parse("", json, error));
 }
 #endif
+
+TEST(LoginGuardDeniesTakp)
+{
+	// TAKP's live servers, by name (any case, a trailing dot, any subdomain) and by address.
+	CHECK(!LoginGuard::DeniedByName("loginserver.takproject.net").empty());
+	CHECK(!LoginGuard::DeniedByName(" LoginServer.TAKProject.NET. ").empty());
+	CHECK(!LoginGuard::DeniedByName("takproject.net").empty());
+	CHECK(!LoginGuard::DeniedByName("70.35.159.18").empty());
+	CHECK(LoginGuard::DeniedByName("nottakproject.net").empty());
+	CHECK(LoginGuard::DeniedByName("takproject.net.example.com").empty());
+	CHECK(LoginGuard::DeniedByName("127.0.0.1").empty());
+	CHECK(LoginGuard::DeniedByName("").empty());
+	CHECK(LoginGuard::Check("127.0.0.1").empty());
+	CHECK(LoginGuard::Check("localhost").empty());
+	CHECK(!LoginGuard::Check("70.35.159.18").empty());
+	CHECK(!LoginGuard::Check("loginserver.takproject.net").empty());
+}
 
 int main()
 {

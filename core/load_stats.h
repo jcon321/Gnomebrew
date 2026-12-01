@@ -1,7 +1,7 @@
 #pragma once
 
 // What's been loaded as the game runs (ours, for finding hitches and where the memory goes): the
-// debug menu's Memory rows, and the host's hitch lines in my-client.log, which say what a slow
+// debug menu's Memory rows, and the host's hitch lines in Gnomebrew.log, which say what a slow
 // frame loaded.
 //   - Events: how many and how long, counted up from the start (Snapshot, then subtract).
 //   - Bytes: what's held now, kept by a Bytes member of whatever holds it.

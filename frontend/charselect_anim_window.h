@@ -1,6 +1,6 @@
 #pragma once
 
-// Our own window at character select (not eqgame's; CharSelectAnimWindow in my-client.ini): which
+// Our own window at character select (not eqgame's; CharSelectAnimWindow in Gnomebrew.ini): which
 // animations the character plays now and then, eqgame's picks for its class (combat only) or those
 // and the socials' too (CharSelectEmotes), and a list of every animation its model has, to play one.
 // Its XML is ours, drawn with the default UI's templates.

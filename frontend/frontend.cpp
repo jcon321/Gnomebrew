@@ -1,4 +1,5 @@
 #include "frontend.h"
+#include "login_guard.h"
 #include "net_status.h"
 #include "screenshot.h"
 #include "babel.h"
@@ -239,6 +240,8 @@ FrontEnd::FrontEnd(FrontEndArt &art, const EqText &strings, TextRenderer &text, 
 	// TAKP folder needs the host to start again (everything here was loaded from the old one).
 	std::string login_server = m_config.login_host.empty() ? "" : m_config.login_host + ":" + std::to_string(m_config.login_port);
 	m_setup.Configure(m_ui.setup, m_ui.eq_dir, m_ui.eq_dir_fixed, login_server);
+	if (m_setup.LoginServer().empty())
+		m_config.login_host.clear(); // a denied one (or none) in the ini: CONNECT stays off
 	m_setup.on_login_server = [this](const std::string &value) {
 		size_t colon = value.rfind(':');
 		m_config.login_host = colon == std::string::npos ? value : value.substr(0, colon);
@@ -830,6 +833,11 @@ void FrontEnd::SubmitLogin()
 		return;
 	}
 
+	// Ours: never TAKP's live servers (LoginGuard), and say why.
+	if (std::string why = LoginGuard::Check(m_config.login_host); !why.empty()) {
+		ShowMessage(why);
+		return;
+	}
 	m_login_status = m_strings.Get("CONNECT_LOGIN");
 	m_logging_in = true;
 	if (!m_session.Begin(m_config.login_host, m_config.login_port, m_user.text, m_password.text)) {
@@ -7451,7 +7459,7 @@ void FrontEnd::SaveKeyBinding(int id, bool alternate, uint32_t key)
 void FrontEnd::SaveUserColor(int index, uint32_t rgb)
 {
 	// COptionsWnd::SaveColors: CDisplay_SetUserDefinedColor, and [TextColors] User_<n+1>_Red,
-	// _Green and _Blue (my-client.ini for eqclient.ini).
+	// _Green and _Blue (Gnomebrew.ini for eqclient.ini).
 	m_chat_colors.Set(index, rgb);
 	m_chats.SetLinkColor(m_chat_colors.Get(ItemTags::ColorType));
 	WriteUserColor(index, rgb);
@@ -8059,7 +8067,7 @@ void FrontEnd::RenderZone(Canvas &canvas, uint64_t now_ms)
 
 void FrontEnd::LogHitch(bool world, const DebugMenu::FrameTimes &times)
 {
-	// A frame in the world that took HitchMs or more since the last one (ours): to my-client.log, with
+	// A frame in the world that took HitchMs or more since the last one (ours): to Gnomebrew.log, with
 	// what it loaded (load_stats) and where its time went. The first one in a zone is its entering
 	// (the textures made ready, the spawns' models built).
 	using Clock = std::chrono::steady_clock;

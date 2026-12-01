@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Compile and link the Windows build on Linux with llvm-mingw, to catch errors
-# before a Visual Studio build. Output: build-win/eqclient_gui.exe, build-win/eqclient.exe
+# before a Visual Studio build. Output: build-win/Gnomebrew.exe, build-win/eqclient.exe
 #   LLVM_MINGW_ROOT=/path/to/llvm-mingw tools/cross-check-windows.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."

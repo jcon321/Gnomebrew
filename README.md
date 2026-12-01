@@ -6,7 +6,7 @@ aims to look and behave like the original client.
 
 Two programs share one core:
 
-- **`eqclient_gui`** (Windows): the game client. It takes you from the login screen and server
+- **`eqclient_gui`** (Windows, built as `Gnomebrew.exe`): the game client. It takes you from the login screen and server
   select through character select and creation into the 3D world, with eqgame's own windows,
   music and ambient sound.
 - **`eqclient`** (console, Linux and Windows): a headless client for testing against a server. It
@@ -40,7 +40,7 @@ window, input, Direct3D and sound output glue is Windows-specific. Text is FreeT
 
 ### Windows (Visual Studio 2022)
 
-Open the folder in Visual Studio (File > Open > Folder) and build `eqclient_gui.exe`, or:
+Open the folder in Visual Studio (File > Open > Folder) and build `Gnomebrew.exe`, or:
 
 ```bat
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64
@@ -71,14 +71,23 @@ in `../toolchains/llvm-mingw-*-ucrt-*`, or you can set `LLVM_MINGW_ROOT`. The sc
 to catch errors before a Visual Studio build. Its `.exe` files only depend on system DLLs, so
 they also run as-is on Windows 10+.
 
+### Releases
+
+A `v*` tag builds `Gnomebrew.exe` the same way, in GitHub's Linux runner with the same pinned
+llvm-mingw (`.github/workflows/release.yml`), and publishes `Gnomebrew-<tag>-win64.zip` (the exe,
+`release/README.txt` for players, `LICENSES/` for the libraries built in) and its `.sha256` as the
+tag's GitHub release; pushing the tag again (`git push -f`) replaces it. `tools/package-release.sh
+<tag>` makes the same zip locally into `dist/`, and refuses an exe that needs a DLL that isn't
+Windows' own.
+
 ## Running the GUI
 
 A crash (an unhandled exception on any thread, `std::terminate`, `abort`) writes a minidump to
-`crashes\eqclient_gui-<date>-<time>.dmp` next to the exe (`frontend/win32_crash.*`, dbghelp's
-`MiniDumpWriteDump`), says so in `my-client.log` and a message box, and ends the process. Open
+`crashes\Gnomebrew-<date>-<time>.dmp` next to the exe (`frontend/win32_crash.*`, dbghelp's
+`MiniDumpWriteDump`), says so in `Gnomebrew.log` and a message box, and ends the process. Open
 it in Visual Studio or WinDbg with the exe and its `.pdb`.
 
-All settings live in `my-client.ini` next to `eqclient_gui.exe`. The EQ folder is only read for
+All settings live in `Gnomebrew.ini` next to `Gnomebrew.exe`. The EQ folder is only read for
 assets; its `eqclient.ini` is never used. The first run writes the file with a comment on every
 setting (`frontend/settings_file.cpp` has them all, with their defaults). Later runs add any
 missing keys the same way, and keep the rest of the file, your own `;` comments too. Every
@@ -225,7 +234,7 @@ WeatherSounds=1
   in the game. `FullScreenMode=1` stretches it over the monitor (Alt+Enter toggles it in the game).
 - `Renderer` is `d3d11` (the GPU draws the 3D views and presents the window) or `software` (the
   CPU rasterizer, with GDI presenting, capped near 60 fps). If Direct3D 11 or `d3dcompiler_47.dll`
-  isn't available, the GUI uses the software renderer and says why in `my-client.log`.
+  isn't available, the GUI uses the software renderer and says why in `Gnomebrew.log`.
   `--renderer software` overrides it for one run.
 - `VSync=1` waits for the monitor's refresh with Direct3D; `0` runs as fast as it can (to measure).
   Character select is drawn at this size, like eqgame: the SIDL windows at their real pixel size, the
@@ -429,7 +438,7 @@ eqgame's `OP_MoveItem`.
   eqgame, closes the help, options or inventory window if one's open). Gauges are drawn the way
   `CGaugeWnd::Draw` does it, bars sliding to a new value at a full bar a second.
 - The chat window keeps the last 400 lines in eqgame's colors (from `[TextColors]` in
-  `my-client.ini`, or the built-in ones), with a scrollbar and the wheel. Enter or `/` opens its
+  `Gnomebrew.ini`, or the built-in ones), with a scrollbar and the wheel. Enter or `/` opens its
   input line, and the keymap's History up and down (Shift+Up and Shift+Down) bring back the last 40
   lines sent; with the input closed they open the active window's (`ExecuteCmd` 0x4f/0x50:
   `GetActiveChatWindow`, the history step, then `SetFocus` on its edit). Commands are looked up in eqgame's own
@@ -451,7 +460,7 @@ eqgame's `OP_MoveItem`.
   %s"`), 15 `CRaid_SendRaidChat` (no expansion check, unlike /rsay), 19 /chat to a chat channel,
   anything else /say; a line starting `/` that isn't a command is 12380 in red. It starts as
   `DAT_00798598` (`SetDefaultGameValues`: 8, or eqclient.ini's `DefaultChannel` and
-  `DefaultChannelTell`, ours in my-client.ini's [Defaults]) and `/channel` (@004f799f) changes it: the word matched whole and without case against eqstr
+  `DefaultChannelTell`, ours in Gnomebrew.ini's [Defaults]) and `/channel` (@004f799f) changes it: the word matched whole and without case against eqstr
   13070 GuildSay, 13071 gsay, 5111 rsay, 13072 tell (the next word the name), 13074 Auction, 13075
   OOC, 13076 Say, 13077 chat (the next word the channel), or the short forms gu, g, rs, t and auc;
   13079 "Your default channel for typing is now %1." with the matched string (13073 "Tell to %1",
@@ -501,7 +510,7 @@ eqgame's `OP_MoveItem`.
     name "a", Group 0xca 2, Raid 0xd9 15, Guild 0xcb 0, OOC 0xcc 5, Auction 0xcd 4, Chat Channel
     0xcf.. 19; the window's checked; "<item>" + 3138); Language (6647: the languages we know, id 300
     + its place in that list, which is what the window keeps, checked; 3133 "Language set to %1";
-    the main window's also writes `DefaultLanguage`, ours in my-client.ini's [Defaults]); Hit Modes
+    the main window's also writes `DefaultLanguage`, ours in Gnomebrew.ini's [Defaults]); Hit Modes
     (15038: Your Hits, Your Misses, You Being Hit, You Being Missed, Others Hits, Others MIsses,
     15014..15019, each with Normal 15034, Abbreviated 15035, and Number Only 15036 for a hit or
     Miss Only 15037 for a miss, ids 400 + 10 * the mode + 0..2; nothing checked; a pick sets the
@@ -645,7 +654,7 @@ eqgame's `OP_MoveItem`.
   filled in (below, under Spells and Items and stats). Others are still empty frames.
 
 Command-line flags override the ini: `--eqdir`, `--login`, `--size WxH`, `--replay FILE`. The GUI saves the last
-username as `[Login] User=` and the selected character as `[Defaults] LastCharSel=`, and writes a log to `my-client.log` next to the exe.
+username as `[Login] User=` and the selected character as `[Defaults] LastCharSel=`, and writes a log to `Gnomebrew.log` next to the exe.
 
 Like the real client on an EQMacEmu server with `auto_create_accounts`, the first login of a new
 name creates the account but is still rejected. Click CONNECT again. (SINGLE PLAYER's own login
@@ -656,6 +665,13 @@ tries again by itself.)
 Everything else in this README follows the original client. These are deliberate changes and
 additions of ours, or ones taken from TAKP's eqgame.dll or Zeal rather than stock eqgame:
 
+- **No TAKP live servers** (`core/login_guard.*`): Gnomebrew won't log in to The Al'kabor Project's
+  servers, which are for the real client. `LoginSession::Begin` (so the GUI and `eqclient`) refuses
+  a login server named `takproject.net` or anything under it, one of the built-in addresses
+  (`70.35.159.18`, `loginserver.takproject.net`'s), or one that resolves to an address
+  `loginserver.takproject.net` resolves to now (an IP typed in, or another name pointing there,
+  after TAKP moves too). The login screen says why; the setup panel won't save such a name, and
+  one left in Gnomebrew.ini counts as none (CONNECT off).
 - **Start screen buttons:** CONNECT, SINGLE PLAYER, CREDITS, OPTIONS, EXIT. eqmain's
   `displayLuclinOptionsScreen` has ACCOUNT where SINGLE PLAYER is. CONNECT is off (drawn dimmed,
   no hover, Enter doesn't go to the login screen) until `[Login] Server` is set; SINGLE PLAYER is
@@ -663,7 +679,7 @@ additions of ours, or ones taken from TAKP's eqgame.dll or Zeal rather than stoc
 - **Setup panel** (`frontend/setup_panel.*`): in the black left of the 640x480 start screen (over
   its top left corner when the window's too narrow), drawn with fills and TrueType text, no EQ art.
   The TAKP folder (Browse: Windows' folder picker; a new one restarts the GUI, since the art and the
-  UI come from it) and the login server (typed, Enter saves it), both kept in my-client.ini. With no
+  UI come from it) and the login server (typed, Enter saves it), both kept in Gnomebrew.ini. With no
   TAKP folder the window shows only the panel, with Windows' arrow cursor, because there's no art
   to draw anything else.
 - **SINGLE PLAYER** (`singleplayer/`, its README): a private server on this PC. Clicked, it asks,
@@ -683,7 +699,7 @@ additions of ours, or ones taken from TAKP's eqgame.dll or Zeal rather than stoc
   eqmain's dialog, whose `dialogmedium.bmp` holds far less. The setup panel and it share
   `frontend/panel_style.*` (26/20/17 px type, wrapping that breaks long paths).
 
-- **Settings in `my-client.ini`:** nothing is read from or written to `eqclient.ini`, and the login
+- **Settings in `Gnomebrew.ini`:** nothing is read from or written to `eqclient.ini`, and the login
   server is `[Login] Server`, not `eqhost.txt`, so the live TAKP server can't be reached by accident.
 - **Renderer:** Direct3D 11 by default, or our software rasterizer (`Renderer=d3d11|software`, with a
   fallback when D3D11 isn't there), `VSync` on or off, and any `Width`x`Height`. The real client
@@ -696,7 +712,7 @@ additions of ours, or ones taken from TAKP's eqgame.dll or Zeal rather than stoc
   as the keys and W A S D as the alternates, they would.
 - **Options window's not-implemented rows:** for now the Keyboard page lists a command Gnomebrew
   doesn't do yet in red. The window keeps its EQUI size.
-- **Far Clip Plane** starts at its maximum (`[Defaults] ClipPlane=20` in my-client.ini, 4.0, the view
+- **Far Clip Plane** starts at its maximum (`[Defaults] ClipPlane=20` in Gnomebrew.ini, 4.0, the view
   out to the zone's max clip) where eqgame starts at 5 (1.0, the zone's own fog).
 - **Sky** starts at Double Layer (`[Defaults] Sky=2`, the cloud layer drawn) where eqgame starts at
   Single Layer.
@@ -733,7 +749,7 @@ additions of ours, or ones taken from TAKP's eqgame.dll or Zeal rather than stoc
 - **Extended nameplate distance** (`EnableExtendedNameplateDistance=1`): names show as far as the zone
   is drawn, as TAKP's eqgame.dll and Zeal do, not eqgame's 70 units.
 - **Hitch log and memory rows:** a frame in the world that takes 50 ms or more writes a `hitch:` line
-  to `my-client.log` with what it loaded (spawn models built, textures decoded and made on the GPU,
+  to `Gnomebrew.log` with what it loaded (spawn models built, textures decoded and made on the GPU,
   `core/load_stats.h`) and the debug menu's frame parts; the first in a zone says "(entering the
   zone)". The debug menu's PERFORMANCE section shows the looks cached (and their geometry) and a
   Memory row: archives held whole, textures in memory (decoded or block compressed, until the GPU
@@ -915,14 +931,14 @@ whose face picker steps through each feature, printing the rows shown and what t
 then what's sent and what the server lists. `explore` goes into explore mode, turns to the chase
 camera, prints the name tags, clicks the other character, walks forward, and leaves with Escape. It's for
 checking layout and flow without Windows. `--replay` plays a packet log back instead (no server;
-`settings` after SECONDS reads `OUTDIR/my-client.ini` first, such as its `[Filters]`;
+`settings` after SECONDS reads `OUTDIR/Gnomebrew.ini` first, such as its `[Filters]`;
 `help` opens the help window as we entered, prints its page, history and links, scrolls to the
 fourth link, hovers and clicks it, then presses Back and Contents; `skin` opens the Load UI Skin
 window, picks a row and presses Load, then /loadskin's each skin in `uifiles` with Use INI and one
 that isn't there, printing the skin, the UI ini's `UISkin` and the windows' missing children each
 time, and moves the player window to show Use INI keeping it (`Default 1`) or not (`Default 0`);
 `alarm` (with
-`OUTDIR/my-client.ini`) prints the alarm window as we enter, types into its boxes,
+`OUTDIR/Gnomebrew.ini`) prints the alarm window as we enter, types into its boxes,
 presses OK and /played, then arms a 0 minute alarm with Never show again checked, prints its
 dialog and presses OK, and prints `ShowAlarmWindow` as saved;
 `chatwindows` opens the main chat window's menu, makes a new window, filters tells there and
@@ -983,7 +999,7 @@ effects landing on us, `/viewport` with snapshots, and `/showgrass`; `keys` runs
 commands that only show in the view, the chat line or a file (Take a screenshot, its BMPs in
 OUTDIR; Toggle mouse look; Center view in each view; Use centerscreen on the first few spawns; `/debug` and
 F11; the netstat from made-up stats; the clip plane keys; the chat line's caret keys, the chat's page keys and
-Toggle help window on Ctrl+H, put in OUTDIR/my-client.ini; `/hitsmode`'s usage and what it keeps;
+Toggle help window on Ctrl+H, put in OUTDIR/Gnomebrew.ini; `/hitsmode`'s usage and what it keeps;
 `/shownpcnames`, snapshots of an NPC's name); `facepick` is `/facepick` with the Luclin models, refused and
 then each button, Cancel, Accept and Escape; `mouse` works the options' Mouse page,
 printing what it shows and keeps, and how far a move with the right button held turns and pitches us)
@@ -1117,7 +1133,7 @@ loads the same files:
 
 - **Which skin.** `CDisplay::InitNewUI` (@004a5866) reads `UISkin`, "Default" unless it's set,
   and writes it back: with no character yet (`pinstPCData` null, at start-up) from eqclient.ini's
-  `[Defaults]` (ours: my-client.ini's), else from the UI ini's `[Main]`
+  `[Defaults]` (ours: Gnomebrew.ini's), else from the UI ini's `[Main]`
   (`LoadStringFromUIIniFile`). The folder is `UIFiles\<skin>\` (`DAT_0063d3c0`). It's called as
   eqgame starts (`InitDDraw`) and by `ReloadUI`, which `ProcessGameLoop` runs as the main loop
   begins (`ReloadUI(1)`, unless a merchant window's up), so a character's own skin takes over as
@@ -2198,7 +2214,7 @@ details and the nearest spawns at the top left and the radar at the top right.
   changes: a button keeps its old color until the tab's picked again. A click opens the color
   picker with the button's color (`ColorPageWndNotification` @0042c85b), and its Accept
   (notification 0x1e) is `SaveColors` (@0042c92b): `CDisplay_SetUserDefinedColor` and `[TextColors]`
-  `User_<n+1>_Red`, `_Green`, `_Blue` (eqclient.ini in eqgame, my-client.ini here). Lines already in
+  `User_<n+1>_Red`, `_Green`, `_Blue` (eqclient.ini in eqgame, Gnomebrew.ini here). Lines already in
   the chat keep their color. Reset Default Colors asks eqstr 6602 for 20 s (`CConfirmationDialog`
   0x21), then `RestoreDefaultColors` (@0042ca2a) saves each `GetDefaultUserDefinedColor`. The page
   scrolls (Style_VScroll): a scrolling Page moves its pieces as a scrolling Screen does.
@@ -2206,7 +2222,7 @@ details and the nearest spawns at the top left and the radar at the top right.
   `SyncDisplayPage` (@0042a5e5) sets it when the window's made and, from
   `DisplayPageOnProcessFrame`, every frame the page is up; `DisplayPageWndNotification` (@0042bba3)
   takes a click, a pick or a slider's move, then `saveOptions`. The value labels change only when
-  their slider does (`"%d %c"` or `"%.1f"`). Kept in my-client.ini's `[Defaults]` (eqgame:
+  their slider does (`"%d %c"` or `"%.1f"`). Kept in Gnomebrew.ini's `[Defaults]` (eqgame:
   eqOptions1.opt, eqOptions2.opt, eqclient.ini) and, for the windows, the layout's `[Main]`.
   - Show PC Names (`__PCNames`, `TurnCharacterNameSpritesOn`/`Off`) and Show NPC Names
     (`DAT_00798af8`; TAKP's names for the two NPC functions are swapped): `SetNameSpriteState` shows
@@ -2298,7 +2314,7 @@ details and the nearest spawns at the top left and the radar at the top right.
   (`ProcessChatOptionsTab`), so a `/filter` while the page is up shows on the next pick.
   `ChatPageWndNotification` (@0042c747) takes a click's check or a combo's choice (in range) into
   the switch, then `CEverQuest_send_update_filters`, `saveOptions` and `saveOptions2` (eqOptions1.opt
-  and eqOptions2.opt in eqgame; my-client.ini's `[Filters]` here). The constructor also gives every
+  and eqOptions2.opt in eqgame; Gnomebrew.ini's `[Filters]` here). The constructor also gives every
   page's combo boxes (the General, Display, Keyboard and Filters pages' eleven)
   `CComboWnd::SetColors(0xffffffff, 0xffffff00, 0xff808080)`: their lists' text, hover and choice
   colors.
@@ -2918,7 +2934,7 @@ details and the nearest spawns at the top left and the radar at the top right.
 - **/hitsmode** (@00500373) sets up the old UI's hit windows (`DrawHits` @00501483, only from
   `EQ_TextIO::draw`): my, me or other, then off, on or m2..m5 (0..5, m5 as m4 for all but my), any
   case; anything else prints its 14 literal usage lines (0x111). The mode goes to eqclient.ini's
-  `[HitsMode]` `MyHitsMode`, `OtherHitsMeMode` or `OtherHitsOtherMode` (ours my-client.ini's), and for
+  `[HitsMode]` `MyHitsMode`, `OtherHitsMeMode` or `OtherHitsOtherMode` (ours Gnomebrew.ini's), and for
   m2 up the rest after the same prefix (X, Y, Count, FontSize, ShowHeader, ShowBG, BGWidth,
   AlwaysDraw), each what it was when it isn't a number in its range, but the width, kept as it is
   (-1 with none given: its check can't be true). Nothing's said. With the new UI, `CEverQuest`'s
@@ -3041,7 +3057,7 @@ details and the nearest spawns at the top left and the radar at the top right.
 - **/log** (@004fbad0): `UTF8_strnicmp` of the line with "off" (12946) over 3 letters turns logging
   off, with "on" (12947) over 2 on, anything else over; then 13221 or 13222 (color 0x111), so the
   OFF line itself isn't logged. The start comes from eqclient.ini's [Defaults] Log (T, t or 1;
-  missing written as FALSE), ours from my-client.ini's; /log doesn't save it. `eqlog` (@005240dc)
+  missing written as FALSE), ours from Gnomebrew.ini's; /log doesn't save it. `eqlog` (@005240dc)
   is called by `print_chat_dsp_chat` for each line shown: `[` ctime without its newline `] `, the
   line through `ConvertItemTags` (links as their names), `\n`, appended to
   `CreateIniFilenames`' `.\eqlog_<name>_<server>.txt` (`eqlog_mpc_<class>_` for a deity 20000 GM
@@ -3702,7 +3718,7 @@ details and the nearest spawns at the top left and the radar at the top right.
     7000..7079) show every item in the Trader's Satchels (item 17899) in the general slots, NO
     DROP ones only under the FV rules. Prices are kept by item name under `[ItemToSell]` in
     `BZR_<name>_<server>.ini` (the login host's first 8 characters; "*NULL*" missing, written 0;
-    eqgame's in its own folder, ours next to the exe with my-client.ini and the UI layouts),
+    eqgame's in its own folder, ours next to the exe with Gnomebrew.ini and the UI layouts),
     set from the four money buttons through the quantity window (up to 1000000 platinum, 100 of the
     rest; at most 1000000000 copper). Start sends `OP_Trader` 1 (Trader_Struct, 644 bytes: u16 1,
     u16, u32 items[80], u32 costs[80]) for every priced item, only under the trader stalls

@@ -23,7 +23,7 @@ public:
 	{
 		// A folder picked in the host's own dialog (empty: cancelled), starting at `current`.
 		std::function<std::string(const std::string &current)> pick_folder;
-		// Kept in my-client.ini.
+		// Kept in Gnomebrew.ini.
 		std::function<void(const std::string &)> save_eq_dir;
 		std::function<void(const std::string &)> save_login_server;
 	};

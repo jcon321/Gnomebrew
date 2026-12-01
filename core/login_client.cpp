@@ -1,4 +1,5 @@
 #include "login_client.h"
+#include "login_guard.h"
 #include "des.h"
 #include "opcodes.h"
 #include "rdp_session.h"
@@ -99,6 +100,13 @@ bool LoginSession::Begin(const std::string &host, uint16_t port, const std::stri
 	m_worlds.clear();
 	m_banner.clear();
 	m_result = LoginResult{};
+
+	// Never TAKP's live servers (LoginGuard).
+	if (std::string why = LoginGuard::Check(host); !why.empty()) {
+		Log("[login] " + why);
+		m_state = State::Failed;
+		return false;
+	}
 
 	m_session = std::make_unique<RdpSession>();
 	if (!m_session->Connect(host, port)) {

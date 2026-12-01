@@ -4,14 +4,14 @@
 // draws the 3D views (win32_d3d11.cpp), or with GDI and the software rasterizer
 // when Direct3D isn't available or Renderer=software.
 //
-// All settings live in my-client.ini next to the exe (the EQ folder is only read for assets;
+// All settings live in Gnomebrew.ini next to the exe (the EQ folder is only read for assets;
 // its eqclient.ini is never used): settings_file.cpp lists them, and writes the file with a
 // comment on each when it's new, or adds any key missing from it.
 // The in-game windows' layouts go to UI_<character>_<server>.ini next to the exe, as eqgame's do,
 // and the hot buttons to <character>_<server>.ini's [HotButtons].
 // The command line overrides the ini:
-//   eqclient_gui.exe --eqdir C:\TAKP --login 192.168.0.18:6000 --size 1920x1080
-//   eqclient_gui.exe --replay replays\Name-20261022-124815.eqr   (straight into the recorded zone, no server)
+//   Gnomebrew.exe --eqdir C:\TAKP --login 192.168.0.18:6000 --size 1920x1080
+//   Gnomebrew.exe --replay replays\Name-20261022-124815.eqr   (straight into the recorded zone, no server)
 
 #include "eqstr.h"
 #include "spell_file.h"
@@ -526,7 +526,7 @@ namespace
 	void Fatal(const std::wstring &text)
 	{
 		Log(Narrow(text));
-		MessageBoxW(nullptr, text.c_str(), L"my-client", MB_OK | MB_ICONERROR);
+		MessageBoxW(nullptr, text.c_str(), L"Gnomebrew", MB_OK | MB_ICONERROR);
 	}
 }
 
@@ -619,8 +619,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
 	SetProcessDPIAware(); // the window is sized in real pixels; don't let Windows blur-scale it
 
 	std::wstring exe_dir = ExeDirectory();
-	std::wstring ini = exe_dir + L"\\my-client.ini";
-	g_app.log = _wfopen((exe_dir + L"\\my-client.log").c_str(), L"w");
+	std::wstring ini = exe_dir + L"\\Gnomebrew.ini";
+	g_app.log = _wfopen((exe_dir + L"\\Gnomebrew.log").c_str(), L"w");
 	InstallCrashHandler(exe_dir + L"\\crashes", Log);
 
 	// Settings: ini first, then command line.
@@ -752,7 +752,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
 
 	RECT rect{0, 0, width, height};
 	AdjustWindowRect(&rect, style, FALSE);
-	g_app.window = CreateWindowExW(0, window_class.lpszClassName, L"EverQuest (my-client)", style, CW_USEDEFAULT,
+	g_app.window = CreateWindowExW(0, window_class.lpszClassName, L"EverQuest (Gnomebrew)", style, CW_USEDEFAULT,
 		CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top, nullptr, nullptr, instance, nullptr);
 	if (!g_app.window) {
 		Fatal(L"Couldn't create the window.");
@@ -849,7 +849,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
 	}
 
 	// Character select is built from the SIDL UI files, like eqgame: CDisplay::InitNewUI's skin,
-	// [Defaults] UISkin (Default unless it says; in my-client.ini, where eqgame has eqclient.ini),
+	// [Defaults] UISkin (Default unless it says; in Gnomebrew.ini, where eqgame has eqclient.ini),
 	// written back.
 	wchar_t skin_name[512];
 	GetPrivateProfileStringW(L"Defaults", L"UISkin", L"Default", skin_name, 512, ini.c_str());

@@ -94,7 +94,7 @@ struct FrontEndConfig
 	uint16_t world_port = 9000;
 	std::string record_dir; // each zone session's packets go to a packet log (.eqr) here; empty: none
 	std::string ui_dir;     // where the UI_<character>_<server>.ini window layouts go; empty: not kept
-	std::string settings_ini; // my-client.ini: its [TextColors] (the chat's colors; empty: the built-in ones) and
+	std::string settings_ini; // Gnomebrew.ini: its [TextColors] (the chat's colors; empty: the built-in ones) and
 	                          // [Debug] (the debug menu's settings; empty: not kept)
 	int show_names = 4;       // /shownames: 0 (off) .. 7 (ShowNamesLevel)
 	bool extended_nameplates = true; // names as far out as the zone is drawn, not eqgame's 70 units
@@ -124,7 +124,7 @@ struct GameData
 	const SpellFile *spells = nullptr; // spells_en.txt, for the item display
 	std::string eq_dir; // for the 3D character select scene; empty skips it
 	// The skin `definitions` and `textures` are (InitNewUI's [Defaults] UISkin, "Default" unless
-	// my-client.ini says), and the chat line its loading left (it fell back to the default skin),
+	// Gnomebrew.ini says), and the chat line its loading left (it fell back to the default skin),
 	// put in the chat as the game's UI first goes up.
 	std::string skin = "Default";
 	std::string skin_message;
@@ -419,7 +419,7 @@ private:
 	void SaveUiLayout();
 	void SaveCustom(); // CEverQuest_saveCustom: the hot buttons and the socials changed
 	void SetChatFont(int font); // CChatWindow::SetChatFont, kept in the UI ini
-	void SaveDebugSettings(); // the debug menu's, to my-client.ini's [Debug]
+	void SaveDebugSettings(); // the debug menu's, to Gnomebrew.ini's [Debug]
 	void HandleWindowClicks();
 	void DestroyHeld();            // the inventory's Destroy (CInventoryWnd_DestroyHeld)
 	void DestroyHeldItemOrMoney(); // EQ_PC::DestroyHeldItemOrMoney
@@ -439,7 +439,7 @@ private:
 		std::function<void(bool)> answer;
 	};
 	InGameQuestion m_question;
-	// The options' General page settings eqgame keeps in eqOptions1.opt, in my-client.ini here.
+	// The options' General page settings eqgame keeps in eqOptions1.opt, in Gnomebrew.ini here.
 	bool m_fast_item_destroy = false; // DAT_00798b1c, Fast Item Destroy ([Defaults] FastItemDestroy)
 	bool m_guild_invites = true;      // DAT_00798adc, Receive Guild Invites ([Defaults] GuildInvites)
 	bool m_dynamic_lights = true;     // DAT_007cf25c, /dynamiclights ([Defaults] ShowDynamicLights)
@@ -456,7 +456,7 @@ private:
 	int m_trade_with = 2;             // DAT_00798ad8, Allow trading with: 0 no one, 1 party members only, 2 everyone
 	int m_sound_realism = 0;          // DAT_00798b04 ([Sound] SoundRealism, 0..20)
 	int m_music_volume = 10, m_sound_volume = 10; // DAT_00798afc and b00 ([Sound] MusicVolume, SoundVolume)
-	// The Display page's (eqOptions1.opt and eqclient.ini in eqgame; my-client.ini's [Defaults]
+	// The Display page's (eqOptions1.opt and eqclient.ini in eqgame; Gnomebrew.ini's [Defaults]
 	// here, the windows' fades in the layout's [Main]).
 	bool m_npc_name_sprites = true; // DAT_0063d6cc: m_npc_names, or /shownpcnames's until the next zone
 	bool m_pc_names = true, m_npc_names = true; // __PCNames, DAT_00798af8: the name sprites over players', NPCs' heads
@@ -479,7 +479,7 @@ private:
 	void SetGeneralOption(OptionsWindow::Host::General setting, int value);
 	int MouseOption(OptionsWindow::Host::Mouse setting) const;
 	void SetMouseOption(OptionsWindow::Host::Mouse setting, int value); // GeneralPageWndNotification
-	void SaveSetting(const char *section, const char *key, int value);      // into my-client.ini
+	void SaveSetting(const char *section, const char *key, int value);      // into Gnomebrew.ini
 	void DrawBuffTooltips(Canvas &canvas, int mouse_x, int mouse_y); // Alt held over the buff window
 	bool BuffSpellInfo(const std::string &control, const std::string &window); // a buff's spell shown; false: not a buff
 	void ActionsClick(const std::string &control); // an Actions window button, clicked or on a hot button
@@ -915,7 +915,7 @@ private:
 	// The loading screen (EQ_LoadingS) while a zone loads, and the progress it was last given.
 	LoadingScreen m_loading;
 	// The camera views and their table (Zeal_camera_view, DAT_0063b8ec, CDisplay_default_camera's),
-	// eqgame's globals: kept from zone to zone, the user cameras' places in my-client.ini's [Camera]
+	// eqgame's globals: kept from zone to zone, the user cameras' places in Gnomebrew.ini's [Camera]
 	// (eqgame's eqOptions1.opt).
 	ZoneView::CameraSetup m_camera;
 	void LoadCameras(const IniFile &ini); // CEverQuest_loadOptions' check: an angle out of 0..500 is the defaults
@@ -974,7 +974,7 @@ private:
 	bool m_ranged_look = false;     // the held items changed for shooting or back: our model again
 	bool m_lfg = false;           // DAT_007cf1fc: we're looking for a group
 	uint16_t m_following = 0;     // ActorInfo's Following: whom /follow has us after (0 nobody)
-	KeyBindings m_key_bindings; // the keymap, from my-client.ini's [KeyMaps]
+	KeyBindings m_key_bindings; // the keymap, from Gnomebrew.ini's [KeyMaps]
 	OptionsWindow m_options;
 	bool m_alt_down = false; // the Alt key (GetKeyboardFlags' 4), for the gems' tooltips
 	bool m_run = true;
@@ -982,7 +982,7 @@ private:
 	SpellBook m_spell_book;         // and the spell gems
 	SpellCast m_spell_cast;         // our casting from them
 	Combat m_combat;                // what hits, misses and deaths say and do
-	ChatFilters m_filters;          // /filter's switches, in my-client.ini's [Filters]
+	ChatFilters m_filters;          // /filter's switches, in Gnomebrew.ini's [Filters]
 	Abilities m_abilities;          // the ability and combat skill buttons, and using skills
 	bool m_attack = false;          // auto attack (__Attack)
 	bool m_dead = false;            // we died in this zone (EQPlayer::IDied's stance 120): nothing moves us

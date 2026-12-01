@@ -5,7 +5,7 @@
 //     ALRW_MinutesEditbox digits only too (its SetMaxChars is the hours box's again, so it keeps
 //     its own limit).
 //   - Activate (@00403d13), from CDisplay_ActivateMainUI each time the game's UI goes up: once a
-//     run (DAT_00807414), shown if [Defaults] ShowAlarmWindow (eqclient.ini; my-client.ini here)
+//     run (DAT_00807414), shown if [Defaults] ShowAlarmWindow (eqclient.ini; Gnomebrew.ini here)
 //     starts with t, T or 1, "true" with no key.
 //   - WndNotification (@00403dc9), a click: ALRW_OkButton sscanf's "%d" of each box (nothing, or
 //     under 0, is 0; minutes over 59 carry into the hours), keeps them (DAT_00807df4,

@@ -39,7 +39,7 @@ namespace
 		SYSTEMTIME now;
 		GetLocalTime(&now);
 		wchar_t name[64];
-		swprintf(name, 64, L"eqclient_gui-%04u%02u%02u-%02u%02u%02u.dmp", now.wYear, now.wMonth, now.wDay, now.wHour,
+		swprintf(name, 64, L"Gnomebrew-%04u%02u%02u-%02u%02u%02u.dmp", now.wYear, now.wMonth, now.wDay, now.wHour,
 			now.wMinute, now.wSecond);
 		std::wstring path = g_dump_dir + L"\\" + name;
 		HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -72,7 +72,7 @@ namespace
 		std::wstring text = L"my-client crashed (" + Widen(what) + L").\n\n" +
 		                    (path.empty() ? std::wstring(L"No crash dump could be written.")
 		                                  : L"A crash dump was written to\n" + path);
-		MessageBoxW(nullptr, text.c_str(), L"my-client", MB_OK | MB_ICONERROR | MB_TOPMOST);
+		MessageBoxW(nullptr, text.c_str(), L"Gnomebrew", MB_OK | MB_ICONERROR | MB_TOPMOST);
 		TerminateProcess(GetCurrentProcess(), 3);
 		for (;;)
 			Sleep(INFINITE);

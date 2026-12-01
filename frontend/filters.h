@@ -4,7 +4,7 @@
 // as OP_SetServerFilter (CEverQuest_send_update_filters, UpdateFilters_Struct's order below) when it
 // gives us our spawn id (msg_stat_change's SpawnAppearance 0x10) and whenever one changes; the zone
 // then leaves out what's filtered. eqgame keeps them in eqOptions1.opt and eqOptions2.opt; we keep
-// them in my-client.ini's [Filters].
+// them in Gnomebrew.ini's [Filters].
 
 #include <cstdint>
 #include <string>

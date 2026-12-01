@@ -85,7 +85,7 @@ public:
 	std::vector<NameTag> NameTags() const;
 	// The Velious armor textures (VeliousTextures); before StartLoading.
 	void SetVeliousTextures(bool on) { m_velious_textures = on; }
-	// The Luclin player models to use (my-client.ini's UseLuclin*); before StartLoading.
+	// The Luclin player models to use (Gnomebrew.ini's UseLuclin*); before StartLoading.
 	void SetLuclinModels(const render::LuclinModels &models) { m_luclin = models; }
 	// Socials' animations among the random ones (CharSelectEmotes); otherwise only the class's.
 	void SetEmotes(bool on) { m_emotes = on; }

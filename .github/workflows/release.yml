@@ -1,0 +1,64 @@
+# Builds Gnomebrew.exe for Windows (cross-compiled on Linux with llvm-mingw, as tools/
+# cross-check-windows.sh does locally) and publishes it: a v* tag makes that tag's GitHub release
+# (pushing the tag again, git push -f, replaces it); a manual run (Actions > Run workflow) only
+# keeps the zip as the run's artifact. tools/package-release.sh makes the zip.
+
+name: Gnomebrew release (Windows)
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  # The toolchain the local build-win uses (../toolchains), pinned by GitHub's SHA-256 of the asset.
+  LLVM_MINGW: llvm-mingw-20260922-ucrt-ubuntu-22.04-x86_64
+  LLVM_MINGW_URL: https://github.com/mstorsjo/llvm-mingw/releases/download/20260922/llvm-mingw-20260922-ucrt-ubuntu-22.04-x86_64.tar.xz
+  LLVM_MINGW_SHA256: bb7bb7654b33d5aa8712acb837c963b2e0c56352560c76105270a3268c665c21
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ninja-build zip
+          mkdir -p ../toolchains
+          curl -fsSL -o /tmp/llvm-mingw.tar.xz "$LLVM_MINGW_URL"
+          echo "$LLVM_MINGW_SHA256  /tmp/llvm-mingw.tar.xz" | sha256sum -c -
+          tar -xf /tmp/llvm-mingw.tar.xz -C ../toolchains
+
+      - name: Build
+        run: |
+          cmake -S . -B build-win -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/llvm-mingw.cmake \
+            -DLLVM_MINGW_ROOT="$(cd ../toolchains/$LLVM_MINGW && pwd)"
+          cmake --build build-win --target eqclient_gui
+
+      - name: Package
+        run: tools/package-release.sh "${{ github.ref_name }}"
+
+      - name: Keep the zip as an artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Gnomebrew-${{ github.ref_name }}-win64
+          path: |
+            dist/*.zip
+            dist/*.sha256
+          compression-level: 0
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ github.ref_name }}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release delete "$tag" --yes
+          fi
+          gh release create "$tag" --title "Gnomebrew $tag" --notes "Gnomebrew for Windows. Unzip it somewhere you can write to and run Gnomebrew.exe; it needs a TAKP client install (it asks for the folder). README.txt in the zip has the rest. SHA-256 in the .sha256 file."
+          gh release upload "$tag" dist/*.zip dist/*.sha256 --clobber

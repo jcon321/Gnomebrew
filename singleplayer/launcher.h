@@ -48,7 +48,7 @@ namespace sp
 	};
 	bool ParsePins(const std::string &ini_text, Pins &pins, std::string &error);
 
-	// my-client.ini's [SinglePlayer].
+	// Gnomebrew.ini's [SinglePlayer].
 	struct Settings
 	{
 		std::string root;        // the folder everything goes in (the host's singleplayer-data)
@@ -124,7 +124,7 @@ namespace sp
 		// The servers stopped (each asked nicely, then killed), MariaDB last. Blocks.
 		void Stop();
 
-		// The release, the local account and MariaDB password, once made: for my-client.ini.
+		// The release, the local account and MariaDB password, once made: for Gnomebrew.ini.
 		Settings CurrentSettings() const;
 		// Called (on a launcher thread) when CurrentSettings() changed and should be saved.
 		std::function<void(const Settings &)> save_settings;

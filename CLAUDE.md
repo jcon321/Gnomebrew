@@ -4,10 +4,10 @@ Gnomebrew (this repo, in the `my-client` folder) is a from-scratch EQMac (TAKP-e
 the decompiled original (`eqgame.exe`, `eqmain.dll`, `eqgfx_dx8.dll` in
 `../TAKP-Client-Underthehood/decomp`) and reads only assets from an EQ install
 (`../TAKP-Client/TAKPv2-1`). It never loads or reads `eqgame.exe`: logic and tables the real client
-keeps in its binary are ported into the source. Settings go only in `my-client.ini`, never
+keeps in its binary are ported into the source. Settings go only in `Gnomebrew.ini`, never
 `eqclient.ini`.
 
-- `eqclient_gui` (Windows only): the real game, with the front end, character select and the
+- `eqclient_gui` (Windows only, built as `Gnomebrew.exe`): the real game, with the front end, character select and the
   3D zone.
 - `eqclient` (Linux and Windows): a console client for testing against a server.
 - `frontend_preview`, `scene_preview`, `sound_preview` (Linux): headless tools that drive the
@@ -39,12 +39,12 @@ Windows, cross-compiled on Linux with llvm-mingw (`../toolchains/llvm-mingw-*`),
 
 ```bash
 tools/cross-check-windows.sh        # once: configures build-win/ with cmake/llvm-mingw.cmake
-ninja -C build-win                  # eqclient_gui.exe, eqclient.exe
+ninja -C build-win                  # Gnomebrew.exe, eqclient.exe
 ```
 
 After any source change, build both, and run `ctest --test-dir build` (`parser_tests`; set
 `MYCLIENT_EQDIR=../TAKP-Client/TAKPv2-1` for the real-file checks too). The user tests by copying
-`build-win/eqclient_gui.exe` to Windows, so tell them it's ready. Visual Studio 2022 also builds the folder directly on Windows.
+`build-win/Gnomebrew.exe` to Windows, so tell them it's ready. Visual Studio 2022 also builds the folder directly on Windows.
 
 ## Headless testing
 
@@ -74,6 +74,13 @@ There's no GUI on Linux, so check changes with the tools (full flags in `README.
   stop that first; loopback needs the sandbox off.
 
 Pipe long runs through `stdbuf -oL` so output isn't lost on a timeout.
+
+## Releases
+
+`.github/workflows/release.yml`: a `v*` tag cross-compiles `Gnomebrew.exe` on GitHub's Linux runner
+with the same pinned llvm-mingw, packages it with `tools/package-release.sh` (the exe,
+`release/README.txt`, the libraries' `LICENSES/`; it refuses an exe needing a non-Windows DLL) and
+publishes `Gnomebrew-<tag>-win64.zip` as the tag's release. Pushing the tag again replaces it.
 
 ## Docs
 

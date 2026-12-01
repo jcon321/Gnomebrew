@@ -1,2 +1,5 @@
 build/
 build-win/
+
+# Release packaging output (tools/package-release.sh)
+/dist/

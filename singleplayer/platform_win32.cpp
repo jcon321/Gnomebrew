@@ -463,7 +463,7 @@ std::string sp::ServerSafePath(const std::string &dir, std::string &error)
 			return Utf8(short_path);
 	}
 	error = dir + " has characters the server can't open (and no short name without them): set [SinglePlayer] Folder in "
-	              "my-client.ini to a folder whose path is plain letters and digits";
+	              "Gnomebrew.ini to a folder whose path is plain letters and digits";
 	return "";
 }
 

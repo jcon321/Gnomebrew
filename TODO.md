@@ -51,7 +51,7 @@ no rules of its own.
      `DeactivateMainUI`, `BuildZoneWindows(reload, use_ini)`): `CDisplay::InitNewUI`'s skin, each
      file not in `uifiles/<skin>` from `uifiles/default` (`_XMLRead`, `getTextureRenderContext`), the
      default skin with "Error loading skin" when it doesn't load; character select's from
-     my-client.ini's `[Defaults] UISkin`, the character's from the UI ini's `[Main] UISkin` as the
+     Gnomebrew.ini's `[Defaults] UISkin`, the character's from the UI ini's `[Main] UISkin` as the
      world's entered; `CDisplay::ReloadUI` (@004a1465) from DoPassageOfTime after /loadskin, with
      `DAT_0062a78c`'s Use INI and eqstr 3146 from `IsAllValid` (`SidlWindow::CheckChildren`, the
      windows' `GetChildItem`). Still to do: `IsAllValid` is checked over our windows' set-up
@@ -422,12 +422,12 @@ no rules of its own.
    don't have yet (the world container's).
 5. **Options window.** The Keyboard page is done (`frontend/options_window.*`, COptionsWnd's
    keyboard page; see 6), with a combo box (CComboWnd) in `frontend/sidl.*`, and the Colors page
-   (ColorPageWndNotification, SaveColors, RestoreDefaultColors, into my-client.ini's
+   (ColorPageWndNotification, SaveColors, RestoreDefaultColors, into Gnomebrew.ini's
    `[TextColors]`; /usercolor (@004fe3a2) sets, resets and lists them from the chat line), the
    Filters page (SyncChatPage, ChatPageWndNotification: the /filter switches, sent and kept), and
    the General page (SyncGeneralPage, GeneralPageWndNotification: Fast Item Destroy, Autosplit,
    Anonymous, Roleplaying, Allow trading with, Receive Guild Invites (msg_invite_guild reads it),
-   Fast Drop, the music and sound volumes, kept in my-client.ini; Load UI Skin, 34). The Display
+   Fast Drop, the music and sound volumes, kept in Gnomebrew.ini; Load UI Skin, 34). The Display
    page (SyncDisplayPage, DisplayPageWndNotification, DisplayPageOnProcessFrame: names, sky, particles,
    clip plane, the windows' global fades, Video Modes and Level of Detail, 14) is done; Gamma does
    nothing, as in eqgame windowed. The Mouse page (SyncMousePage, MousePageWndNotification: Invert Y
@@ -455,7 +455,7 @@ no rules of its own.
    and the mouse-over notification (0x14) DrawItem sends the list's parent.
 6. ~~**A configurable keymap**~~: done (`frontend/key_map.*`, eqgame's two maps,
    `default_key_bindings` with W A S D, `ProcessMovementKeys`, `ProcessKeyUp`, ExecuteCmd's
-   typed-character rule, `[KeyMaps]` in my-client.ini as `_writeKeyMapToIni` writes eqclient.ini's;
+   typed-character rule, `[KeyMaps]` in Gnomebrew.ini as `_writeKeyMapToIni` writes eqclient.ini's;
    `InputEvent::scan` carries the DirectInput code). Target nearest PC and NPC
    (CDisplay::GetNearestPlayerInView, 500 units from the camera, `FrontEnd::NearestInView` over
    `ZoneView::SpawnsInView`), our Cycle nearest target on Tab
@@ -828,7 +828,7 @@ no rules of its own.
       `Init`, `AddVideoModeToAvailableResolutions`, `UpdateSelection` and `WndNotification`'s
       Accept, `FrontEnd::ChangeVideoMode` and `VideoModeChanged` with eqstr 6682's 15 s and
       `RestoreOldMode`; from the options' button and Toggle video mode window, 106;
-      `frontend_preview ... videomodes`). Kept as my-client.ini's `[Display]` Width and Height;
+      `frontend_preview ... videomodes`). Kept as Gnomebrew.ini's `[Display]` Width and Height;
       `[VideoMode]` BitsPerPixel and RefreshRate aren't kept (a window has the desktop's).
     - ~~Bug report and feedback~~: done (`frontend/bug_report.*`: `CBugReportWnd`'s
       `ResetPositionAndUIState` and `WndNotification`, `OP_Bug`; `CFeedbackWnd`, `OP_Feedback`;
@@ -876,7 +876,7 @@ no rules of its own.
       and /autojoin (@0050008a: the names into `[Defaults] ChannelAutoJoin`, "Set channels to be
       joined at login.", or three usage lines). EQMacEmu has no chat server for this client:
       waits on one.
-    - The client settings, each a `[Defaults]` key in eqgame (ours go in my-client.ini):
+    - The client settings, each a `[Defaults]` key in eqgame (ours go in Gnomebrew.ini):
       - /invwinlabels (@004fdc50, `InvWinLabels`, `DAT_007cf20c`): on, off or flipped, "Inventory
         Window Labels *ON*" or "*OFF*"; the labels are the old UI's.
       - /mixahead (@004fa100, `SoundMixAhead` 1..100, `EqSoundManager::SetMixAhead`, eqstr 7528
@@ -991,7 +991,7 @@ no rules of its own.
       `credits.txt`).
     - Options (`handleModelPreferencesOptionsScreen` @1001e620 and
       `ShowGraphicsAndMemorySettingsDialog` @1001fc80: the Luclin models by race and sex, the
-      texture and memory settings, which are my-client.ini keys now, 21).
+      texture and memory settings, which are Gnomebrew.ini keys now, 21).
     - News (`displayAccountNewsScreen` @10019f90, `processNewsItems` @1001a1b0,
       `checkAndDisplayNewsUpdates` @10026af0; the login server's `OP_LoginBanner` is the only
       news EQMacEmu has).
@@ -1097,7 +1097,7 @@ no rules of its own.
     `D3d11Device::Present`'s capture): ExecuteCmd 78 says eqstr 12374 and `CaptureScreenshot`
     (@004aa6d1) writes the frame as `EQ%06d.bmp`, the next number free, next to our exe. Still to
     do: the Direct3D capture isn't checked on Windows (the software frame's is, in the preview).
-21. **Luclin player models.** Done (`render/character_model.*`): `UseLuclin*` in my-client.ini
+21. **Luclin player models.** Done (`render/character_model.*`): `UseLuclin*` in Gnomebrew.ini
     picks them per race and sex (off by default), loaded in `CDisplay::InitWorld`'s order and rules;
     their variant tracks (by what they hold, `SetAnimVariation`) and source models, the `_LAYER` textures, faces, eyes
     (`CDisplay_SetEyeMaterial`), the Vah Shir's fur by face, robes, and the helm, tunic, robe,
@@ -1111,7 +1111,7 @@ no rules of its own.
       half speed, socials at three quarters, at the normal speed.
     - A body slot's material of 200 and up on a Luclin model (`CDisplay::HandleMaterialEx`: IT<material>
       on the slot's point through `CDisplay_UpdateItemSlot2`, plate under it).
-    - Turning the models on and off in game (an options page); only my-client.ini, read at start.
+    - Turning the models on and off in game (an options page); only Gnomebrew.ini, read at start.
     - `AllLuclinPcModelsOff` as InitWorld forces it under 129 MB, and the expansion flags
       (`DAT_007cf1f0`/`f4`) `ShouldLoadNewPcModel` checks: we take them as set.
     - `frontend_preview` doesn't read the keys (`scene_preview --luclin` does).
@@ -1267,7 +1267,7 @@ no rules of its own.
     `CreatePlayerActor` from `EQPlayer::EQPlayer` and `CEverQuest_CreateInitialActors`), so a zone's
     are made as it's entered rather than as you come into range, and the GPU copies of what's
     loaded are made on the first frame (`ZoneView::PrepareTextures`, `Renderer::Prepare`). A slow
-    frame writes a `hitch:` line to `my-client.log` and the debug menu shows a Memory row
+    frame writes a `hitch:` line to `Gnomebrew.log` and the debug menu shows a Memory row
     (`core/load_stats.h`). Still to do:
     - Memory: textures that came as DXT are kept block compressed under Direct3D and ours go once
       the GPU has them (`core/block_compress.*`, `Texture::Release`), and the archives are read

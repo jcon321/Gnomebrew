@@ -42,7 +42,7 @@
 // player's text color they stand for (COptionsWnd_GetUserDefinedColor @0042a953, black as white),
 // set as the page is picked (ProcessUserDefinedColorTab) and when the window's made. A click opens
 // the color picker with it; Accept saves the color (SaveColors @0042c92b: CDisplay_SetUserDefinedColor
-// and [TextColors] User_<n+1>_Red, _Green, _Blue, in my-client.ini rather than eqclient.ini). The
+// and [TextColors] User_<n+1>_Red, _Green, _Blue, in Gnomebrew.ini rather than eqclient.ini). The
 // buttons keep their old color until the page is picked again, as eqgame's do. Reset Default Colors
 // asks (CConfirmationDialog 0x21, eqstr 6602, 20 s), and yes saves every built-in color
 // (RestoreDefaultColors @0042ca2a, GetDefaultUserDefinedColor).

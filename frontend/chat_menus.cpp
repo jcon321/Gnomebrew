@@ -43,7 +43,7 @@ namespace
 void FrontEnd::SetChatDefaults()
 {
 	// SetDefaultGameValues (@0053b28f): DefaultChannel (8, say, when there's none), with 7 (a tell)
-	// DefaultChannelTell (none: 8 again), and DefaultLanguage (0); ours in my-client.ini's [Defaults].
+	// DefaultChannelTell (none: 8 again), and DefaultLanguage (0); ours in Gnomebrew.ini's [Defaults].
 	m_chat_defaults = {};
 	IniFile ini;
 	if (m_config.settings_ini.empty() || !ini.Load(m_config.settings_ini))

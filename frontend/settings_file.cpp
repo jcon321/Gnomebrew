@@ -35,7 +35,7 @@ namespace
 		{"Display", "Renderer", "d3d11",
 			"d3d11: the GPU draws the 3D views and presents the window. software: the CPU rasterizer and\n"
 			"GDI, about 60 fps. d3d11 falls back to software when Direct3D 11 or d3dcompiler_47.dll isn't\n"
-			"there (my-client.log says why). --renderer overrides it."},
+			"there (Gnomebrew.log says why). --renderer overrides it."},
 		{"Display", "VSync", "1",
 			"1: wait for the monitor's refresh (d3d11). 0: run as fast as it can. The debug menu (/debug)\n"
 			"toggles it, kept on exit."},

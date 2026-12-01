@@ -565,9 +565,9 @@ std::string sp::Launcher::Plan() const
 	uint64_t downloaded = 0, written = 0, freed = 0;
 	plan << "\n# Downloads\n";
 	if (!m_settings.bundle_dir.empty())
-		plan << "- None: the server is the one in " << Native(m_settings.bundle_dir) << " (BundleDir in my-client.ini).\n";
+		plan << "- None: the server is the one in " << Native(m_settings.bundle_dir) << " (BundleDir in Gnomebrew.ini).\n";
 	else if (!m_settings.bundle_file.empty() && !unpacked)
-		plan << "- None: the server is unpacked from " << Native(m_settings.bundle_file) << " (BundleFile in my-client.ini).\n";
+		plan << "- None: the server is unpacked from " << Native(m_settings.bundle_file) << " (BundleFile in Gnomebrew.ini).\n";
 	else if (unpacked)
 		plan << "- None: " << tag << " is already unpacked in " << root << sep << "server" << sep << tag << ".\n";
 	else {
@@ -632,7 +632,7 @@ std::string sp::Launcher::Plan() const
 		written += 20000000ull;
 
 	plan << "\n# Settings\n";
-	plan << "- my-client.ini, next to Gnomebrew, [SinglePlayer]: Release=" << (dev ? std::string("(BundleDir / BundleFile)") : tag)
+	plan << "- Gnomebrew.ini, next to Gnomebrew, [SinglePlayer]: Release=" << (dev ? std::string("(BundleDir / BundleFile)") : tag)
 	     << ", and the first time a local account (Account, Password) and the database's password (DbPassword).\n";
 
 	plan << "\n# Programs, on 127.0.0.1 only (nothing reachable from the network), stopped when you close Gnomebrew\n";
@@ -651,7 +651,7 @@ std::string sp::Launcher::Plan() const
 			plan << ", and " << Size(freed) << " freed";
 		plan << ". ";
 	}
-	plan << "Nothing is installed into Windows or changed outside " << root << " and my-client.ini.";
+	plan << "Nothing is installed into Windows or changed outside " << root << " and Gnomebrew.ini.";
 	return plan.str();
 }
 

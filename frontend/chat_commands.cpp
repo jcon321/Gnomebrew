@@ -449,7 +449,7 @@ namespace
 void FrontEnd::HitsMode(const std::string &args)
 {
 	// /hitsmode (@00500373): the old UI's hit windows, EQ_TextIO::draw's DrawHits. In the new UI only
-	// the usage and what's kept ([HitsMode], ours in my-client.ini) come of it, as here: melee lines go by
+	// the usage and what's kept ([HitsMode], ours in Gnomebrew.ini) come of it, as here: melee lines go by
 	// the chat menu's Hit Modes (HandleMyHitsMode's new UI branch), and /clearhits (@00500dba) has nothing
 	// to clear. Nothing's said of a mode taken.
 	static const char *const Usage[] = {
@@ -1339,7 +1339,7 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 	case Command::UserColor: {
 		// /usercolor (@004fe3a2): "<n> <red> <green> <blue>", or "<n> reset" for its built-in color
 		// (GetDefaultUserDefinedColor), sets color n (1..72, though it says 69) as the Colors page's
-		// Accept does, into [TextColors] (my-client.ini for eqclient.ini); "help" or "page1".."page7"
+		// Accept does, into [TextColors] (Gnomebrew.ini for eqclient.ini); "help" or "page1".."page7"
 		// list the numbers; anything else, the format.
 		std::string rest = args;
 		std::string number = GrabFirstWord(rest);

@@ -94,7 +94,7 @@ public:
 	void SetPlayer(const render::CharacterAppearance &appearance, float walk_speed, float run_speed);
 	// The Velious armor textures (VeliousTextures); before StartLoading.
 	void SetVeliousTextures(bool on) { m_velious_textures = on; }
-	// The Luclin player models to use (my-client.ini's UseLuclin*); before StartLoading.
+	// The Luclin player models to use (Gnomebrew.ini's UseLuclin*); before StartLoading.
 	void SetLuclinModels(const render::LuclinModels &models) { m_luclin = models; }
 	// Before StartLoading: the models to load into, or that are already loaded (their global files
 	// Opened), shared with the zones before and after this one.

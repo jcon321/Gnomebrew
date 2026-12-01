@@ -49,7 +49,7 @@ what we do.
    - Say what's an approximation, or ours rather than the client's ("The collision is ours").
    - Note how it was checked when that matters: against the exe for every combination, against
      a live server, or in Ghidra's emulator.
-4. Keep usage up to date as well. New ini keys go in the sample `my-client.ini` and its bullet
+4. Keep usage up to date as well. New ini keys go in the sample `Gnomebrew.ini` and its bullet
    list, in `frontend/settings_file.cpp`'s order. New `eqclient` flags go in the Console client
    block, copied from `console/main.cpp`'s usage text. New preview flags go in the Preview tool
    section.
