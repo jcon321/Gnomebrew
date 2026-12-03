@@ -958,6 +958,21 @@ bool ShowItemDisplay(WindowManager &windows, const GameValues &values, GameWindo
 	return true;
 }
 
+bool ItemDisplayKey(WindowManager &windows, int scan, bool shift, bool ctrl, bool alt)
+{
+	if (!shift || ctrl || alt || (scan != 0xc9 && scan != 0xd1))
+		return false;
+	SidlWindow *display = windows.Find("ItemDisplayWindow");
+	if (!display)
+		return false;
+	// SetVScrollPos (setCurrentPositionWithinLimit @005746b0): kept in 0..VScrollMax. The key's
+	// taken with or without the box.
+	if (SidlWindow::Control *description = display->Find("ItemDescription"))
+		description->scroll_pos = std::clamp(description->scroll_pos + (scan == 0xc9 ? -40 : 40), 0,
+			std::max(description->scroll_max, 0));
+	return true;
+}
+
 void ShowItemDisplay(WindowManager &windows, const GameValues &values, GameWindowState &state, const ZoneItem &item)
 {
 	SidlWindow *display = windows.Find("ItemDisplayWindow");

@@ -18,6 +18,13 @@ no rules of its own.
      @0041f4d4 for the group window, @0042f05a and @0042f0f9 for the player window) read and
      write it before CSidlScreenWnd's. Ours is `Group::show_pets`, always true and never kept.
    - Lock for windows that can't be locked (CXWnd 0x13, always allowed here).
+   - The keys' window (`WindowManager::Focused`: the last window the left button went down on,
+     HandleLButtonDown's SetFocusWnd, until it's hidden, OnWindowShown's ClrFocus) is a screen;
+     eqgame's `Focused` is the control under the press, and an edit box or the chat line takes it
+     when it gets the keys. Ours keeps the edit boxes' focus group apart, and a window's keys
+     (the item display's) wait while an edit box or the chat line has them. Still to do: the other
+     windows' HandleKeyboardMsg on it (the book's, the help window's) and a key a window doesn't
+     take going on to its parent's (HandleKeyboardMsg's second call).
    - Edit boxes (`CEditWnd`, @005a1ed0 on): the keys go to one of them (a chat window's, the
      social editor's, the quantity window's, the color picker's, the friends window's and the text
      entry's: `FrontEnd`'s focus group). A single-line box's caret and selection are done
@@ -257,7 +264,10 @@ no rules of its own.
      zone's book text). Still to do
      for books: check the lines' fit against the TAKP client on Windows (the preview draws Liberation
      Sans, with Arial's widths, when it finds it), DrawFormattedText's own wrapping in place of measuring the line whole, and
-     keyboard focus (the window takes Left and Right while it's on top, not while it has the focus).
+     keyboard focus (the window takes Left and Right while it's on top, not while it has the keys:
+     `WindowManager::Focused`, as the item display's page keys use it), and the keys going on to
+     their commands after it (`ProcessKeyboardInput` runs `ProcessKeyDown` whatever the window
+     did; ours stops them).
    - Item display: alt+click or the right button held on an inventory slot shows its item
      (`frontend/item_display.*`, eqgame's SetItem text with spells_en.txt's spell names); letting
      the right button go closes it. A link clicked in the chat shows its item (the zone's
@@ -266,10 +276,11 @@ no rules of its own.
      Any slot's item shows (loot, trade, merchant, bag and world container slots: checked on
      replay, `frontend_preview ... itemdisplay`), a bag says OPEN while its window's up, and FV's
      always-no-drop ids are `Inventory::IsSpecialNoDrop` (in `CanDrop`, here and everywhere).
-     Still to do: the item+0xdc check WndNotification makes before linking (unknown field), and
-     its page keys (`CItemDisplayWnd::HandleKeyboardMsg` @00425d69: Page Up and Page Down, 0xc9
-     and 0xd1, on a key down with neither of its two modifier flags set, scroll ItemDescription
-     40 pixels up or down; ours take no keys).
+     Its page keys (`ItemDisplayKey`, `CItemDisplayWnd::HandleKeyboardMsg` @00425d69): with the
+     window having the keys (`WindowManager::Focused`), Shift with neither Ctrl nor Alt and Page
+     Up or Page Down scroll ItemDescription 40 pixels (checked on replay, `frontend_preview ...
+     itemdisplay`). Still to do: the item+0xdc check WndNotification makes before linking
+     (unknown field).
    - Skills window: the skills HasSkill gives us and our languages, listed as CSkillsWnd::Activate
      lists them, with their ranks (UpdateSkill: 254's "LEVEL: %1", 255 as HasSkill's value), kept
      up to date by OP_SkillUpdate. A press on a row selects it (CListWnd's own), none selected as
@@ -348,13 +359,11 @@ no rules of its own.
    - ~~Compass~~: done (`frontend/compass.*`, eqgame's CCompassWnd): the strips slide by our
      heading, and the needle wanders with a Sense Heading under 200, and Toggle Compass (Alt+D)
      opens and closes it, and using Sense Heading points it true for 5 s (CCompassWnd::SenseHeading).
-   - ~~Selector bar~~: done (`SelectorToggles` in `frontend/frontend.cpp`): its buttons open and
-     close their windows. Still to do: eqgame's buttons run their commands
-     (`CSelectorWnd::WndNotification` @00432245: `ExecuteCmd(id, 1, 0)` with the constructor's
-     0x5d, 0x61, 0xc, 0x66, 0x65, 0x67, 0x5f, 0x5e and 0x68, then `BringToTop` of the selector),
-     where ours toggle the window. So Help doesn't go back to `help\help.html` (ExecuteCmd 0x68's
-     `CHelpWnd_SetFile`), and Inventory isn't refused while a mouse button's down on the world or
-     a transaction waits, as `KeyMap::Inventory` is.
+   - ~~Selector bar~~: done (`SelectorToggles` in `frontend/frontend.cpp`): its buttons run their
+     commands as their keys do (`CSelectorWnd::WndNotification` @00432245: `ExecuteCmd(id, 1, 0)`
+     with the constructor's 0x5d, 0x61, 0xc, 0x66, 0x65, 0x67, 0x5f, 0x5e and 0x68), then bring
+     the selector to the top. Not checked by a click on Help or on Inventory while busy (the
+     preview clicks Inventory and Actions).
 3. ~~**A real chat window**~~: done (`frontend/chat_window.*`, `chat_text.*`, `chat_commands.cpp`).
    Still to do:
    - More chat windows and the channel map are done (`frontend/chat_manager.*`, `chat_menus.cpp`:
@@ -458,9 +467,11 @@ no rules of its own.
    (adjustScrollPosition @005744d0: 2 pixels; CListWnd's @0057c780 the same, then its update), and
    CXWndManager::ProcessWindowTransitions (@005a07d0) calls it again (1 or 3) every frame while the
    arrow's still pressed under the mouse (field 0x5c 10, 0xd), the gutter a page a frame (5, 6;
-   0xb, 0xc) until the thumb reaches the cursor. Ours keep `scroll_pos` in rows (lists, STML
-   boxes, the chat, scrolling pages) and step a row a press with no repeat; holding needs pixel
-   positions first. Lists draw the
+   0xb, 0xc) until the thumb reaches the cursor. STML and multi-line edit boxes keep `scroll_pos`
+   in pixels (VScrollPos; an STML box's VScrollMax its text's height past the box,
+   `UpdateVerticalScrollPosition` @005869c0); lists, the chat and scrolling pages keep rows. Each
+   steps a row a press (`scroll_unit`, an STML box's line height) with no repeat; still to do:
+   the 2-pixel steps with the hold's repeat, and lists and the chat in pixels. Lists draw the
    row under the cursor yellow and the selected one on their selection color (CListWnd::DrawItem,
    DrawLine; red, or SetColors' gray in the train, skills and skills select windows); still to do:
    IsLineEnabled for lists other than the context menus', a multiselect list's own selected rows,
@@ -830,7 +841,9 @@ no rules of its own.
     - ~~Help~~: done (/help; the help window, `frontend/help_window.*`: `CHelpWnd_SetFile`,
       `CStmlWnd_LoadPage`, the box's history, Back and Contents, links). Still to do: its page keys
       (vtbl 0x68, `GameInstance_handleKeyboardInput` @0041f731: Page Up and Page Down, with only
-      the first of its three flags set, scroll `Display` by 98 pixels; ours scroll by rows).
+      the first of its three flags (Shift) set, scroll `Display` by 98 pixels), done the way the
+      item display's are (`ItemDisplayKey`: `Display` scrolls in pixels and
+      `WindowManager::Focused` says when the window has the keys).
     - Music player (`MusicPlayerWnd` @004285e3: `SongSelector`, `SongTimer`, `Volume`, and Add,
       Delete, Clear, Play, Pause, Stop, Back, Next, Random and Save buttons;
       `HandleMusicPlayerWndNotification` @0042898d; its file picker `CFileSelectionWnd` @0041af9a)

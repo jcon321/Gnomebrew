@@ -334,8 +334,8 @@ WeatherSounds=1
   or the defaults are used.
 
 In the zone, the game's own SIDL windows come up as eqgame's do on a first login (player, target,
-group, buffs, spell gems, hotbuttons, chat and the selector, whose buttons open and close the
-others). You drag them (by the title bar, or anywhere on one that isn't sizable), resize sizable
+group, buffs, spell gems, hotbuttons, chat and the selector, whose buttons run the commands that
+open and close the others). You drag them (by the title bar, or anywhere on one that isn't sizable), resize sizable
 ones (`Style_Sizable`, such as chat and target) from their border's pieces as eqgame does, the
 corners both ways, with eqgame's resize cursors over them, and close and minimize them from their title bars.
 Which sides and corners size a window is `CXWnd`'s 0x78, set in code rather than the SIDL: all
@@ -626,9 +626,11 @@ eqgame's `OP_MoveItem`.
   `GetKeypressDescription` and `>` (the alternate key when the key is unbound; with neither, the
   tooltip stays as it was). `CDisplay_KeyMapUpdated` (@004a7ca5, after any keyboard page change)
   and each window's `Activate` set them (`FrontEnd::KeyMapUpdated`): the selector's nine buttons
-  (`CSelectorWnd`'s constructor pairs them with ExecuteCmd 93, 97, 12, 102, 101, 103, 95, 94, 104),
-  the gems' `CSPW_SpellBook` (64), the group window's Invite and Follow (70), Disband and Decline
-  (71), and the Actions window's pages (68, 65, 66, 67, shown over the page's empty space), Who
+  (`CSelectorWnd`'s constructor pairs them with ExecuteCmd 93, 97, 12, 102, 101, 103, 95, 94, 104,
+  and a click on one runs that command as its key does, `ExecuteCmd(id, 1, 0)`, then brings the
+  selector to the top: `WndNotification` @00432245), the gems' `CSPW_SpellBook` (64), the group
+  window's Invite and Follow (70), Disband and Decline (71: `CGroupWnd::KeyMapUpdated` @0041f29c,
+  which TAKP's list calls `CXWnd::SetKeyTooltip`), and the Actions window's pages (68, 65, 66, 67, shown over the page's empty space), Who
   (69), Invite and Follow (70), Disband (71), Camp (72), Sit and Stand (73), Run and Walk (74) and
   `ACP_MeleeAttackButton` (8). A gauge's `CXWnd::UpdateTooltipText` (@005c2d80, its
   `OnProcessFrame`) would add ` <NN%>`, but only with the byte at 0x62c12c set, which is 0 in the
@@ -1120,7 +1122,12 @@ loads the same files:
   `<BODY>`'s `TEXT`, `LINK`, `VLINK`, `ALINK`, `MLINK` and `BGCOLOR` set +0x164..+0x174 and +0x160,
   which `ResetStmlWindowState` (@00582450) starts as white, cyan, magenta, navy, blue and black: a
   link draws in LINK's color, MLINK's under the mouse, ALINK's while pressed there (ours takes
-  `#RRGGBB` values; VLINK and BGCOLOR aren't used).
+  `#RRGGBB` values; VLINK and BGCOLOR aren't used). The box scrolls by pixels: `DrawInRect`
+  draws each row at its place less `VScrollPos`, cut at the box, and
+  `UpdateVerticalScrollPosition` (@005869c0) makes `VScrollMax` the text's height past the box's
+  (0, and the place 0, when it fits); `SetVScrollPos` keeps a place in 0..`VScrollMax`. Ours
+  (`SidlWindow::DrawStml`) keep the place in pixels; a scrollbar arrow steps a row and a wheel
+  notch three (`scroll_unit`).
 - SIDL `Font` numbers index the seven fonts `CDisplay::InitNewUI` makes, 0 to 6: Arial 10, 12, 14,
   15, 16, 20 and 24 (the heights Zeal's font hook sees for each), with 3 (15px) as the schema
   default.
@@ -2183,6 +2190,21 @@ details and the nearest spawns at the top left and the radar at the top right.
   DirectInput key reaches `CXWndManager::HandleKeyboardMsg` before `ProcessKeyDown` runs the
   command (`ProcessKeyboardInput` @0055afe2), so the key isn't typed into the line it opens; ours
   drops the `WM_CHAR` that follows the key (`m_chat_opened_by_key`).
+- **The window with the keys** (`CXWndManager::HandleKeyboardMsg` @0059e780): a key goes to
+  `Focused`'s `HandleKeyboardMsg` (vtbl 0x68) with the scan code, `GetKeyboardFlags` (1 Shift, 2
+  Ctrl, 4 Alt, 8 right Alt) and whether it's down; a result other than 0 sends it to the parent's
+  too. `ProcessKeyboardInput` (@0055afe2) doesn't look at the result: `ProcessKeyDown` runs the
+  key's command after the window has seen it, unless a shown, editable edit box has the focus with
+  `__InChatMode` set (its keys but the arrows, Escape and Delete, and its Enter). A left press on a window
+  makes it `Focused` (`HandleLButtonDown` @0059f270: `ActivateWnd`, then `SetFocusWnd`, which
+  calls the old one's `OnKillFocus` and the new one's `OnSetFocus`); a press off every window
+  leaves it, and hiding the window or one it's in clears it (`OnWindowShown`'s `ClrFocus`).
+  Showing a window doesn't give it the keys. Ours is `WindowManager::Focused`, a window rather
+  than a control; the edit boxes keep their own focus group.
+- **ExecuteCmd's typed keys:** it does nothing, and says it took the command, when the key bound
+  to it (`[0x7cd84c + cmd * 4]`'s low byte) is a character `isCharacterAllowed` passes and
+  `UI_ChatInputCheck` says the chat line has the keys. A window's button that runs a command
+  (the selector's) goes through the same check.
 - **Target myself** (`ExecuteCmd` 22): not stunned or without control (stance 102), nor while
   `DAT_007d0258` or `DAT_007d0254` waits. Targeting anyone else, ourselves; already ourselves,
   the first spawn in `pinstSpawnList` with our `PetOwnerSpawnId` and EQPlayer+0x15c clear (set by
@@ -3598,7 +3620,8 @@ details and the nearest spawns at the top left and the radar at the top right.
     nor 255) counts 1, 3 or 5 levels more (rank 1, 2, 3; a byte), its decay too
     (`Buffs::OurValue`, which also passes Permanent Illusion to a decaying formula's
     `CalculateSpellDuration`: its 10000 ticks only for a beneficial illusion, SPA 0x3a). A bard's instrument and singing mastery (`CalculateBardSongMod`
-    @004c589a, `CalculateInstrumentMasteryMod`, `CalculateSingingMasteryMod`) only run from
+    @004c589a, `CalculateInstrumentMasteryMod` @004b7a1a on AA 90 and `CalculateSingingMasteryMod`
+    @004b79ab on AA 118: TAKP's list has the two names the other way round) only run from
     `CastingRequirementsMet`, the offline build's: online the zone sends the song's modifier in
     `OP_Action`.
   - **Nothing on the client:** `CheckArcherySuccess` (@004bdb36: skill 0x14, Double Attack, or AA
@@ -4269,7 +4292,10 @@ details and the nearest spawns at the top left and the radar at the top right.
   (`OP_LogServer` at 0, DAT_0079975c) everything drops but the ids `EQ_Item::IsSpecialNoDrop`
   (@004cdfe9) names, 75 ranges between 1079 and 31960 worked out by running the decompiled
   function over every id (`Inventory::IsSpecialNoDrop`); those keep their own flag. The same
-  `CanDrop` decides dropping, trading, selling and looting.
+  `CanDrop` decides dropping, trading, selling and looting. With the window having the keys (a
+  left press on it), Shift with neither Ctrl nor Alt and Page Up or Page Down scroll
+  `ItemDescription` 40 pixels (`HandleKeyboardMsg` @00425d69, `ItemDisplayKey`). The key's command
+  runs too, as for any window's keys: by default Shift+Page Up and Down also page the chat.
 - **Spell display** (`ToggleSpellDisplay`, `CItemDisplayWnd::SetSpell` @00425957): the item display
   shows a spell too. The title is eqstr 3101 "Spell:", two spaces and the name; the icon is
   `SetBuffIcon`'s (the `A_SpellIcons` cell on `Red`/`BlueIconBackground`), and `ItemValid` goes to

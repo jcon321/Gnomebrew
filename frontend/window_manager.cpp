@@ -84,6 +84,7 @@ void WindowManager::Reset(const SidlDefinitions *defs, SidlTextures *textures, i
 	m_changed = false;
 	m_drag = Drag::None;
 	m_drag_window = m_press = -1;
+	m_focused.clear();
 	m_box_down = SidlWindow::TitleBox::None;
 	m_open_menus.clear();
 	m_menu_picks.clear();
@@ -270,8 +271,10 @@ void WindowManager::Show(const std::string &screen, bool shown)
 			return;
 		}
 		// A hidden window's edit box doesn't keep the keys (a closed quantity window's would take
-		// the Enter that opens the chat).
+		// the Enter that opens the chat), nor does the window (OnWindowShown's ClrFocus).
 		w.wnd.Focus("");
+		if (m_focused == screen)
+			m_focused.clear();
 		if (m_drag_window == i || m_press == i) {
 			m_drag = Drag::None;
 			m_drag_window = m_press = -1;
@@ -445,6 +448,7 @@ bool WindowManager::OnMouse(const InputEvent &event, uint64_t now_ms)
 			return false;
 		BringToTop(top);
 		Window &w = *m_windows[top];
+		m_focused = w.screen; // HandleLButtonDown: ActivateWnd, SetFocusWnd
 		Box box = w.wnd.TitleBoxAt(event.x, event.y);
 		if (box != Box::None) {
 			m_press = top;
@@ -1118,6 +1122,8 @@ bool WindowManager::Remove(const std::string &screen)
 			continue;
 		if (m_menu_window == screen)
 			CloseMenus();
+		if (m_focused == screen)
+			m_focused.clear();
 		m_windows.erase(m_windows.begin() + static_cast<std::ptrdiff_t>(i));
 		// What was pressed or dragged is gone, or has moved down one.
 		int index = static_cast<int>(i);

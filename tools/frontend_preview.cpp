@@ -1676,8 +1676,9 @@ namespace
 			for (size_t r = 0; r < d->stml_rows.size(); ++r)
 				for (const auto &run : d->stml_rows[r])
 					if (run.link == 3 && d->scroll_pos == 0) {
-						d->scroll_pos = static_cast<int>(r);
-						printf("[preview] scrolled to row %zu of %zu (a page %d)\n", r, d->stml_rows.size(), d->scroll_page);
+						d->scroll_pos = static_cast<int>(r) * d->scroll_unit; // in pixels
+						printf("[preview] scrolled to row %zu of %zu (%d px, a page %d px)\n", r, d->stml_rows.size(), d->scroll_pos,
+							d->scroll_page);
 					}
 		h.Render();
 		if (d && !d->stml_hits.empty())
@@ -2476,6 +2477,48 @@ namespace
 				if (std::string name = "BagInv" + std::to_string(n); windows.Find(name) && windows.Shown(name))
 					alt_click(name, "ContainerSlot1");
 		}
+		// CItemDisplayWnd::HandleKeyboardMsg: Shift+Page Down and Up scroll the description 40 pixels
+		// once the window has the keys (a left press on it), and not before or after it has them.
+		windows.Show("ItemDisplayWindow", true);
+		windows.Raise("ItemDisplayWindow");
+		SidlWindow *display = windows.Find("ItemDisplayWindow");
+		SidlWindow::Control *text = display ? display->Find("ItemDescription") : nullptr;
+		if (!text) {
+			printf("[preview] page keys: no ItemDescription\n");
+			return 0;
+		}
+		std::string lines;
+		for (int i = 1; i <= 40; ++i)
+			lines += "Line " + std::to_string(i) + "<BR>";
+		text->text = lines;
+		text->scroll_pos = 0;
+		h.Render(); // drawn once, for its VScrollMax
+		auto page = [&](bool down, bool shift, const char *what) {
+			InputEvent event;
+			event.type = InputEvent::Type::Key;
+			event.key = down ? InputEvent::Key::PageDown : InputEvent::Key::PageUp;
+			event.shift = shift;
+			frontend.OnEvent(event);
+			printf("[preview] %s: focus '%s', description at %d of %d px\n", what, windows.Focused().c_str(), text->scroll_pos,
+				text->scroll_max);
+		};
+		page(true, true, "Shift+Page Down, not pressed on");
+		Rect area = frontend.ScreenArea();
+		// Its right side: the debug menu's card, open here, is over the left of the screen.
+		int x = area.x + text->rect.Right() - 40, y = area.y + text->rect.y + text->rect.h / 2; // short of its scrollbar
+		frontend.Update(NowMs());
+		frontend.OnEvent({InputEvent::Type::MouseMove, x, y});
+		frontend.OnEvent({InputEvent::Type::MouseDown, x, y});
+		frontend.OnEvent({InputEvent::Type::MouseUp, x, y});
+		frontend.Update(NowMs());
+		page(true, true, "Shift+Page Down");
+		page(true, true, "Shift+Page Down");
+		page(false, true, "Shift+Page Up");
+		page(true, false, "Page Down");
+		h.Render();
+		h.Snapshot("itemdisplay-scrolled");
+		windows.Show("ItemDisplayWindow", false);
+		printf("[preview] hidden: focus '%s'\n", windows.Focused().c_str());
 		return 0;
 	}
 

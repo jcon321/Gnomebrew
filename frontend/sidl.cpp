@@ -1850,8 +1850,8 @@ std::string SidlWindow::Press(const InputEvent &event)
 			m_scroll_part = part;
 			int page = std::max(control.scroll_page, 1);
 			switch (part) {
-			case ScrollPart::Up: ScrollBy(control, -1); break;
-			case ScrollPart::Down: ScrollBy(control, 1); break;
+			case ScrollPart::Up: ScrollBy(control, -std::max(control.scroll_unit, 1)); break;
+			case ScrollPart::Down: ScrollBy(control, std::max(control.scroll_unit, 1)); break;
 			case ScrollPart::PageUp: ScrollBy(control, -page); break;
 			case ScrollPart::PageDown: ScrollBy(control, page); break;
 			default:
@@ -2072,16 +2072,16 @@ bool SidlWindow::OnWheel(int x, int y, int notches)
 	for (int i = static_cast<int>(m_controls.size()) - 1; i >= 0; --i) {
 		Control &control = m_controls[i];
 		if (control.def->vscroll && control.rect.Contains(x, y) && Shown(control)) {
-			ScrollBy(control, -3 * notches);
+			ScrollBy(control, -3 * notches * std::max(control.scroll_unit, 1));
 			return true;
 		}
 	}
 	return false;
 }
 
-void SidlWindow::ScrollBy(Control &control, int rows)
+void SidlWindow::ScrollBy(Control &control, int amount)
 {
-	control.scroll_pos = std::clamp(control.scroll_pos + rows, 0, std::max(control.scroll_max, 0));
+	control.scroll_pos = std::clamp(control.scroll_pos + amount, 0, std::max(control.scroll_max, 0));
 	Scrolled(control);
 }
 
@@ -2190,8 +2190,9 @@ void SidlWindow::UpdateListScroll(Control &control) const
 
 void SidlWindow::DrawStml(const Control &control, Canvas &canvas, TextRenderer &text) const
 {
-	// CStmlWnd: the text wrapped to the box, 2 pixels in, from the scroll position's row down; its
-	// rows are worked out again only when the text or the width changes.
+	// CStmlWnd: the text wrapped to the box, 2 pixels in, scrolled up by VScrollPos pixels and cut
+	// at the box (DrawInRect); its rows are worked out again only when the text or the width
+	// changes.
 	const SidlPiece &def = *control.def;
 	int height = SidlFontHeight(def.font), weight = SidlFontWeight(def.font);
 	Rect content = ContentRect(control);
@@ -2213,11 +2214,19 @@ void SidlWindow::DrawStml(const Control &control, Canvas &canvas, TextRenderer &
 	}
 	int row_h = std::max(text.Measure("Wg", height, weight).h, 1);
 	int rows = static_cast<int>(control.stml_rows.size());
-	control.scroll_page = std::max(area.h / row_h, 1);
-	control.scroll_max = std::max(rows - control.scroll_page, 0);
+	// UpdateVerticalScrollPosition (@005869c0): VScrollMax is the text's height past the box's.
+	control.scroll_unit = row_h;
+	control.scroll_page = std::max(area.h, 1);
+	control.scroll_max = std::max(rows * row_h - area.h, 0);
+	int pos = std::clamp(control.scroll_pos, 0, control.scroll_max);
 	control.stml_hits.clear();
-	int y = area.y;
-	for (int i = std::clamp(control.scroll_pos, 0, control.scroll_max); i < rows && y < area.Bottom(); ++i, y += row_h) {
+	const Rect saved = canvas.Clip();
+	int cx = std::max(area.x, saved.x), cy = std::max(area.y, saved.y);
+	Rect cut{cx, cy, std::max(std::min(area.Right(), saved.Right()) - cx, 0),
+		std::max(std::min(area.Bottom(), saved.Bottom()) - cy, 0)};
+	canvas.SetClip(cut);
+	int y = area.y - pos % row_h;
+	for (int i = pos / row_h; i < rows && y < area.Bottom(); ++i, y += row_h) {
 		int x = area.x;
 		for (const auto &run : control.stml_rows[i]) {
 			// A link in LINK's color; under the mouse MLINK's, pressed there ALINK's (DrawInRect).
@@ -2228,11 +2237,14 @@ void SidlWindow::DrawStml(const Control &control, Canvas &canvas, TextRenderer &
 				                                                                          : control.stml_link_rgb;
 			text.Draw(canvas, x, y, run.text, height, rgb, weight);
 			int w = text.Measure(run.text, height, weight).w;
-			if (run.link >= 0)
-				control.stml_hits.push_back({{x, y, w, row_h}, run.link});
+			// A link's hit is the part of it the box shows.
+			int top = std::max(y, area.y), bottom = std::min(y + row_h, area.Bottom());
+			if (run.link >= 0 && bottom > top)
+				control.stml_hits.push_back({{x, top, w, bottom - top}, run.link});
 			x += w;
 		}
 	}
+	canvas.SetClip(saved);
 }
 
 void SidlWindow::UpdateListHover(int mouse_x, int mouse_y)

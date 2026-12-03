@@ -2523,17 +2523,24 @@ namespace
 		{LoadskinWindow::Screen, false}, {FacePick::Screen, false}, {VideoModesWindow::Screen, false},
 	};
 
-	// The selector's buttons (EQUI_SelectorWnd.xml) and the windows they open and close.
+	// The selector's buttons (EQUI_SelectorWnd.xml), in CSelectorWnd::CSelectorWnd's order (@00431f37):
+	// the command each runs (its +0x158 on: 0x5d, 0x61, 0xc, 0x66, 0x65, 0x67, 0x5f, 0x5e, 0x68) and
+	// the window it opens and closes, whose being up keeps the button down.
 	struct SelectorToggle
 	{
 		const char *button, *screen;
+		int cmd;
 	};
 	constexpr SelectorToggle SelectorToggles[] = {
-		{"SELW_ActionsToggleButton", "ActionsWindow"}, {"SELW_InventoryToggleButton", "InventoryWindow"},
-		{"SELW_OptionsToggleButton", "OptionsWindow"}, {"SELW_FriendsToggleButton", "FriendsWindow"},
-		{"SELW_HotboxToggleButton", "HotButtonWnd"}, {"SELW_CastSpellToggleButton", "CastSpellWnd"},
-		{"SELW_PetInfoToggleButton", "PetInfoWindow"}, {"SELW_BuffToggleButton", "BuffWindow"},
-		{"SELW_HelpToggleButton", "HelpWindow"},
+		{"SELW_CastSpellToggleButton", "CastSpellWnd", KeyMap::ToggleSpellsWin},
+		{"SELW_ActionsToggleButton", "ActionsWindow", KeyMap::ToggleMainMenuWin},
+		{"SELW_InventoryToggleButton", "InventoryWindow", KeyMap::Inventory},
+		{"SELW_PetInfoToggleButton", "PetInfoWindow", KeyMap::TogglePetInfoWin},
+		{"SELW_FriendsToggleButton", "FriendsWindow", KeyMap::ToggleFriendsWin},
+		{"SELW_OptionsToggleButton", "OptionsWindow", KeyMap::ToggleOptionsWin},
+		{"SELW_HotboxToggleButton", "HotButtonWnd", KeyMap::ToggleHotboxWin},
+		{"SELW_BuffToggleButton", "BuffWindow", KeyMap::ToggleBuffWin},
+		{"SELW_HelpToggleButton", "HelpWindow", KeyMap::ToggleHelpWin},
 	};
 }
 
@@ -3587,10 +3594,15 @@ void FrontEnd::HandleWindowClicks()
 		WindowButton action = GameWindowClick(m_windows, m_window_state, click.window, click.control);
 		if (HotButtonAction(action))
 			continue;
+		// CSelectorWnd::WndNotification (@00432245): a button runs its command as its key would
+		// (ExecuteCmd(id, 1, 0): Help back to help.html, Inventory refused while the mouse turns us
+		// or a transaction waits), then the selector comes to the top.
 		if (click.window == "SelectorWindow")
 			for (const auto &toggle : SelectorToggles)
-				if (click.control == toggle.button)
-					m_windows.Toggle(toggle.screen);
+				if (click.control == toggle.button) {
+					ExecuteCmd(toggle.cmd, true, 0);
+					m_windows.Raise("SelectorWindow");
+				}
 		if (click.window == "ActionsWindow")
 			ActionsClick(click.control);
 	}
@@ -7418,14 +7430,8 @@ void FrontEnd::KeyMapUpdated()
 {
 	// CDisplay_KeyMapUpdated (@004a7ca5), and each window's Activate, which set the same.
 	// CSelectorWnd::KeyMapUpdated: its nine buttons and the commands its constructor gives them.
-	static const struct { const char *control; int cmd; } selector[] = {
-		{"SELW_CastSpellToggleButton", KeyMap::ToggleSpellsWin}, {"SELW_ActionsToggleButton", KeyMap::ToggleMainMenuWin},
-		{"SELW_InventoryToggleButton", KeyMap::Inventory}, {"SELW_PetInfoToggleButton", KeyMap::TogglePetInfoWin},
-		{"SELW_FriendsToggleButton", KeyMap::ToggleFriendsWin}, {"SELW_OptionsToggleButton", KeyMap::ToggleOptionsWin},
-		{"SELW_HotboxToggleButton", KeyMap::ToggleHotboxWin}, {"SELW_BuffToggleButton", KeyMap::ToggleBuffWin},
-		{"SELW_HelpToggleButton", KeyMap::ToggleHelpWin}};
-	for (const auto &b : selector)
-		SetKeyTooltip("SelectorWindow", b.control, b.cmd);
+	for (const auto &b : SelectorToggles)
+		SetKeyTooltip("SelectorWindow", b.button, b.cmd);
 	// CCastSpellWnd's book button.
 	SetKeyTooltip("CastSpellWnd", "CSPW_SpellBook", KeyMap::SpellBook);
 	// CGroupWnd's.
@@ -7819,6 +7825,12 @@ void FrontEnd::ZoneEvent(const InputEvent &event)
 			return;
 		}
 	}
+	// The window with the keys has them first (CXWndManager::HandleKeyboardMsg): the item display's
+	// page keys. Not while an edit box or the chat line has them, as eqgame's focus is theirs then.
+	// ProcessKeyboardInput doesn't look at what the window did: the key's command runs after it
+	// either way (the chat's page keys are Shift+Page Up and Down too).
+	if (!editing && !m_chats.Typing() && m_windows.Focused() == "ItemDisplayWindow")
+		ItemDisplayKey(m_windows, event.scan, event.shift, event.ctrl, event.alt);
 	// A book with the keyboard turns its pages (CBookWnd::HandleKeyboardMsg).
 	if (m_book.Key(event.key, event.shift, event.ctrl, event.alt))
 		return;

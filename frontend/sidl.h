@@ -441,11 +441,13 @@ public:
 		std::vector<std::string> choices;
 		int choice = 0;
 		bool list_open = false;
-		// Style_VScroll: the content's scroll position in rows, how far it goes, and a page of it.
-		// Whoever fills the control sets max and page (an STML box its own, as it wraps its text to
-		// draw it); the scrollbar, the wheel and the owner move pos.
+		// Style_VScroll: the content's scroll position, how far it goes, and a page of it, in rows
+		// for lists and screens and in pixels for STML and multi-line edit boxes (CXWnd's
+		// VScrollPos and VScrollMax). Whoever fills the control sets max, page and unit (an STML
+		// box its own, as it wraps its text to draw it); the scrollbar, the wheel and the owner
+		// move pos. A scrollbar arrow steps one unit and a wheel notch three: a row of an STML box.
 		int scroll_pos = 0;
-		mutable int scroll_max = 0, scroll_page = 1;
+		mutable int scroll_max = 0, scroll_page = 1, scroll_unit = 1;
 		// STMLbox: its text wrapped into rows, for the text, width and color they were wrapped for.
 		mutable std::vector<std::vector<StmlRun>> stml_rows;
 		mutable std::string stml_text;
@@ -635,7 +637,7 @@ private:
 	ScrollLayout LayoutScrollbar(const Control &control) const;
 	ScrollPart ScrollPartAt(const Control &control, int x, int y) const;
 	void DrawScrollbar(const Control &control, Canvas &canvas, SidlTextures &textures, uint64_t now_ms) const;
-	void ScrollBy(Control &control, int rows);
+	void ScrollBy(Control &control, int amount); // scroll_pos's own units, kept in 0..scroll_max
 	void Scrolled(Control &control); // its scroll position changed
 	static constexpr int ScreenScrollUnit = 10; // a scrolling screen's step in pixels (ours)
 
