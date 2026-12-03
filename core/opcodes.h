@@ -307,6 +307,9 @@ namespace ZoneOp
 	constexpr uint16_t CorpsePosition = 0x4021;
 	// No body (/movelog yes): MSG_MOVELOG, a move to a less crowded server. EQMacEmu has no handler.
 	constexpr uint16_t MoveLog = 0x41e4;
+	// MSG_PRESERVE_CORPSE {u16 the corpse's spawn id} (HitBySpell's SPA 72 on our corpse target).
+	// EQMacEmu has no name or handler for it.
+	constexpr uint16_t PreserveCorpse = 0x4106;
 	// BugReport_Struct (3340 bytes): CBugReportWnd's Send (frontend/bug_report.h).
 	constexpr uint16_t Bug = 0x40b3;
 	// Feedback_Struct {char name[64], u8[43], char message[1024] @107} (1131 bytes): CFeedbackWnd's Send.
@@ -668,6 +671,7 @@ inline const OpcodeEntry ZoneOpcodes[] = {
 	{ZoneOp::LeaveBoat, "OP_LeaveBoat"},
 	{ZoneOp::ControlBoat, "OP_ControlBoat"},
 	{ZoneOp::VehicleReset, "MSG_VEHICLE_RESET"},
+	{ZoneOp::PreserveCorpse, "MSG_PRESERVE_CORPSE"},
 	{ZoneOp::LocateVehicle, "MSG_LOCATE_VEHICLE"},
 	{ZoneOp::Illusion, "OP_Illusion"},
 	{ZoneOp::RequestClientZoneChange, "OP_RequestClientZoneChange"},

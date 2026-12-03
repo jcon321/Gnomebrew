@@ -989,7 +989,10 @@ and `OP_FreezeClientControl` (another's name, ours, the forward key held), `OP_U
 and `OP_ReturnClientControl`; `spells` lands spells on us (`OP_Action` 231) and prints our place,
 bind, blindness, what we steer and the view actor after each: Bind Affinity ours and an NPC's, a
 Shadow Step, Blinding Smog, a fear and a charm, an Eye of Zomm with an "Eye_of_<name>00" spawn
-put in (before and after the 6 s tick, then its despawn) and Succor; `switches` lists the zone's door
+put in (before and after the 6 s tick, then its despawn) and Succor, then the senses with and
+without an NPC of their body types, Identify and the cursor item's branches (38, 62; a sword and a
+book), sense traps, a corpse target's preserve and Resuscitate, Feign Death and Treeform with no
+palm tree near; `switches` lists the zone's door
 models and types, then puts a pressure plate (a copy of the first door's model) under our feet and
 shows its `OP_ClickDoor`s; `itemdisplay` puts an item in a loot, trade, merchant and world container
 slot and a bag with an item in it in a general slot, Alt+clicks each slot (the bag shut and open)
@@ -2627,6 +2630,36 @@ details and the nearest spawns at the top left and the radar at the top right.
     and in this zone onto the floor there (not for spell 1476), else `MoveToZone(that zone,
     "portal spell", 0, 7)`. Another spell to "same" (3921, Guide Evacuation) gets zone 0 from
     `GetIndexFromZoneName` and asks for it.
+  - The senses (52 undead, 53 summoned, 54 animal; Sense the Dead, Sense Summoned, Sense
+    Animals): `EQ_Character::FindClosest(1, ...)` (@004bfb72) of TargetType 3, 8 or 12; 27, 8 or
+    28; or 21: the nearest NPC (3D, under 10000) that isn't a horse with a rider, our pet or a
+    player's pet becomes `pinstTarget` (not through the target command) and we face it, our horse
+    too; 12471, 12473 or 12472 in color 0x108, or none 12474 (0x121). `FrontEnd::SpellSense`.
+  - Sense traps (51): the first switch in `pinstSwitchManager`'s list (each new one goes at its
+    head) that `GetSwitchDamage` says hurts, faced; 12475, or 12476 (both 0x10e). Not the nearest.
+  - The cursor item (all through `CEverQuest_dsp_chat`, color 0x111, unless said): 38 says 12452
+    with nothing there, 12451 for a common item with its magic flag, else 1562. 61 (Identify) says
+    "Item Lore: %s." (the exe's own text, 0x108) with the lore past its first mark (`~ * # & !`) and
+    a second one (checked against `!` by the first character, a slip), and for a book first 12450
+    with `GetLangDesc` of its language (the item's union byte 2, packet offset 230); with nothing
+    there it says nothing (it fills "You are not holding an item!" and never prints it). 62 says
+    12452 with nothing there; else dashes, and for a common item its name, dashes, "Skill: %1"
+    (12453, `EQPlayer_SkillUsed`, unless 28), DMG and AC (12454; 12455 without AC; 12456 without
+    DMG, AC even at 0), the non-zero stats run together (STR, DEX, STA, CHA, WIS, INT, AGI, HP,
+    MANA, SV FIRE, SV DISEASE, SV COLD, SV MAGIC, SV POISON: 12457..12470) with a line said each
+    time more than three are in it (the count isn't restarted after SV MAGIC), and dashes again.
+    No TAKP spell has 38, 51, 62 or 72.
+  - Corpses: 72 on a corpse target (Type 2 or 3) sends MSG_PRESERVE_CORPSE (0x4106, the corpse's
+    spawn id) and says 12449 with its name, else 12399 (both 0x111). 81 (Resuscitate and the
+    other rezzes), on us as a player with a corpse target, sends `OP_RezzRequest` (0x412a,
+    `Resurrect_Struct`: the corpse's id, our zone, its y, x and z, the effect's value, our name as
+    the rezzer, the spell, its name; the rest 0), which EQMacEmu doesn't handle from a client.
+  - Feign death (74): `ChangeStance(0x73)`.
+  - An illusion landing as a buff (58, `eqspa_change_form` @004ca8b2) builds an Illusion_Struct it
+    never sends and puts the form on only offline (SpawnId 0); online OP_Illusion brings it. Into
+    race 142 or 143 without a zone object of its kind near (`GetNearestActorTag` type 7 or 8) the
+    buff's slot is emptied and HitBySpell stops; EQ_Character+0xd14 of 1 stops it too, the slot
+    kept.
 - **Luclin effects** (`frontend/spell_effects.*`, `render/spell_particles.*`): a spell's
   `SpellsNew.eff` record plays stage 0 while casting and stage 2 on landing, each emitter chosen by
   the caster's level (NPCs count as 1). The emitters sit on the caster, the target or a summoning's

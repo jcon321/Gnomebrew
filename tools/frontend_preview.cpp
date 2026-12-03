@@ -2385,6 +2385,88 @@ namespace
 		printf("[preview] eye buff still on: %d\n", frontend.BuffsForTests().HasAffect(67) ? 1 : 0);
 		land(1567, me); // Succor: "same", the safe point and this zone again
 		where("succor");
+		// HitBySpell's other no-duration branches. The sense spells: the nearest NPC of their body
+		// types becomes the target, faced.
+		auto target = [&](const char *what) {
+			uint16_t t = frontend.Target();
+			auto it = zone.Spawns().find(t);
+			printf("[preview] %s: target %u %s (body %d), heading %.0f\n", what, t, it != zone.Spawns().end() ? it->second.name.c_str() : "",
+				it != zone.Spawns().end() ? it->second.body_type : -1, view->Movement().heading);
+		};
+		frontend.SetTargetForTests(0);
+		land(221, me); // Sense the Dead: none of TargetType 3, 8 or 12 here
+		target("sense the dead, no undead");
+		uint16_t animal = 0, undead = 0;
+		for (auto &[id, spawn] : inject_to.EditSpawnsForTests())
+			if (spawn.npc == 1 && spawn.pet_owner == 0) {
+				if (animal == 0)
+					animal = id, spawn.body_type = 21;
+				else if (undead == 0)
+					undead = id, spawn.body_type = 3;
+			}
+		land(238, me); // Sense Animals
+		target("sense animals");
+		land(221, me);
+		target("sense the dead");
+		land(232, me); // Sense Summoned: none
+		target("sense summoned, none");
+		// The cursor item: Identify's lore, then (no spell has 38, 51, 62 or 72) the rest by hand.
+		ZoneItem sword;
+		sword.slot = 0;
+		sword.name = "Rusty Short Sword";
+		sword.lore = "*Rusty Short Sword";
+		sword.item_class = 0;
+		sword.item_type = 0;
+		sword.damage = 5;
+		sword.delay = 28;
+		sword.ac = 2;
+		sword.str = 3;
+		sword.sta = 1;
+		sword.dex = 2;
+		sword.cha = 4;
+		sword.hp = 10;
+		sword.mr = 5;
+		sword.pr = 6;
+		sword.magic = 1;
+		inject_to.EditItems()[0] = sword;
+		land(305, me); // Identify
+		for (int spa : {38, 62})
+			frontend.SpellEffectForTests(spa);
+		run(100);
+		ZoneItem book;
+		book.slot = 0;
+		book.name = "Old Book";
+		book.lore = "Old Book";
+		book.item_class = 2;
+		book.book_language = 1; // Barbarian
+		inject_to.EditItems()[0] = book;
+		land(305, me);
+		inject_to.EditItems().erase(0);
+		frontend.SpellEffectForTests(62);
+		frontend.SpellEffectForTests(38);
+		frontend.SpellEffectForTests(51);
+		run(100);
+		target("sense traps");
+		// A corpse target: preserve (72) and Resuscitate's OP_RezzRequest (81).
+		ZoneSpawn corpse;
+		corpse.name = "Somebody's corpse0";
+		corpse.npc = 2;
+		corpse.x = view->Movement().x + 3;
+		corpse.y = view->Movement().y;
+		corpse.z = view->Movement().z;
+		inject_to.EditSpawnsForTests()[4991] = corpse;
+		frontend.SetTargetForTests(4991);
+		frontend.SpellEffectForTests(72);
+		land(388, me);
+		frontend.SetTargetForTests(0);
+		frontend.SpellEffectForTests(72);
+		run(100);
+		// Feign Death (74): we lie down.
+		land(366, me);
+		printf("[preview] feign death: stance %d\n", zone.Self().stance);
+		// Treeform (143) with no palm tree near: the buff's slot emptied.
+		land(258, me);
+		printf("[preview] treeform: illusion buff on %d\n", frontend.BuffsForTests().HasAffect(58) ? 1 : 0);
 		return 0;
 	}
 

@@ -126,18 +126,23 @@ no rules of its own.
      ZoneBound set and SavePC, or 105 / 259), Gate (26: 98 in 100, our bind, MoveToZone 6, else
      260), Shadow Step (42: `CDisplay::IsValidTeleport` over 10001 random tries, else 12399) and
      the teleports (83, 88, 145: the spell's zone and base values, the evacuations to "same" at
-     the safe point, Decession only from our group, Succor's 1 in 100; MoveToZone 7). Still to
-     do: TurnInfravisionEffectOff's spawn ambient reset (ours redoes the glow each frame); a
+     the safe point, Decession only from our group, Succor's 1 in 100; MoveToZone 7), and the
+     rest (`FrontEnd::SpellSense`, `SpellSenseTraps`, `SpellDetectMagic`, `SpellIdentify`,
+     `SpellItemStats`, `SpellPreserveCorpse`, `SpellRezzRequest`, `FindClosest` @004bfb72): 52..54
+     the nearest NPC of their body types targeted and faced (12471..12474), 51 the first trap
+     switch faced (12475, 12476), 38 the cursor item magical or not (12451, 1562), 61 its lore
+     ("Item Lore: %s.") and a book's language (12450), 62 its stats (12452..12470), 72
+     MSG_PRESERVE_CORPSE of a corpse target (12449, else 12399), 74 lying down (ChangeStance 115)
+     and 81 OP_RezzRequest of a corpse target, which EQMacEmu doesn't handle. No TAKP spell has 38,
+     51, 62 or 72 (the preview calls them by hand). A landing illusion into race 142 or 143 with no
+     zone object of its kind near empties its slot and stops there (`eqspa_change_form`
+     @004ca8b2; online the form itself is OP_Illusion's). Still to do: TurnInfravisionEffectOff's spawn ambient reset (ours redoes the glow each frame); a
      bard's instrument mastery; levitation on our horse (SetNoGrav on the Mount); the eye's
      `headEnvironmentChange` (the underwater sound and view follow pinstCharSpawn's head in
      eqgame, ours follow us) and RemovePCAffectex handing back a boat's helm too (ours only lets
      go of an eye); `GetEnvironment`'s other region types (ours: water, lava and the like);
-     HitBySpell's other no-duration branches: SPA 0x51 (0x412a with the target's place), 0x33
-     (the nearest trap switch), 0x34..0x35 (FindClosest tracking), 0x3d and 0x3e (the cursor
-     item's lore and its stats, eqstr 0x30a2..0x30a5), and the illusion's change of form here
-     (`eqspa_change_form` @004ca8b2, through `EQPlayer::do_change_form` @005074fa; races 142 and
-     143 failing its own `GetNearestActorTag`, `ZoneView::NearestActorTag`, land no form; the
-     zone's OP_Illusion does the form now). The new ones are checked on replay
+     `eqspa_change_form`'s EQ_Character+0xd14 of 1, which stops HitBySpell without emptying the
+     slot (not traced). The new ones are checked on replay
      (`frontend_preview ... spells`), none live. Alt+click or the right button held on a buff shows its spell's name and icon
      in the item display (HandleSpellInfoDisplay), and Alt over the window shows every buff's
      tooltip (CBuffWindow::PostDraw, `FrontEnd::DrawBuffTooltips`).

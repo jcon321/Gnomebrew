@@ -266,6 +266,15 @@ public:
 	bool LostConnectionShown() const { return m_lost.shown; }
 	void LoseConnectionForTests(bool not_responding) { ShowLostConnection(not_responding); }
 	const Buffs &BuffsForTests() const { return m_buffs; }
+	// HitBySpell's no-duration branches no TAKP spell has (38, 51, 62, 72), for the preview.
+	void SpellEffectForTests(int spa)
+	{
+		if (spa == 38) SpellDetectMagic();
+		else if (spa == 51) SpellSenseTraps();
+		else if (spa == 62) SpellItemStats();
+		else if (spa == 72) SpellPreserveCorpse();
+	}
+	void SetTargetForTests(uint16_t id) { m_game_values.target = id; }
 	const Group &GroupState() const { return m_group; }
 	const Mounts &MountState() const { return m_mounts; }
 	const Raid &RaidState() const { return m_raid; }
@@ -496,6 +505,7 @@ private:
 	void InspectClicked(uint16_t spawn);
 	bool IsOkToTransact() const; // CEverQuest_IsOkToTransact: no window that deals with someone up
 	void FaceSpawn(uint16_t id); // EQPlayer::FacePlayer
+	void FacePoint(float x, float y); // our heading get_bearing's to (x, y), server coordinates
 	void WorldClick(int x, int y); // CEverQuest_LMouseUp on the world (window pixels)
 	// CEverQuest::LeftClickedOnPlayer (@0053271e): our target, but for an untargetable body type;
 	// what's on the cursor goes to them (DropItemOrMoneyOnPlayer).
@@ -658,6 +668,17 @@ private:
 	void SpellShadowStep(int value);
 	void SpellTeleport(const SpellInfo &spell, int spa, uint16_t caster);
 	void LocateCorpse(); // EQ_Character::eqspa_locate_corpse
+	// HitBySpell's other no-duration branches (@004c8492), on us.
+	void SpellSense(int spa);             // 52..54: FindClosest's undead, summoned or animal, faced
+	void SpellSenseTraps();               // 51: the first trap switch, faced
+	void SpellDetectMagic();              // 38: the cursor item magical or not
+	void SpellIdentify();                 // 61: the cursor item's lore (and a book's language)
+	void SpellItemStats();                // 62: the cursor item's stats
+	void SpellPreserveCorpse();           // 72: MSG_PRESERVE_CORPSE of our corpse target
+	void SpellRezzRequest(const SpellInfo &spell, int value); // 81: OP_RezzRequest of our corpse target
+	// EQ_Character::FindClosest(this, 1, a, b, c) (@004bfb72): the nearest NPC (by 3D distance, under
+	// 10000) of TargetType a, b or c (-1 none) that has no rider, isn't our pet nor a player's.
+	uint16_t FindClosest(int a, int b, int c) const;
 	// CDisplay::RealRender_World's DeathTimer: lying dead, 2 seconds on "Returning to home point,
 	// please wait...", and the frame after it, back to our bind point (MoveToZone).
 	void UpdateDeath(uint64_t now_ms);

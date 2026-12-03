@@ -438,6 +438,7 @@ struct ZoneItem
 	uint8_t bag_slots = 0, bag_open = 0, bag_size = 0, bag_wr = 0; // bag_wr: % weight reduction
 	// Books (the first two bytes of the union): book or note, and open or not.
 	uint8_t book_type = 0, book_open = 0;
+	uint8_t book_language = 0; // @230 (EQMacEmu's Book): the language it's written in (HitBySpell's SPA 61)
 	std::string book_file;   // Filename (@231): its text's name on the zone (OP_ReadBook)
 };
 
@@ -827,6 +828,11 @@ public:
 	void Split(int32_t platinum, int32_t gold, int32_t silver, int32_t copper);
 	void YellForHelp();                     // OP_YellForHelp
 	void MoveLog();                         // MSG_MOVELOG (/movelog yes)
+	// HitBySpell's SPA 81 on a corpse target: OP_RezzRequest (Resurrect_Struct, 228 bytes) with the
+	// corpse's id, our zone, its place, the effect's value, our name as the rezzer, the spell and the
+	// corpse's name (EQMacEmu only sends this one, it handles none from us).
+	void RezzRequest(uint16_t corpse, float y, float x, float z, int32_t value, int16_t spell, const std::string &corpse_name);
+	void PreserveCorpse(uint16_t corpse); // HitBySpell's SPA 72: MSG_PRESERVE_CORPSE
 	void Surname(const std::string &surname); // OP_Surname (/surname)
 	void Discipline(int32_t id);            // OP_Discipline (/discipline); 0 asks how long until the next
 	// OP_Bug and OP_Feedback with their whole structs, OP_Petition and OP_Report with the text and its 0.

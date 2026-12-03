@@ -120,6 +120,9 @@ public:
 	void LoadTeleportTable(const std::string &eq_dir, const std::string &zone);
 
 	size_t Count() const { return m_doors.size(); }
+	// HitBySpell's SPA 51: the first switch in pinstSwitchManager's list (each new one goes at its
+	// head, so the last the zone sent first) that GetSwitchDamage says hurts; false for none.
+	bool FirstTrap(float &y, float &x) const;
 	// The sounds the doors made since the last call (EqSoundManager slots, where they are), and the
 	// types spawned since, for their waves.
 	struct Sound

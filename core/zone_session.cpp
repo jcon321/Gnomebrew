@@ -237,6 +237,7 @@ namespace
 		else if (item.item_class == 2) {
 			item.book_type = d[o + 228];
 			item.book_open = d[o + 229];
+			item.book_language = d[o + 230];
 			item.book_file = CString(d, o + 231, 30);
 		}
 		item.charges = Read<int8_t>(d, o + 278);
@@ -1726,6 +1727,31 @@ void ZoneSession::YellForHelp()
 {
 	if (m_state == State::InZone)
 		Send(ZoneOp::YellForHelp, nullptr, 0, "OP_YellForHelp");
+}
+
+void ZoneSession::RezzRequest(uint16_t corpse, float y, float x, float z, int32_t value, int16_t spell,
+	const std::string &corpse_name)
+{
+	if (m_state != State::InZone)
+		return;
+	uint8_t body[228] = {};
+	memcpy(body, &corpse, 2);
+	memcpy(body + 4, &m_profile.zone_id, 4); // EQ_Character's ZoneId
+	memcpy(body + 8, &y, 4);
+	memcpy(body + 12, &x, 4);
+	memcpy(body + 16, &z, 4);
+	memcpy(body + 20, &value, 4);
+	memcpy(body + 92, m_profile.name.c_str(), std::min<size_t>(m_profile.name.size(), 63)); // rezzer_name
+	memcpy(body + 156, &spell, 2);
+	memcpy(body + 158, corpse_name.c_str(), std::min<size_t>(corpse_name.size(), 63));
+	Send(ZoneOp::RezzRequest, body, sizeof(body), "OP_RezzRequest " + corpse_name);
+}
+
+void ZoneSession::PreserveCorpse(uint16_t corpse)
+{
+	if (m_state != State::InZone)
+		return;
+	Send(ZoneOp::PreserveCorpse, &corpse, 2, "MSG_PRESERVE_CORPSE " + std::to_string(corpse));
 }
 
 void ZoneSession::MoveLog()

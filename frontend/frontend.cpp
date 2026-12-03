@@ -3865,6 +3865,53 @@ void FrontEnd::BuffEffect(const SpellInfo &spell, int slot, int level, bool land
 			case 77:
 				LocateCorpse();
 				break;
+			// The rest of HitBySpell's no-duration branches.
+			case 38:
+				if (slot < 0)
+					SpellDetectMagic();
+				break;
+			case 51:
+				if (slot < 0)
+					SpellSenseTraps();
+				break;
+			case 52: case 53: case 54:
+				if (slot < 0)
+					SpellSense(spa);
+				break;
+			case 61:
+				if (slot < 0)
+					SpellIdentify();
+				break;
+			case 62:
+				if (slot < 0)
+					SpellItemStats();
+				break;
+			case 72:
+				if (slot < 0)
+					SpellPreserveCorpse();
+				break;
+			case 74: // feign death: ChangeStance(0x73)
+				if (slot < 0)
+					ChangeStance(115);
+				break;
+			case 81:
+				if (slot < 0)
+					SpellRezzRequest(spell, m_buffs.OurValue(spell, level, i, nullptr));
+				break;
+			case 58: {
+				// EQ_Character::eqspa_change_form (@004ca8b2), as a buff lands. The form itself is
+				// only put on here offline (SpawnId 0); online the zone's OP_Illusion brings it. Into
+				// race 142 or 143 with no zone object of their kind near (GetNearestActorTag's type 7
+				// or 8): the buff's slot emptied and the rest of HitBySpell skipped.
+				int race = m_buffs.OurValue(spell, level, i, buff);
+				std::string object;
+				if (slot >= 0 && (race == 142 || race == 143) && m_zone_view && m_zone_view->Loaded() &&
+				    !m_zone_view->NearestActorTag(m_zone.MySpawnId(), static_cast<uint16_t>(race), object)) {
+					m_buffs.Erase(slot);
+					return;
+				}
+				break;
+			}
 			case 87: // the lens (SetViewAngle)
 				if (m_zone_view)
 					m_zone_view->SetViewAngle(static_cast<float>(m_buffs.OurValue(spell, level, i, buff)));
@@ -4246,6 +4293,213 @@ void FrontEnd::LocateCorpse()
 	ChatOut(m_game_values.target == 0 ? EqString(12447, "You don't sense any corpses.")
 	                                  : EqString(12446, "You don't sense any corpses of that name."),
 		0x121);
+}
+
+uint16_t FrontEnd::FindClosest(int a, int b, int c) const
+{
+	const ZoneProfile &me = m_zone.Profile();
+	uint16_t self = m_zone.MySpawnId();
+	uint16_t found = 0;
+	float best = 10000;
+	for (const auto &[id, spawn] : m_zone.Spawns()) {
+		if (spawn.npc != 1 || (spawn.body_type != a && spawn.body_type != b && spawn.body_type != c))
+			continue;
+		bool ridden = false; // ActorInfo's Rider: a horse someone's on
+		for (const auto &[rider, horse] : m_mounts.Riders())
+			ridden = ridden || horse == id;
+		if (ridden || spawn.pet_owner == self)
+			continue;
+		if (spawn.pet_owner != 0)
+			if (auto owner = m_zone.Spawns().find(spawn.pet_owner); owner != m_zone.Spawns().end() && owner->second.npc == 0)
+				continue;
+		float dx = spawn.x - me.x, dy = spawn.y - me.y, dz = spawn.z - me.z;
+		float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+		if (distance < best) {
+			best = distance;
+			found = id;
+		}
+	}
+	return found;
+}
+
+void FrontEnd::SpellSense(int spa)
+{
+	// HitBySpell's 52 (undead: TargetType 3, 8 or 12, 12471), 53 (summoned: 27, 8 or 28, 12473) and
+	// 54 (animal: 21, 12472): FindClosest's NPC becomes our target and we face it (our horse too),
+	// the line in color 0x108; none, "You don't sense anything." (12474, 0x121).
+	int a = 21, b = -1, c = -1;
+	uint32_t id = 12472;
+	const char *fallback = "You sense an animal in this direction.";
+	if (spa == 52) {
+		a = 3, b = 8, c = 12, id = 12471;
+		fallback = "You sense undead in this direction.";
+	}
+	else if (spa == 53) {
+		a = 27, b = 8, c = 28, id = 12473;
+		fallback = "You sense a summoned being in this direction.";
+	}
+	uint16_t found = FindClosest(a, b, c);
+	if (found == 0) {
+		ChatOut(EqString(12474, "You don't sense anything."), 0x121);
+		return;
+	}
+	m_game_values.target = found;
+	FaceSpawn(found);
+	ChatOut(EqString(id, fallback), 0x108);
+}
+
+void FrontEnd::SpellSenseTraps()
+{
+	// HitBySpell's 51: the first trap switch in the list (ZoneDoors::FirstTrap) faced (our horse
+	// too), "You sense a trap in this direction." (12475); none, 12476. Both color 0x10e.
+	float y = 0, x = 0;
+	if (m_zone_view && m_zone_view->FirstTrap(y, x)) {
+		FacePoint(x, y);
+		ChatOut(EqString(12475, "You sense a trap in this direction."), 0x10e);
+		return;
+	}
+	ChatOut(EqString(12476, "You don't sense any traps."), 0x10e);
+}
+
+void FrontEnd::SpellDetectMagic()
+{
+	// HitBySpell's 38: nothing on the cursor, 12452; a common item with its magic flag, 12451; any
+	// other, 1562. CEverQuest_dsp_chat: color 0x111.
+	auto it = m_zone.Items().find(0);
+	std::string line = EqString(12452, "You are not holding an item!");
+	if (it != m_zone.Items().end()) {
+		line = EqString(1562, "The item you are holding does not appear to be magical.");
+		if (it->second.item_class == 0 && (it->second.magic & 1))
+			line = EqString(12451, "The item you are holding is magical.");
+	}
+	ChatOut(line, 0x111);
+}
+
+void FrontEnd::SpellIdentify()
+{
+	// HitBySpell's 61: the cursor item's lore text past its marks ("Item Lore: %s.", the exe's own,
+	// color 0x108); a book's also says "This item appears to be written in %1." (12450, its language,
+	// 0x111) first. Nothing on the cursor: nothing (its "You are not holding an item!" isn't said).
+	auto it = m_zone.Items().find(0);
+	if (it == m_zone.Items().end())
+		return;
+	const ZoneItem &item = it->second;
+	// The first mark (~ * # & !) skipped, and a second after it (the exe checks the second against
+	// '!' by the first character, so a lore starting with '!' skips two).
+	auto mark = [](char c) { return c == '~' || c == '*' || c == '#' || c == '&' || c == '!'; };
+	size_t start = 0;
+	if (!item.lore.empty() && mark(item.lore[0])) {
+		start = 1;
+		char second = item.lore.size() > 1 ? item.lore[1] : 0;
+		if (second == '~' || second == '*' || second == '#' || second == '&' || item.lore[0] == '!')
+			start = 2;
+	}
+	std::string lore = start < item.lore.size() ? item.lore.substr(start) : "";
+	if (item.item_class == 2)
+		ChatOut(FormatEqString(m_ui.eqstr, 12450, "This item appears to be written in %1.",
+			{EqString(LanguageNameId(static_cast<int8_t>(item.book_language)), "")}), 0x111);
+	ChatOut("Item Lore: " + lore + ".", 0x108);
+}
+
+void FrontEnd::SpellItemStats()
+{
+	// HitBySpell's 62 (all CEverQuest_dsp_chat, color 0x111): nothing on the cursor, 12452. Else a
+	// line of dashes; for a common item its name, dashes, its skill (12453, EQPlayer_SkillUsed's,
+	// not for hand to hand), DMG and AC (12454; 12455 without AC; 12456 without DMG, AC even 0),
+	// then the stats that aren't 0 run together, a line said whenever more than three are in it:
+	// STR, DEX, STA, CHA, WIS, INT, AGI, HP, MANA, SV FIRE, SV DISEASE, SV COLD, SV MAGIC and SV
+	// POISON (12457..12470, each with its own trailing spaces); then dashes again.
+	auto it = m_zone.Items().find(0);
+	if (it == m_zone.Items().end()) {
+		ChatOut(EqString(12452, "You are not holding an item!"), 0x111);
+		return;
+	}
+	const ZoneItem &item = it->second;
+	const char *dashes = "-------------------";
+	ChatOut(dashes, 0x111);
+	if (item.item_class == 0) {
+		ChatOut(item.name, 0x111);
+		ChatOut(dashes, 0x111);
+		int skill = GameValues::SkillUsed(item.item_type);
+		if (skill != 28)
+			ChatOut(FormatEqString(m_ui.eqstr, 12453, "Skill: %1", {SkillName(m_ui.eqstr, skill)}), 0x111);
+		std::string damage = std::to_string(item.damage), ac = std::to_string(item.ac);
+		if (item.damage == 0)
+			ChatOut(FormatEqString(m_ui.eqstr, 12456, "AC: %1", {ac}), 0x111);
+		else if (item.ac == 0)
+			ChatOut(FormatEqString(m_ui.eqstr, 12455, "DMG: %1", {damage}), 0x111);
+		else
+			ChatOut(FormatEqString(m_ui.eqstr, 12454, "DMG: %1   AC: %2", {damage, ac}), 0x111);
+		std::string line;
+		int count = 0;
+		auto stat = [&](int value, uint32_t id, const char *fallback) {
+			if (value == 0)
+				return;
+			line += FormatEqString(m_ui.eqstr, id, fallback, {std::to_string(value)});
+			++count;
+		};
+		auto flush = [&](bool reset) {
+			if (count > 3) {
+				ChatOut(line, 0x111);
+				line.clear();
+				if (reset)
+					count = 0;
+			}
+		};
+		stat(item.str, 12457, "STR: %1    ");
+		stat(item.dex, 12458, "DEX: %1   ");
+		stat(item.sta, 12459, "STA: %1    ");
+		flush(true);
+		stat(item.cha, 12460, "CHA: %1    ");
+		flush(true);
+		stat(item.wis, 12461, "WIS: %1    ");
+		flush(true);
+		stat(item.int_, 12462, "INT: %1    ");
+		flush(true);
+		stat(item.agi, 12463, "AGI: %1    ");
+		flush(true);
+		stat(item.hp, 12464, "HP: %1    ");
+		flush(true);
+		stat(item.mana, 12465, "MANA: %1    ");
+		flush(true);
+		stat(item.fr, 12466, "SV FIRE: %1    ");
+		flush(true);
+		stat(item.dr, 12467, "SV DISEASE: %1    ");
+		flush(true);
+		stat(item.cr, 12468, "SV COLD: %1    ");
+		flush(true);
+		stat(item.mr, 12469, "SV MAGIC: %1    ");
+		flush(false); // the exe doesn't start the count again here
+		stat(item.pr, 12470, "SV POISON: %1    ");
+		if (!line.empty())
+			ChatOut(line, 0x111);
+	}
+	ChatOut(dashes, 0x111);
+}
+
+void FrontEnd::SpellPreserveCorpse()
+{
+	// HitBySpell's 72: a corpse target (Type 2 or 3) has MSG_PRESERVE_CORPSE sent with its id and
+	// "%1 looks as if it's been freshened up a bit." (12449, its name, 0x111); else "Nothing
+	// happens." (12399, 0x111).
+	auto it = m_zone.Spawns().find(m_game_values.target);
+	if (m_game_values.target == 0 || it == m_zone.Spawns().end() || it->second.npc < 2) {
+		ChatOut(EqString(12399, "Nothing happens."), 0x111);
+		return;
+	}
+	m_zone.PreserveCorpse(it->first);
+	ChatOut(FormatEqString(m_ui.eqstr, 12449, "%1 looks as if it's been freshened up a bit.", {it->second.name}), 0x111);
+}
+
+void FrontEnd::SpellRezzRequest(const SpellInfo &spell, int value)
+{
+	// HitBySpell's 81, on us as a player: a corpse target (Type 2 or 3) has OP_RezzRequest sent for
+	// it, nothing said.
+	auto it = m_zone.Spawns().find(m_game_values.target);
+	if (m_game_values.target == 0 || it == m_zone.Spawns().end() || it->second.npc < 2)
+		return;
+	const ZoneSpawn &corpse = it->second;
+	m_zone.RezzRequest(it->first, corpse.y, corpse.x, corpse.z, value, static_cast<int16_t>(spell.id), corpse.name);
 }
 
 uint16_t FrontEnd::NearestInView(float range, bool npc) const
@@ -5200,10 +5454,16 @@ void FrontEnd::FaceSpawn(uint16_t id)
 {
 	// EQPlayer::FacePlayer: our heading turned to get_bearing's to them.
 	auto it = m_zone.Spawns().find(id);
-	if (!m_zone_view || it == m_zone.Spawns().end())
+	if (it != m_zone.Spawns().end())
+		FacePoint(it->second.x, it->second.y);
+}
+
+void FrontEnd::FacePoint(float x, float y)
+{
+	if (!m_zone_view)
 		return;
 	ZoneMovement me = m_zone_view->Movement();
-	float degrees = std::atan2(it->second.x - me.x, it->second.y - me.y) * 180.0f / 3.14159265f;
+	float degrees = std::atan2(x - me.x, y - me.y) * 180.0f / 3.14159265f;
 	if (degrees < 0)
 		degrees += 360;
 	m_zone_view->Turn(degrees * 511.5f / 360.0f - me.heading);

@@ -648,3 +648,14 @@ void ZoneDoors::LoadTeleportTable(const std::string &eq_dir, const std::string &
 		m_teleports.push_back(e);
 	}
 }
+
+bool ZoneDoors::FirstTrap(float &y, float &x) const
+{
+	for (auto it = m_doors.rbegin(); it != m_doors.rend(); ++it)
+		if (Damage(it->spawn.type) != 0) {
+			y = it->spawn.y; // EQSwitch+0x34 and +0x38
+			x = it->spawn.x;
+			return true;
+		}
+	return false;
+}

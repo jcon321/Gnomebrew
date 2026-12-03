@@ -192,6 +192,7 @@ public:
 	void SetDoors(const std::vector<ZoneDoor> &doors, uint64_t now_ms) { m_doors.Spawn(doors, now_ms); }
 	void MoveDoor(uint8_t id, uint8_t state, uint64_t now_ms) { m_doors.ChangeState(id, state, now_ms); }
 	size_t DoorCount() const { return m_doors.Count(); }
+	bool FirstTrap(float &y, float &x) const { return m_doors.FirstTrap(y, x); }
 	size_t DoorsShown() const { return m_doors.Shown(); }
 	// CDisplay::MovePlayer's EQPlayer::TouchingSwitch for us, after Move: the switch our floor check
 	// met this frame (none riding: MovePlayer moves the horse then), what touching it does.
