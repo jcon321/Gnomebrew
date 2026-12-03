@@ -12,7 +12,11 @@ no rules of its own.
      `SetWindowMenu`, checked and disabled items, `menu_opening` to fill it; the chat windows' is
      done, see 3). Still to do: `CPlayerWnd::CreateLocalMenu` (@0042ef32) and
      `CGroupWnd::CreateLocalMenu` (@0041f30d) put a checked "Pet Display" (eqstr 3126) and a
-     separator (`CContextMenu::AddSeparator`, `CheckMenuItem`) over "Window" (6643).
+     separator (`CContextMenu::AddSeparator`, `CheckMenuItem`) over "Window" (6643). The flag
+     (+0x164, read by `CGroupWnd::UpdateButtons` for the pet gauges) is kept per window in the UI
+     ini as `Petbars` (true or false): their own LoadIniInfo and StoreIniInfo (@0041f435 and
+     @0041f4d4 for the group window, @0042f05a and @0042f0f9 for the player window) read and
+     write it before CSidlScreenWnd's. Ours is `Group::show_pets`, always true and never kept.
    - Lock for windows that can't be locked (CXWnd 0x13, always allowed here).
    - Edit boxes (`CEditWnd`, @005a1ed0 on): the keys go to one of them (a chat window's, the
      social editor's, the quantity window's, the color picker's, the friends window's and the text
@@ -262,7 +266,10 @@ no rules of its own.
      Any slot's item shows (loot, trade, merchant, bag and world container slots: checked on
      replay, `frontend_preview ... itemdisplay`), a bag says OPEN while its window's up, and FV's
      always-no-drop ids are `Inventory::IsSpecialNoDrop` (in `CanDrop`, here and everywhere).
-     Still to do: the item+0xdc check WndNotification makes before linking (unknown field).
+     Still to do: the item+0xdc check WndNotification makes before linking (unknown field), and
+     its page keys (`CItemDisplayWnd::HandleKeyboardMsg` @00425d69: Page Up and Page Down, 0xc9
+     and 0xd1, on a key down with neither of its two modifier flags set, scroll ItemDescription
+     40 pixels up or down; ours take no keys).
    - Skills window: the skills HasSkill gives us and our languages, listed as CSkillsWnd::Activate
      lists them, with their ranks (UpdateSkill: 254's "LEVEL: %1", 255 as HasSkill's value), kept
      up to date by OP_SkillUpdate. A press on a row selects it (CListWnd's own), none selected as
@@ -342,7 +349,12 @@ no rules of its own.
      heading, and the needle wanders with a Sense Heading under 200, and Toggle Compass (Alt+D)
      opens and closes it, and using Sense Heading points it true for 5 s (CCompassWnd::SenseHeading).
    - ~~Selector bar~~: done (`SelectorToggles` in `frontend/frontend.cpp`): its buttons open and
-     close their windows.
+     close their windows. Still to do: eqgame's buttons run their commands
+     (`CSelectorWnd::WndNotification` @00432245: `ExecuteCmd(id, 1, 0)` with the constructor's
+     0x5d, 0x61, 0xc, 0x66, 0x65, 0x67, 0x5f, 0x5e and 0x68, then `BringToTop` of the selector),
+     where ours toggle the window. So Help doesn't go back to `help\help.html` (ExecuteCmd 0x68's
+     `CHelpWnd_SetFile`), and Inventory isn't refused while a mouse button's down on the world or
+     a transaction waits, as `KeyMap::Inventory` is.
 3. ~~**A real chat window**~~: done (`frontend/chat_window.*`, `chat_text.*`, `chat_commands.cpp`).
    Still to do:
    - More chat windows and the channel map are done (`frontend/chat_manager.*`, `chat_menus.cpp`:
@@ -773,6 +785,12 @@ no rules of its own.
     against EQMacEmu and through the replay (`frontend_preview ... rez`). Still to do:
     - `OP_CorpseDrag` from the zone (0x4114: "%1 has permission to drag corpse %2.", eqstr 1405);
       EQMacEmu never sends it.
+    - The corpse's name as `EQPlayer::IDied` (@0050b637) makes it: a player (Type 0, deity not
+      20000) `"%s's corpse%u"`, anyone else `MakeNPCCorpseName` (@004ef4be: up to three digits
+      off the name's end, cut to fit 64, then `"'s_corpse%u"`), `%u` the `OP_Death`'s corpseid
+      (+4), the names EQMacEmu's `Corpse::CalcCorpseName` gives them too. Ours
+      (`ZoneSession::BecomeCorpse`) adds `'s_corpse` and nothing else; `DisplayName` shows the
+      same either way, only the raw name differs.
 32. ~~**Duels.**~~ Done (`frontend/duel.*`): /duel (@004fca55, `OP_RequestDuel`, `OP_DuelAccept`),
     /decline (@004fc966), `msg_duel` (@004e31b7, `OP_DuelResponse`, the ignore check),
     HandleWorldMessage's 0x40d0 and 0x4029 branches, ReportDeath's (12100, 12101, 0x415e) and
