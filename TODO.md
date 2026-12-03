@@ -10,21 +10,26 @@ no rules of its own.
    the color picker: `CContextMenuManager`, `CColorPickerWnd`). Still to do:
    - The windows' own menus over the default one: a window can have its own (`AddMenu`,
      `SetWindowMenu`, checked and disabled items, `menu_opening` to fill it; the chat windows' is
-     done, see 3). Still to do: `CPlayerWnd::CreateLocalMenu` (@0042ef32) and
-     `CGroupWnd::CreateLocalMenu` (@0041f30d) put a checked "Pet Display" (eqstr 3126) and a
-     separator (`CContextMenu::AddSeparator`, `CheckMenuItem`) over "Window" (6643). The flag
-     (+0x164, read by `CGroupWnd::UpdateButtons` for the pet gauges) is kept per window in the UI
-     ini as `Petbars` (true or false): their own LoadIniInfo and StoreIniInfo (@0041f435 and
-     @0041f4d4 for the group window, @0042f05a and @0042f0f9 for the player window) read and
-     write it before CSidlScreenWnd's. Ours is `Group::show_pets`, always true and never kept.
+     done, see 3). The player and group windows' are done (`FrontEnd::BuildPetMenus`,
+     `PetMenuPick`, `StorePetbars`: `CPlayerWnd::CreateLocalMenu` @0042ef32 and
+     `CGroupWnd::CreateLocalMenu` @0041f30d, "Window" over a separator and a checked "Pet
+     Display" (3126, id 0x32); their WndNotification flips the flag, `GameValues::player_pets`
+     for PetHP and `Group::show_pets` for the pet gauges, kept as `Petbars` in the UI ini by their
+     LoadIniInfo and StoreIniInfo).
    - Lock for windows that can't be locked (CXWnd 0x13, always allowed here).
-   - The keys' window (`WindowManager::Focused`: the last window the left button went down on,
-     HandleLButtonDown's SetFocusWnd, until it's hidden, OnWindowShown's ClrFocus) is a screen;
-     eqgame's `Focused` is the control under the press, and an edit box or the chat line takes it
-     when it gets the keys. Ours keeps the edit boxes' focus group apart, and a window's keys
-     (the item display's) wait while an edit box or the chat line has them. Still to do: the other
-     windows' HandleKeyboardMsg on it (the book's, the help window's) and a key a window doesn't
-     take going on to its parent's (HandleKeyboardMsg's second call).
+   - The keys' window is done (`WindowManager::Focused`, `FocusedControl`, `HasKeys`,
+     `SetFocus`): HandleLButtonDown's SetFocusWnd of what FindWnd found (the window on its title
+     bar or border, else the deepest control under the press), CXWnd::SetFocus from the book's
+     and the spellbook's Activate, OnWindowShown's ClrFocus. A window's HandleKeyboardMsg (the item
+     display's, the help window's, the note window's, the book's) sees a key only while the window
+     itself has the focus: a control's (CXWnd's, `TranslateKeyboardMsg` @00574e80) returns 0, so
+     HandleKeyboardMsg's second call, to the parent, never runs for a stock control. Ours keeps the
+     edit boxes' focus group apart. Still to do:
+     - SetFocusWnd hands the focus on along CXWnd+0x18 to the end of its chain; what sets +0x18
+       isn't traced.
+     - `ProcessWindowTransitions`' key repeat: a key held past 250 ms goes again to Focused's
+       HandleKeyboardMsg every 50 ms (10 at most a frame), with the edit box's IME check. Ours sends
+       a held key on only as the host repeats it.
    - Edit boxes (`CEditWnd`, @005a1ed0 on): the keys go to one of them (a chat window's, the
      social editor's, the quantity window's, the color picker's, the friends window's and the text
      entry's: `FrontEnd`'s focus group). A single-line box's caret and selection are done
@@ -93,7 +98,6 @@ no rules of its own.
      player (`eqclient --group-invite`, `--group-accept`; `frontend_preview ... group`). The raid's
      branches (5087; doInvite's why 4 and 5; msg_wldgroup 7 and 9's CRaid::ResetFromDeath) ask
      `frontend/raid.*`. CEverQuest_Disband goes as a camp ends (ProcessGameLoop's 0xca). Still to do:
-     the group window's menu (`CGroupWnd::CreateLocalMenu`: its pet gauges toggle, 0x32), and
      AcceptGroupInvite's OP_GroupFollow2 (0x4042) for an invitation that came as
      OP_GroupInvite2 (the zone never hands one on as that; we always send OP_GroupFollow).
    - Buff window: done (`frontend/buffs.*`, `game_windows.cpp`): our buffs from the profile, those
@@ -261,13 +265,11 @@ no rules of its own.
      takes (`OP_DeleteCharge` from the zone) is done (37). Notes and books are read
      (EQ_Note::SendTextRequestMsg's OP_ReadBook; CNoteWnd's SetNote, checked live; CBookWnd's
      pages, buttons and keys in `frontend/book_window.*`, checked through the preview with a
-     zone's book text). Still to do
-     for books: check the lines' fit against the TAKP client on Windows (the preview draws Liberation
-     Sans, with Arial's widths, when it finds it), DrawFormattedText's own wrapping in place of measuring the line whole, and
-     keyboard focus (the window takes Left and Right while it's on top, not while it has the keys:
-     `WindowManager::Focused`, as the item display's page keys use it), and the keys going on to
-     their commands after it (`ProcessKeyboardInput` runs `ProcessKeyDown` whatever the window
-     did; ours stops them).
+     zone's book text; its keys are Shift with Left and Right while the window itself has the
+     focus, which its Activate gives it, and they go on to their commands after it, and the note
+     window's are its page keys, see below). Still to do for books: check the lines' fit against
+     the TAKP client on Windows (the preview draws Liberation Sans, with Arial's widths, when it
+     finds it), and DrawFormattedText's own wrapping in place of measuring the line whole.
    - Item display: alt+click or the right button held on an inventory slot shows its item
      (`frontend/item_display.*`, eqgame's SetItem text with spells_en.txt's spell names); letting
      the right button go closes it. A link clicked in the chat shows its item (the zone's
@@ -276,10 +278,11 @@ no rules of its own.
      Any slot's item shows (loot, trade, merchant, bag and world container slots: checked on
      replay, `frontend_preview ... itemdisplay`), a bag says OPEN while its window's up, and FV's
      always-no-drop ids are `Inventory::IsSpecialNoDrop` (in `CanDrop`, here and everywhere).
-     Its page keys (`ItemDisplayKey`, `CItemDisplayWnd::HandleKeyboardMsg` @00425d69): with the
-     window having the keys (`WindowManager::Focused`), Shift with neither Ctrl nor Alt and Page
+     Its page keys (`ScrollPageKey`, `CItemDisplayWnd::HandleKeyboardMsg` @00425d69): with the
+     window itself having the keys (`WindowManager::HasKeys`: a press on its title bar or border,
+     not on the description, which takes them itself), Shift with neither Ctrl nor Alt and Page
      Up or Page Down scroll ItemDescription 40 pixels (checked on replay, `frontend_preview ...
-     itemdisplay`). Still to do: the item+0xdc check WndNotification makes before linking
+     itemdisplay`); the note window's (`CNoteWnd`'s @00429691) scroll its Note 98. Still to do: the item+0xdc check WndNotification makes before linking
      (unknown field).
    - Skills window: the skills HasSkill gives us and our languages, listed as CSkillsWnd::Activate
      lists them, with their ranks (UpdateSkill: 254's "LEVEL: %1", 255 as HasSkill's value), kept
@@ -382,7 +385,7 @@ no rules of its own.
      /chatfontsize @004fdb25 on the active window, 13270 otherwise; [ChatManager]
      ChatWindow<n>_FontStyle in the UI ini; the main window starts at 3),
      and Page up and down (ExecuteCmd 0x55, 0x56: `ScrollChatWindowUp` and `Down`, a page of the
-     output's height less 8). Still to do: scrolling by pixels (5).
+     output's height less 8), in pixels as the STML box keeps them (5).
    - Languages are done (`frontend/babel.*`: `SpeakBabel` by the speaker's skill at +0x86 and the
      bad word filter, `BadWord`'s list, then `HearBabel` by ours when OP_LogServer's Gibberish
      is set, for channels but 6 and 14, not as a GM; /language @004fd44a; what we send in
@@ -462,16 +465,14 @@ no rules of its own.
    and gray on every options page's combo box). Still to do: its scrollbar when ListHeight cuts it
    short (InsertChoice sets CListWnd style 1; no combo box in the default options window gets
    there), and SetColors' text color for the box itself (CComboWnd+0x68; white either way here).
-   Scrollbars
-   step by pixels in eqgame, not rows: a press on an arrow is HandleVScroll 0 or 2
-   (adjustScrollPosition @005744d0: 2 pixels; CListWnd's @0057c780 the same, then its update), and
-   CXWndManager::ProcessWindowTransitions (@005a07d0) calls it again (1 or 3) every frame while the
-   arrow's still pressed under the mouse (field 0x5c 10, 0xd), the gutter a page a frame (5, 6;
-   0xb, 0xc) until the thumb reaches the cursor. STML and multi-line edit boxes keep `scroll_pos`
-   in pixels (VScrollPos; an STML box's VScrollMax its text's height past the box,
-   `UpdateVerticalScrollPosition` @005869c0); lists, the chat and scrolling pages keep rows. Each
-   steps a row a press (`scroll_unit`, an STML box's line height) with no repeat; still to do:
-   the 2-pixel steps with the hold's repeat, and lists and the chat in pixels. Lists draw the
+   Scrollbars are done as eqgame's, all in pixels (`SidlWindow::ScrollBy`, `ScrollHeld`,
+   `OnWheel`; `scroll_pos` is VScrollPos): an arrow steps 2 (adjustScrollPosition @005744d0, OnVScroll
+   0 and 2), the gutter a page of the client area's height (5, 6), and ProcessWindowTransitions
+   (@005a07d0) does it again every frame while the part's still pressed under the mouse; a wheel
+   notch is twelve steps, 24 pixels (CXWnd::HandleWheelMove @00574ec0). Each kind keeps its range in
+   pixels: STML boxes and the chat (UpdateVerticalScrollPosition @005869c0), lists
+   (CalculateVerticalScrollBarRange @0057b8f0, GetItemRect, the rows from the first one not wholly
+   scrolled off, cut under the header), multi-line edit boxes and scrolling pages. Lists draw the
    row under the cursor yellow and the selected one on their selection color (CListWnd::DrawItem,
    DrawLine; red, or SetColors' gray in the train, skills and skills select windows); still to do:
    IsLineEnabled for lists other than the context menus', a multiselect list's own selected rows,
@@ -839,11 +840,9 @@ no rules of its own.
       first. The in-game confirmation dialog has an owner per window; `TellInGame` takes it over
       from `AskInGame`'s, Destroy's and the spellbook's questions, not the loot or ground items'.
     - ~~Help~~: done (/help; the help window, `frontend/help_window.*`: `CHelpWnd_SetFile`,
-      `CStmlWnd_LoadPage`, the box's history, Back and Contents, links). Still to do: its page keys
-      (vtbl 0x68, `GameInstance_handleKeyboardInput` @0041f731: Page Up and Page Down, with only
-      the first of its three flags (Shift) set, scroll `Display` by 98 pixels), done the way the
-      item display's are (`ItemDisplayKey`: `Display` scrolls in pixels and
-      `WindowManager::Focused` says when the window has the keys).
+      `CStmlWnd_LoadPage`, the box's history, Back and Contents, links, and its page keys:
+      `GameInstance_handleKeyboardInput` @0041f731, Shift with Page Up or Page Down scrolling
+      `Display` 98 pixels while the window itself has the keys, `ScrollPageKey`).
     - Music player (`MusicPlayerWnd` @004285e3: `SongSelector`, `SongTimer`, `Volume`, and Add,
       Delete, Clear, Play, Pause, Stop, Back, Next, Random and Save buttons;
       `HandleMusicPlayerWndNotification` @0042898d; its file picker `CFileSelectionWnd` @0041af9a)

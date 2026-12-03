@@ -125,9 +125,19 @@ public:
 	std::string ScreenAt(int x, int y) const; // the topmost shown window under (x, y), or ""
 	std::string TopShown() const; // the topmost shown window (the last raised), or ""
 	// The window with the keys (CXWndManager's Focused, which HandleKeyboardMsg gives them to):
-	// the last the left button went down on (HandleLButtonDown's SetFocusWnd), until it's hidden
-	// (OnWindowShown's ClrFocus); a press off every window leaves it. "" for none.
+	// the last the left button went down on (HandleLButtonDown's SetFocusWnd), or the one a window
+	// gave them to itself (CXWnd::SetFocus: the book's and the spellbook's Activate), until it's
+	// hidden (OnWindowShown's ClrFocus); a press off every window leaves it. "" for none.
 	const std::string &Focused() const { return m_focused; }
+	// eqgame's Focused is the window or control the press found (FindWnd's GetChildWndAt, the
+	// deepest under it): the control's ScreenID (its type when it has none), "" for the window
+	// itself (its title bar, border or an empty part of it).
+	const std::string &FocusedControl() const { return m_focused_control; }
+	// The window itself has the keys: only then does its own HandleKeyboardMsg see them. A plain
+	// control's (CXWnd::HandleKeyboardMsg, TranslateKeyboardMsg @00574e80) returns 0, taken, so the
+	// window under it never gets them.
+	bool HasKeys(const std::string &screen) const { return !screen.empty() && m_focused == screen && m_focused_control.empty(); }
+	void SetFocus(const std::string &screen); // CXWnd::SetFocus of a window
 
 	// Mouse events, in screen pixels. True when the windows took it (it's over one, or one is
 	// being dragged); the world shouldn't see it then.
@@ -311,6 +321,7 @@ private:
 	bool m_edge_left = false, m_edge_top = false, m_edge_right = false, m_edge_bottom = false;
 	int m_press = -1;                 // the window a button or title box went down in
 	std::string m_focused;            // Focused()
+	std::string m_focused_control;    // FocusedControl()
 	uint64_t m_press_ms = 0;          // when
 	bool m_held = false;              // held long enough to be a hold, not a click
 	SidlWindow::TitleBox m_box_down = SidlWindow::TitleBox::None;

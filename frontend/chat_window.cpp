@@ -5,6 +5,13 @@
 
 namespace
 {
+	Rect Intersect(const Rect &a, const Rect &b)
+	{
+		int x0 = std::max(a.x, b.x), y0 = std::max(a.y, b.y);
+		int x1 = std::min(a.Right(), b.Right()), y1 = std::min(a.Bottom(), b.Bottom());
+		return {x0, y0, std::max(x1 - x0, 0), std::max(y1 - y0, 0)};
+	}
+
 	const char *const OutputId = "CWChatOutput";
 	const char *const InputId = "CWChatInput";
 }
@@ -136,11 +143,13 @@ void ChatWindow::Layout(TextRenderer &text)
 		}
 	}
 
-	// Scrolled to the bottom, it stays there as lines come in.
+	// Scrolled to the bottom, it stays there as lines come in. In pixels, as the STML box's
+	// UpdateVerticalScrollPosition has it: the text's height past the box's, 2 pixels in.
 	bool bottom = output->scroll_pos >= output->scroll_max;
-	int page = std::max((area.h - 4) / m_row_height, 1);
-	output->scroll_page = page;
-	output->scroll_max = std::max(static_cast<int>(m_rows.size()) - page, 0);
+	int inside = std::max(area.h - 4, 1);
+	output->scroll_unit = m_row_height;
+	output->scroll_page = inside;
+	output->scroll_max = std::max(static_cast<int>(m_rows.size()) * m_row_height - inside, 0);
 	output->scroll_pos = bottom ? output->scroll_max : std::min(output->scroll_pos, output->scroll_max);
 }
 
@@ -149,9 +158,13 @@ void ChatWindow::DrawOutput(Canvas &canvas, TextRenderer &text, const Rect &area
 	const SidlWindow::Control *output = Output();
 	if (!output)
 		return;
-	int first = std::max(output->scroll_pos, 0);
-	int y = area.y + 2;
-	for (int i = first; i < static_cast<int>(m_rows.size()) && y + m_row_height <= area.Bottom(); ++i, y += m_row_height) {
+	// Up by VScrollPos pixels, cut at the box 2 pixels in (DrawInRect).
+	Rect inner{area.x + 2, area.y + 2, area.w - 4, area.h - 4};
+	int pos = std::max(output->scroll_pos, 0);
+	const Rect saved = canvas.Clip();
+	canvas.SetClip(Intersect(saved, inner));
+	int y = inner.y - pos % m_row_height;
+	for (int i = pos / m_row_height; i < static_cast<int>(m_rows.size()) && y < inner.Bottom(); ++i, y += m_row_height) {
 		const Row &row = m_rows[i];
 		for (const Piece &piece : row.pieces) {
 			uint32_t rgb = row.rgb;
@@ -163,6 +176,7 @@ void ChatWindow::DrawOutput(Canvas &canvas, TextRenderer &text, const Rect &area
 			text.Draw(canvas, area.x + 2 + piece.x, y, piece.text, m_font, rgb, m_weight);
 		}
 	}
+	canvas.SetClip(saved);
 }
 
 std::string ChatWindow::ShownText() const
@@ -172,10 +186,10 @@ std::string ChatWindow::ShownText() const
 	if (!output || !m_window)
 		return shown;
 	Rect area = m_window->ContentRect(*output);
-	int first = std::max(output->scroll_pos, 0);
-	int y = area.y + 2;
+	int pos = std::max(output->scroll_pos, 0);
+	int y = area.y + 2 - pos % m_row_height;
 	int count = 0;
-	for (int i = first; i < static_cast<int>(m_rows.size()) && y + m_row_height <= area.Bottom() && count < 20;
+	for (int i = pos / m_row_height; i < static_cast<int>(m_rows.size()) && y < area.Bottom() - 2 && count < 20;
 	     ++i, y += m_row_height, ++count) {
 		for (const Piece &piece : m_rows[i].pieces)
 			shown += piece.text;
@@ -192,8 +206,10 @@ ChatWindow::LinkAt ChatWindow::LinkUnder(int x, int y) const
 	Rect area = m_window->ContentRect(*output);
 	if (!area.Contains(x, y) || y < area.y + 2)
 		return {};
-	int i = std::max(output->scroll_pos, 0) + (y - area.y - 2) / m_row_height;
-	if (i >= static_cast<int>(m_rows.size()) || area.y + 2 + (i - std::max(output->scroll_pos, 0) + 1) * m_row_height > area.Bottom())
+	if (y >= area.Bottom() - 2)
+		return {};
+	int i = (y - area.y - 2 + std::max(output->scroll_pos, 0)) / m_row_height;
+	if (i >= static_cast<int>(m_rows.size()))
 		return {};
 	const Row &row = m_rows[i];
 	for (const Piece &piece : row.pieces)
@@ -365,8 +381,8 @@ void ChatWindow::PageUp()
 	SidlWindow::Control *output = Output();
 	if (!output || !m_window)
 		return;
-	int rows = std::max((m_window->ContentRect(*output).h - 8) / std::max(m_row_height, 1), 1);
-	output->scroll_pos = std::max(output->scroll_pos - rows, 0);
+	// ScrollChatWindowUp (@00414ad9): a page of the output's height less 8, in pixels.
+	output->scroll_pos = std::max(output->scroll_pos - std::max(m_window->ContentRect(*output).h - 8, 1), 0);
 }
 
 void ChatWindow::PageDown()
@@ -374,6 +390,6 @@ void ChatWindow::PageDown()
 	SidlWindow::Control *output = Output();
 	if (!output || !m_window)
 		return;
-	int rows = std::max((m_window->ContentRect(*output).h - 8) / std::max(m_row_height, 1), 1);
-	output->scroll_pos = std::min(output->scroll_pos + rows, std::max(output->scroll_max, 0));
+	output->scroll_pos = std::min(output->scroll_pos + std::max(m_window->ContentRect(*output).h - 8, 1),
+		std::max(output->scroll_max, 0));
 }

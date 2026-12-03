@@ -441,11 +441,11 @@ public:
 		std::vector<std::string> choices;
 		int choice = 0;
 		bool list_open = false;
-		// Style_VScroll: the content's scroll position, how far it goes, and a page of it, in rows
-		// for lists and screens and in pixels for STML and multi-line edit boxes (CXWnd's
-		// VScrollPos and VScrollMax). Whoever fills the control sets max, page and unit (an STML
-		// box its own, as it wraps its text to draw it); the scrollbar, the wheel and the owner
-		// move pos. A scrollbar arrow steps one unit and a wheel notch three: a row of an STML box.
+		// Style_VScroll: the content's scroll position, how far it goes, and a page of it, all in
+		// pixels (CXWnd's VScrollPos and VScrollMax). Whoever fills the control sets max and page
+		// (an STML box or list its own as it's drawn); the scrollbar, the wheel and the owner move
+		// pos. unit is a row's height where the content has rows (STML boxes, the chat), for
+		// whoever goes by rows.
 		int scroll_pos = 0;
 		mutable int scroll_max = 0, scroll_page = 1, scroll_unit = 1;
 		// STMLbox: its text wrapped into rows, for the text, width and color they were wrapped for.
@@ -478,6 +478,8 @@ public:
 	void Draw(Canvas &canvas, TextRenderer &text, SidlTextures &textures, uint64_t now_ms) const;
 	// CListWnd::DrawItem's test of the cursor against each row: every list's hover_row.
 	void UpdateListHover(int mouse_x, int mouse_y);
+	void ScrollHeld(int mouse_x, int mouse_y); // each frame: a scrollbar arrow or gutter held down
+	static constexpr int ScrollStep = 2;       // adjustScrollPosition's step, in pixels
 	// Returns the ScreenID of a button clicked by this event, or "". A click on an edit box focuses it.
 	std::string OnMouse(const InputEvent &event);
 	// A sizable list's separator under the mouse or being dragged (CListWnd's GetCursorToDisplay).
@@ -637,9 +639,8 @@ private:
 	ScrollLayout LayoutScrollbar(const Control &control) const;
 	ScrollPart ScrollPartAt(const Control &control, int x, int y) const;
 	void DrawScrollbar(const Control &control, Canvas &canvas, SidlTextures &textures, uint64_t now_ms) const;
-	void ScrollBy(Control &control, int amount); // scroll_pos's own units, kept in 0..scroll_max
+	void ScrollBy(Control &control, int amount); // pixels, kept in 0..scroll_max
 	void Scrolled(Control &control); // its scroll position changed
-	static constexpr int ScreenScrollUnit = 10; // a scrolling screen's step in pixels (ours)
 
 	void Missing(const std::string &screen_id) const;
 

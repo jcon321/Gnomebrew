@@ -253,11 +253,15 @@ const ZoneItem *SlotItem(WindowManager &windows, const GameValues &values, const
 bool ShowItemDisplay(WindowManager &windows, const GameValues &values, GameWindowState &state, const std::string &window,
 	const std::string &control);
 void ShowItemDisplay(WindowManager &windows, const GameValues &values, GameWindowState &state, const ZoneItem &item);
-// CItemDisplayWnd::HandleKeyboardMsg (@00425d69), for a key down while the item display has the
-// keys: Shift (with neither Ctrl nor Alt) and Page Up or Page Down (DIK 0xc9, 0xd1) scroll
-// ItemDescription 40 pixels up or down. True when it takes the key (which goes on to its command
-// regardless, as ProcessKeyboardInput sends it).
-bool ItemDisplayKey(WindowManager &windows, int scan, bool shift, bool ctrl, bool alt);
+// The page keys of the windows with an STML box, for a key down while the window itself has the
+// keys (WindowManager::HasKeys): Shift (with neither Ctrl nor Alt) and Page Up or Page Down (DIK
+// 0xc9, 0xd1) scroll the box by `step` pixels up or down (SetVScrollPos). True when the window
+// takes the key (which goes on to its command regardless, as ProcessKeyboardInput sends it).
+//   - CItemDisplayWnd::HandleKeyboardMsg (@00425d69): ItemDescription by 40.
+//   - The help window's (@0041f731, TAKP's GameInstance_handleKeyboardInput): Display by 98.
+//   - CNoteWnd's (@00429691, TAKP's CXWnd::HandleScrollKeyboardInput): Note by 98.
+bool ScrollPageKey(WindowManager &windows, const char *screen, const char *box, int step, int scan, bool shift,
+	bool ctrl, bool alt);
 // CItemDisplayWnd::SetSpell and Activate as the book, the gems and the buff window call them
 // (DisplaySpellDetails, DisplaySpellInfoForGemSlot, HandleSpellInfoDisplay): the item display
 // closes if it's showing anything, else shows the spell (item_display.h) with its icon as a

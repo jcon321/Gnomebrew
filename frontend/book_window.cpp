@@ -46,6 +46,7 @@ void BookWindow::SetBook(const std::string &text)
 	DisplayText();
 	m_windows->Show(Screen, true);
 	m_windows->Raise(Screen);
+	m_windows->SetFocus(Screen); // CXWnd::SetFocus(this)
 }
 
 void BookWindow::Deactivate()
@@ -153,10 +154,11 @@ bool BookWindow::Click(const std::string &window, const std::string &control)
 
 bool BookWindow::Key(InputEvent::Key key, bool shift, bool ctrl, bool alt)
 {
-	if (!Active() || m_windows->TopShown() != Screen || shift || ctrl || alt)
+	// Shift with neither Ctrl nor Alt, and Left (DIK 0xcb) or Right (0xcd) while its button is
+	// enabled; FrontEnd asks only while the window itself has the keys.
+	if (!Active() || !shift || ctrl || alt)
 		return false;
 	SidlWindow *wnd = m_windows->Find(Screen);
-	// DIK_LEFT (0xcb) and DIK_RIGHT (0xcd).
 	const char *button = key == InputEvent::Key::Left ? "LeftButton" : key == InputEvent::Key::Right ? "RightButton" : nullptr;
 	const SidlWindow::Control *control = button && wnd ? wnd->Find(button) : nullptr;
 	if (!control || !control->enabled)

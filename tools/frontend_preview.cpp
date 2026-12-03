@@ -144,11 +144,12 @@ namespace
 			return true;
 		}
 
-		void Key(InputEvent::Key key)
+		void Key(InputEvent::Key key, bool shift = false)
 		{
 			InputEvent event;
 			event.type = InputEvent::Type::Key;
 			event.key = key;
+			event.shift = shift;
 			frontend.OnEvent(event);
 		}
 
@@ -1705,6 +1706,40 @@ namespace
 		press("Contents");
 		h.Render();
 		state("after Contents");
+		// The help window's HandleKeyboardMsg (@0041f731): Shift+Page Down and Up scroll Display 98
+		// pixels while the window itself has the keys (pressed on its title bar), not after the
+		// press on Contents gave them to the button.
+		auto page = [&](bool down, const char *what) {
+			InputEvent event;
+			event.type = InputEvent::Type::Key;
+			event.key = down ? InputEvent::Key::PageDown : InputEvent::Key::PageUp;
+			event.shift = true;
+			frontend.OnEvent(event);
+			printf("[preview] %s: focus '%s' control '%s', Display at %d of %d px\n", what, windows.Focused().c_str(),
+				windows.FocusedControl().c_str(), d->scroll_pos, d->scroll_max);
+		};
+		// The scrollbar's down arrow (its bottom right): 2 pixels on the press, and 2 more every frame
+		// while it's held there (ProcessWindowTransitions), none after it's let go.
+		{
+			int ax = area.x + d->rect.Right() - 6, ay = area.y + d->rect.Bottom() - 6;
+			d->scroll_pos = 0;
+			frontend.OnEvent({InputEvent::Type::MouseMove, ax, ay});
+			frontend.OnEvent({InputEvent::Type::MouseDown, ax, ay});
+			printf("[preview] down arrow pressed: Display at %d px\n", d->scroll_pos);
+			int frames = 0;
+			h.RunUntil([&] { ++frames; return false; }, 300);
+			printf("[preview] held about 300 ms (%d frames): Display at %d px\n", frames, d->scroll_pos);
+			frontend.OnEvent({InputEvent::Type::MouseUp, ax, ay});
+			int was = d->scroll_pos;
+			h.RunUntil([] { return false; }, 200);
+			printf("[preview] let go: Display at %d px (was %d)\n", d->scroll_pos, was);
+		}
+		page(true, "Shift+Page Down, the box's scrollbar pressed");
+		Rect wr = windows.WindowRect(HelpWindow::Screen);
+		click_at(area.x + wr.Right() - 60, area.y + wr.y + 6);
+		page(true, "Shift+Page Down, title bar pressed");
+		page(true, "Shift+Page Down");
+		page(false, "Shift+Page Up");
 		return 0;
 	}
 
@@ -2504,13 +2539,22 @@ namespace
 		};
 		page(true, true, "Shift+Page Down, not pressed on");
 		Rect area = frontend.ScreenArea();
+		auto press = [&](int x, int y, const char *where) {
+			frontend.Update(NowMs());
+			frontend.OnEvent({InputEvent::Type::MouseMove, x, y});
+			frontend.OnEvent({InputEvent::Type::MouseDown, x, y});
+			frontend.OnEvent({InputEvent::Type::MouseUp, x, y});
+			frontend.Update(NowMs());
+			printf("[preview] pressed on %s: focus '%s' control '%s'\n", where, windows.Focused().c_str(),
+				windows.FocusedControl().c_str());
+		};
+		// On the description: the STML box has the keys, and takes them (CXWnd's HandleKeyboardMsg).
 		// Its right side: the debug menu's card, open here, is over the left of the screen.
-		int x = area.x + text->rect.Right() - 40, y = area.y + text->rect.y + text->rect.h / 2; // short of its scrollbar
-		frontend.Update(NowMs());
-		frontend.OnEvent({InputEvent::Type::MouseMove, x, y});
-		frontend.OnEvent({InputEvent::Type::MouseDown, x, y});
-		frontend.OnEvent({InputEvent::Type::MouseUp, x, y});
-		frontend.Update(NowMs());
+		press(area.x + text->rect.Right() - 40, area.y + text->rect.y + text->rect.h / 2, "the description");
+		page(true, true, "Shift+Page Down");
+		// On the title bar: the window itself.
+		Rect wr = windows.WindowRect("ItemDisplayWindow");
+		press(area.x + wr.Right() - 60, area.y + wr.y + 6, "the title bar");
 		page(true, true, "Shift+Page Down");
 		page(true, true, "Shift+Page Down");
 		page(false, true, "Shift+Page Up");
@@ -3584,7 +3628,8 @@ namespace
 				if (SidlWindow::Control *list = wnd->Find(id))
 					for (size_t r = 0; r < list->rows.size(); ++r)
 						if (list->rows[r].size() > 1 && list->rows[r][1] == "Claudebot") {
-							list->scroll_pos = static_cast<int>(r); // scrolled to it, as a player would
+							list->scroll_pos = 0; // scrolled to it, as a player would (in pixels)
+							list->scroll_pos = wnd->ListRowRect(*list, static_cast<int>(r)).y - wnd->ListRowRect(*list, 0).y;
 							Rect row = wnd->ListRowRect(*list, static_cast<int>(r));
 							printf("[preview] click %s row %zu\n", id, r);
 							press(row.x + 40, row.y + row.h / 2);
@@ -5553,12 +5598,16 @@ int main(int argc, char **argv)
 				}
 			}
 			h.Snapshot("k1-book");
+			// CBookWnd::HandleKeyboardMsg: Shift with the arrows, the window having the keys from
+			// its Activate (CXWnd::SetFocus).
 			h.Key(InputEvent::Key::Right);
-			pages("after Right");
-			h.Key(InputEvent::Key::Right);
-			pages("after Right again");
-			h.Key(InputEvent::Key::Left);
-			pages("after Left");
+			pages("after Right (no Shift)");
+			h.Key(InputEvent::Key::Right, true);
+			pages("after Shift+Right");
+			h.Key(InputEvent::Key::Right, true);
+			pages("after Shift+Right again");
+			h.Key(InputEvent::Key::Left, true);
+			pages("after Shift+Left");
 			h.Key(InputEvent::Key::Escape);
 			pages("after Escape");
 			while (book.Page() > 0) // as it was for the rest
@@ -5698,17 +5747,26 @@ int main(int argc, char **argv)
 				frontend.Update(NowMs());
 				h.RunUntil([] { return false; }, 100); // drawn: laid out
 			};
+			// CPlayerWnd::CreateLocalMenu: its own menu, "Window" (the window menu) over Pet Display.
 			menu();
 			h.RunUntil([] { return false; }, 100);
-			printf("[preview] window menu at %d,%d: open %d, row 0 %d,%d %dx%d\n", px, py, windows.MenuOpen(),
-				windows.MenuRowRect(0, 0).x, windows.MenuRowRect(0, 0).y, windows.MenuRowRect(0, 0).w, windows.MenuRowRect(0, 0).h);
+			printf("[preview] player window menu at %d,%d: open %d, rows '%s' '%s' '%s'\n", px, py, windows.MenuOpen(),
+				windows.MenuRowText(0, 0).c_str(), windows.MenuRowText(0, 1).c_str(), windows.MenuRowText(0, 2).c_str());
+			auto window_menu = [&] { // the window menu, as level 1
+				menu();
+				move(windows.MenuRowRect(0, 0));
+				h.RunUntil([] { return false; }, 100);
+			};
+			window_menu();
+			printf("[preview] window menu: row 0 %d,%d %dx%d\n", windows.MenuRowRect(1, 0).x, windows.MenuRowRect(1, 0).y,
+				windows.MenuRowRect(1, 0).w, windows.MenuRowRect(1, 0).h);
 			h.Snapshot("m1-window-menu");
-			move(windows.MenuRowRect(0, 0)); // Background
+			move(windows.MenuRowRect(1, 0)); // Background
 			h.RunUntil([] { return false; }, 100);
-			printf("[preview] Background's submenu: %d\n", windows.MenuRowRect(1, 1).w > 0);
+			printf("[preview] Background's submenu: %d\n", windows.MenuRowRect(2, 1).w > 0);
 			h.Snapshot("m2-background-submenu");
-			move(windows.MenuRowRect(1, 0));
-			pick(windows.MenuRowRect(1, 1)); // Tint Color
+			move(windows.MenuRowRect(2, 0));
+			pick(windows.MenuRowRect(2, 1)); // Tint Color
 			h.RunUntil([] { return false; }, 100);
 			printf("[preview] color picker %s, menu open %d\n", windows.Shown("ColorPickerWnd") ? "shown" : "hidden",
 				windows.MenuOpen());
@@ -5724,21 +5782,21 @@ int main(int argc, char **argv)
 			printf("[preview] after Accept: picker %s, PlayerWindow tint %06x\n",
 				windows.Shown("ColorPickerWnd") ? "shown" : "hidden", s ? s->tint : 0);
 			h.Snapshot("m4-tinted");
-			menu();
-			move(windows.MenuRowRect(0, 0));
-			pick(windows.MenuRowRect(1, 0)); // Texture
+			window_menu();
+			move(windows.MenuRowRect(1, 0));
+			pick(windows.MenuRowRect(2, 0)); // Texture
 			h.RunUntil([] { return false; }, 100);
 			printf("[preview] after Texture: texture %d\n", s ? s->texture : -1);
 			h.Snapshot("m5-no-texture");
-			menu();
-			pick(windows.MenuRowRect(0, 3)); // Lock
+			window_menu();
+			pick(windows.MenuRowRect(1, 3)); // Lock
 			printf("[preview] after Lock: locked %d\n", s ? s->locked : -1);
-			menu();
-			pick(windows.MenuRowRect(0, 3));
+			window_menu();
+			pick(windows.MenuRowRect(1, 3));
 			printf("[preview] after Lock again: locked %d\n", s ? s->locked : -1);
-			menu();
-			move(windows.MenuRowRect(0, 1)); // Alpha
-			pick(windows.MenuRowRect(1, 0)); // Normal Level
+			window_menu();
+			move(windows.MenuRowRect(1, 1)); // Alpha
+			pick(windows.MenuRowRect(2, 0)); // Normal Level
 			if (const SidlWindow *quantity = windows.Find("QuantityWnd")) {
 				const SidlWindow::Control *edit = quantity->Find("QTYW_SliderInput");
 				printf("[preview] Normal Level: quantity %s at '%s'\n", windows.Shown("QuantityWnd") ? "shown" : "hidden",
@@ -5747,10 +5805,24 @@ int main(int argc, char **argv)
 			windows.Show("QuantityWnd", false);
 			windows.SetTint("PlayerWindow", 0xffffff);
 			if (s && !s->texture) {
-				menu();
-				move(windows.MenuRowRect(0, 0));
-				pick(windows.MenuRowRect(1, 0));
+				window_menu();
+				move(windows.MenuRowRect(1, 0));
+				pick(windows.MenuRowRect(2, 0));
 			}
+			// Pet Display (CPlayerWnd::WndNotification's 0x32): off and on again, kept in the UI ini as
+			// Petbars when it's written.
+			auto petbars = [&](const char *when) {
+				frontend.SaveUiLayoutForTests();
+				IniFile ini;
+				ini.Load(frontend.UiLayoutPath());
+				printf("[preview] Pet Display %s: PlayerWindow Petbars=%s\n", when, ini.Get("PlayerWindow", "Petbars").c_str());
+			};
+			menu();
+			pick(windows.MenuRowRect(0, 2));
+			petbars("picked");
+			menu();
+			pick(windows.MenuRowRect(0, 2));
+			petbars("picked again");
 		}
 		if (const SidlWindow *selector = where("SelectorWindow")) {
 			const Rect &title = selector->Root().title;

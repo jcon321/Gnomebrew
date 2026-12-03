@@ -879,6 +879,14 @@ private:
 		std::array<int, 6> hit_mode{-1, -1, -1, -1, -1, -1}; // Hit Modes' six (+0x17c, +0x184.. +0x1a4)
 	} m_chat_menus;
 	void BuildChatMenus();
+	// CPlayerWnd::CreateLocalMenu (@0042ef32) and CGroupWnd::CreateLocalMenu (@0041f30d): "Window"
+	// (6643, the window menu), a separator and a checked "Pet Display" (3126, id 0x32), the window's
+	// own menu. Their constructors start Pet Display on.
+	void BuildPetMenus();
+	void UpdatePetMenus();
+	bool PetMenuPick(const WindowManager::MenuPick &pick); // their WndNotification's 0x13 of 0x32
+	void StorePetbars(IniFile &ini) const;                // their StoreIniInfo's Petbars
+	int m_pet_menus[2] = {-1, -1};                         // the player window's, the group window's
 	void UpdateChatMenus(const std::string &screen); // UpdateContextMenus and UpdateTellMenus
 	void ChatMenuPick(const WindowManager::MenuPick &pick); // CChatWindow::WndNotification's 0x13
 	void CheckChatWindows(); // each frame: a closed chat window freed, the active one followed

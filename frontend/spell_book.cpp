@@ -148,6 +148,7 @@ void SpellBook::Activate(uint64_t now_ms)
 		m_checked_ms = now_ms;
 		m_windows->Show("SpellBookWnd", true);
 		m_windows->Raise("SpellBookWnd");
+		m_windows->SetFocus("SpellBookWnd"); // CXWnd::SetFocus(this)
 		m_activated = true;
 		return;
 	}

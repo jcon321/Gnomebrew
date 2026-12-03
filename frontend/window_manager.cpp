@@ -85,6 +85,7 @@ void WindowManager::Reset(const SidlDefinitions *defs, SidlTextures *textures, i
 	m_drag = Drag::None;
 	m_drag_window = m_press = -1;
 	m_focused.clear();
+	m_focused_control.clear();
 	m_box_down = SidlWindow::TitleBox::None;
 	m_open_menus.clear();
 	m_menu_picks.clear();
@@ -273,8 +274,10 @@ void WindowManager::Show(const std::string &screen, bool shown)
 		// A hidden window's edit box doesn't keep the keys (a closed quantity window's would take
 		// the Enter that opens the chat), nor does the window (OnWindowShown's ClrFocus).
 		w.wnd.Focus("");
-		if (m_focused == screen)
+		if (m_focused == screen) {
 			m_focused.clear();
+			m_focused_control.clear();
+		}
 		if (m_drag_window == i || m_press == i) {
 			m_drag = Drag::None;
 			m_drag_window = m_press = -1;
@@ -448,8 +451,15 @@ bool WindowManager::OnMouse(const InputEvent &event, uint64_t now_ms)
 			return false;
 		BringToTop(top);
 		Window &w = *m_windows[top];
-		m_focused = w.screen; // HandleLButtonDown: ActivateWnd, SetFocusWnd
+		// HandleLButtonDown: ActivateWnd, SetFocusWnd of what FindWnd found: the window on its title
+		// bar or border, else the deepest child under the press (GetChildWndAt; the static pieces
+		// aren't windows).
 		Box box = w.wnd.TitleBoxAt(event.x, event.y);
+		m_focused = w.screen;
+		m_focused_control.clear();
+		if (const SidlWindow::Control *control = w.wnd.ControlAt(event.x, event.y);
+		    control && box == Box::None && control->def->type.rfind("Static", 0) != 0)
+			m_focused_control = control->def->screen_id.empty() ? control->def->type : control->def->screen_id;
 		if (box != Box::None) {
 			m_press = top;
 			m_box_down = box;
@@ -711,6 +721,8 @@ void WindowManager::Update(uint64_t now_ms, int mouse_x, int mouse_y)
 	for (auto &w : m_windows)
 		if (w->shown)
 			w->wnd.UpdateListHover(mouse_x, mouse_y);
+	if (m_press >= 0 && m_press < static_cast<int>(m_windows.size()))
+		m_windows[m_press]->wnd.ScrollHeld(mouse_x, mouse_y);
 	// The left button held: the button under the mouse now (if it's still on one) is held, and
 	// the one pressed comes back up without a click.
 	if (m_press >= 0 && m_box_down == SidlWindow::TitleBox::None && !m_held && now_ms - m_press_ms > HoldMs) {
@@ -1122,8 +1134,10 @@ bool WindowManager::Remove(const std::string &screen)
 			continue;
 		if (m_menu_window == screen)
 			CloseMenus();
-		if (m_focused == screen)
+		if (m_focused == screen) {
 			m_focused.clear();
+			m_focused_control.clear();
+		}
 		m_windows.erase(m_windows.begin() + static_cast<std::ptrdiff_t>(i));
 		// What was pressed or dragged is gone, or has moved down one.
 		int index = static_cast<int>(i);
@@ -1190,6 +1204,14 @@ void WindowManager::DrawMenus(Canvas &canvas, TextRenderer &text, uint64_t now_m
 				DrawAnimation(canvas, "A_DividerMiddle", {content.x + 2, y, content.w - 5, 4}, now_ms);
 			}
 	}
+}
+
+void WindowManager::SetFocus(const std::string &screen)
+{
+	if (!WindowNamed(screen))
+		return;
+	m_focused = screen;
+	m_focused_control.clear();
 }
 
 WindowManager::Window *WindowManager::WindowNamed(const std::string &screen)

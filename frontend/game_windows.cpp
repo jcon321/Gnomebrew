@@ -62,7 +62,8 @@ namespace
 
 	void PlayerWindow(SidlWindow &wnd, const GameValues &values)
 	{
-		Show(wnd, "PetHP", values.Pet() != nullptr);
+		// CPlayerWnd::UpdatePlayerWindowState: PetHP with a pet and Pet Display checked.
+		Show(wnd, "PetHP", values.player_pets && values.Pet() != nullptr);
 		// CPlayerWnd::UpdatePlayerWindowState: while auto attack's on, a red lasso every other frame.
 		SidlWindow::Control &root = wnd.Root();
 		root.lasso = root.lasso == 0 && values.attacking ? 0xff0000 : 0;
@@ -958,18 +959,19 @@ bool ShowItemDisplay(WindowManager &windows, const GameValues &values, GameWindo
 	return true;
 }
 
-bool ItemDisplayKey(WindowManager &windows, int scan, bool shift, bool ctrl, bool alt)
+bool ScrollPageKey(WindowManager &windows, const char *screen, const char *box, int step, int scan, bool shift,
+	bool ctrl, bool alt)
 {
 	if (!shift || ctrl || alt || (scan != 0xc9 && scan != 0xd1))
 		return false;
-	SidlWindow *display = windows.Find("ItemDisplayWindow");
-	if (!display)
+	SidlWindow *wnd = windows.Find(screen);
+	if (!wnd)
 		return false;
 	// SetVScrollPos (setCurrentPositionWithinLimit @005746b0): kept in 0..VScrollMax. The key's
 	// taken with or without the box.
-	if (SidlWindow::Control *description = display->Find("ItemDescription"))
-		description->scroll_pos = std::clamp(description->scroll_pos + (scan == 0xc9 ? -40 : 40), 0,
-			std::max(description->scroll_max, 0));
+	if (SidlWindow::Control *control = wnd->Find(box))
+		control->scroll_pos = std::clamp(control->scroll_pos + (scan == 0xc9 ? -step : step), 0,
+			std::max(control->scroll_max, 0));
 	return true;
 }
 

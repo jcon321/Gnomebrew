@@ -16,8 +16,9 @@
 //   - ShowButtons (@00408aa4): RightButton enabled while there's a page two on (and the left page
 //     under 98), LeftButton off the first page.
 //   - WndNotification (@004086b2): DoneButton deactivates, RightButton and LeftButton turn two pages;
-//     HandleKeyboardMsg (@00408b03): Right and Left (no Shift, Ctrl or Alt) do what an enabled
-//     button would.
+//     HandleKeyboardMsg (@00408b03): Shift (without Ctrl or Alt) and Right or Left do what an
+//     enabled button would, while the window itself has the keys (a click on one of its buttons
+//     or pages gives them to that control instead).
 //   - The page isn't reset for another book: it opens where the last one was left.
 //   - Escape closes it (CDisplay_NewUIProcessEscape, after the trade window).
 
@@ -42,7 +43,7 @@ public:
 	bool Active() const;
 	// A click on one of its buttons; false if it isn't the book window's.
 	bool Click(const std::string &window, const std::string &control);
-	// Right and Left while it has the keyboard; true when the key's taken.
+	// Shift+Right and Shift+Left while it has the keyboard; true when the key's taken.
 	bool Key(InputEvent::Key key, bool shift, bool ctrl, bool alt);
 
 	static constexpr int Pages = 100;

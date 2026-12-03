@@ -2353,6 +2353,55 @@ void FrontEnd::BuildNameSprites(uint64_t now_ms)
 			it = now_ms - it->second.used_ms > 10000 ? m_name_textures.erase(it) : std::next(it);
 }
 
+void FrontEnd::BuildPetMenus()
+{
+	m_game_values.player_pets = m_group.show_pets = true;
+	m_pet_menus[0] = m_windows.AddMenu({});
+	m_pet_menus[1] = m_windows.AddMenu({});
+	UpdatePetMenus();
+	m_windows.SetWindowMenu("PlayerWindow", m_pet_menus[0]);
+	m_windows.SetWindowMenu("GroupWindow", m_pet_menus[1]);
+}
+
+void FrontEnd::UpdatePetMenus()
+{
+	for (int i = 0; i < 2; ++i) {
+		if (m_pet_menus[i] < 0)
+			continue;
+		WindowManager::MenuItem window, separator, pets;
+		window.text = EqString(6643, "Window");
+		window.submenu = WindowManager::WindowMenu;
+		separator.separator = true;
+		pets.text = EqString(3126, "Pet Display");
+		pets.id = 0x32;
+		pets.checked = i == 0 ? m_game_values.player_pets : m_group.show_pets; // CheckMenuItem
+		m_windows.SetMenu(m_pet_menus[i], {window, separator, pets});
+	}
+}
+
+bool FrontEnd::PetMenuPick(const WindowManager::MenuPick &pick)
+{
+	// CPlayerWnd::WndNotification (@0042ef01) and CGroupWnd::WndNotification (@0041f20b): the flag
+	// flipped and its check with it (the group window's gauges again at once, UpdateButtons; the
+	// player window's PetHP at its next frame).
+	if (pick.id != 0x32 || (pick.window != "PlayerWindow" && pick.window != "GroupWindow"))
+		return false;
+	bool &flag = pick.window == "PlayerWindow" ? m_game_values.player_pets : m_group.show_pets;
+	flag = !flag;
+	UpdatePetMenus();
+	return true;
+}
+
+void FrontEnd::StorePetbars(IniFile &ini) const
+{
+	// Their own StoreIniInfo (@0041f4d4, @0042f0f9): Petbars as "true" or "false", then
+	// CSidlScreenWnd's.
+	if (m_windows.Find("PlayerWindow"))
+		ini.SetBool("PlayerWindow", "Petbars", m_game_values.player_pets);
+	if (m_windows.Find("GroupWindow"))
+		ini.SetBool("GroupWindow", "Petbars", m_group.show_pets);
+}
+
 void FrontEnd::WindowMenuPicks()
 {
 	for (const WindowManager::MenuPick &pick : m_windows.TakeMenuPicks()) {
@@ -2360,6 +2409,8 @@ void FrontEnd::WindowMenuPicks()
 		if (!settings)
 			continue;
 		std::string window = pick.window;
+		if (PetMenuPick(pick))
+			continue;
 		if (pick.id != WindowManager::MenuTint && pick.id != WindowManager::MenuNormalAlpha &&
 		    pick.id != WindowManager::MenuFadedAlpha) {
 			ChatMenuPick(pick);
@@ -2604,8 +2655,13 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 		// CChatManager::CChatManager: the chat windows from [ChatManager]; then the layouts
 		// (LoadIniInfo, skipped while DAT_0062a78c is 0), and CChatManager::Activate shows them all.
 		BuildChats(have_layout ? &ini : nullptr);
-		if (have_layout && use_ini)
+		BuildPetMenus();
+		if (have_layout && use_ini) {
+			// Their own LoadIniInfo (@0042f05a, @0041f435): Petbars, then CSidlScreenWnd's.
+			m_game_values.player_pets = ini.GetBool("PlayerWindow", "Petbars", m_game_values.player_pets);
+			m_group.show_pets = ini.GetBool("GroupWindow", "Petbars", m_group.show_pets);
 			m_windows.Load(ini);
+		}
 		m_chats.ShowAll();
 		m_windows.Show("QuantityWnd", false); // only ever up for a stack
 		m_windows.Show("SpellBookWnd", false); // open only while it's activated
@@ -3024,6 +3080,7 @@ void FrontEnd::SaveUiLayout()
 		return;
 	IniFile ini;
 	ini.Load(m_ui_layout_path); // keep what we don't manage
+	StorePetbars(ini);
 	m_windows.Store(ini);
 	m_chats.Store(ini); // CChatManager::Deactivate's [ChatManager]
 	if (!ini.Save(m_ui_layout_path))
@@ -3178,8 +3235,10 @@ void FrontEnd::ReloadUI(bool use_ini)
 	if (!m_ui_layout_path.empty()) {
 		IniFile ini;
 		ini.Load(m_ui_layout_path);
-		if (use_ini)
+		if (use_ini) {
+			StorePetbars(ini);
 			m_windows.Store(ini);
+		}
 		m_chats.Store(ini);
 		if (!ini.Save(m_ui_layout_path))
 			Log("UI: couldn't write " + m_ui_layout_path);
@@ -7825,15 +7884,22 @@ void FrontEnd::ZoneEvent(const InputEvent &event)
 			return;
 		}
 	}
-	// The window with the keys has them first (CXWndManager::HandleKeyboardMsg): the item display's
-	// page keys. Not while an edit box or the chat line has them, as eqgame's focus is theirs then.
-	// ProcessKeyboardInput doesn't look at what the window did: the key's command runs after it
-	// either way (the chat's page keys are Shift+Page Up and Down too).
-	if (!editing && !m_chats.Typing() && m_windows.Focused() == "ItemDisplayWindow")
-		ItemDisplayKey(m_windows, event.scan, event.shift, event.ctrl, event.alt);
-	// A book with the keyboard turns its pages (CBookWnd::HandleKeyboardMsg).
-	if (m_book.Key(event.key, event.shift, event.ctrl, event.alt))
-		return;
+	// CXWndManager::HandleKeyboardMsg: the key goes to Focused's HandleKeyboardMsg first. Only a
+	// window that has the keys itself sees it (a control under the last press takes every key:
+	// CXWnd's own returns 0, so its parent's is never asked). Not while an edit box or the chat
+	// line has them, as eqgame's focus is theirs then. ProcessKeyboardInput doesn't look at what
+	// the window did: the key's command runs after it either way (the chat's page keys are
+	// Shift+Page Up and Down too).
+	if (!editing && !m_chats.Typing()) {
+		if (m_windows.HasKeys("ItemDisplayWindow"))
+			ScrollPageKey(m_windows, "ItemDisplayWindow", "ItemDescription", 40, event.scan, event.shift, event.ctrl, event.alt);
+		else if (m_windows.HasKeys(HelpWindow::Screen))
+			ScrollPageKey(m_windows, HelpWindow::Screen, "Display", 98, event.scan, event.shift, event.ctrl, event.alt);
+		else if (m_windows.HasKeys("NoteWindow"))
+			ScrollPageKey(m_windows, "NoteWindow", "Note", 98, event.scan, event.shift, event.ctrl, event.alt);
+		else if (m_windows.HasKeys("BookWindow"))
+			m_book.Key(event.key, event.shift, event.ctrl, event.alt); // CBookWnd::HandleKeyboardMsg
+	}
 	// The open spellbook's page keys (HandleKeys, ahead of the movement keys) and Delete.
 	if (m_spell_book.Key(event.key, m_now_ms))
 		return;

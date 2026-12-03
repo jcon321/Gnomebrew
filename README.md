@@ -935,7 +935,9 @@ camera, prints the name tags, clicks the other character, walks forward, and lea
 checking layout and flow without Windows. `--replay` plays a packet log back instead (no server;
 `settings` after SECONDS reads `OUTDIR/Gnomebrew.ini` first, such as its `[Filters]`;
 `help` opens the help window as we entered, prints its page, history and links, scrolls to the
-fourth link, hovers and clicks it, then presses Back and Contents; `skin` opens the Load UI Skin
+fourth link, hovers and clicks it, then presses Back and Contents, holds the box's down arrow and
+lets it go, and tries Shift+Page Down with the box and then the window itself having the keys;
+`skin` opens the Load UI Skin
 window, picks a row and presses Load, then /loadskin's each skin in `uifiles` with Use INI and one
 that isn't there, printing the skin, the UI ini's `UISkin` and the windows' missing children each
 time, and moves the player window to show Use INI keeping it (`Default 1`) or not (`Default 0`);
@@ -991,7 +993,8 @@ put in (before and after the 6 s tick, then its despawn) and Succor; `switches` 
 models and types, then puts a pressure plate (a copy of the first door's model) under our feet and
 shows its `OP_ClickDoor`s; `itemdisplay` puts an item in a loot, trade, merchant and world container
 slot and a bag with an item in it in a general slot, Alt+clicks each slot (the bag shut and open)
-and prints the item display's title and text; `slash` types slash commands and prints what they say
+and prints the item display's title and text, then tries Shift+Page Up and Down before a press,
+after one on the description and after one on its title bar; `slash` types slash commands and prints what they say
 and send: `/discipline` as each class with nothing, a word it has and one it hasn't, under the
 level and without the expansions, `/surname`'s refusals, its question answered No and Yes and the
 zone's two answers, and `/safelock`'s lock tried with the forward and inventory keys, Escape and
@@ -1126,8 +1129,21 @@ loads the same files:
   draws each row at its place less `VScrollPos`, cut at the box, and
   `UpdateVerticalScrollPosition` (@005869c0) makes `VScrollMax` the text's height past the box's
   (0, and the place 0, when it fits); `SetVScrollPos` keeps a place in 0..`VScrollMax`. Ours
-  (`SidlWindow::DrawStml`) keep the place in pixels; a scrollbar arrow steps a row and a wheel
-  notch three (`scroll_unit`).
+  (`SidlWindow::DrawStml`) keep the place in pixels.
+- **Scrolling** is in pixels for every kind of control (`VScrollPos`, ours `scroll_pos`).
+  `adjustScrollPosition` (@005744d0) is `OnVScroll`'s: codes 0 and 1 step up 2, 2 and 3 down 2,
+  5 and 6 a page of the client area's height, 4 sets the place (the thumb), all kept in
+  0..`VScrollMax`. A press on an arrow is 0 or 2, on the gutter 5 or 6; while the button stays down
+  `CXWndManager::ProcessWindowTransitions` (@005a07d0) calls it again every frame (1, 3, 5, 6) as
+  long as the mouse is still on that part (`HitTest` codes 7, 8, 10, 11), so the gutter stops when
+  the thumb comes under the cursor. A wheel notch (`CXWnd::HandleWheelMove` @00574ec0) is twelve
+  calls of 0 or 2, 24 pixels, on a window with a vertical scrollbar, else its parent's. A list's
+  range (`CListWnd::CalculateVerticalScrollBarRange` @0057b8f0) is its rows' heights past the
+  client area under the header; `GetItemRect` puts a row at the top less `VScrollPos` plus the
+  rows above it, and `CalculateFirstVisibleLine` starts drawing at the first not wholly above the
+  place. Ours: `SidlWindow::ScrollBy`, `ScrollHeld` (from `WindowManager::Update`), `OnWheel`,
+  `UpdateListScroll`, `DrawListbox`; the chat output (an STML box in eqgame) the same in
+  `ChatWindow`.
 - SIDL `Font` numbers index the seven fonts `CDisplay::InitNewUI` makes, 0 to 6: Arial 10, 12, 14,
   15, 16, 20 and 24 (the heights Zeal's font hook sees for each), with 3 (15px) as the schema
   default.
@@ -2195,12 +2211,22 @@ details and the nearest spawns at the top left and the radar at the top right.
   Ctrl, 4 Alt, 8 right Alt) and whether it's down; a result other than 0 sends it to the parent's
   too. `ProcessKeyboardInput` (@0055afe2) doesn't look at the result: `ProcessKeyDown` runs the
   key's command after the window has seen it, unless a shown, editable edit box has the focus with
-  `__InChatMode` set (its keys but the arrows, Escape and Delete, and its Enter). A left press on a window
-  makes it `Focused` (`HandleLButtonDown` @0059f270: `ActivateWnd`, then `SetFocusWnd`, which
-  calls the old one's `OnKillFocus` and the new one's `OnSetFocus`); a press off every window
-  leaves it, and hiding the window or one it's in clears it (`OnWindowShown`'s `ClrFocus`).
-  Showing a window doesn't give it the keys. Ours is `WindowManager::Focused`, a window rather
-  than a control; the edit boxes keep their own focus group.
+  `__InChatMode` set (its keys but the arrows, Escape and Delete, and its Enter). A left press
+  makes what `FindWnd` (@005a0530) finds `Focused` (`HandleLButtonDown` @0059f270: `ActivateWnd`,
+  then `SetFocusWnd`, which calls the old one's `OnKillFocus` and the new one's `OnSetFocus`, and
+  follows CXWnd+0x18 to the end of its chain): the window on its title bar or border, else the
+  deepest child under the press (`CXWnd::GetChildWndAt` @00573c80, skipping style 0x8000). A press
+  off every window leaves it, and hiding the window or one it's in clears it (`OnWindowShown`'s
+  `ClrFocus`). Showing a window doesn't give it the keys, but some windows' `Activate` takes them
+  (`CXWnd::SetFocus`: the book's, the spellbook's). A plain control's `HandleKeyboardMsg`
+  (@00574ea0, through vtbl 0x64, `TranslateKeyboardMsg` @00574e80) returns 0, as do the STML box's,
+  the list's, the button's, the slider's and (but for the arrows' notifications) the edit box's,
+  so the parent's second call never runs in the stock UI: a window's own keys (the item
+  display's, the help window's, the note window's, the book's) work only while the window itself
+  has the focus, after a press on its title bar or border or its own `SetFocus`. Ours:
+  `WindowManager::Focused`, `FocusedControl`, `HasKeys`, `SetFocus`; the edit boxes keep their own
+  focus group. `ProcessWindowTransitions` also repeats a key held past 250 ms to `Focused` every
+  50 ms, which ours doesn't (TODO 1).
 - **ExecuteCmd's typed keys:** it does nothing, and says it took the command, when the key bound
   to it (`[0x7cd84c + cmd * 4]`'s low byte) is a character `isCharacterAllowed` passes and
   `UI_ChatInputCheck` says the chat line has the keys. A window's button that runs a command
@@ -2908,7 +2934,9 @@ details and the nearest spawns at the top left and the radar at the top right.
   without touching the history), then enabled while `CanNavigateBackInHistory` (the place above
   0); `Contents` loads the kept name again. `OnProcessFrame` (@0041f85a) sets `BackButton` the
   same way every 250 ms. Toggle help (ExecuteCmd 0x68) loads `help\help.html` again and shows
-  it when it's closed, else closes it. The 18 pages in `help\` use only `<BR>`, `<c>`, `<a href="file:///help/...">`
+  it when it's closed, else closes it. Its `HandleKeyboardMsg` (@0041f731, TAKP's
+  `GameInstance_handleKeyboardInput`): Shift (no Ctrl or Alt) with Page Up or Page Down scrolls
+  `Display` 98 pixels while the window itself has the keys (`ScrollPageKey`). The 18 pages in `help\` use only `<BR>`, `<c>`, `<a href="file:///help/...">`
   and `<body link="#ffff00" mlink="#ffffcc">`. Checked in the preview's `help` replay test.
 - **/particledensity** (@004ff0b3): the line in capitals; a number (`is_number` @004f3739: a sign,
   then digits) from 0 to 3 is the level, else its first three letters `OFF`, `LOW`, `MED` or `HIG`
@@ -3885,8 +3913,9 @@ details and the nearest spawns at the top left and the radar at the top right.
   Page1, their numbers from 1 in Page0Number and Page1Number. `ShowButtons`: RightButton enabled
   while the page two on has text, LeftButton off the first page. `WndNotification` (@004086b2):
   Done deactivates, the arrows turn two pages; `HandleKeyboardMsg` (@00408b03) does the same for
-  Left and Right with no Shift, Ctrl or Alt while the window has the keyboard (ours: while it's the
-  top window). Nothing resets the page for another book: it opens where the last was left.
+  Shift with Left or Right (no Ctrl or Alt) while the window itself has the keys, which `Activate`
+  gives it (`CXWnd::SetFocus`); the key's command runs after it either way. Nothing resets the page
+  for another book: it opens where the last was left.
 - **Archery and throwing** (`frontend/ranged_attack.cpp`). DoPassageOfTime readies the Range button
   (`__RangeAttackReady`) when the primary's delay (Delay * 100, hand to hand's reuse without one;
   a weapon is item type under 6, 13 or 22) has passed since ActorInfo's AttackTimer, or the range
@@ -3993,7 +4022,16 @@ details and the nearest spawns at the top left and the radar at the top right.
   sends "on" again into each zone while it's on. The group window's gauges: EQType 11..15 the
   member's name and HP, -2 (no bar) while they're out of the zone; 17..21 their pet's (the member's
   ActorInfo `PetID`, which only `OP_Charm` sets for another, so a member's summoned pet has no
-  gauge, as in eqgame; `CGroupWnd::UpdateButtons` shows and hides the gauges by it). The raid has
+  gauge, as in eqgame; `CGroupWnd::UpdateButtons` shows and hides the gauges by it, and by Pet
+  Display). The player and group windows have their own menus (`CPlayerWnd::CreateLocalMenu`
+  @0042ef32, `CGroupWnd::CreateLocalMenu` @0041f30d): "Window" (6643, the window menu as a
+  submenu), a separator and "Pet Display" (3126, id 0x32), checked by the window's flag (+0x144
+  for the player window, +0x164 for the group's; their constructors set it). Picking it flips the
+  flag (`WndNotification`'s 0x13), which shows the player window's `PetHP` with a pet
+  (`UpdatePlayerWindowState`, every 500 ms) and the group window's `PetGauge1..5`. Their own
+  `LoadIniInfo` and `StoreIniInfo` (@0042f05a and @0042f0f9; @0041f435 and @0041f4d4) keep it in
+  the UI ini as `Petbars` (`true` or `false`, read by its first character) before
+  `CSidlScreenWnd`'s. Ours: `FrontEnd::BuildPetMenus`, `PetMenuPick`, `StorePetbars`. The raid has
   its say in three places: `CEverQuest_Invite` refuses one in a raid who isn't one of its group
   leaders (5087); `CEverQuest_doInvite` answers 4 while a raid invitation's pending and 5 in a raid
   unless the inviter's in it and we lead none of its groups; `msg_wldgroup` 7 and 9 drop a raid
@@ -4292,10 +4330,13 @@ details and the nearest spawns at the top left and the radar at the top right.
   (`OP_LogServer` at 0, DAT_0079975c) everything drops but the ids `EQ_Item::IsSpecialNoDrop`
   (@004cdfe9) names, 75 ranges between 1079 and 31960 worked out by running the decompiled
   function over every id (`Inventory::IsSpecialNoDrop`); those keep their own flag. The same
-  `CanDrop` decides dropping, trading, selling and looting. With the window having the keys (a
-  left press on it), Shift with neither Ctrl nor Alt and Page Up or Page Down scroll
-  `ItemDescription` 40 pixels (`HandleKeyboardMsg` @00425d69, `ItemDisplayKey`). The key's command
-  runs too, as for any window's keys: by default Shift+Page Up and Down also page the chat.
+  `CanDrop` decides dropping, trading, selling and looting. With the window itself having the keys
+  (a left press on its title bar or border; a press on the description gives them to the STML box,
+  which takes them), Shift with neither Ctrl nor Alt and Page Up or Page Down scroll
+  `ItemDescription` 40 pixels (`HandleKeyboardMsg` @00425d69, `ScrollPageKey`). The key's command
+  runs too, as for any window's keys: by default Shift+Page Up and Down also page the chat. The
+  note window's (`CNoteWnd`, @00429691, which TAKP's list calls `CXWnd::HandleScrollKeyboardInput`)
+  do the same for its `Note` box by 98.
 - **Spell display** (`ToggleSpellDisplay`, `CItemDisplayWnd::SetSpell` @00425957): the item display
   shows a spell too. The title is eqstr 3101 "Spell:", two spaces and the name; the icon is
   `SetBuffIcon`'s (the `A_SpellIcons` cell on `Red`/`BlueIconBackground`), and `ItemValid` goes to

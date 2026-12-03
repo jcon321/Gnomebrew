@@ -843,18 +843,18 @@ void SidlWindow::Place(int index, const Rect &rect)
 		return;
 	}
 	// A screen inside the window that scrolls (Style_VScroll: the merchant's slots), or a tab's page
-	// that does (the options' Colors), moves its pieces up by its scroll position, in
-	// ScreenScrollUnit pixels, as far as they reach below it.
+	// that does (the options' Colors), moves its pieces up by its scroll position, in pixels, as
+	// far as they reach below it.
 	int scrolled = 0;
 	if (index != 0 && (control.def->type == "Screen" || control.def->type == "Page") && control.def->vscroll &&
 	    !control.children.empty()) {
 		int bottom = 0;
 		for (int child : control.children)
 			bottom = std::max(bottom, m_controls[child].def->rect.Bottom());
-		control.scroll_page = std::max(parent.h / ScreenScrollUnit, 1);
-		control.scroll_max = std::max((bottom - parent.h + ScreenScrollUnit - 1) / ScreenScrollUnit, 0);
+		control.scroll_page = std::max(parent.h, 1);
+		control.scroll_max = std::max(bottom - parent.h, 0);
 		control.scroll_pos = std::clamp(control.scroll_pos, 0, control.scroll_max);
-		scrolled = control.scroll_pos * ScreenScrollUnit;
+		scrolled = control.scroll_pos;
 	}
 	for (int child : control.children) {
 		const SidlPiece &piece = *m_controls[child].def;
@@ -1037,7 +1037,8 @@ bool SidlWindow::SelectListRow(Control &control, int x, int y)
 	int top = content.y + ListHeaderHeight(control);
 	if (x < content.x || x >= content.Right() || y < top || y >= content.Bottom())
 		return false;
-	int row = std::max(control.scroll_pos, 0) + (y - top) / ListRowHeight(control);
+	// GetItemAtPoint: the rows from the top less VScrollPos, in pixels.
+	int row = (y - top + std::max(control.scroll_pos, 0)) / ListRowHeight(control);
 	if (row >= static_cast<int>(control.rows.size()))
 		return false;
 	control.selected_row = row;
@@ -1474,7 +1475,8 @@ Rect SidlWindow::ListRowRect(const Control &control, int row) const
 {
 	Rect content = ContentRect(control);
 	int height = ListRowHeight(control);
-	int top = content.y + ListHeaderHeight(control) + (row - std::max(control.scroll_pos, 0)) * height;
+	// CListWnd::GetItemRect: below the header, up by VScrollPos pixels.
+	int top = content.y + ListHeaderHeight(control) - std::max(control.scroll_pos, 0) + row * height;
 	return {content.x, top, content.w, height};
 }
 
@@ -1833,7 +1835,9 @@ std::string SidlWindow::Press(const InputEvent &event)
 			}
 		}
 
-	// Scrollbars: the arrows step a row, the gutter a page, the thumb drags.
+	// Scrollbars (adjustScrollPosition @005744d0, in pixels): a press on an arrow steps 2 (OnVScroll 0
+	// and 2), on the gutter a page of the client area's height (5 and 6), and the thumb drags (4);
+	// held, the arrows and gutter go on every frame (ScrollHeld).
 	m_scroll_hover = -1;
 	m_scroll_hover_part = ScrollPart::None;
 	for (int i = 0; i < static_cast<int>(m_controls.size()); ++i) {
@@ -1850,8 +1854,8 @@ std::string SidlWindow::Press(const InputEvent &event)
 			m_scroll_part = part;
 			int page = std::max(control.scroll_page, 1);
 			switch (part) {
-			case ScrollPart::Up: ScrollBy(control, -std::max(control.scroll_unit, 1)); break;
-			case ScrollPart::Down: ScrollBy(control, std::max(control.scroll_unit, 1)); break;
+			case ScrollPart::Up: ScrollBy(control, -ScrollStep); break;
+			case ScrollPart::Down: ScrollBy(control, ScrollStep); break;
 			case ScrollPart::PageUp: ScrollBy(control, -page); break;
 			case ScrollPart::PageDown: ScrollBy(control, page); break;
 			default:
@@ -2071,12 +2075,33 @@ bool SidlWindow::OnWheel(int x, int y, int notches)
 {
 	for (int i = static_cast<int>(m_controls.size()) - 1; i >= 0; --i) {
 		Control &control = m_controls[i];
+		// CXWnd::HandleWheelMove (@00574ec0): a notch is OnVScroll 0 or 2 twelve times, 24 pixels.
 		if (control.def->vscroll && control.rect.Contains(x, y) && Shown(control)) {
-			ScrollBy(control, -3 * notches * std::max(control.scroll_unit, 1));
+			ScrollBy(control, -12 * ScrollStep * notches);
 			return true;
 		}
 	}
 	return false;
+}
+
+void SidlWindow::ScrollHeld(int mouse_x, int mouse_y)
+{
+	// CXWndManager::ProcessWindowTransitions (@005a07d0): an arrow or the gutter still held goes on
+	// a step every frame while the mouse is still on that part (OnVScroll 1, 3, 5, 6); the gutter
+	// stops once the thumb comes under the mouse.
+	if (m_scroll_control < 0 || m_scroll_control >= static_cast<int>(m_controls.size()) || m_scroll_part == ScrollPart::Thumb)
+		return;
+	Control &control = m_controls[m_scroll_control];
+	if (!Shown(control) || ScrollPartAt(control, mouse_x, mouse_y) != m_scroll_part)
+		return;
+	int page = std::max(control.scroll_page, 1);
+	switch (m_scroll_part) {
+	case ScrollPart::Up: ScrollBy(control, -ScrollStep); break;
+	case ScrollPart::Down: ScrollBy(control, ScrollStep); break;
+	case ScrollPart::PageUp: ScrollBy(control, -page); break;
+	case ScrollPart::PageDown: ScrollBy(control, page); break;
+	default: break;
+	}
 }
 
 void SidlWindow::ScrollBy(Control &control, int amount)
@@ -2181,10 +2206,14 @@ int SidlWindow::ListRowHeight(const Control &control) const
 
 void SidlWindow::UpdateListScroll(Control &control) const
 {
+	// CListWnd::CalculateVerticalScrollBarRange (@0057b8f0): in pixels, the rows' heights past the
+	// client area under the header (0, and the position 0, when they fit).
 	Rect content = ContentRect(control);
 	int rows = static_cast<int>(control.rows.size());
-	control.scroll_page = std::max((content.h - ListHeaderHeight(control)) / ListRowHeight(control), 1);
-	control.scroll_max = std::max(rows - control.scroll_page, 0);
+	int inside = content.h - ListHeaderHeight(control);
+	int total = rows * ListRowHeight(control);
+	control.scroll_page = std::max(inside, 1);
+	control.scroll_max = total < inside ? 0 : total - inside;
 	control.scroll_pos = std::clamp(control.scroll_pos, 0, control.scroll_max);
 }
 
@@ -2275,7 +2304,7 @@ void SidlWindow::UpdateListHover(int mouse_x, int mouse_y)
 		int top = content.y + ListHeaderHeight(control);
 		if (mouse_x < content.x || mouse_x >= content.Right() || mouse_y < top || mouse_y >= content.Bottom())
 			continue;
-		int row = std::max(control.scroll_pos, 0) + (mouse_y - top) / ListRowHeight(control);
+		int row = (mouse_y - top + std::max(control.scroll_pos, 0)) / ListRowHeight(control);
 		if (row < static_cast<int>(control.rows.size()))
 			control.hover_row = row;
 	}
@@ -2319,9 +2348,15 @@ void SidlWindow::DrawListbox(const Control &control, Canvas &canvas, TextRendere
 		draw(column.heading, static_cast<int>(i), x, column.width, content.y, header, control.header_color);
 		x += column.width;
 	}
+	// The rows from CalculateFirstVisibleLine's (the first not wholly above VScrollPos), up by the
+	// rest of it, cut at the area under the header.
 	int row_height = ListRowHeight(control);
-	int y = content.y + header;
-	for (size_t r = static_cast<size_t>(std::max(control.scroll_pos, 0)); r < control.rows.size() && y < content.Bottom(); ++r) {
+	int pos = std::max(control.scroll_pos, 0);
+	int y = content.y + header - pos % row_height;
+	Rect rows_area{content.x - 2, content.y + header, content.w + 4, content.h - header};
+	const Rect outer = clip;
+	clip = Intersect(clip, rows_area);
+	for (size_t r = static_cast<size_t>(pos / row_height); r < control.rows.size() && y < content.Bottom(); ++r) {
 		const std::vector<std::string> &row = control.rows[r];
 		if (static_cast<int>(r) == control.selected_row) {
 			// DrawLine: the row 2 pixels wider each side, within the list's client area.
@@ -2352,7 +2387,7 @@ void SidlWindow::DrawListbox(const Control &control, Canvas &canvas, TextRendere
 		}
 		y += row_height;
 	}
-	canvas.SetClip(clip);
+	canvas.SetClip(outer);
 }
 
 // ---------------------------------------------------------------- combo boxes
