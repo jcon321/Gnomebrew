@@ -1738,7 +1738,14 @@ the rejection).
   (`DAT_007985e8`) turns up and down over in every view. Ours hold a move to those limits
   (`FrontEnd::MouseLook`, the chase view too), but how far a pixel goes under them is ours (0.6 of a
   512th turned, 0.25 degrees pitched), and a move is a mouse message rather than a frame's. Ours leave our chase camera (view 2) out
-  of the camera keys. The wheel (`HandleMouseWheelZoom`) does nothing in views 1, 3 and 4.
+  of the camera keys. The wheel (`HandleMouseWheelZoom` @00546f3f, from `ProcessMouseEvent` once a
+  frame the wheel moved) does nothing in views 1, 3 and 4. Out of first person it goes to view 2 at
+  distance 0, then 3 farther each time to 100; in, 3 nearer to 0 (and 2 off view 2's bearing), and
+  at 0 back to first person, each step at once. Ours is Zeal's camera zoom instead (`camera_mods`:
+  `handle_mouse_wheel`, `update_desired_zoom`, `interpolate_zoom`): a notch moves where the chase
+  camera is headed 5, from 5 to 100; out of first person it comes back where it was headed last;
+  in under 5 is first person; and the camera glides there, 0.3 of the way a 60th of a second
+  (`ZoneView::Zoom`, `GlideZoom`).
 - **The options' Mouse page** (`InitKeyboardAssignments` @0042a82e, `MousePageWndNotification`
   @0042c2d6, `OptionsWindow::SyncMousePage`): Invert Y Axis (`DAT_00798b10`), Look Spring
   (`DAT_00798b14`) and Mouse Look (`DAT_00798b18`, on by default) check boxes, and the sensitivity

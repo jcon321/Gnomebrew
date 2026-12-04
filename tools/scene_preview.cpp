@@ -273,6 +273,7 @@ namespace
 		if (zoom) {
 			view.Render(canvas, 0); // places the character, which sets the starting distance
 			view.Zoom(zoom);
+			view.SettleZoom();
 		}
 		uint64_t spawn_clock = 1000;
 		if (spawn_ms > 0) {

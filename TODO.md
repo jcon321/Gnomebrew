@@ -1105,8 +1105,11 @@ no rules of its own.
     `PrepareForRepop`), widened past 4:3 (`render::LensFov`). Still to do:
     - Our chase camera isn't eqgame's view 2 (`DoCamAi`: the distance plus `ModelHeightOffset`
       behind along our heading, the eye plus the height, the table's pitch; `procMouse`'s up and
-      down moving its height and looking at us; the camera keys on it; `HandleMouseWheelZoom`'s 3 a
-      notch to 100, and its 2 off view 2's bearing), and we start in it, where eqgame starts in view 0.
+      down moving its height and looking at us; the camera keys on it; `HandleMouseWheelZoom`'s 2 off
+      view 2's bearing as it zooms in), and we start in it, where eqgame starts in view 0. The wheel
+      is Zeal's gliding zoom (`ZoneView::Zoom`) on purpose, not eqgame's instant 3 a frame; Zeal's
+      pulling the target back in when the camera would be in a wall isn't (ours stops the camera
+      at the wall and goes on out when it's clear).
     - `s3dCollideSphereWithWorld` for views 1, 3 and 4 (ours: a segment from our center, 1 short of
       what it hits), and `DoCamAi`'s `GetEnvironment` of the camera's region (`DAT_0063b7c8`).
     - Mouse look's own rates in views 0 to 2 (`procMouse`: a count is 1 of 512 pitched, and a heading

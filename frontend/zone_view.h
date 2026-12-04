@@ -413,7 +413,17 @@ public:
 	void Turn(float delta);
 	void FaceCamera();
 	void Pitch(float degrees);
+	// The wheel, Zeal's camera zoom (its camera_mods): each notch moves where the chase camera is
+	// headed 5, 5 to 100 out, and the camera glides there (GlideZoom); out of first person it starts
+	// where it last was; in under 5, first person. Ours, not eqgame's (HandleMouseWheelZoom's
+	// instant 3 a frame).
 	void Zoom(int notches);
+	// The glide done at once (scene_preview, which renders no frames between).
+	void SettleZoom()
+	{
+		if (m_zoom_target > 0)
+			m_distance = m_zoom_target;
+	}
 	// ProcessControls' Zoom in and out keys: the chase camera or a user camera (one the camera keys
 	// move) delta nearer or farther, no nearer than our ModelHeightOffset and no farther than 400,
 	// then DoCamAi's 2..200.
@@ -835,6 +845,8 @@ private:
 	float m_orbit = 0;      // chase camera heading relative to the character's
 	float m_pitch = -12;    // degrees, negative looks down
 	float m_distance = 0;   // chase camera distance; 0 = from the character's height
+	float m_zoom_target = 0; // where the wheel has the chase camera headed (Zeal's desired_zoom)
+	void GlideZoom(float ms);
 	size_t m_triangles_drawn = 0;
 	RenderTimes m_times;
 

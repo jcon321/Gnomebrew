@@ -502,7 +502,7 @@ void CharacterSelectView::ToggleCamera()
 
 void CharacterSelectView::Zoom(int notches)
 {
-	constexpr float MinDistance = 3, MaxDistance = 200; // ZoneView's
+	constexpr float MinDistance = 3, MaxDistance = 200; // the explore camera's
 	if (!m_exploring || notches == 0)
 		return;
 	if (m_explore_distance <= 0) {

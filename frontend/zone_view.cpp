@@ -466,24 +466,43 @@ void ZoneView::Pitch(float degrees)
 void ZoneView::Zoom(int notches)
 {
 	if (m_distance <= 0 || (m_cam->view != CameraView::FirstPerson && m_cam->view != CameraView::Chase))
-		return; // not placed yet; HandleMouseWheelZoom leaves views 1, 3 and 4 alone
-	// Zooming out of first person steps back into the chase camera, close behind the head;
-	// zooming in past the closest distance goes back to first person.
-	if (m_cam->view == CameraView::FirstPerson) {
-		if (notches >= 0)
+		return; // not placed yet; the wheel leaves views 1, 3 and 4 alone
+	// Zeal's CameraMods::handle_mouse_wheel and update_desired_zoom: out of first person the chase
+	// camera comes back where it was headed last (5 to 100), at once; a notch out moves that 5
+	// farther (to 100), in 5 nearer, and under 5 it's first person. GlideZoom takes the camera there.
+	constexpr float Step = 5, Nearest = 5, Farthest = 100;
+	for (; notches < 0; ++notches) {
+		if (m_cam->view == CameraView::FirstPerson) {
+			m_cam->view = CameraView::Chase;
+			m_zoom_target = std::clamp(m_zoom_target, Nearest, Farthest);
+			m_distance = m_zoom_target;
+		}
+		else if (m_zoom_target < Farthest)
+			m_zoom_target = std::min(m_zoom_target + Step, Farthest);
+	}
+	for (; notches > 0; --notches) {
+		if (m_cam->view != CameraView::Chase)
 			return;
-		m_cam->view = CameraView::Chase;
-		m_distance = MinDistance;
-		++notches;
+		m_zoom_target -= Step;
+		if (m_zoom_target < Nearest) {
+			m_zoom_target = 0;
+			m_cam->view = CameraView::FirstPerson;
+			FaceCamera(); // first person looks where the character faces
+			return;
+		}
 	}
-	float distance = m_distance * std::pow(0.85f, static_cast<float>(notches));
-	if (distance < MinDistance) {
-		m_cam->view = CameraView::FirstPerson;
-		m_distance = MinDistance;
-		FaceCamera(); // first person looks where the character faces
+}
+
+void ZoneView::GlideZoom(float ms)
+{
+	// Zeal's interpolate_zoom: 0.3 of the way there a frame (its main loop's), here by the time so
+	// it's the same at any frame rate (0.7 left after each 60th of a second).
+	if (m_cam->view != CameraView::Chase || m_zoom_target <= 0 || ms <= 0)
 		return;
-	}
-	m_distance = std::min(distance, MaxDistance);
+	float left = std::pow(0.7f, ms / (1000.0f / 60.0f));
+	m_distance = m_zoom_target + (m_distance - m_zoom_target) * left;
+	if (std::fabs(m_distance - m_zoom_target) < 0.01f)
+		m_distance = m_zoom_target;
 }
 
 void ZoneView::ZoomBy(float delta)
@@ -510,6 +529,7 @@ void ZoneView::ZoomBy(float delta)
 	else
 		distance = std::min(distance, 400.0f);
 	m_distance = std::clamp(distance, 2.0f, 200.0f);
+	m_zoom_target = m_distance; // the wheel goes on from here
 }
 
 void ZoneView::PlacePlayer()
@@ -547,7 +567,7 @@ void ZoneView::PlacePlayer()
 	if (m_zone.FloorBelow({m_feet.x, m_feet.y, m_feet.z + 2}, 10, floor_z))
 		m_feet.z = floor_z;
 	if (m_distance <= 0)
-		m_distance = height * 2 + 6;
+		m_distance = m_zoom_target = height * 2 + 6;
 	m_movement.SetRace(m_appearance ? m_appearance->race : 1);
 	m_movement.Place(m_feet, m_heading, height, m_walk_speed, m_run_speed, m_info.gravity);
 	m_movement.SetEyeHeight(MyEyeHeight());
@@ -935,6 +955,7 @@ bool ZoneView::Move(const MoveControls &controls, uint64_t now_ms, bool looking)
 	m_jump_pressed = m_jump_pressed || controls.jump;
 	if (!m_placed || ms <= 0)
 		return false;
+	GlideZoom(ms);
 
 	UpdateRiding();
 	// DoMainLoop: back onto our boat, zoning in on one.
