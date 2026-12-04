@@ -101,9 +101,10 @@ no rules of its own.
      zone). Checked live with a second
      player (`eqclient --group-invite`, `--group-accept`; `frontend_preview ... group`). The raid's
      branches (5087; doInvite's why 4 and 5; msg_wldgroup 7 and 9's CRaid::ResetFromDeath) ask
-     `frontend/raid.*`. CEverQuest_Disband goes as a camp ends (ProcessGameLoop's 0xca). Still to do:
-     AcceptGroupInvite's OP_GroupFollow2 (0x4042) for an invitation that came as
-     OP_GroupInvite2 (the zone never hands one on as that; we always send OP_GroupFollow).
+     `frontend/raid.*`. CEverQuest_Disband goes as a camp ends (ProcessGameLoop's 0xca).
+     AcceptGroupInvite's OP_GroupFollow2 (0x4042, for an invitation that came as OP_GroupInvite2)
+     never comes up: EQMacEmu's `Handle_OP_GroupInvite2` hands every invitation on as
+     OP_GroupInvite.
    - Buff window: done (`frontend/buffs.*`, `game_windows.cpp`): our buffs from the profile, those
      landing on us (HitBySpell's FindAffectSlot stacking and overwriting), `OP_Buff`, the 6 s tick
      and its expiry, clicking a beneficial one off, their icons on red or blue, names (tooltips and
@@ -140,15 +141,21 @@ no rules of its own.
      and 81 OP_RezzRequest of a corpse target, which EQMacEmu doesn't handle. No TAKP spell has 38,
      51, 62 or 72 (the preview calls them by hand). A landing illusion into race 142 or 143 with no
      zone object of its kind near empties its slot and stops there (`eqspa_change_form`
-     @004ca8b2; online the form itself is OP_Illusion's). Still to do: TurnInfravisionEffectOff's spawn ambient reset (ours redoes the glow each frame); a
-     bard's instrument mastery; levitation on our horse (SetNoGrav on the Mount); the eye's
-     `headEnvironmentChange` (the underwater sound and view follow pinstCharSpawn's head in
-     eqgame, ours follow us) and RemovePCAffectex handing back a boat's helm too (ours only lets
-     go of an eye); `GetEnvironment`'s other region types (ours: water, lava and the like);
-     The new ones are checked on replay
-     (`frontend_preview ... spells`), none live. Alt+click or the right button held on a buff shows its spell's name and icon
-     in the item display (HandleSpellInfoDisplay), and Alt over the window shows every buff's
-     tooltip (CBuffWindow::PostDraw, `FrontEnd::DrawBuffTooltips`).
+     @004ca8b2; online the form itself is OP_Illusion's). The effects are checked on replay
+     (`frontend_preview ... spells`), none live. Alt+click or the right button held on a buff
+     shows its spell's name and icon in the item display (HandleSpellInfoDisplay), and Alt over
+     the window shows every buff's tooltip (CBuffWindow::PostDraw, `FrontEnd::DrawBuffTooltips`).
+     A bard's instrument and singing mastery are offline only; online the song's modifier comes in
+     OP_Action and counts in `Buffs::Total`. Still to do:
+     - TurnInfravisionEffectOff's spawn ambient reset (ours redoes the glow each frame).
+     - Levitation on our horse (MountEQPlayer's SetNoGrav on the Mount, `frontend/mounts.h`).
+     - The eye's `headEnvironmentChange`: the underwater sound and view follow pinstCharSpawn's
+       head in eqgame, ours follow us. RemovePCAffectex handing back a boat's helm too (ours
+       only lets go of an eye).
+     - Shadow Step's `CDisplay::IsValidTeleport` (@004af646) refuses a place only when
+       GetEnvironment's out flag marks a zone line (its region type with TP at 3 and 4); it never
+       reads GetEnvironment's return. Ours (`ZoneView::ValidTeleport`) refuses water, lava and
+       slime instead and lets a zone line through; README's Shadow Step says the same.
    - Inventory: name, level, class (its title from 51), deity, HP, stats and resists (base, worn
      items, the next food and drink; `GameValues::Stat`, `Resist`), AC, ATK and weight (`GameValues::Ac`, `Atk`, `Weight`), money, the class picture, item icons in the slots, the Alt. Adv. row from 51, Done, and the
      Skills button opening the skills window (`frontend/game_windows.*`), and items picked up, put
@@ -156,18 +163,20 @@ no rules of its own.
      The worn items' effects (`GameValues::SpellTotal`, TotalSpellAffects with the items), ATK's
      buffs and worn ATK, the Resistant Discipline (`OP_DisciplineChange`) and drunkenness (STR, STA,
      DEX, WIS, INT, to-hit and defense) count, and lore duplicates go (`ZoneSession::CheckDupLoreItems`,
-     `DelLoreItemDup`) after the inventory, `OP_MerchantItemPacket` and a theft. Still to do: Alt.
-     Advance, icons in the hot button window's weapon slots; `msg_trade_final_ieq`'s (0x413e) and
-     `msgStartIcon`'s and `msgStartInotes`' lore checks if their packets ever come (EQMacEmu sends
-     a trade's items as `OP_MerchantItemPacket` and the start as `OP_CharInventory`).
+     `DelLoreItemDup`) after the inventory, `OP_MerchantItemPacket` and a theft. The Alt. Adv.
+     button opens the AA window (CInventoryWnd::WndNotification). Only if their packets ever come:
+     `msg_trade_final_ieq`'s (0x413e) and `msgStartIcon`'s (0x4030) and `msgStartInotes`' (0x4034)
+     lore checks (EQMacEmu names none of the three; it sends a trade's items as
+     `OP_MerchantItemPacket` and the start as `OP_CharInventory`).
    - Coins: done (`Inventory::MoveMoney`, CEverQuest_MoveMoney, OP_MoveCoin): a money button with
      nothing on the cursor asks how many through the quantity window and puts them on the cursor
      (A_DragItem's cell 143 + CursorMoneyType, the count across its bottom), with coins on it takes
      them onto its pile, as the character view does; changed into other coins only at the bank.
      Escape leaves them on the cursor, as it does an item (RemoveAttachment takes off only a
      button or a spell). Clicked onto a spawn they ask for a trade (below), and the inventory's
-     Destroy takes them (`CInventoryWnd_DestroyHeld`, `EQ_PC::DestroyHeldItemOrMoney`). Still to
-     do: coins clicked onto the ground (11). A quest's coins (`OP_Reward`) are done (37).
+     Destroy takes them (`CInventoryWnd_DestroyHeld`, `EQ_PC::DestroyHeldItemOrMoney`). Coins
+     clicked onto the ground do nothing, as in eqgame (`CEverQuest_LMouseUp`, 11). A quest's coins
+     (`OP_Reward`) are done (37).
    - Bank window: done (`frontend/bank_window.*`, eqgame's CBankWnd): the right button on a banker
      within 20 (RightClickedOnPlayer, IsOkToTransact) opens it with the banker's welcome, the bank
      slots (2000..2007, their bags as BagBank1..8), the bank's coins on its money buttons (coins
@@ -187,9 +196,9 @@ no rules of its own.
      test character has no coins or anything worth selling). The zone ending the session
      (OP_ShopEndConfirm, HandleWorldMessage's 0x4146) runs Deactivate; eqgame's runs again when that
      answers our own OP_ShopEnd (a second SavePC, the target cleared again), ours not. A Bazaar trader's
-     shop (Type 0) is done (see 33). Still to do: the item display of a
-     merchant's item (the slots' alt+click goes through the selection now). The right button makes
-     us visible (MakeMeVisible) and the window plays the merchant's music (SetMusicSelection 6).
+     shop (Type 0) is done (see 33). Alt+click on a slot shows its item (6000 + n) and doesn't
+     select it. The right button makes us visible (MakeMeVisible) and the window plays the
+     merchant's music (SetMusicSelection 6).
    - Loot window: done (`frontend/loot_window.*`, eqgame's CLootWnd): the right button on a corpse
      in reach asks to loot it (CEverQuest_LootCorpse, OP_LootRequest); OP_MoneyOnCorpse's answer
      says why not, or gives its coins and opens the window kneeling, its items
@@ -219,19 +228,22 @@ no rules of its own.
      both names red until accepted (green), anything changing taking the accepts back; Trade or
      Give (OP_TradeAcceptClick), OP_FinishTrade closing it, Cancel, Escape, the close box and
      walking off cancelling (OP_CancelTrade). The give window checked through the replay (an
-     NPC's answers as the zone gives them); a trade with another player not yet. Still to do:
-     the
-     bags in a trade window (BagTrade1..16 open, but their contents aren't checked) and
-     OP_TradeReset. The zone's cancel runs Deactivate, which cancels again and says "You have
+     NPC's answers as the zone gives them); a trade with another player not yet. OP_TradeReset,
+     which the zone sends as each trade ends, has no case in eqgame (37). Still to do: the bags in
+     a trade window (BagTrade1..16 open, but their contents aren't checked). The zone's cancel runs
+     Deactivate, which cancels again and says "You have
      cancelled the trade." (1450) after the zone's line, as msg_cancel_trade does.
    - The right button on a spawn (CEverQuest::RMouseUp within 500 ms, RightClickedOnPlayer): a
      corpse's loot, a banker's bank, a merchant's shop, else /consider of our target. A
      despawning merchant, banker or corpse closes its window. Our class's guildmaster asks the zone
      to train us (OP_GMTraining) and another's says eqstr 1467. A trader in the Bazaar asks for its shop
      (OP_TraderShop, see 33), and a race 141 boat for its helm (39). A merchant, banker, trader
-     and our guildmaster turn auto attack off (1466). Still to do: the inspect of a player
-     after the /consider (`CEverQuest_doInspect`, see 29), `_consider`'s TargetType refusals
-     (0xb, 0x3c, 0x41, 0x43) after it, and Use centerscreen doing the same from the keyboard (6).
+     and our guildmaster turn auto attack off (1466). After the /consider, a player's inspect
+     (`CEverQuest_doInspect`, `InspectClicked`: nothing on the cursor, /inspect on, deity not
+     20000; see 29). Use centerscreen does the same from the keyboard (ExecuteCmd 14,
+     `UseCenterScreen`). Still to do: RightClickedOnPlayer's TargetType (body type) check before
+     the /consider (@00532949): a spawn of race under 0x8cd with body type 11, 60, 65 or 67 gets
+     neither the /consider nor the inspect; ours does both.
    - Guildmaster training: done (`frontend/train_window.*`, CTrainWnd): msg_req_guildmaster's
      SetGMData and Activate, UpdateSkill's rows and CostToTrain's prices, the headings' sorts,
      Train through BitchCanTrain (`frontend/skills.*`: setskill with New Tanaan Crafting Mastery,
@@ -268,8 +280,17 @@ no rules of its own.
      checked live ("You and your mount..." on a horse); a Bazaar trader neither eats nor is told.
      Poisons (item type 42, `CEverQues_ApplyPoison` @00545c08 and DoPassageOfTime's wait,
      `FrontEnd::ApplyPoison`, `OP_ApplyPoison` and its answer @004e1778): done, not checked live
-     (no test character has a poison). Still to do: Alcohol Tolerance's skill-up
-     (EQ_PC_CheckSkillImprove 66) and what drunkenness does. A charge or stack count the zone
+     (no test character has a poison). Alcohol Tolerance's skill-up is the zone's
+     (`EQ_PC_CheckSkillImprove` is empty in eqgame). Drunkenness counts in the stats, to-hit,
+     defense and languages, and keeps us in first person past 69. Still to do for drunkenness:
+     - The profile's intoxication (byte 4968, which the zone lowers over time) isn't read: ours
+       (`ZoneProfile::drunk`) starts at 0 with each profile and only alcohol raises it.
+     - DoPassageOfTime's sobering, 1 off every 6 s, with the stagger it sets (ActorInfo's
+       DrunkMovementCounter, DrunkMovementModifier 0.35 + drunk / 4 * 0.01 and DrunkMovementSize
+       drunk / 8 + 1, which `process_physics` reads) and `CDisplay::SetSpecialEnvironment` from 40
+       (`SetGenericEnvironment` under it); past 99 MovementSpeedX and Y never left at 0 (0.001).
+     - PrepareForRepop's reset to 0 on death.
+     A charge or stack count the zone
      takes (`OP_DeleteCharge` from the zone) is done (37). Notes and books are read
      (EQ_Note::SendTextRequestMsg's OP_ReadBook; CNoteWnd's SetNote, checked live; CBookWnd's
      pages, buttons and keys in `frontend/book_window.*`, checked through the preview with a
@@ -290,8 +311,9 @@ no rules of its own.
      window itself having the keys (`WindowManager::HasKeys`: a press on its title bar or border,
      not on the description, which takes them itself), Shift with neither Ctrl nor Alt and Page
      Up or Page Down scroll ItemDescription 40 pixels (checked on replay, `frontend_preview ...
-     itemdisplay`); the note window's (`CNoteWnd`'s @00429691) scroll its Note 98. Still to do: the item+0xdc check WndNotification makes before linking
-     (unknown field).
+     itemdisplay`); the note window's (`CNoteWnd`'s @00429691) scroll its Note 98.
+     WndNotification links only an item whose +0xdc (EQMacEmu's `avatar_level`) is 0; the server's
+     `MacItem` zeroes the struct and never sets it, so it always links.
    - Skills window: the skills HasSkill gives us and our languages, listed as CSkillsWnd::Activate
      lists them, with their ranks (UpdateSkill: 254's "LEVEL: %1", 255 as HasSkill's value), kept
      up to date by OP_SkillUpdate. A press on a row selects it (CListWnd's own), none selected as
@@ -325,9 +347,13 @@ no rules of its own.
      only `ApplyDamage`'s, which needs an attacker and so never runs online (the zone's). Still to
      do:
      - what the book doesn't do yet: Activate's auto attack off (12371) when ChangeStance's sit is
-       refused on a horse (eqgame turns it off anyway), a bard's AA 0x7b doubling
-       memorizing, the spell bar locking other things while it waits (DAT_007d0254 also blocks
-       casting);
+       refused on a horse (eqgame turns it off anyway; ours only by the stance), a bard's AA 0x7b
+       doubling memorizing;
+     - the other windows' waits for the zone (the merchant's, the loot window's, the trainer's,
+       the ground's, a poison's: DAT_007d0254 and DAT_007d0258) don't stop a gem's cast
+       (`CCastSpellWnd::HandleSpellLeftClick`), memorizing or scribing (`BeginMemorize`,
+       `StartSpellMemorizationDrag`, `StartSpellScribe`); ours check only the spell bar's own (the
+       spell bar's does stop the others: `ZoneAnswerWaiting`);
      - spellsets and memorizing a whole page are later eras (the default UI's "Mem. This Page"
        buttons are zero-sized and eqgame ignores them).
    - Our own stance: /sit, /stand and the Actions window's Sit and Stand (EQPlayer::ChangeStance),
@@ -345,8 +371,8 @@ no rules of its own.
      the walk speed, a jump standing us up, a wind-up backed out of leaving us ducked) and the
      body's tilt (`CDisplay_SetPlayerPitchType`'s types and eqgfx's
      `updateActorOrientationAfterCollision`: `SurfacePitchType`, `SurfaceTilt`, for us and every
-     spawn) are done. Still to do: a spawn created lying (stance 115 from the start) stands until
-     its stance changes (`SpawnActor`'s transition only plays on a change). The zone freezing us
+     spawn) are done, and a spawn first seen lying holds D05 (`SpawnActor::Animate`). The zone
+     freezing us
      (a charm's `OP_FreezeClientControl`, `OP_UnfreezeClientControl` and `OP_ReturnClientControl`)
      is done (37).
    - Hotbuttons: the Actions window's buttons and socials go on them and come off by holding
@@ -364,8 +390,8 @@ no rules of its own.
      SelectSkillForAbilityBtn), and a spell's gem held shows its spell (WndNotification's 0x17,
      0x19). Still to do: the cursor's count for an item hot button (CCursorAttachment::Activate's
      fifth argument).
-   - Socials: done (defaults, the editor, running them with `/pause`, `[Socials]`). Still to do:
-     the edit boxes take typing only at their end (no caret to move, no Tab between them). (A
+   - Socials: done (defaults, the editor with the edit boxes' caret and selection (1), running
+     them with `/pause`, `[Socials]`; eqgame has no Tab between the boxes). (A
      social's lines, like a hot button's, go by the main chat window's channel and language.)
    - ~~Compass~~: done (`frontend/compass.*`, eqgame's CCompassWnd): the strips slide by our
      heading, and the needle wanders with a Sense Heading under 200, and Toggle Compass (Alt+D)
