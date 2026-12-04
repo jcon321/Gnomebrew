@@ -249,7 +249,10 @@ bool SpellCast::Cast(int gem, int spell, const SpellInfo &spell_info, const Zone
 		Say(210, "That spell can not affect this target PC.", ChatType::SpellFailure);
 		return false;
 	}
-	if (!item && me.mana < info->mana) {
+	// The mana check: not for an item's; as an NPC to fight (+0xd14) only with deity 20000, item
+	// or not.
+	bool check_mana = m_zone->Profile().become_npc ? m_zone->Profile().deity == 20000 : !item;
+	if (check_mana && me.mana < info->mana) {
 		Say(199, "Insufficient Mana to cast this spell!", ChatType::SpellFailure);
 		return false;
 	}

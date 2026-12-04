@@ -89,6 +89,10 @@ struct ZoneProfile
 	int16_t skills[100] = {};
 	int16_t practice_points = 0; // PracticePoints (+0x98): training sessions to spend at a guildmaster
 	uint32_t expansions = 0;     // +0xd3c: the expansions the account has (bits; 0x1f the skill caps')
+	// +0xd14, profile byte 3352 (in a block EQMacEmu leaves 0, so each zone's profile clears it):
+	// we're an NPC to fight (OP_GMBecomeNPC sets it). Read by eqspa_change_form, CastSpell's mana
+	// check and encum_factor.
+	bool become_npc = false;
 	bool autosplit = false;      // IsAutoSplitEnabled: our share of a corpse's coins split with the group
 	// EQ_Character+0xcb4 (the profile @3256): the boat we're on, by its spawn name; empty none.
 	// DoPassageOfTime keeps it (the boat under us, cleared two seconds off one), and zoning in with
@@ -541,6 +545,7 @@ public:
 			// stance 102 already), 1 let go (OP_UnfreezeClientControl, stance 100 already), 2
 			// OP_ReturnClientControl.
 			ClientControl,
+			BecameNpc, // OP_GMBecomeNPC: Profile().become_npc set
 			// OP_DeleteCharge from the zone with nothing in the slot to take from ("MOVE ITEM FAILED
 			// IN CLIENT APPLICATION."); one that worked is in Items() already and makes no event.
 			ChargeNotFound,

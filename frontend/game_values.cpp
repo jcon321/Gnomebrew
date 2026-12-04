@@ -387,7 +387,7 @@ double GameValues::EncumFactor() const
 	float factor = 1;
 	float hp = static_cast<float>(CurHp());
 	float max = static_cast<float>(MaxHp());
-	if (hp < max && me.level > 3) {
+	if (hp < max && me.level > (me.become_npc ? 0 : 3)) { // +0xd14: from level 1
 		float part = hp / max;
 		if (part < 0.2 && hp < 50.0)
 			factor = 0.5f;

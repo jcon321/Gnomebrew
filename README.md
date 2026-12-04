@@ -2217,7 +2217,10 @@ details and the nearest spawns at the top left and the radar at the top right.
   `__InChatMode` set (its keys but the arrows, Escape and Delete, and its Enter). A left press
   makes what `FindWnd` (@005a0530) finds `Focused` (`HandleLButtonDown` @0059f270: `ActivateWnd`,
   then `SetFocusWnd`, which calls the old one's `OnKillFocus` and the new one's `OnSetFocus`, and
-  follows CXWnd+0x18 to the end of its chain): the window on its title bar or border, else the
+  follows CXWnd+0x18 to the end of its chain, which only `CSocialEditWnd`'s constructor sets: on
+  its twenty `SEW_TC<n>Button` swatches, to the window, whose `OnSetFocus` (@00432e61, TAKP's
+  `SetFocusOnMatchingControl`) gives the focus back to the line or name box that had it, so
+  picking a color doesn't take the keys from the box): the window on its title bar or border, else the
   deepest child under the press (`CXWnd::GetChildWndAt` @00573c80, skipping style 0x8000). A press
   off every window leaves it, and hiding the window or one it's in clears it (`OnWindowShown`'s
   `ClrFocus`). Showing a window doesn't give it the keys, but some windows' `Activate` takes them
@@ -2228,8 +2231,17 @@ details and the nearest spawns at the top left and the radar at the top right.
   display's, the help window's, the note window's, the book's) work only while the window itself
   has the focus, after a press on its title bar or border or its own `SetFocus`. Ours:
   `WindowManager::Focused`, `FocusedControl`, `HasKeys`, `SetFocus`; the edit boxes keep their own
-  focus group. `ProcessWindowTransitions` also repeats a key held past 250 ms to `Focused` every
-  50 ms, which ours doesn't (TODO 1).
+  focus group, and a press on another control of theirs doesn't take the keys as it does in eqgame
+  (TODO 1). Key repeat: `HandleKeyboardMsg` keeps the last key down as `LastKey` (its code, the
+  time, a count of 1), a modifier too (Shift, Ctrl, Alt, right Alt, Caps Lock), and any other key
+  down sets the manager's state 0x14, which any key up clears. `ProcessWindowTransitions` then,
+  each frame past 250 ms, sends `LastKey` to `Focused`'s `HandleKeyboardMsg` with the flags of the
+  moment while the count is under (elapsed - 250) / 50, at most 10 a frame: the first at 350 ms,
+  then every 50 ms. Nothing else sees it (not `ProcessKeyDown`), and without an IME manager
+  (`DAT_00809dc0`, only for the Asian locales) it always runs. DirectInput has no repeats of its
+  own, and the edit box types from the scan code, so letters repeat this way too. Ours:
+  `FrontEnd::TrackKeyRepeat`, `RepeatKeys` (the press stamped at the next frame; the edit boxes
+  get the character the press typed again), the host's repeats dropped in the zone.
 - **ExecuteCmd's typed keys:** it does nothing, and says it took the command, when the key bound
   to it (`[0x7cd84c + cmd * 4]`'s low byte) is a character `isCharacterAllowed` passes and
   `UI_ChatInputCheck` says the chat line has the keys. A window's button that runs a command
@@ -2658,8 +2670,16 @@ details and the nearest spawns at the top left and the radar at the top right.
   - An illusion landing as a buff (58, `eqspa_change_form` @004ca8b2) builds an Illusion_Struct it
     never sends and puts the form on only offline (SpawnId 0); online OP_Illusion brings it. Into
     race 142 or 143 without a zone object of its kind near (`GetNearestActorTag` type 7 or 8) the
-    buff's slot is emptied and HitBySpell stops; EQ_Character+0xd14 of 1 stops it too, the slot
-    kept.
+    buff's slot is emptied and HitBySpell stops. As an NPC to fight it stops too, the slot kept.
+- **A GM's /becomenpc on us** (`OP_GMBecomeNPC` 0x418c, which EQMacEmu hands on to its target):
+  HandleWorldMessage says "You are now able to kill anyone (or be killed) as if you were an NPC."
+  (1382, color 0xd) and sets PCData+0xd14. The profile copy (0x2104 bytes from `OP_PlayerProfile`
+  byte 4 into PCData) covers it: profile byte 3352, in a block EQMacEmu leaves 0, so it lasts until
+  the next zone. Read by `eqspa_change_form` (no form, above), `CastSpell`'s mana check (only with
+  deity 20000, item or not; else not for an item's), `encum_factor` (the slow below a third of our
+  HP from level 1, not 4), `SpellFizzled` (offline) and `EQ_PC::PrepareForRepop` and
+  `RefitNewbieEQ` (a level under 10 treated as 10, offline or the next profile's). Ours:
+  `ZoneProfile::become_npc`.
 - **Luclin effects** (`frontend/spell_effects.*`, `render/spell_particles.*`): a spell's
   `SpellsNew.eff` record plays stage 0 while casting and stage 2 on landing, each emitter chosen by
   the caster's level (NPCs count as 1). The emitters sit on the caster, the target or a summoning's

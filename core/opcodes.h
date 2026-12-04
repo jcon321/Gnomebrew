@@ -174,6 +174,9 @@ namespace ZoneOp
 	constexpr uint16_t FreezeClientControl = 0x406a;
 	constexpr uint16_t UnfreezeClientControl = 0x406b;
 	constexpr uint16_t ReturnClientControl = 0x40b0;
+	// BecomeNPC_Struct {u32 id, u32 maxlevel}: a GM's /becomenpc on us, handed on by the zone
+	// (HandleWorldMessage's 0x418c: eqstr 1382, color 0xd, and PCData+0xd14 set; the id isn't read).
+	constexpr uint16_t GMBecomeNPC = 0x418c;
 	// /who all: see ZoneSession::WhoAll.
 	constexpr uint16_t WhoAllRequest = 0x40f4;  // Who_All_Struct, 140 bytes
 	// The friends' names, ',' between them, and a NUL: /who all friend (CEverQuest::Who); answered
@@ -585,6 +588,7 @@ inline const OpcodeEntry ZoneOpcodes[] = {
 	{ZoneOp::FreezeClientControl, "OP_FreezeClientControl"},
 	{ZoneOp::UnfreezeClientControl, "OP_UnfreezeClientControl"},
 	{ZoneOp::ReturnClientControl, "OP_ReturnClientControl"},
+	{ZoneOp::GMBecomeNPC, "OP_GMBecomeNPC"},
 	{ZoneOp::WhoAllRequest, "OP_WhoAllRequest"},
 	{ZoneOp::FriendsWho, "OP_FriendsWho"},
 	{ZoneOp::WhoAllResponse, "OP_WhoAllResponse"},

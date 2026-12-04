@@ -25,7 +25,7 @@ struct InputEvent
 	// Key and KeyUp: the DirectInput key code (DIK_*: the scan code, 0x80 more for an extended
 	// key), as eqgame's keymap has it; 0 when the host doesn't know it.
 	int scan = 0;
-	bool repeat = false; // Key: the key's auto-repeat, not its press
+	bool repeat = false; // Key and Char: the host's auto-repeat, not the press
 	bool shift = false;
 	bool ctrl = false;
 	bool alt = false;

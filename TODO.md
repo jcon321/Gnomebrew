@@ -24,12 +24,16 @@ no rules of its own.
      display's, the help window's, the note window's, the book's) sees a key only while the window
      itself has the focus: a control's (CXWnd's, `TranslateKeyboardMsg` @00574e80) returns 0, so
      HandleKeyboardMsg's second call, to the parent, never runs for a stock control. Ours keeps the
-     edit boxes' focus group apart. Still to do:
-     - SetFocusWnd hands the focus on along CXWnd+0x18 to the end of its chain; what sets +0x18
-       isn't traced.
-     - `ProcessWindowTransitions`' key repeat: a key held past 250 ms goes again to Focused's
-       HandleKeyboardMsg every 50 ms (10 at most a frame), with the edit box's IME check. Ours sends
-       a held key on only as the host repeats it.
+     edit boxes' focus group apart. SetFocusWnd's CXWnd+0x18 chain is done
+     (`WindowManager::SetFocusProxy`: only the social editor's twenty color swatches have one, its
+     window), and so is `ProcessWindowTransitions`' key repeat (`FrontEnd::TrackKeyRepeat`,
+     `RepeatKeys`: a key held goes again to whatever has the keys from 350 ms, every 50 ms; the
+     host's repeats dropped in the zone). Still to do: a press on another control in an edit box's
+     window takes the keys from it in eqgame (the control becomes Focused, CEditWnd::OnKillFocus;
+     only the social editor's swatches hand them back, its OnSetFocus @00432e61); ours keeps them
+     until another edit box or window takes them. A held key repeats the character its press typed
+     (WM_CHAR); eqgame's edit box looks the scan code up again each time (DIMapLookupChar), so a
+     Shift pressed or let go meanwhile changes it there.
    - Edit boxes (`CEditWnd`, @005a1ed0 on): the keys go to one of them (a chat window's, the
      social editor's, the quantity window's, the color picker's, the friends window's and the text
      entry's: `FrontEnd`'s focus group). A single-line box's caret and selection are done
@@ -141,8 +145,7 @@ no rules of its own.
      `headEnvironmentChange` (the underwater sound and view follow pinstCharSpawn's head in
      eqgame, ours follow us) and RemovePCAffectex handing back a boat's helm too (ours only lets
      go of an eye); `GetEnvironment`'s other region types (ours: water, lava and the like);
-     `eqspa_change_form`'s EQ_Character+0xd14 of 1, which stops HitBySpell without emptying the
-     slot (not traced). The new ones are checked on replay
+     The new ones are checked on replay
      (`frontend_preview ... spells`), none live. Alt+click or the right button held on a buff shows its spell's name and icon
      in the item display (HandleSpellInfoDisplay), and Alt over the window shows every buff's
      tooltip (CBuffWindow::PostDraw, `FrontEnd::DrawBuffTooltips`).
@@ -941,7 +944,8 @@ no rules of its own.
     %1!", 12932; `msg_ability_change` @004e1a0c, 12915 and 12916); /height (@004f47b8, GM level
     4): the target's (or our) height to the number typed, said (eqstr 0x32a4) and sent as 0x40f5
     {spawn id, 29 (size), the height}, or with `DAT_00798560` or `DAT_00798620` said (0x32a3) and
-    changed here (`EQPlayer::ChangeHeight`).
+    changed here (`EQPlayer::ChangeHeight`). Done: `OP_GMBecomeNPC` on us (1382 and
+    `ZoneProfile::become_npc`, PCData+0xd14; the /becomenpc that sends it isn't).
 37. **What the zone sends that isn't handled yet.** eqgame's dispatchers
     (`CEverQuest::HandleWorldMessage` @004e829f and its second half `FUN_004ebe1c`) take 249
     opcodes; `ZoneSession` takes some 137. Done from earlier lists: `OP_ManaUpdate`,

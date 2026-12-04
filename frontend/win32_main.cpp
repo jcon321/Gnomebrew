@@ -392,6 +392,7 @@ namespace
 			InputEvent event;
 			event.type = InputEvent::Type::Char;
 			event.ch = static_cast<uint32_t>(wparam);
+			event.repeat = (lparam & (1 << 30)) != 0;
 			event.x = g_app.mouse_x;
 			event.y = g_app.mouse_y;
 			Send(event);

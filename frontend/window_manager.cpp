@@ -86,6 +86,7 @@ void WindowManager::Reset(const SidlDefinitions *defs, SidlTextures *textures, i
 	m_drag_window = m_press = -1;
 	m_focused.clear();
 	m_focused_control.clear();
+	m_focus_proxies.clear();
 	m_box_down = SidlWindow::TitleBox::None;
 	m_open_menus.clear();
 	m_menu_picks.clear();
@@ -458,7 +459,8 @@ bool WindowManager::OnMouse(const InputEvent &event, uint64_t now_ms)
 		m_focused = w.screen;
 		m_focused_control.clear();
 		if (const SidlWindow::Control *control = w.wnd.ControlAt(event.x, event.y);
-		    control && box == Box::None && control->def->type.rfind("Static", 0) != 0)
+		    control && box == Box::None && control->def->type.rfind("Static", 0) != 0 &&
+		    !m_focus_proxies.count(w.screen + "\n" + control->def->screen_id))
 			m_focused_control = control->def->screen_id.empty() ? control->def->type : control->def->screen_id;
 		if (box != Box::None) {
 			m_press = top;

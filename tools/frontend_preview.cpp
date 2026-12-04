@@ -144,6 +144,8 @@ namespace
 			return true;
 		}
 
+		// A press: down and up, but for the keys the tests hold (the arrows, W A S D, Alt), which they
+		// let go of with KeyUp (a key left down would go on repeating to whatever has the keys).
 		void Key(InputEvent::Key key, bool shift = false)
 		{
 			InputEvent event;
@@ -151,6 +153,12 @@ namespace
 			event.key = key;
 			event.shift = shift;
 			frontend.OnEvent(event);
+			using K = InputEvent::Key;
+			if (key != K::Up && key != K::Down && key != K::Left && key != K::Right && key != K::W && key != K::A &&
+			    key != K::S && key != K::D && key != K::Alt) {
+				event.type = InputEvent::Type::KeyUp;
+				frontend.OnEvent(event);
+			}
 		}
 
 		void KeyUp(InputEvent::Key key)
@@ -2467,6 +2475,14 @@ namespace
 		// Treeform (143) with no palm tree near: the buff's slot emptied.
 		land(258, me);
 		printf("[preview] treeform: illusion buff on %d\n", frontend.BuffsForTests().HasAffect(58) ? 1 : 0);
+		// A GM's /becomenpc on us (OP_GMBecomeNPC, PCData+0xd14): Treeform again keeps its slot.
+		uint8_t become[8] = {};
+		memcpy(become, &me, 2);
+		inject_to.InjectReplayPacket(ZoneOp::GMBecomeNPC, become, sizeof(become));
+		run(200);
+		land(258, me);
+		printf("[preview] treeform as an NPC: illusion buff on %d, become_npc %d\n", frontend.BuffsForTests().HasAffect(58) ? 1 : 0,
+			zone.Profile().become_npc ? 1 : 0);
 		return 0;
 	}
 
@@ -2643,8 +2659,75 @@ namespace
 		page(true, false, "Page Down");
 		h.Render();
 		h.Snapshot("itemdisplay-scrolled");
+		// CXWndManager's key repeat: Shift+Page Down held goes to the window with the keys again from
+		// 350 ms, every 50 ms (ProcessWindowTransitions), and stops as it comes up.
+		{
+			InputEvent down;
+			down.type = InputEvent::Type::Key;
+			down.key = InputEvent::Key::PageDown;
+			down.shift = true;
+			text->scroll_pos = 0;
+			frontend.OnEvent(down);
+			int was = text->scroll_pos;
+			h.RunUntil([] { return false; }, 300);
+			int at300 = text->scroll_pos;
+			h.RunUntil([] { return false; }, 300);
+			int at600 = text->scroll_pos;
+			InputEvent up = down;
+			up.type = InputEvent::Type::KeyUp;
+			frontend.OnEvent(up);
+			h.RunUntil([] { return false; }, 200);
+			printf("[preview] Shift+Page Down held: %d px pressed, %d at 300 ms, %d at 600 ms, %d after letting go\n", was, at300,
+				at600, text->scroll_pos);
+		}
 		windows.Show("ItemDisplayWindow", false);
 		printf("[preview] hidden: focus '%s'\n", windows.Focused().c_str());
+		// The chat line has the keys: Backspace held deletes again from 350 ms, every 50 ms; a letter
+		// held types its character again; the host's own repeats are dropped.
+		{
+			ChatManager &chats = const_cast<ChatManager &>(frontend.Chats());
+			auto typed = [&] { return chats.Typing() ? chats.Typing()->InputText() : std::string("(closed)"); };
+			h.Key(InputEvent::Key::Enter);
+			h.Type("abcdefghijklmnop");
+			auto hold = [&](InputEvent::Key key, int scan, uint32_t ch, int ms) {
+				InputEvent down;
+				down.type = InputEvent::Type::Key;
+				down.key = key;
+				down.scan = scan;
+				frontend.OnEvent(down);
+				if (ch) {
+					InputEvent c;
+					c.type = InputEvent::Type::Char;
+					c.ch = ch;
+					frontend.OnEvent(c);
+				}
+				InputEvent host = down; // a host repeat, dropped
+				host.repeat = true;
+				frontend.OnEvent(host);
+				h.RunUntil([] { return false; }, ms);
+				InputEvent up = down;
+				up.type = InputEvent::Type::KeyUp;
+				frontend.OnEvent(up);
+				h.RunUntil([] { return false; }, 200);
+			};
+			hold(InputEvent::Key::Backspace, 0x0e, 0, 600);
+			printf("[preview] Backspace held 600 ms: '%s'\n", typed().c_str());
+			hold(InputEvent::Key::None, 0x2d, 'x', 500);
+			printf("[preview] x held 500 ms: '%s'\n", typed().c_str());
+			h.Key(InputEvent::Key::Escape);
+		}
+		// The social editor's swatches send the focus to the window (CXWnd+0x18), its other buttons
+		// keep it.
+		windows.Show("SocialEditWnd", true);
+		windows.Raise("SocialEditWnd");
+		if (SidlWindow *social = windows.Find("SocialEditWnd"))
+			for (const char *id : {"SEW_TC3Button", "SEW_Clear_Button"})
+				if (const SidlWindow::Control *c = social->Find(id)) {
+					h.Render();
+					Rect area = frontend.ScreenArea();
+					press(area.x + c->rect.x + c->rect.w / 2, area.y + c->rect.y + c->rect.h / 2, id);
+				}
+		windows.Show("SocialEditWnd", false);
 		return 0;
 	}
 

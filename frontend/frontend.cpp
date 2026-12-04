@@ -578,6 +578,7 @@ void FrontEnd::OnEvent(const InputEvent &given)
 			m_right_down = event.type == InputEvent::Type::RightDown;
 	}
 
+	TrackKeyRepeat(event);
 	// Held movement keys are let go even while a dialog has the input.
 	bool alt_key = event.key == InputEvent::Key::Alt || event.scan == 0x38 || event.scan == 0xb8;
 	if (alt_key && (event.type == InputEvent::Type::Key || event.type == InputEvent::Type::KeyUp)) {
@@ -1248,6 +1249,8 @@ void FrontEnd::Update(uint64_t now_ms)
 		}
 		Rect area = ScreenArea();
 		m_windows.Update(now_ms, m_mouse_x - area.x, m_mouse_y - area.y);
+		if (!m_dialog.open && !ZoneLoading())
+			RepeatKeys(now_ms);
 		m_window_state.busy = m_containers.Combining() || m_merchant.Busy() || m_loot.Busy() || m_ground.Busy() ||
 		                      m_abilities.Busy();
 		m_window_state.hot_buttons_refused = m_zone.Self().stance == 102 || ZoneAnswerWaiting();
@@ -2656,6 +2659,8 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 		// (LoadIniInfo, skipped while DAT_0062a78c is 0), and CChatManager::Activate shows them all.
 		BuildChats(have_layout ? &ini : nullptr);
 		BuildPetMenus();
+		for (int i = 0; i < 20; ++i) // CSocialEditWnd's constructor: the swatches' +0x18
+			m_windows.SetFocusProxy("SocialEditWnd", "SEW_TC" + std::to_string(i) + "Button");
 		if (have_layout && use_ini) {
 			// Their own LoadIniInfo (@0042f05a, @0041f435): Petbars, then CSidlScreenWnd's.
 			m_game_values.player_pets = ini.GetBool("PlayerWindow", "Petbars", m_game_values.player_pets);
@@ -3904,6 +3909,8 @@ void FrontEnd::BuffEffect(const SpellInfo &spell, int slot, int level, bool land
 				// race 142 or 143 with no zone object of their kind near (GetNearestActorTag's type 7
 				// or 8): the buff's slot emptied and the rest of HitBySpell skipped.
 				int race = m_buffs.OurValue(spell, level, i, buff);
+				if (slot >= 0 && m_zone.Profile().become_npc) // +0xd14: no form, the slot kept
+					return;
 				std::string object;
 				if (slot >= 0 && (race == 142 || race == 143) && m_zone_view && m_zone_view->Loaded() &&
 				    !m_zone_view->NearestActorTag(m_zone.MySpawnId(), static_cast<uint16_t>(race), object)) {
@@ -6436,6 +6443,9 @@ void FrontEnd::HandleZoneEvents(const std::vector<ZoneSession::Event> &events)
 		case Type::Stunned:
 			StunMe(event.value); // HandleWorldMessage's 0x415b
 			break;
+		case Type::BecameNpc:
+			ChatOut(EqString(1382, "You are now able to kill anyone (or be killed) as if you were an NPC."), 0xd);
+			break;
 		case Type::ClientControl:
 			if (event.value == 0) {
 				// 0x406a: stance 102 (the session's), StunnedState 2, our speeds 0 (no key moves us in
@@ -7913,6 +7923,83 @@ MoveControls FrontEnd::ZoneControls()
 	return controls;
 }
 
+void FrontEnd::TrackKeyRepeat(const InputEvent &event)
+{
+	KeyRepeat &r = m_key_repeat;
+	if (event.type == InputEvent::Type::FocusLost) {
+		r.active = false;
+		return;
+	}
+	if (event.type == InputEvent::Type::Key || event.type == InputEvent::Type::KeyUp) {
+		r.shift = event.shift;
+		r.ctrl = event.ctrl;
+		r.alt = event.alt;
+	}
+	if (event.type == InputEvent::Type::KeyUp) {
+		r.active = false; // any key up (HandleKeyboardMsg's 0x14 back to 0)
+		return;
+	}
+	if (event.type == InputEvent::Type::Char) {
+		if (!event.repeat && r.active && r.awaiting_char)
+			r.ch = event.ch; // the character the press typed (TranslateMessage's, right after it)
+		r.awaiting_char = false;
+		return;
+	}
+	r.awaiting_char = false;
+	if (event.type != InputEvent::Type::Key || event.repeat)
+		return;
+	// LastKey: every key down, a modifier too (which doesn't start the repeat, nor end it).
+	r.key = event;
+	r.ch = 0;
+	r.awaiting_char = true;
+	r.stamp = true;
+	r.count = 1;
+	int scan = event.scan;
+	bool modifier = scan == 0x1d || scan == 0x9d || scan == 0x2a || scan == 0x36 || scan == 0x38 || scan == 0x3a ||
+	                scan == 0xb8;
+	if (!modifier)
+		r.active = true;
+}
+
+void FrontEnd::RepeatKeys(uint64_t now_ms)
+{
+	KeyRepeat &r = m_key_repeat;
+	if (r.stamp) {
+		r.down_ms = now_ms;
+		r.stamp = false;
+	}
+	r.awaiting_char = false;
+	if (!r.active || now_ms < r.down_ms)
+		return;
+	// Focused: an edit box or the chat line with the keys, or a window or control a press gave them.
+	SidlWindow *editors[] = {m_windows.Find("SocialEditWnd"), m_windows.Find("QuantityWnd"),
+		m_windows.Find(ColorPicker::Screen), m_windows.Find(Friends::Screen), m_windows.Find(TextEntry::Screen),
+		m_windows.Find(InspectWindow::Screen), m_windows.Find(PlayerNotes::Screen), m_windows.Find(BugReport::Screen),
+		m_windows.Find(Feedback::Screen), m_windows.Find(AlarmWindow::Screen)};
+	bool focused = m_chats.Typing() != nullptr || !m_windows.Focused().empty();
+	for (SidlWindow *editor : editors)
+		focused = focused || (editor && editor->Typing());
+	uint64_t elapsed = now_ms - r.down_ms;
+	if (!focused || elapsed <= 250)
+		return;
+	for (int i = 0; r.count < static_cast<int>((elapsed - 250) / 50) && i < 10; ++i, ++r.count) {
+		InputEvent key = r.key;
+		key.shift = r.shift;
+		key.ctrl = r.ctrl;
+		key.alt = r.alt;
+		key.repeat = false;
+		m_repeating = true;
+		ZoneEvent(key);
+		if (r.ch != 0) {
+			InputEvent ch;
+			ch.type = InputEvent::Type::Char;
+			ch.ch = r.ch;
+			ZoneEvent(ch);
+		}
+		m_repeating = false;
+	}
+}
+
 void FrontEnd::ZoneEvent(const InputEvent &event)
 {
 	// The debug menu's stat card takes clicks on it, unless a drag is holding the mouse.
@@ -8092,18 +8179,20 @@ void FrontEnd::ZoneEvent(const InputEvent &event)
 	// While it's open, letters go into it and Up and Down go back through what was sent; the other
 	// arrows still move.
 	if (event.type == InputEvent::Type::Char) {
+		if (event.repeat) // the host's: RepeatKeys has ours
+			return;
 		if (editing)
 			editor->OnKey(event);
 		else if (ChatWindow *chat = m_chats.Typing())
 			chat->OnChar(event.ch);
-		else if (event.ch == '/' && ActiveChat().Attached())
+		else if (event.ch == '/' && ActiveChat().Attached() && !m_repeating)
 			OpenChat("/");
 		return;
 	}
-	if (event.type != InputEvent::Type::Key)
+	if (event.type != InputEvent::Type::Key || event.repeat)
 		return;
 	// The options' keyboard page waiting for a key takes it ahead of everything (ProcessKeyboardInput).
-	if (m_options.Assigning() && m_options.Key(event.scan, event.shift, event.ctrl, event.alt))
+	if (!m_repeating && m_options.Assigning() && m_options.Key(event.scan, event.shift, event.ctrl, event.alt))
 		return;
 	// Typing into the social editor: Enter does nothing, Escape closes it (below). Into the
 	// quantity window's box, Enter is its Accept.
@@ -8128,7 +8217,7 @@ void FrontEnd::ZoneEvent(const InputEvent &event)
 		return;
 	if (editing && event.key == InputEvent::Key::Enter && m_bazaar_search.Enter())
 		return;
-	if (editing && (editor->OnKey(event) || event.key == InputEvent::Key::Enter))
+	if (editing && (editor->OnKey(event) || event.key == InputEvent::Key::Enter || m_repeating))
 		return;
 	// ProcessKeyboardInput: with an edit box other than the chat's taking the keys, only Escape,
 	// Delete and the arrows (without Shift) go on to ProcessKeyDown.
@@ -8138,7 +8227,7 @@ void FrontEnd::ZoneEvent(const InputEvent &event)
 	if (ChatWindow *chat = m_chats.Typing()) {
 		int sender = m_chats.TypingIndex();
 		std::string line;
-		if (chat->OnKey(event, line)) {
+		if (chat->OnKey(event, line) || m_repeating) {
 			if (event.key == InputEvent::Key::Enter && !line.empty())
 				SendChatLine(sender, line);
 			return;
@@ -8160,6 +8249,8 @@ void FrontEnd::ZoneEvent(const InputEvent &event)
 		else if (m_windows.HasKeys("BookWindow"))
 			m_book.Key(event.key, event.shift, event.ctrl, event.alt); // CBookWnd::HandleKeyboardMsg
 	}
+	if (m_repeating)
+		return;
 	// The open spellbook's page keys (HandleKeys, ahead of the movement keys) and Delete.
 	if (m_spell_book.Key(event.key, m_now_ms))
 		return;

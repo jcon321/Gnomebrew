@@ -42,6 +42,7 @@
 #include <deque>
 #include <functional>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -138,6 +139,14 @@ public:
 	// window under it never gets them.
 	bool HasKeys(const std::string &screen) const { return !screen.empty() && m_focused == screen && m_focused_control.empty(); }
 	void SetFocus(const std::string &screen); // CXWnd::SetFocus of a window
+	// CXWnd+0x18: a control whose focus goes to its window instead (SetFocusWnd follows the chain).
+	// Only CSocialEditWnd's constructor sets it, on its twenty SEW_TC<n>Button swatches; its
+	// OnSetFocus (@00432e61) then gives the keys back to the line or name box that had them, as our
+	// edit boxes keep them anyway. Gone with Reset.
+	void SetFocusProxy(const std::string &screen, const std::string &control)
+	{
+		m_focus_proxies.insert(screen + "\n" + control);
+	}
 
 	// Mouse events, in screen pixels. True when the windows took it (it's over one, or one is
 	// being dragged); the world shouldn't see it then.
@@ -322,6 +331,7 @@ private:
 	int m_press = -1;                 // the window a button or title box went down in
 	std::string m_focused;            // Focused()
 	std::string m_focused_control;    // FocusedControl()
+	std::set<std::string> m_focus_proxies; // "screen\ncontrol" (SetFocusProxy)
 	uint64_t m_press_ms = 0;          // when
 	bool m_held = false;              // held long enough to be a hold, not a click
 	SidlWindow::TitleBox m_box_down = SidlWindow::TitleBox::None;

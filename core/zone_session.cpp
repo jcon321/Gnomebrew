@@ -2472,6 +2472,7 @@ void ZoneSession::HandlePacket(uint16_t opcode, std::vector<uint8_t> &data, std:
 		p.cursor_copper = Read<int32_t>(data, 2968);
 		p.zone_id = Read<uint32_t>(data, 3444);
 		p.autosplit = Read<uint8_t>(data, 3348) != 0;
+		p.become_npc = data[3352] != 0;
 		{
 			const char *boat = reinterpret_cast<const char *>(data.data() + 3256);
 			p.boat.assign(boat, strnlen(boat, 32));
@@ -3057,6 +3058,10 @@ void ZoneSession::HandlePacket(uint16_t opcode, std::vector<uint8_t> &data, std:
 			e.value = static_cast<int8_t>(data[6]);
 			events.push_back(e);
 		}
+		break;
+	case ZoneOp::GMBecomeNPC:
+		m_profile.become_npc = true;
+		events.push_back(Event{Event::Type::BecameNpc});
 		break;
 	case ZoneOp::FreezeClientControl:
 	case ZoneOp::UnfreezeClientControl:

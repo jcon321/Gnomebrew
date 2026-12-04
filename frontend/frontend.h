@@ -349,6 +349,29 @@ private:
 	void CharacterSelectEvent(const InputEvent &event);
 	void CharacterCreateEvent(const InputEvent &event);
 	void ZoneEvent(const InputEvent &event);
+	// CXWndManager's key repeat (HandleKeyboardMsg's LastKey, ProcessWindowTransitions @005a07d0):
+	// the last key down (a modifier too) and when; a key other than Shift, Ctrl, Alt, right Alt or
+	// Caps Lock going down starts it (state 0x14), any key coming up ends it. Each frame past
+	// 250 ms the key goes again to whatever has the keys, Focused's HandleKeyboardMsg only (not
+	// ProcessKeyDown), while its count (from 1) is under (elapsed - 250) / 50, 10 at most a frame:
+	// the first at 350 ms, then every 50 ms. The host's own repeats are dropped in the zone, as
+	// DirectInput has none. eqgame's edit box types a character from the scan code
+	// (DIMapLookupChar); ours repeats the character the press typed.
+	struct KeyRepeat
+	{
+		bool active = false;
+		InputEvent key;
+		uint32_t ch = 0;
+		uint64_t down_ms = 0;
+		bool stamp = false; // down_ms is the next frame's (the host's clock is only the frame's)
+		bool awaiting_char = false; // the press's WM_CHAR comes next, if it types one
+		int count = 1;
+		bool shift = false, ctrl = false, alt = false; // GetKeyboardFlags' now
+	};
+	KeyRepeat m_key_repeat;
+	bool m_repeating = false; // ZoneEvent's key is the repeat's: Focused's HandleKeyboardMsg only
+	void TrackKeyRepeat(const InputEvent &event);
+	void RepeatKeys(uint64_t now_ms);
 	// ProcessKeyDown and ProcessKeyUp in the zone: a key's commands from the keymap, run or let go.
 	void ZoneKey(const InputEvent &event);
 	// CEverquest_ExecuteCmd: a command of the keymap's, its key down or let go; `typed` is the
