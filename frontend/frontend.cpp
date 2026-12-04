@@ -966,6 +966,17 @@ void FrontEnd::SinglePlayerFrame()
 		}
 		return;
 	}
+	if (m_sp.step == SinglePlayerFlow::Step::ServerList && (m_screen != Screen::ServerSelect || m_submitting)) {
+		// The player went on without us (PLAY on the world, or back out): nothing left to wait for.
+		m_sp.step = SinglePlayerFlow::Step::None;
+		return;
+	}
+	if (m_sp.step == SinglePlayerFlow::Step::ServerList && m_now_ms - m_last_list_request_ms > 3000) {
+		// Its world reads DOWN until eqlaunch's zones have reached it (world's status every 15 s);
+		// ask for the list every 3 s meanwhile, not eqmain's 60, so it's picked as soon as it's up.
+		m_last_list_request_ms = m_now_ms;
+		m_session.RequestServerList();
+	}
 	if (m_sp.step == SinglePlayerFlow::Step::ServerList && m_now_ms - m_sp.list_since_ms > 90000) {
 		m_sp.step = SinglePlayerFlow::Step::None;
 		ShowSinglePlayerMessage("The Single Player world didn't come up in the server list. Its logs are in "

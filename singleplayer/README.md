@@ -68,7 +68,10 @@ Then, on OK:
    `eqlaunch singleplayer` (three dynamic zones). The local account is made then (`singleplayer`,
    a random password, kept in Gnomebrew.ini).
 7. Ready: the front end logs in to `127.0.0.1:6000` (a second time if the first only made the
-   account), waits for the world in the server list, and plays it.
+   account), waits for the world in the server list, and plays it. The world reads DOWN until
+   eqlaunch's zones have reached it (world tells the login server every 15 s), so while it waits
+   the front end asks for the list every 3 s (not eqmain's 60); after 90 s it says the world didn't
+   come up. PLAY pressed by hand, or leaving server select, ends the wait.
 
 Stopping, when Gnomebrew closes: Ctrl+C to `eqlaunch` (its zones share its console and get it
 too), `world` and `loginserver`, each given 10 to 15 seconds before it's killed; then
