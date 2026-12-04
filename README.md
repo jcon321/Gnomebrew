@@ -436,7 +436,11 @@ eqgame's `OP_MoveItem`.
   buff window's buttons in columns from the top right (empty slots draw nothing), and the hot
   buttons. Click someone to target them, or `/target name`; Escape clears the target (and, as in
   eqgame, closes the help, options or inventory window if one's open). Gauges are drawn the way
-  `CGaugeWnd::Draw` does it, bars sliding to a new value at a full bar a second.
+  `CGaugeWnd::Draw` does it, bars sliding to a new value at a full bar a second. A gauge with
+  `DrawLinesFill` (the experience and AA bars) also draws its `LinesFill` piece over the lines in
+  `LinesFillTint`, the thin blue line: `calculateGaugeBarWidth` @005c1ff0 makes it the bar's width
+  * 0.005 * ((value - 1) % 200), how far into the current fifth of the bar the value is (the fill's
+  own width, @005c1f70, is the bar's width * 0.001 * value + 1).
 - The chat window keeps the last 400 lines in eqgame's colors (from `[TextColors]` in
   `Gnomebrew.ini`, or the built-in ones), with a scrollbar and the wheel. Enter or `/` opens its
   input line, and the keymap's History up and down (Shift+Up and Shift+Down) bring back the last 40

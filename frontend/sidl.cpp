@@ -2181,6 +2181,18 @@ void SidlWindow::DrawGauge(const Control &control, Canvas &canvas, TextRenderer 
 		fill(t.fill, shown, def.fill_tint);
 	if (value == -2 || value < -9 || value > 0)
 		DrawAnimation(canvas, textures, t.lines, bar, now_ms);
+	// DrawLinesFill (CGaugeWnd+0x108) over the lines, in LinesFillTint: how far into its fifth the
+	// value is, the second calculateGaugeBarWidth (@005c1ff0): the bar's width * 0.005 * ((value -
+	// 1) % 200), the shown value truncated (the experience bars' thin blue line).
+	if (value > 0 && def.draw_lines_fill) {
+		const SidlAnimation *a = m_defs->Animation(t.lines_fill);
+		const SidlFrame *f = a ? a->FrameAt(now_ms) : nullptr;
+		const Image *image = f ? textures.Get(f->texture) : nullptr;
+		int into = (static_cast<int>(shown) - 1) % 200;
+		int width = static_cast<int>(static_cast<double>(bar.w) * static_cast<double>(0.005f) * into);
+		if (image && width > 0)
+			canvas.Stretch(*image, f->source, bar, def.lines_fill_tint, {bar.x, bar.y, width, bar.h});
+	}
 
 	// The text from TextOffset (the client clip rect hides what's outside the gauge).
 	if (label.empty())
