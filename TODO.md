@@ -1075,7 +1075,7 @@ no rules of its own.
     none that would show), `RED_BLOB_ACTORDEF` when even IT63 is missing (a sprite), and
     CreateActor's light argument (whether a lit item on the ground lights things).
     Clicks follow GetClickedActor (the nearest model triangle under the cursor) for spawns, our
-    model and ground items; doors are still asked after them, not in the same nearest-first test.
+    model, ground items and doors alike (`ZoneView::Pick`).
 12. **Spell visuals.** Done for anyone's casting as the zone shows it (`frontend/spell_casting.*`,
     `frontend/spell_effects.*`, `render/spell_particles.*`): OP_BeginCast's "begins to cast a spell"
     (CEverQuest_StartCasting), the caster's CastingAnim and the effect on the target from OP_Action
@@ -1253,12 +1253,12 @@ no rules of its own.
     (`EQPlayer::TouchingSwitch` from the floor check's `CDisplay_IsCollisionValid`: type 35's
     chance, pressure plates, teleporters by `msg_teleport_index`'s `<zone>_tp.txt`, traps' IWasHit;
     `ZoneDoors::Touching`, `FrontEnd::SwitchTouched`), the invisible switches in the scene (54 and
-    57 floors) and the particle switches (53: by the hour, `UpdateDoorStateBasedOnWorldTime`, and
-    their spells.eff effect at the switch) are done (`frontend/zone_doors.*`). The plate checked on
-    replay (`frontend_preview ... switches`), none live. Still to do:
-    - `CDisplay_IsCollisionValid`'s floors for the visible doors: it makes 0..7 and 60..77 (lifts)
-      no floor for `GetPlayerFloorHeight`, and the traps (115 up) none; ours stand on every visible
-      door. Lifts carry us as they are; check how eqgame keeps us on one before changing it.
+    57 floors), the particle switches (53: by the hour, `UpdateDoorStateBasedOnWorldTime`, and
+    their spells.eff effect at the switch) and `CDisplay_IsCollisionValid`'s floors for our floor
+    drop (`ZoneDoors::PlayerFloor`: not 0..7, the swinging doors, which swing through us, nor 60..77,
+    portcullises and gates, nor plates and traps; the lifts are 54 and 59) are done
+    (`frontend/zone_doors.*`). The plate checked on replay (`frontend_preview ... switches`), none
+    live. Still to do:
     - Riding a horse, nothing's touched (MovePlayer moves the horse); not checked whether eqgame's
       MovePlayer for us runs too then.
     - `GetTPCoordsFromIndex` (@0052459f), what reads the table's coordinates.

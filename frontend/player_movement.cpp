@@ -464,13 +464,15 @@ bool PlayerMovement::FloorUnder(const render::Vec3 &center, const render::ZoneSc
 {
 	// GetPlayerFloorHeight: a sphere a quarter of the ModelHeightOffset across, dropped from half a
 	// unit over the lifted center; the floor is where its bottom comes to rest (a boat's deck too:
-	// CDisplay_IsCollisionValid makes it our AttachedEntity).
+	// CDisplay_IsCollisionValid makes it our AttachedEntity). That callback also passes over the
+	// switches it doesn't take for floors (the swinging doors among them), so an opening door
+	// swings through us rather than lifting us onto it.
 	float radius = std::max(m_height * BodyHeight * 0.25f, 0.1f);
 	render::Vec3 from = center + render::Vec3{0, 0, 0.5f};
 	render::Vec3 to = from - render::Vec3{0, 0, 1000};
 	float fraction;
 	render::Vec3 hit_normal{0, 0, 1};
-	if (!scene.SphereHit(from, to, radius, fraction, &hit_normal, true, vehicle))
+	if (!scene.SphereHit(from, to, radius, fraction, &hit_normal, true, vehicle, true))
 		return false;
 	if (normal)
 		*normal = hit_normal.z < 0 ? hit_normal * -1.0f : hit_normal;

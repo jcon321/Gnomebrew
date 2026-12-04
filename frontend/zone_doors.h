@@ -41,7 +41,8 @@ namespace render
 class ZoneDoors
 {
 public:
-	void Spawn(const std::vector<ZoneDoor> &doors, uint64_t now_ms);
+	// `zone_id`: ours, for CDisplay_IsCollisionValid's type 70 (a floor only in zone 59).
+	void Spawn(const std::vector<ZoneDoor> &doors, uint64_t now_ms, uint32_t zone_id = 0);
 	// OP_MoveDoor.
 	void ChangeState(uint8_t id, uint8_t state, uint64_t now_ms);
 	// Moves them on to now_ms and puts their models there in the scene (adding them the first time).
@@ -115,6 +116,11 @@ public:
 	// the sweep meets, the lowest. -1 none.
 	int TouchedSwitch(const std::vector<std::pair<int, float>> &under, const render::Vec3 &from, float floor_z, float height,
 		uint32_t zone_id) const;
+	// CDisplay_IsCollisionValid for a switch of `type` met by the player's floor check: recorded as
+	// touched (8..59 and 78 up, 70 only in zone 59), and solid underfoot (those under 115 but the
+	// plates, 50 and 51). The rest (the swinging doors 0..7, 60..77, the traps) the drop passes.
+	static bool TouchesFloor(uint8_t type, uint32_t zone_id);
+	static bool PlayerFloor(uint8_t type, uint32_t zone_id);
 	// msg_teleport_index (@004f1e5b), as the zone starts: `<eq_dir>/<zone>_tp.txt`, a header line,
 	// then id^y^x^z^heading^zone lines (GetTeleportTableEntryByID's). TAKP's folder has none.
 	void LoadTeleportTable(const std::string &eq_dir, const std::string &zone);
@@ -177,4 +183,5 @@ private:
 	mutable std::vector<Sound> m_sounds; // SetState runs in const steps
 	std::vector<uint8_t> m_spawned_types;
 	uint64_t m_last_ms = 0;
+	uint32_t m_zone_id = 0;
 };

@@ -106,8 +106,10 @@ namespace render
 		// gets before it touches a solid surface, and the unit normal from the touch to its center.
 		// Touching already stops it only going further in. With `doors`, the doors and the solid spawns
 		// count too; `actor` gets the spawn touched (0 none).
+		// `player_floor`: the player's floor drop (GetPlayerFloorHeight), where only the doors
+		// SetDoorPlayerFloor allows count.
 		bool SphereHit(const Vec3 &from, const Vec3 &to, float radius, float &fraction, Vec3 *normal = nullptr,
-			bool doors = true, uint16_t *actor = nullptr) const;
+			bool doors = true, uint16_t *actor = nullptr, bool player_floor = false) const;
 
 		// Spawns that are solid (CDisplay_IsCollisionValid's boats: races 72, 73, 114 and 141): their
 		// model's solid triangles where they are now (3 vertices each), by spawn id, set each frame.
@@ -124,6 +126,9 @@ namespace render
 		void PlaceDoor(int door, const Transform &placement);
 		// Whether a door is a floor for FloorBelow (CDisplay_IsCollisionValid's: on by default).
 		void SetDoorFloor(int door, bool floor);
+		// Whether a door is a floor for the player's own floor drop (CDisplay_IsCollisionValid with
+		// the player: not the swinging doors, for one). On by default.
+		void SetDoorPlayerFloor(int door, bool floor);
 		// The doors (drawn or hidden) with a surface right under `from` within `depth`: each one's
 		// number and the surface's height there, the highest per door.
 		void DoorsUnder(const Vec3 &from, float depth, std::vector<std::pair<int, float>> &out) const;
@@ -181,6 +186,7 @@ namespace render
 			float placed_radius = 0;
 			bool hidden = false;
 			bool floor = true;
+			bool player_floor = true;
 		};
 		std::vector<Door> m_doors;
 		struct ActorShape

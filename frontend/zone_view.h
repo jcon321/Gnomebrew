@@ -189,7 +189,10 @@ public:
 	ZoneMovement Movement() const; // for OP_ClientUpdate
 
 	// The doors and switches (OP_SpawnDoor), and one's new state (OP_MoveDoor). They move as Move runs.
-	void SetDoors(const std::vector<ZoneDoor> &doors, uint64_t now_ms) { m_doors.Spawn(doors, now_ms); }
+	void SetDoors(const std::vector<ZoneDoor> &doors, uint64_t now_ms, uint32_t zone_id = 0)
+	{
+		m_doors.Spawn(doors, now_ms, zone_id);
+	}
 	void MoveDoor(uint8_t id, uint8_t state, uint64_t now_ms) { m_doors.ChangeState(id, state, now_ms); }
 	size_t DoorCount() const { return m_doors.Count(); }
 	bool FirstTrap(float &y, float &x) const { return m_doors.FirstTrap(y, x); }
@@ -618,6 +621,8 @@ private:
 		uint16_t spawn = 0;
 		bool ground = false;
 		uint32_t drop_id = 0;
+		int door = -1;       // the scene's door, nearer than any of the rest
+		float distance = 0;  // along the ray, to what was picked
 	};
 	Picked Pick(int x, int y, uint16_t me) const;
 	struct GroundItemView;

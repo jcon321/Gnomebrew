@@ -863,7 +863,7 @@ namespace render
 	}
 
 	bool ZoneScene::SphereHit(const Vec3 &from, const Vec3 &to, float radius, float &fraction, Vec3 *normal, bool doors,
-		uint16_t *actor) const
+		uint16_t *actor, bool player_floor) const
 	{
 		uint16_t touched = 0, testing = 0;
 		Vec3 d = to - from;
@@ -893,7 +893,7 @@ namespace render
 			test(&m_collision[triangle * 3]);
 		if (doors) {
 			for (const Door &door : m_doors) {
-				if (door.hidden || !BoxesMeet(low, high, door.low, door.high))
+				if (door.hidden || (player_floor && !door.player_floor) || !BoxesMeet(low, high, door.low, door.high))
 					continue;
 				for (size_t t = 0; t * 3 < door.placed_collision.size(); ++t)
 					test(&door.placed_collision[t * 3]);
@@ -999,6 +999,12 @@ namespace render
 	{
 		if (index >= 0 && index < static_cast<int>(m_doors.size()))
 			m_doors[index].floor = floor;
+	}
+
+	void ZoneScene::SetDoorPlayerFloor(int index, bool floor)
+	{
+		if (index >= 0 && index < static_cast<int>(m_doors.size()))
+			m_doors[index].player_floor = floor;
 	}
 
 	void ZoneScene::DoorsUnder(const Vec3 &from, float depth, std::vector<std::pair<int, float>> &out) const

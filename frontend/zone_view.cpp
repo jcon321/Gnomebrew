@@ -1547,7 +1547,9 @@ render::Transform ZoneView::GroundItemPlacement(const GroundItemView &view)
 ZoneView::Picked ZoneView::Pick(int x, int y, uint16_t me) const
 {
 	// s3dPickObjectOnScreen: the ray from the camera through the pixel, out to the far plane, and
-	// the nearest model triangle it hits (collideRayWithEntity) of what was drawn.
+	// the nearest model triangle it hits (collideRayWithEntity) of what was drawn: spawns, ground
+	// items and doors alike. GetClickedActor hands that one actor to ClickedPlayer, the ground item
+	// check and ClickedSwitch in turn, so a door in front of a spawn hides it from the click.
 	Picked picked;
 	if (!m_loaded || !m_error.empty())
 		return picked;
@@ -1576,6 +1578,11 @@ ZoneView::Picked ZoneView::Pick(int x, int y, uint16_t me) const
 			picked = Picked{0, true, id};
 		}
 	}
+	if (int door = m_zone.DoorHit(from, direction, best, distance); door >= 0) {
+		best = distance;
+		picked = Picked{0, false, 0, door};
+	}
+	picked.distance = best;
 	return picked;
 }
 
@@ -1622,14 +1629,16 @@ ZoneDoors::Touch ZoneView::TouchSwitch(uint16_t me, uint16_t cursor_item, uint32
 
 ZoneDoors::Use ZoneView::ClickDoor(int x, int y, const ZoneDoors::Held &held, uint8_t &id, uint16_t &item, int16_t &skill) const
 {
-	// CDisplay::GetClickedActor: what's under the cursor, unless the zone is in front of it.
+	// CDisplay::GetClickedActor: the nearest actor under the cursor (Pick), when it's a door and the
+	// zone isn't in front of it.
 	if (!m_loaded || !m_error.empty())
 		return ZoneDoors::Use::Nothing;
+	Picked picked = Pick(x, y, m_my_id);
+	int door = picked.door;
 	render::Vec3 from = m_renderer->CurrentCamera().position;
-	render::Vec3 direction = m_renderer->ViewRay(static_cast<float>(x - m_view.x), static_cast<float>(y - m_view.y));
-	float distance, fraction;
-	int door = m_zone.DoorHit(from, direction, FarPlane(), distance);
-	if (door < 0 || m_zone.SegmentHit(from, from + direction * distance, fraction, nullptr, false))
+	render::Vec3 direction = m_renderer->ViewRay(static_cast<float>(x - m_view.x) + 0.5f, static_cast<float>(y - m_view.y) + 0.5f);
+	float fraction;
+	if (door < 0 || m_zone.SegmentHit(from, from + direction * picked.distance, fraction, nullptr, false))
 		return ZoneDoors::Use::Nothing;
 	render::Vec3 center = m_feet + render::Vec3{0, 0, m_height / 5 * 3.125f};
 	return m_doors.Click(door, center, m_height, held, id, item, skill);

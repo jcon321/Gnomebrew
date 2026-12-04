@@ -1868,8 +1868,13 @@ the rejection).
   0x410f (MSG_REQ_HOUSELOCK), Sony's housing, which isn't ours. The lock's answer is the zone's.
   The zone answers everyone with `OP_MoveDoor {id, state}` (2 opening, 3 closing), which is
   `ChangeState`. A door is solid where it stands, so closed doors block, lifts carry, and the camera
-  stops at them (`frontend/zone_doors.cpp`, `FrontEnd::WorldClick`). The invisible ones are in the
-  scene too (not drawn, not clicked, nothing to walk into); `CDisplay_IsCollisionValid` (@004b36ba,
+  stops at them. Our own floor drop (`GetPlayerFloorHeight`) goes by `CDisplay_IsCollisionValid`,
+  which takes only switches of 8..59 and 78..114 (70 only in zone 59) but the plates (50, 51) for
+  floors: a swinging door (0..7) opening onto us passes through rather than lifting us, as do the
+  portcullises and gates (60..77); the lifts are 54 and 59. The sideways sweep's callback (@0050418b)
+  takes every switch, and the spawns' `GetFloorHeight` (no player) every door
+  (`frontend/zone_doors.cpp`, `ZoneDoors::PlayerFloor`, `FrontEnd::WorldClick`). The invisible ones
+  are in the scene too (not drawn, not clicked, nothing to walk into); `CDisplay_IsCollisionValid` (@004b36ba,
   the floor checks' callback) makes 54 and 57 floors and the plates (50, 51) and traps (115 up)
   not.
   - **Walking onto one:** `GetPlayerFloorHeight`'s sweep calls `CDisplay_IsCollisionValid` for what
@@ -4314,9 +4319,11 @@ details and the nearest spawns at the top left and the radar at the top right.
   Ours doesn't search the zone's `_obj.s3d`. **Clicks** (`CDisplay::GetClickedActor` @004b008a,
   eqgfx `s3dPickObjectOnScreen`): a ray from the camera through the pixel, out to the far clip,
   and the actor whose triangles it hits first (`collideRayWithEntity`), spawns, our own model
-  outside first person, and ground items alike, invisible ones left out (`t3dIsActorInvisible`).
-  `CEverQuest_ClickedPlayer` and `EQItemList_is_item_actor` each take that one actor, so a model in
-  front of an item takes the click (`ZoneView::Pick`, `CharacterModel::RayHit`).
+  outside first person, ground items and doors alike, invisible ones left out (`t3dIsActorInvisible`).
+  `CEverQuest_ClickedPlayer`, `EQItemList_is_item_actor` and `CEverQuest_ClickedSwitch` each take
+  that one actor, so a model in front of an item takes the click, and a door in front of a spawn
+  keeps it from being targeted and opens instead (`ZoneView::Pick`, `CharacterModel::RayHit`,
+  `ZoneScene::DoorHit`).
   `CEverQuest_LMouseUp` (new UI) goes, for a click that didn't drag
   and with no transaction waiting (`DAT_007d0254`): the spawn under the cursor
   (`LeftClickedOnPlayer`); else, with no trade, an item on the cursor is dropped (not a common

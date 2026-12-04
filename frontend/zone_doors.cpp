@@ -82,9 +82,10 @@ namespace
 	}
 }
 
-void ZoneDoors::Spawn(const std::vector<ZoneDoor> &doors, uint64_t now_ms)
+void ZoneDoors::Spawn(const std::vector<ZoneDoor> &doors, uint64_t now_ms, uint32_t zone_id)
 {
 	m_doors.clear();
+	m_zone_id = zone_id;
 	for (const ZoneDoor &spawn : doors) {
 		Door door;
 		door.spawn = spawn;
@@ -477,6 +478,7 @@ void ZoneDoors::Update(render::ZoneScene &scene, uint64_t now_ms, int hour, bool
 			door.scene = scene.AddDoor(door.spawn.name, placement, !door.visible);
 			if (!door.visible && door.spawn.type != 50)
 				scene.SetDoorFloor(door.scene, true);
+			scene.SetDoorPlayerFloor(door.scene, PlayerFloor(door.spawn.type, m_zone_id));
 			door.radius = scene.DoorRadius(door.scene);
 		}
 		else
@@ -524,6 +526,16 @@ ZoneDoors::Use ZoneDoors::UseSwitch(const Door &door, bool spawn, const render::
 	return Use::Ask;
 }
 
+bool ZoneDoors::TouchesFloor(uint8_t type, uint32_t zone_id)
+{
+	return type == 70 ? zone_id == 59 : type > 7 && (type < 60 || type > 77);
+}
+
+bool ZoneDoors::PlayerFloor(uint8_t type, uint32_t zone_id)
+{
+	return TouchesFloor(type, zone_id) && (type == 70 || (type < 115 && type != 50 && type != 51));
+}
+
 int ZoneDoors::TouchedSwitch(const std::vector<std::pair<int, float>> &under, const render::Vec3 &from, float floor_z,
 	float height, uint32_t zone_id) const
 {
@@ -533,9 +545,7 @@ int ZoneDoors::TouchedSwitch(const std::vector<std::pair<int, float>> &under, co
 		auto found = std::find_if(m_doors.begin(), m_doors.end(), [&](const Door &door) { return door.scene == scene_door; });
 		if (found == m_doors.end())
 			continue;
-		uint8_t type = found->spawn.type;
-		bool touches = type == 70 ? zone_id == 59 : type > 7 && (type < 60 || type > 77);
-		if (!touches || from.z - z >= height + 2 || z < floor_z - 0.01f)
+		if (!TouchesFloor(found->spawn.type, zone_id) || from.z - z >= height + 2 || z < floor_z - 0.01f)
 			continue;
 		if (touched < 0 || z < lowest) {
 			touched = scene_door;

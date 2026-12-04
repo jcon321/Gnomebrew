@@ -6421,14 +6421,14 @@ void FrontEnd::HandleZoneEvents(const std::vector<ZoneSession::Event> &events)
 			m_zone_view->SetPlayerPosition(me.x, me.y, me.z, me.heading);
 			HandleSpecialPCAffects(); // EQPlayer::EQPlayer's, ours made
 			if (!m_zone.Doors().empty())
-				m_zone_view->SetDoors(m_zone.Doors(), m_now_ms);
+				m_zone_view->SetDoors(m_zone.Doors(), m_now_ms, m_zone.Profile().zone_id);
 			for (const auto &[drop_id, item] : m_zone.GroundItems())
 				m_zone_view->AddGroundItem(drop_id, item.model, item.x, item.y, item.z, item.heading);
 			break;
 		}
 		case Type::DoorsSpawned:
 			if (m_zone_view)
-				m_zone_view->SetDoors(m_zone.Doors(), m_now_ms);
+				m_zone_view->SetDoors(m_zone.Doors(), m_now_ms, m_zone.Profile().zone_id);
 			break;
 		case Type::SoundPlayed:
 			if (m_zone_view)
