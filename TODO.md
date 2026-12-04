@@ -947,8 +947,9 @@ no rules of its own.
     changed here (`EQPlayer::ChangeHeight`). Done: `OP_GMBecomeNPC` on us (1382 and
     `ZoneProfile::become_npc`, PCData+0xd14; the /becomenpc that sends it isn't).
 37. **What the zone sends that isn't handled yet.** eqgame's dispatchers
-    (`CEverQuest::HandleWorldMessage` @004e829f and its second half `FUN_004ebe1c`) take 249
-    opcodes; `ZoneSession` takes some 137. Done from earlier lists: `OP_ManaUpdate`,
+    (`CEverQuest::HandleWorldMessage` @004e829f and its second half `FUN_004ebe1c`; Ghidra's
+    split-off copies of the tail, `FUN_004e9eca` and its kin, add none) take 254 opcodes;
+    `ZoneSession` takes 148, 146 of them eqgame's. Done from earlier lists: `OP_ManaUpdate`,
     `OP_PlaySound`, `OP_DespawnDoor`, `OP_CancelSneakHide` (`CEverQuest_CancelSneakHide`),
     `OP_ShopEndConfirm` (the merchant window's Deactivate), `OP_BerserkStart` and `OP_BerserkEnd`
     (under 24), `OP_CorpsePosition` (`CEverQuest_HandleWorldMessage_FloorRelated_`: the spawn put
@@ -981,18 +982,36 @@ no rules of its own.
     - Sent by EQMacEmu, handled by eqgame, dropped here (found by matching the packets the
       server builds against `ZoneSession`'s cases):
       - `OP_MultiLineMsg` (0x4014): the text a line at a time (`ParseNextLine`), color 10 in the
-        old UI; the new UI's path (color 0x145 at `LAB_004ecdca`) isn't traced.
+        old UI; the new UI's path (color 0x145 at `LAB_004ecdca`) isn't traced. In practice
+        EQMacEmu never sends it: only the zone's `ServerOP_MultiLineMsg` case builds one, and
+        nothing in the server makes a `ServerOP_MultiLineMsg` (world only passes it on).
       - `OP_SetTitle` (0x40d4, MSG_GRANT_TITLE, @004e45eb): eqgame reads a name at 0, a title at
         0x80 and a flag at 0xc2, and copies the title into our profile; EQMacEmu sends 8 bytes
-        {is suffix, spawn id} for an AA title, which means nothing to it. Our titles come from
-        the AAs (28); nothing to do unless the server's packet changes.
+        {is suffix, spawn id} for an AA title or suffix to the others in the zone
+        (`SetAATitle`, `SetTitleSuffix`), which means nothing to it, and an empty one to us when
+        a tradeskill skill-up opens a title (`NotifyNewTitlesAvailable`), which eqgame reads
+        with no size check. Our titles come from the AAs (28); nothing to do unless the server's
+        packet changes.
       - `OP_MoneyUpdate` (0x4008): in eqgame, coins picked up off the ground (`EQMoneyList`, 11);
         EQMacEmu builds one for a trader's sale and never sends it (33).
-      - A GM's: `OP_GMFind`, `OP_GMKick`, `OP_GMZoneRequest`, `OP_PetitionCheckout`,
-        `OP_PetitionRefresh`, `OP_SoulMarkUpdate` (36).
-      - Built by EQMacEmu with no case in eqgame's dispatchers: `OP_GuildRemove` (0x4119),
-        `OP_TradeReset` (0x4010), `OP_ZoneInAvatarSet` (0x406f). Nothing to do; check where the
-        server sends them before believing that.
+      - A GM's: `OP_GMFind`, `OP_GMKick` (`WorldKick`), `OP_GMZoneRequest`,
+        `OP_PetitionCheckout`, `OP_SoulMarkUpdate` (36).
+    - Sent by EQMacEmu with nothing for eqgame to do. Checked against all of eqgame, not only
+      the dispatchers; nothing to do:
+      - No case: `OP_TradeReset` (0x4010, empty, after every trade that ends or is called off:
+        `SendCancelTrade`, `FinishTrade`'s) and `OP_ZoneInAvatarSet` (0x406f, 1 byte, at every
+        zone entry after `OP_SendExpZonein`); neither opcode is anywhere in eqgame.
+        `OP_GuildRemove` (0x4119, to the guild, and only when `Handle_OP_GuildRemove`'s
+        `SetGuild` fails); eqgame only sends it (`CEverQuest_GuildRemove`). `OP_PetitionRefresh`
+        (0x4011, to GMs); eqgame only sends it (`CPetitionQWnd::Activate`, `DoMainLoop`).
+        `OP_FaceChange` (0x4225, passed on to the zone by `Handle_OP_FaceChange`); eqgame only
+        sends it (`CFacePick::WndNotification`).
+      - An empty case: `OP_DuelAccept` (0x415d), passed on to the challenger by
+        `Handle_OP_DuelAccept`.
+    - Named in `patch_Mac.conf` and handled by eqgame, but EQMacEmu only receives them:
+      `OP_ShopEnd`, `OP_GroupDisband`, `OP_FeignDeath`, `OP_Consent`, `OP_CorpseDrag`,
+      `OP_LogoutWorld` (0x4134), `OP_GMGoto`, `OP_GMSummon`, `OP_GMSearchCorpse` and
+      `OP_ResetModulationTimer` (0x426a). Worth a look only if the server starts sending them.
     - `OP_Illusion`'s leftovers:
       - `GetNearestActorTag`'s list is `s3dGetWorldVisibleActorList`'s, the zone regions the
         place's region can see (its PVS); ours takes every region in reach.
@@ -1004,7 +1023,7 @@ no rules of its own.
       - A dwarf's, halfling's or gnome's z + 1 going to another zone (`DoTeleportB`) isn't sent
         anywhere and isn't ours.
     - Not sent by EQMacEmu (no `OP_` name in `patch_Mac.conf`; their original names from
-      `../my-eqmac-server/server/utils/structs/opcodes.h`, byte-swapped): 85 more opcodes eqgame's
+      `../my-eqmac-server/server/utils/structs/opcodes.h`, byte-swapped): 81 more opcodes eqgame's
       dispatchers handle. EQMacEmu does most of their jobs through other packets (MSG_GSAY,
       MSG_SHOUT, MSG_CURHP, MSG_BUFF, MSG_ZONE_SKY); the rest are Sony's GM, housing, message
       board and limbo features. Worth a look if the server ever sends them: MSG_SPELLWORNOFF
