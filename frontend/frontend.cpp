@@ -1296,6 +1296,7 @@ void FrontEnd::Update(uint64_t now_ms)
 		m_alarm.Frame(); // CAlarmWnd::ProcessAlarmTrigger
 		m_file_selection.Update();
 		m_music_player.Frame(); // UpdateMusicPlayerState
+		m_gems.Frame(); // CGemsGameWnd::ProcessGameState
 		FacePickFrame();
 		m_help_window.Frame(now_ms);
 		m_spell_book.Frame(now_ms);
@@ -2598,7 +2599,7 @@ namespace
 		{PlayerNotes::Screen, false}, {Tracking::Screen, false}, {"BreathWindow", false},
 		{BugReport::Screen, false}, {Feedback::Screen, false}, {AlarmWindow::Screen, false},
 		{LoadskinWindow::Screen, false}, {FacePick::Screen, false}, {VideoModesWindow::Screen, false},
-		{FileSelection::Screen, false}, {MusicPlayerWindow::Screen, false},
+		{FileSelection::Screen, false}, {MusicPlayerWindow::Screen, false}, {GemsGame::Screen, false},
 	};
 
 	// The selector's buttons (EQUI_SelectorWnd.xml), in CSelectorWnd::CSelectorWnd's order (@00431f37):
@@ -3131,6 +3132,18 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 	if (!m_music_player.Active())
 		m_windows.Show(MusicPlayerWindow::Screen, false);
 	m_game_values.mp3 = m_sound ? &m_sound->Player() : nullptr;
+	// CGemsGameWnd made, its high scores read (chs.dat, in eqgame's folder: the UI ini's here).
+	GemsGame::Host gems_host;
+	gems_host.rand = [this] { return Rand(); };
+	gems_host.sound = [this](int wave) {
+		if (m_zone_view)
+			m_zone_view->PlayActorSound(m_zone.MySpawnId(), wave);
+	};
+	gems_host.now_ms = [this] { return m_now_ms; };
+	gems_host.name = [this] { return m_zone.Profile().name; };
+	if (!m_config.ui_dir.empty())
+		gems_host.scores_path = m_config.ui_dir + "/chs.dat";
+	m_gems.Attach(m_windows, std::move(gems_host));
 	m_windows.CheckChildren(false);
 	KeyMapUpdated();
 	m_windows.TakeChanged();
@@ -3216,6 +3229,7 @@ void FrontEnd::DeactivateMainUI()
 	m_question.open = false;
 	m_question.answer = nullptr;
 	m_destroy_until_ms = 0;
+	m_gems.Deactivate();
 	m_inspect.Deactivate();
 	m_tracking.Deactivate();
 	m_bazaar.Deactivate();
@@ -3644,7 +3658,8 @@ void FrontEnd::HandleWindowClicks()
 		    m_feedback.Click(click.window, click.control) || m_alarm.Click(click.window, click.control) ||
 		    m_help_window.Click(click.window, click.control) || m_loadskin.Click(click.window, click.control) ||
 		    m_video_modes.Click(click.window, click.control) || FacePickClick(click.window, click.control) ||
-		    m_file_selection.Click(click.window, click.control, click.double_click) || m_music_player.Click(click))
+		    m_file_selection.Click(click.window, click.control, click.double_click) || m_music_player.Click(click) ||
+		    m_gems.Click(click.window, click.control))
 			continue;
 		// CInventoryWnd::WndNotification: the Alt. Adv. button opens the AA window, or closes it.
 		if (click.window == "InventoryWindow" && click.control == "IW_AltAdvBtn") {
@@ -7465,6 +7480,19 @@ void FrontEnd::ExecuteCmd(int cmd, bool down, int typed)
 		if (down && in_zone)
 			m_windows.Toggle(screen);
 	};
+	// ExecuteCmd 3..6 with the gems game up and not paused (the new UI): HandleGemsGameInput, and
+	// they don't move us. Forward 0 either way; Back held its fast drop (1000), let go 0; Right 1
+	// and Left -1 pressed.
+	if (in_zone && m_gems.Active() && !m_gems.Paused() &&
+	    (cmd == KeyMap::Forward || cmd == KeyMap::Back || cmd == KeyMap::Right || cmd == KeyMap::Left)) {
+		if (cmd == KeyMap::Forward)
+			m_gems.Input(0);
+		else if (cmd == KeyMap::Back)
+			m_gems.Input(down ? 1000 : 0);
+		else if (down)
+			m_gems.Input(cmd == KeyMap::Right ? 1 : -1);
+		return;
+	}
 	switch (cmd) {
 	case KeyMap::Forward:
 		// Forward stands us up from sitting, closing the book (Zeal's movement binds; the other
@@ -8409,6 +8437,8 @@ void FrontEnd::ZoneEvent(const InputEvent &event)
 		// spellbook, the social editor, inventory).
 		SetTarget(0);
 		ChatOut(EqString(12375, "You no longer have a target."), ChatType::Default);
+		if (m_gems.Active()) // the gems game up: nothing closes
+			break;
 		for (const char *screen :
 			{"ItemDisplayWindow", "QuantityWnd", FileSelection::Screen, "BankWnd", "MerchantWnd", "LootWnd", "TradeWnd", "BookWindow",
 			 "NoteWindow", "HelpWindow", FacePick::Screen, "AAWindow", "SkillsWindow", "", "OptionsWindow", "SpellBookWnd", "TrainWindow", "SocialEditWnd",

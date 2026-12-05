@@ -384,11 +384,14 @@ void FontTextRenderer::Blend(Canvas &canvas, const uint8_t *alpha, int stride, i
 	int x0 = std::max(0, clip.x - x), y0 = std::max(0, clip.y - y);
 	int x1 = std::min(w, clip.Right() - x), y1 = std::min(h, clip.Bottom() - y);
 	const uint32_t tr = (rgb >> 16) & 0xff, tg = (rgb >> 8) & 0xff, tb = rgb & 0xff;
+	const uint32_t opacity = static_cast<uint32_t>(canvas.TextAlpha());
 	for (int my = y0; my < y1; ++my) {
 		const uint8_t *source = alpha + static_cast<size_t>(my) * stride;
 		uint32_t *row = canvas.Row(y + my) + x;
 		for (int mx = x0; mx < x1; ++mx) {
 			uint32_t a = source[mx];
+			if (opacity < 255)
+				a = a * opacity / 255;
 			if (a == 0)
 				continue;
 			uint32_t dst = row[mx], keep = 255 - a;

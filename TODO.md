@@ -889,9 +889,9 @@ no rules of its own.
       zone from `OP_SendExpZonein`, `collectUIElementsText`'s rows in view, `OP_Report`).
     - ~~The text entry window~~: done (`frontend/text_entry.*`, `CTextEntryWnd`); the soulmark
       window's use of it waits on 36.
-    - The gems game (`CGemsGameWnd` @0041cd06, /gems @004fa556: a falling-blocks game on the
-      spell gem art, with its high scores file; 31 functions to `UpdateGemsGameWindowUI`
-      @0041e6f2).
+    - ~~The gems game~~: done (`frontend/gems_game.*`, `CGemsGameWnd` @0041cd06 to
+      `UpdateGemsGameWindowUI` @0041e6f2, /gems @004fa556, `chs.dat`). Still to do: not played on
+      Windows; a diagonal check off the field's start reads before it in eqgame (ours: no match).
 35. **The other slash commands** that still say they aren't supported, not under another item.
     The table is at 0x609af8: 277 entries of {label eqstr, name, localized name, the handler, the
     GM level, the /help kind}. Ghidra missed the handlers only the table points at; they're read from the
@@ -917,7 +917,6 @@ no rules of its own.
     /showspelleffects (@004f9f4d), /viewport (@004ffb00; the GPU renderer's not checked on Windows) and /showgrass
     (@004faa05).
     Still to do:
-    - /gems (34).
     - The chat channels, all through `CEverQuest::ChatServerMessage` (@00524de9) to the chat
       server the world names (`OP_SetChatServer`; `ChatServerConnect` @00524cae,
       `ChatServerGiveTime` @00524885 from `DoMainLoop`, `CshOnMessage` @00524b2c,

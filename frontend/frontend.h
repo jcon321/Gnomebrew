@@ -56,6 +56,7 @@
 #include "loadskin_window.h"
 #include "file_selection.h"
 #include "music_player.h"
+#include "gems_game.h"
 #include "video_modes_window.h"
 #include "tracking.h"
 #include "duel.h"
@@ -257,6 +258,7 @@ public:
 	AlarmWindow &AlarmForTests() { return m_alarm; }
 	MusicPlayerWindow &MusicPlayerForTests() { return m_music_player; }
 	FileSelection &FileSelectionForTests() { return m_file_selection; }
+	GemsGame &GemsForTests() { return m_gems; }
 	audio::EqSound *SoundForTests() { return m_sound.get(); }
 	HelpWindow &HelpForTests() { return m_help_window; }
 	LoadskinWindow &LoadskinForTests() { return m_loadskin; }
@@ -1100,6 +1102,7 @@ private:
 	FileSelection m_file_selection; // CFileSelectionWnd
 	MusicPlayerWindow m_music_player; // MusicPlayerWnd
 	bool m_music_player_was_up = false; // taken down by DeactivateMainUI: ActivateMainUI puts it back (+0x118)
+	GemsGame m_gems; // CGemsGameWnd, /gems
 	// A mode change waiting for the host (TakeVideoModeRequest), and whether it asks to keep it
 	// (Accept's 6682) or is the old one put back. The old mode: DAT_005fe990, 994, 998, 0063ae8c.
 	struct ModeRequest

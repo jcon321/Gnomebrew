@@ -29,7 +29,7 @@ namespace
 		AlternateAdv, Pet, SoundDriver, Duel, Decline, Bazaar, Trader, Nothing, ParticleDensity, RTarget, Inspect,
 		ChatFontSize, Language, Note, TrackPlayers, TrackSort, TrackFilter, Help, BugReport, Feedback, Petition, Report,
 		Discipline, Surname, SafeLock, HotButton, MouseSpeed, DynamicLights, ShowSpellEffects, Viewport, ShowGrass,
-		HitsMode, ShowNpcNames, FacePick, Mp3, Music,
+		HitsMode, ShowNpcNames, FacePick, Mp3, Music, Gems,
 		Debug, // ours
 	};
 
@@ -122,7 +122,7 @@ namespace
 		{"/dynamiclights", 14178, 0, 1, Command::DynamicLights}, {"/chatfontsize", 14179, 0, 1, Command::ChatFontSize}, {"/lootnodrop", 14180, 0, 1, Command::LootNoDrop},
 		{"/reversesound", 14181, 0, 1, Command::None}, {"/emotezone", 14182, 4, 0, Command::None}, {"/invwinlabels", 14183, 0, 1, Command::None},
 		{"/tracksort", 14184, 0, 1, Command::TrackSort}, {"/trackfilter", 14185, 0, 1, Command::TrackFilter}, {"/mousespeed", 14186, 0, 1, Command::MouseSpeed},
-		{"/gems", 14187, 0, 1, Command::None}, {"/inspect", 14188, 0, 1, Command::Inspect}, {"/serverfilter", 14189, 0, 1, Command::ServerFilter},
+		{"/gems", 14187, 0, 1, Command::Gems}, {"/inspect", 14188, 0, 1, Command::Inspect}, {"/serverfilter", 14189, 0, 1, Command::ServerFilter},
 		{"/showspelleffects", 14190, 0, 1, Command::ShowSpellEffects}, {"/combatmusic", 7526, 0, 1, Command::CombatMusic}, {"/mixahead", 7527, 0, 1, Command::None},
 		{"/guildmotd", 14191, 0, 3, Command::GuildMotd}, {"/charinfo", 14192, 0, 1, Command::CharInfo}, {"/safelock", 14193, 0, 1, Command::SafeLock},
 		{"/alternateadv", 14195, 0, 0, Command::AlternateAdv}, {"/targetgroupbuff", 14196, 0, 1, Command::TargetGroupBuff}, {"/tgb", 14197, 0, 1, Command::TargetGroupBuff},
@@ -1538,6 +1538,11 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 		ChatOut(format(said, texts.at(said), {}), ChatType::Default);
 		break;
 	}
+	case Command::Gems:
+		// /gems (@004fa556): in the new UI, CGemsGameWnd's Deactivate while it's up, else
+		// InitializeAndShowGemsGameWindow.
+		m_gems.Toggle();
+		break;
 	case Command::Music: {
 		// /music (@004ff4f8): "off" (eqstr 12946, its first three letters) or "on" (12947, two)
 		// writes [Defaults] PlayMusic FALSE or TRUE for the next run (6678, 6677); anything else

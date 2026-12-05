@@ -370,7 +370,7 @@ public:
 		bool no_background = false;
 		uint32_t decal_tint = 0xffffff; // the decal's color (CButtonWnd's 0x11c: a color picker's swatch)
 		// A Button's own opacity, 0..255 (CBuffWindow::RefreshBuffDisplay sets a buff's UnfadedAlpha
-		// as it blinks out).
+		// as it blinks out); a Label's text's (its TextColor's alpha byte: the gems game's).
 		int alpha = 255;
 		// A screen's selection lasso (CXWnd_DrawLasso): a one-pixel box of this color (0xRRGGBB)
 		// round its client area, over everything in it; 0 none (CPlayerWnd::DrawSelectionLasso).
@@ -467,6 +467,9 @@ public:
 		// Draws the content of a control the window doesn't fill itself (a chat window's text),
 		// inside ContentRect, after the frame and under the children.
 		std::function<void(Canvas &, TextRenderer &, const Rect &)> draw_content;
+		// Draws over the control and its children, cut to its client area (a window's PostDraw: the
+		// gems game's gems).
+		std::function<void(Canvas &, SidlTextures &, uint64_t now_ms)> draw_over;
 		// A gauge's bar slides to a new value at 1000 a second (CGaugeWnd::Draw), while its text stays.
 		mutable float gauge_shown = 0;
 		mutable std::string gauge_text;
@@ -493,6 +496,14 @@ public:
 	bool OnWheel(int x, int y, int notches);
 	// CSliderWnd::SetValue: to 0..ticks - 1.
 	void SetSlider(Control &slider, int value);
+	// CGemsGameWnd::DrawGemSprite (@0041d469), with `gem` a SpellGem control's art: its Background
+	// stretched over `rect` tinted `background` (0xRRGGBB), A_SpellGems' `cell` at its SpellIconOffset
+	// at its own size and `icon_alpha` opaque, then its Highlight over `rect`.
+	void DrawGemSprite(Canvas &canvas, SidlTextures &textures, const Control &gem, int cell, const Rect &rect,
+		uint32_t background, int icon_alpha, uint64_t now_ms) const;
+	// CXWnd::SetParent for a piece: it moves under `parent`'s client area (laid out, cut and drawn
+	// there, after its own pieces).
+	void SetParent(const std::string &screen_id, const std::string &parent);
 
 	Control *Find(const std::string &screen_id);
 	Control &Item(int index) { return m_controls[index]; } // by index (a Control's children, parent)

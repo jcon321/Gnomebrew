@@ -1353,6 +1353,38 @@ void SidlWindow::DrawSpellGem(const Control &control, Canvas &canvas, SidlTextur
 	DrawAnimation(canvas, textures, def.gem_highlight, control.rect, now_ms);
 }
 
+void SidlWindow::DrawGemSprite(Canvas &canvas, SidlTextures &textures, const Control &gem, int cell, const Rect &rect,
+	uint32_t background, int icon_alpha, uint64_t now_ms) const
+{
+	const SidlPiece &def = *gem.def;
+	DrawAnimation(canvas, textures, def.gem_background, rect, now_ms, background);
+	if (const SidlAnimation *icons = m_defs->Animation("A_SpellGems")) {
+		Rect icon{rect.x + def.gem_icon_x, rect.y + def.gem_icon_y, icons->cell_width, icons->cell_height};
+		const int window_alpha = canvas.Alpha();
+		canvas.SetAlpha(window_alpha * std::clamp(icon_alpha, 0, 255) / 255);
+		DrawCell(canvas, textures, "A_SpellGems", cell, icon);
+		canvas.SetAlpha(window_alpha);
+	}
+	DrawAnimation(canvas, textures, def.gem_highlight, rect, now_ms);
+}
+
+void SidlWindow::SetParent(const std::string &screen_id, const std::string &parent_id)
+{
+	Control *control = Find(screen_id);
+	Control *parent = Find(parent_id);
+	if (!control || !parent || control == parent)
+		return;
+	int index = static_cast<int>(control - m_controls.data());
+	int to = static_cast<int>(parent - m_controls.data());
+	if (control->parent >= 0) {
+		std::vector<int> &siblings = m_controls[control->parent].children;
+		siblings.erase(std::remove(siblings.begin(), siblings.end(), index), siblings.end());
+	}
+	control->parent = to;
+	m_controls[to].children.push_back(index);
+	Place(0, m_controls.front().rect);
+}
+
 void SidlWindow::DrawAnimation(Canvas &canvas, SidlTextures &textures, const std::string &name, const Rect &dest,
 	uint64_t now_ms) const
 {
@@ -1624,6 +1656,8 @@ void SidlWindow::DrawControl(int index, Canvas &canvas, TextRenderer &text, Sidl
 		DrawSpellGem(control, canvas, textures, now_ms);
 	}
 	else if (def.type == "Label" || def.type == "StaticText") {
+		if (control.alpha < 255)
+			canvas.SetTextAlpha(control.alpha);
 		std::string shown = control.text;
 		uint32_t color = control.text_color;
 		if (def.eq_type != 0 && m_values)
@@ -1665,6 +1699,7 @@ void SidlWindow::DrawControl(int index, Canvas &canvas, TextRenderer &text, Sidl
 				y += size.h > 0 ? size.h : height;
 			}
 		}
+		canvas.SetTextAlpha(255);
 	}
 	else if (def.type == "TabBox") {
 		DrawTabBox(control, canvas, text, textures, now_ms, client_clip);
@@ -1699,6 +1734,10 @@ void SidlWindow::DrawControl(int index, Canvas &canvas, TextRenderer &text, Sidl
 		for (int child : control.children)
 			if ((m_controls[child].def->type == "StaticAnimation") == (pass == 0))
 				DrawControl(child, canvas, text, textures, now_ms, client_clip);
+	if (control.draw_over) {
+		canvas.SetClip(client_clip);
+		control.draw_over(canvas, textures, now_ms);
+	}
 }
 
 std::string SidlWindow::OnMouse(const InputEvent &event)

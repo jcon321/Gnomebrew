@@ -178,6 +178,10 @@ public:
 	// a window faded to nothing still shows its text.
 	void SetAlpha(int alpha) { m_alpha = alpha < 0 ? 0 : alpha > 255 ? 255 : alpha; }
 	int Alpha() const { return m_alpha; }
+	// Text's own opacity, 0..255 (255 to start): a text color's alpha byte, which only a label given
+	// one sets (the gems game's new high score blinking, CXWnd's TextColor). Not the UI's alpha.
+	void SetTextAlpha(int alpha) { m_text_alpha = alpha < 0 ? 0 : alpha > 255 ? 255 : alpha; }
+	int TextAlpha() const { return m_text_alpha; }
 	void FillFaded(const Rect &area, uint32_t color); // Fill at Alpha()
 
 	// SIDL drawing: source rect of an image stretched (bilinear) into dest, alpha-blended
@@ -203,6 +207,7 @@ private:
 	int m_stride = 0;
 	Rect m_clip;
 	int m_alpha = 255;
+	int m_text_alpha = 255;
 	CanvasDirty *m_dirty = nullptr;
 	int m_origin_x = 0, m_origin_y = 0; // where it is on the tracked canvas
 	Rect m_limit{0, 0, 0x3fffffff, 0x3fffffff}; // set to the canvas by the constructor

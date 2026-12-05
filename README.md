@@ -867,7 +867,7 @@ build/eqclient -u USER -p PASS [options]
 
 ```
 build/frontend_preview EQDIR OUTDIR [HOST:PORT USER PASSWORD [charselect|create|createluclin|explore|shop|train|ground|commands|group|duel|bazaar|raid|guild|skills|aa]]
-build/frontend_preview EQDIR OUTDIR --replay FILE [SECONDS [options|settings|mounts|mountsluclin|mountshorse|pet|boats|death|rez|cameras|packets|spells|switches|itemdisplay|slash|mouse|friends|chatwindows|multiline|inspect|tracking|breath|ladder|videomodes|music|reload]]
+build/frontend_preview EQDIR OUTDIR --replay FILE [SECONDS [options|settings|mounts|mountsluclin|mountshorse|pet|boats|death|rez|cameras|packets|spells|switches|itemdisplay|slash|mouse|friends|chatwindows|multiline|inspect|tracking|breath|ladder|videomodes|music|gems|reload]]
 build/frontend_preview EQDIR OUTDIR --singleplayer BUNDLE_DIR|PINS.ini ROOT
 ```
 
@@ -959,6 +959,11 @@ adds it back through the picker's OK, presses Random, answers the picker with Es
 toggles the window with Alt+K twice, closes it and opens it with Alt+K, and runs /music, printing the play-list, the labels, gauge and
 buttons, the picker's folders and rows, the saved `.m3u`, the UI ini's `[MusicPlayerWnd]` and
 `PlayMusic` at each step;
+`gems` opens the gems game with /gems, presses Start and waits out the banner, moves the falling
+gem with Right, Right and Left (checking we don't turn), holds Back, makes three lines by hand
+(three of a good gem, four of one, three of a bad one on a diagonal), clicks the field to pause
+(Forward moving us then) and again, presses Start twice, fills the top for a game over into the
+high scores, prints the field and `chs.dat`, then Escape, Done and /gems twice;
 `chatwindows` opens the main chat window's menu, makes a new window, filters tells there and
 injects one, sends Worn Off there, sets its channel to Group, locks it (Always Chat Here), renames
 it through the text entry, opens its input with Enter, injects our melee hits and misses on the
@@ -3024,6 +3029,54 @@ details and the nearest spawns at the top left and the radar at the top right.
   red under 1) is made only when `DAT_00807dcc` is above 0, a session length eqmain.dll hands over
   in its login block (0x807824 + 0x5a8); where eqmain gets it isn't traced. Checked in the
   preview's `alarm` replay test.
+- **The gems game** (`CGemsGameWnd` @0041cd06, `frontend/gems_game.*`, screen `GemsGameWnd`):
+  /gems (@004fa556) opens it (`InitializeAndShowGemsGameWindow`) or, while it's up, takes it down
+  paused (`HideGemsGameWindow`, its Deactivate; Done does the same). Gems (A_SpellGems' cells,
+  drawn as `GGW_SpellGem` draws a spell gem: its Background tinted 0x5242de, or 0xde2121 for a bad
+  gem, the icon at its SpellIconOffset, 0xff or 0xea opaque, and its Highlight; `DrawGemSprite`
+  @0041d469) fall one at a time into a field 10 wide and 12 high (38 by 30 a gem, `GGW_SpellGem`'s
+  size; drawn from 6, 21 into `GGW_GameView` by the window's PostDraw, `RenderGameGems`), with the
+  next one under `GGW_Next` (3 left, 20 down) and the special under `GGW_Special` (7 right).
+  - **State** (+0x138): 0 the instructions, 1 playing, 2 going on to +0x5a0's next frame, 3 the
+    wave banner, 4 game over, 5 the high scores (`GGW_HighScores`, moved into the field, sliding
+    across it 3 a frame from 120 left of it). `InitializeGemsGameWindow` reads the high scores,
+    `Restart`s and puts up the instructions. `Restart` (@0041d2ac, Start): score 0, the field empty,
+    the next gem rolled, `StartNewRound`, unpaused; from playing, game over or the high scores it
+    goes back to the instructions. `StartNewRound` (@0041d37f): after the first, the wave's bonus
+    (`UpdateScore(2)`, 1125); the wave's gems, 50 + 2 a wave (400 at most); the banner for 2 s.
+  - **Update** (@0041e4dd), each frame while playing or on the banner and not paused, once
+    `CalculateNextUpdateTime`'s 40 - (int)(wave * 1.5) ms (2 at least) are up (one more than 320
+    ms off is brought back to that without a step): with no gem falling a new one (`GetNextBlock` @0041dac1) at the top
+    of a random column, a second try if that's full, and game over if that is too; else the
+    falling gem is moved by the keys and dropped (`MakeBlockDrop` @0041e360: 2 pixels, 1 under 5,
+    12 more under 4, 18 more for Back held or under 0x33), then every other falling gem (18 more);
+    a gem past its row's bottom moves down one if it's empty, else lands and looks for lines
+    through it (`CheckForMatches` @0041df66: down and up, right and left, and both diagonals, by
+    the cell's index, so a diagonal that runs off a side goes on at the other a row over; off the
+    field is no match in ours, where eqgame reads what's before it). Cell 0 never matches. Each line
+    of 3 or more (`ProcessMatchedGems` @0041dee4) plays wave 0x89, scores 225 + 225 * n * n for
+    its n'th gem from 0 (`UpdateScore`; under 0x99 taken off, under 0x96 doubled), and goes, the
+    gems above falling. Four or more of a good gem, three of a bad one (4, 0x1c, 0x28, 0x2a, 0x55,
+    0x99: `CGemsGameWnd_IsSpecialGemType`), start its special (`ProcessSpecialGemEffect`, wave
+    0x70). A new gem is one of the six bad ones 35 times in 100 (`GetRndBlockImage`), else one of
+    the good six, where 0x33 stands 60 times in 100 and is otherwise rolled again among them.
+  - **Specials** (+0x5a4, until +0x460): 4 faster (6 s), 0x15 the bottom row cleared each update
+    from 2 s to 6 s (wave 99), 0x1c the next gem hidden, 0x26 every gem 0x26, 0x28 left and right
+    swapped, 0x2a a point off each update, 0x33 every gem 0x33, falling fast and breaking the gem
+    it lands on (wave 0x6e; 0x6b as it comes), 5 slower, 0x55 moving at random (2 in 5 left), 0x67
+    five waves on, a quarter second apart, each with its bonus, 0x96 points doubled and 0x99 taken
+    off (24 s each); 12 s for the rest. Pausing keeps what's left (12 s if it's over 24).
+  - **Controls**: ExecuteCmd 3..6 while it's up and not paused (`HandleGemsGameInput` @0041dbec):
+    Forward 0, Back held 1000 (the fast drop; let go 0), Right +1 and Left -1, a step a press, and
+    they don't move us. A click on the field (`HandleMouseClickInGameArea`) pauses or goes on.
+    Escape closes nothing while it's up (`CDisplay_NewUIProcessEscape`).
+  - **High scores** (`LoadGemsGameHighScores`, `SaveHighScores`): `chs.dat` in eqgame's folder
+    (ours: the UI ini's), ten records of 0x48 bytes `{score, wave, name[64]}`, best first; a record
+    that won't read or has a wave under 0 is empty. At game over a score over one (compared
+    unsigned, so a score under 0 beats them all) takes its place with our name
+    (`CheckForNewHighScore`), and the high scores come up with its row blinking through the
+    icon alphas, 0.2 a frame.
+  - Checked in the preview's `gems` replay test.
 - **The help window** (`frontend/help_window.*`, screen `HelpWindow`; TAKP's symbol list calls its
   constructor `CContainerWnd::CContainerWnd` @0041f57b, and its `WndNotification` @0041f7c4
   `ScreenWindow_handle`). `CDisplay_ActivateMainUI` calls `CHelpWnd_SetFile` (@0041f6ef) with

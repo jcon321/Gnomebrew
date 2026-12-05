@@ -1695,6 +1695,183 @@ namespace
 		return 0;
 	}
 
+	// Replay "gems": the gems game (CGemsGameWnd): /gems, Start, the wave banner, the keys moving the
+	// falling gem and not us, lines made by hand, pausing with a click on the field, a full top's game
+	// over into the high scores (chs.dat in OUTDIR), Done, /gems twice and Escape.
+	int GemsTest(FrontEnd &frontend, Harness &h, const std::string &out_dir)
+	{
+		WindowManager &windows = frontend.Windows();
+		GemsGame &gems = frontend.GemsForTests();
+		size_t chat_seen = frontend.Chat().Lines().size();
+		auto chat = [&] {
+			for (; chat_seen < frontend.Chat().Lines().size(); ++chat_seen)
+				printf("[preview] chat: %s\n", frontend.Chat().Lines()[chat_seen].text.c_str());
+		};
+		auto run = [&](int ms) {
+			h.RunUntil([] { return false; }, ms);
+			chat();
+		};
+		auto command = [&](const std::string &line) {
+			printf("[preview] > %s\n", line.c_str());
+			h.Key(InputEvent::Key::Enter);
+			h.Type(line);
+			h.Key(InputEvent::Key::Enter);
+			run(300);
+		};
+		auto press = [&](const char *id) {
+			const SidlWindow *wnd = windows.Find(GemsGame::Screen);
+			const SidlWindow::Control *c = wnd ? wnd->Find(id) : nullptr;
+			if (!c) {
+				printf("[preview] no %s\n", id);
+				return;
+			}
+			Rect area = frontend.ScreenArea();
+			int x = area.x + c->rect.x + c->rect.w / 2, y = area.y + c->rect.y + c->rect.h / 2;
+			printf("[preview] click %s\n", id);
+			frontend.OnEvent({InputEvent::Type::MouseMove, x, y});
+			frontend.OnEvent({InputEvent::Type::MouseDown, x, y});
+			frontend.OnEvent({InputEvent::Type::MouseUp, x, y});
+			run(100);
+		};
+		auto key = [&](int scan, bool down) {
+			InputEvent event;
+			event.type = down ? InputEvent::Type::Key : InputEvent::Type::KeyUp;
+			event.scan = scan;
+			frontend.OnEvent(event);
+		};
+		auto shown = [&](const char *id) {
+			const SidlWindow *wnd = windows.Find(GemsGame::Screen);
+			const SidlWindow::Control *c = wnd ? wnd->Find(id) : nullptr;
+			return c && c->visible ? 1 : 0;
+		};
+		auto state = [&](const char *what) {
+			const SidlWindow *wnd = windows.Find(GemsGame::Screen);
+			const SidlWindow::Control *score = wnd ? wnd->Find("GGW_ScoreNbr") : nullptr;
+			printf("[preview] %s: shown %d active %d paused %d, state %d, score %d (label '%s'), wave %d, special %d, falling %d "
+			       "at column %d; labels instructions %d paused %d banner %d gameover %d next %d special %d scores %d\n",
+				what, windows.Shown(GemsGame::Screen) ? 1 : 0, gems.Active() ? 1 : 0, gems.Paused() ? 1 : 0, gems.State(),
+				gems.Score(), score ? score->text.c_str() : "", gems.Wave(), gems.Special(), gems.Falling(), gems.FallingColumn(),
+				shown("GGW_Instructions"), shown("GGW_Paused"), shown("GGW_LargeWave"), shown("GGW_GameOver"), shown("GGW_Next"),
+				shown("GGW_Special"), shown("GGW_HighScores"));
+		};
+		auto field = [&] {
+			for (int r = 0; r < GemsGame::Rows; ++r) {
+				std::string row;
+				for (int c = 0; c < GemsGame::Columns; ++c) {
+					char cell[8];
+					std::snprintf(cell, sizeof cell, "%4d", gems.Gem(c, r));
+					row += cell;
+				}
+				printf("[preview]   row %2d:%s\n", r, row.c_str());
+			}
+		};
+		auto where = [&] {
+			const ZoneView *view = frontend.ZoneScene();
+			ZoneMovement m = view ? view->Movement() : ZoneMovement{};
+			return std::array<float, 3>{m.x, m.y, m.heading}; // where we are and which way we face
+		};
+
+		run(500);
+		state("start");
+		command("/gems");
+		state("/gems");
+		h.Snapshot("gems-instructions");
+		press("GGW_StartButton");
+		state("Start");
+		run(1000);
+		state("1 s on (the banner)");
+		run(2500);
+		state("3.5 s on");
+		h.Snapshot("gems-playing");
+		// Right twice, Left once: the falling gem moves, and we don't.
+		auto before = where();
+		int column = gems.FallingColumn();
+		for (int scan : {0x20, 0x20, 0x1e}) {
+			key(scan, true);
+			run(120);
+			key(scan, false);
+			run(60);
+		}
+		printf("[preview] the falling gem's column %d -> %d (Right, Right, Left); we %s\n", column, gems.FallingColumn(),
+			where() == before ? "didn't move or turn" : "moved or turned");
+		// Back held: the fast drop.
+		key(0x1f, true);
+		run(600);
+		key(0x1f, false);
+		state("Back held 0.6 s");
+		// Lines made by hand: three of a good gem (0x96) across the bottom, then four down the left
+		// (its special, doubled points), then three of a bad one (0x99) on a diagonal.
+		int score = gems.Score();
+		for (int c = 0; c < GemsGame::Columns; ++c)
+			for (int r = 0; r < GemsGame::Rows; ++r)
+				gems.SetGem(c, r, -1);
+		gems.SetGem(0, 11, 0x96);
+		gems.SetGem(1, 11, 0x96);
+		gems.LandForTests(2, 11, 0x96);
+		printf("[preview] three 0x96 across: score %d -> %d, special %d, left %d %d %d\n", score, gems.Score(), gems.Special(),
+			gems.Gem(0, 11), gems.Gem(1, 11), gems.Gem(2, 11));
+		score = gems.Score();
+		gems.SetGem(0, 11, 0x96);
+		gems.SetGem(0, 10, 0x96);
+		gems.SetGem(0, 9, 0x96);
+		gems.LandForTests(0, 8, 0x96);
+		printf("[preview] four 0x96 down: score %d -> %d, special %d\n", score, gems.Score(), gems.Special());
+		score = gems.Score();
+		gems.SetGem(5, 11, 0x99);
+		gems.SetGem(6, 10, 0x99);
+		gems.LandForTests(7, 9, 0x99);
+		printf("[preview] three 0x99 diagonal: score %d -> %d, special %d\n", score, gems.Score(), gems.Special());
+		state("after the lines");
+		h.Snapshot("gems-special");
+		// A click on the field pauses; the movement keys move us then.
+		press("GGW_GameView");
+		state("clicked the field");
+		before = where();
+		key(0x11, true);
+		run(500);
+		key(0x11, false);
+		run(100);
+		printf("[preview] Forward while paused: we %s\n", where() == before ? "didn't move or turn" : "moved or turned");
+		press("GGW_GameView");
+		state("clicked again");
+		// Game over: the top full as the next gem comes. Start again (back to the instructions), Start.
+		press("GGW_StartButton");
+		state("Start while playing");
+		press("GGW_StartButton");
+		run(500);
+		for (int c = 0; c < GemsGame::Columns; ++c)
+			gems.SetGem(c, 0, 0x15);
+		gems.SetGem(3, 11, 5);
+		gems.SetGem(4, 11, 5);
+		gems.LandForTests(5, 11, 5);
+		state("the top full, a line scored");
+		run(3500);
+		state("3.5 s on");
+		run(500);
+		state("after game over");
+		h.Snapshot("gems-highscores");
+		field();
+		{
+			std::FILE *file = std::fopen((out_dir + "/chs.dat").c_str(), "rb");
+			GemsGame::HighScore high[10];
+			size_t read = file ? std::fread(high, sizeof high[0], 10, file) : 0;
+			if (file)
+				std::fclose(file);
+			printf("[preview] chs.dat: %zu records; first %d wave %d '%s'\n", read, read ? high[0].score : 0, read ? high[0].wave : 0,
+				read ? high[0].name : "");
+		}
+		h.Key(InputEvent::Key::Escape);
+		run(200);
+		state("Escape");
+		press("GGW_DoneButton");
+		state("Done");
+		command("/gems");
+		state("/gems");
+		command("/gems");
+		state("/gems again");
+		return 0;
+	}
+
 	int AlarmTest(FrontEnd &frontend, Harness &h, const std::string &out_dir)
 	{
 		WindowManager &windows = frontend.Windows();
@@ -5709,6 +5886,7 @@ int main(int argc, char **argv)
 	bool breath_test = argc == 7 && std::string(argv[6]) == "breath";
 	bool alarm_test = argc == 7 && std::string(argv[6]) == "alarm";
 	bool music_test = argc == 7 && std::string(argv[6]) == "music";
+	bool gems_test = argc == 7 && std::string(argv[6]) == "gems";
 	bool help_test = argc == 7 && std::string(argv[6]) == "help";
 	bool skin_test = argc == 7 && std::string(argv[6]) == "skin";
 	bool ladder_test = argc == 7 && std::string(argv[6]) == "ladder";
@@ -5912,6 +6090,8 @@ int main(int argc, char **argv)
 			return AlarmTest(frontend, h, argv[2]);
 		if (music_test)
 			return MusicTest(frontend, h, music_mixer, argv[2]);
+		if (gems_test)
+			return GemsTest(frontend, h, argv[2]);
 		if (help_test)
 			return HelpTest(frontend, h);
 		if (skin_test)

@@ -95,6 +95,7 @@ void Canvas::RecordText(int kind, const std::string &text, const Rect &box, int 
 		return;
 	m_record->Add(kind + 100);
 	m_record->Add(m_clip);
+	m_record->Add(m_text_alpha);
 	m_record->Add(text.data(), text.size());
 	m_record->Add(text.size());
 	m_record->Add(box);
