@@ -29,7 +29,8 @@
 //     song to where it's clicked (stopped, the song starts paused). Volume moved (0xd): the
 //     stream's volume, its value * 0.05. The file picker's answer (0x20): Add's file (".*" added
 //     when there's no '.' in it) loaded, eqstr 7540 or 7541, an .m3u kept as LastM3U; Save's
-//     written as <name>.m3u and kept as LastM3U. Closed (9): StoreIniVis only (+0x134 stays).
+//     written as <name>.m3u and kept as LastM3U. Closed (9): StoreIniVis; then the close box's
+//     CXWndManager::HideWindow runs its Deactivate.
 // Its labels and gauge are GetLabelFromEQ's 75..79 (the song, its length and how far in, in
 // minutes and seconds) and fn_GetGaugeLabelFromEQ's 22 (GameValues).
 

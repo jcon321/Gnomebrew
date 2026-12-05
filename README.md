@@ -956,7 +956,7 @@ EQ folder's combat and death themes with /mp3 and lists them, plays, pauses, pla
 song timer at 3/4, Next and Back, runs the first song out, moves the volume, shuffles and puts it
 back, saves the list through the file picker (into `[/]` and Up, the path typed and Enter), clears,
 adds it back through the picker's OK, presses Random, answers the picker with Escape, stops,
-toggles the window with Alt+K twice and runs /music, printing the play-list, the labels, gauge and
+toggles the window with Alt+K twice, closes it and opens it with Alt+K, and runs /music, printing the play-list, the labels, gauge and
 buttons, the picker's folders and rows, the saved `.m3u`, the UI ini's `[MusicPlayerWnd]` and
 `PlayMusic` at each step;
 `chatwindows` opens the main chat window's menu, makes a new window, filters tells there and
@@ -4693,8 +4693,9 @@ objects, `MusicManager`, the emitters), on our own mix (`audio/mixer.cpp`) inste
     @00428f69: Play with songs and not playing, Pause playing or paused, Stop with a stream,
     Delete, Clear, Random, Save and the combo with songs and the picker down, Add with the picker
     down; Random checked by the shuffle mode). The combo isn't refilled when songs are added
-    without the song changing (`/mp3 add`). Closing it (9) only stores its visibility: +0x134 stays
-    set, so Toggle Music Player Window (ExecuteCmd 110, Alt+K) then hides it again before it shows.
+    without the song changing (`/mp3 add`). Closing it (9) stores its visibility, and the close
+    box's `CXWndManager::HideWindow` (@0059fc50: `Show(0)`, notification 9, then the window's
+    Deactivate, vtable 0x88) takes it down. Toggle Music Player Window is ExecuteCmd 110 (Alt+K).
   - Its labels (`GetLabelFromEQ`) are 75 the song while one's playing or paused, 76 and 77 its
     length (`"%d"` minutes, `"%02d"` seconds), 78 and 79 how far in; the gauge
     (`fn_GetGaugeLabelFromEQ` 22) is the milliseconds in over the length in seconds, 0 for a song

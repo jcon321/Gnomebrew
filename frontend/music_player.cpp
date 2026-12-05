@@ -283,6 +283,11 @@ void MusicPlayerWindow::Frame()
 	}
 	if (!m_active)
 		return;
+	// Closed (CXWndManager::HideWindow: notification 9, StoreIniVis, then its Deactivate).
+	if (!m_windows->Shown(Screen)) {
+		Deactivate();
+		return;
+	}
 	uint64_t now = m_host.now_ms ? m_host.now_ms() : 0;
 	if (now - m_last_ms <= 250)
 		return;

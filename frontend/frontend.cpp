@@ -7837,7 +7837,7 @@ void FrontEnd::ExecuteCmd(int cmd, bool down, int typed)
 		break;
 	case KeyMap::ToggleMusicPlayerWin:
 		// ExecuteCmd 0x6e: pressed, in the new UI; MusicPlayerWnd's Activate, or its Deactivate
-		// (vtable 0x88) while +0x134 is set (which the close box leaves set).
+		// (vtable 0x88) while +0x134 is set.
 		if (down && in_zone) {
 			if (!m_music_player.Active())
 				m_music_player.Activate();

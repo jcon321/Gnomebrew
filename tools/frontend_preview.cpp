@@ -1681,6 +1681,11 @@ namespace
 		state("Alt+K");
 		toggle();
 		state("Alt+K again");
+		windows.Show(MusicPlayerWindow::Screen, false); // its close box
+		run(300);
+		state("closed");
+		toggle();
+		state("Alt+K after closing");
 		command("/music");
 		command("/music on");
 		command("/music off");
