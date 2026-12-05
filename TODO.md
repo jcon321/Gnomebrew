@@ -853,11 +853,12 @@ no rules of its own.
       `MaxAirSupply`, `ProcessAirSupply` and drowning's `ApplyDamage`; `AirSupply` from each
       profile). Still to do: checking it in water live.
     - ~~Alarm~~: done (`frontend/alarm_window.*`: `CAlarmWnd`'s Activate, WndNotification,
-      SaveAlarmWindowVisibilitySetting and ProcessAlarmTrigger; /played's 6684). Still to do: the
-      time left window (`CTimeLeftWnd` @00437c5b, `updateTimerDisplay` @00437e49), made only when
-      `DAT_00807dcc` (eqmain.dll's login block + 0x5a8) is above 0: find where eqmain fills it
-      first. The in-game confirmation dialog has an owner per window; `TellInGame` takes it over
-      from `AskInGame`'s, Destroy's and the spellbook's questions, not the loot or ground items'.
+      SaveAlarmWindowVisibilitySetting and ProcessAlarmTrigger; /played's 6684). The time left
+      window (`frontend/time_left.*`, `CTimeLeftWnd` @00437c5b) is done too, made for a session
+      length above 0, which neither TAKP's eqmain.dll nor EQMacEmu's login ever gives
+      (`FrontEndConfig::session_seconds`, 0). Still to do: the in-game confirmation dialog has an
+      owner per window; `TellInGame` takes it over from `AskInGame`'s, Destroy's and the
+      spellbook's questions, not the loot or ground items'.
     - ~~Help~~: done (/help; the help window, `frontend/help_window.*`: `CHelpWnd_SetFile`,
       `CStmlWnd_LoadPage`, the box's history, Back and Contents, links, and its page keys:
       `GameInstance_handleKeyboardInput` @0041f731, Shift with Page Up or Page Down scrolling

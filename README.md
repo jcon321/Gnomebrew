@@ -867,7 +867,7 @@ build/eqclient -u USER -p PASS [options]
 
 ```
 build/frontend_preview EQDIR OUTDIR [HOST:PORT USER PASSWORD [charselect|create|createluclin|explore|shop|train|ground|commands|group|duel|bazaar|raid|guild|skills|aa]]
-build/frontend_preview EQDIR OUTDIR --replay FILE [SECONDS [options|settings|mounts|mountsluclin|mountshorse|pet|boats|death|rez|cameras|packets|spells|switches|itemdisplay|slash|mouse|friends|chatwindows|multiline|inspect|tracking|breath|ladder|videomodes|music|gems|reload]]
+build/frontend_preview EQDIR OUTDIR --replay FILE [SECONDS [options|settings|mounts|mountsluclin|mountshorse|pet|boats|death|rez|cameras|packets|spells|switches|itemdisplay|slash|mouse|friends|chatwindows|multiline|inspect|tracking|breath|ladder|videomodes|music|gems|timeleft|reload]]
 build/frontend_preview EQDIR OUTDIR --singleplayer BUNDLE_DIR|PINS.ini ROOT
 ```
 
@@ -964,6 +964,8 @@ gem with Right, Right and Left (checking we don't turn), holds Back, makes three
 (three of a good gem, four of one, three of a bad one on a diagonal), clicks the field to pause
 (Forward moving us then) and again, presses Start twice, fills the top for a game over into the
 high scores, prints the field and `chs.dat`, then Escape, Done and /gems twice;
+`timeleft` hands over a session of 90 s as eqmain's +0x9b4 and prints the time left window's text
+and color as it counts down (with a snapshot), then one of 3700 s and one run past its end;
 `chatwindows` opens the main chat window's menu, makes a new window, filters tells there and
 injects one, sends Worn Off there, sets its channel to Group, locks it (Always Chat Here), renames
 it through the text entry, opens its input with Enter, injects our melee hits and misses on the
@@ -3023,12 +3025,20 @@ details and the nearest spawns at the top left and the radar at the top right.
   puts eqstr 6685 "Your session (%1 hours and %2 minutes) has ended." (the `itoa`'d hours and
   minutes) in the confirmation dialog, category 0x1d (OK only) with no timeout, and disarms it.
   /played (`display_played` @004f4e19) ends with 6684 "Time until alarm: %1"
-  (`formatTimeFromSeconds` of what's left) while it's armed. The time left window
-  (`CTimeLeftWnd` @00437c5b, a label at the top right of 640x480 on Z layer 999,
-  `updateTimerDisplay` @00437e49: `"%d:%02d:%02d"` every 500 ms, green, yellow under 30 minutes,
-  red under 1) is made only when `DAT_00807dcc` is above 0, a session length eqmain.dll hands over
-  in its login block (0x807824 + 0x5a8); where eqmain gets it isn't traced. Checked in the
-  preview's `alarm` replay test.
+  (`formatTimeFromSeconds` of what's left) while it's armed. Checked in the preview's `alarm`
+  replay test.
+- **The time left window** (`CTimeLeftWnd` @00437c5b, `frontend/time_left.*`): a label of its own
+  (no SIDL) at 0, 0, 640 by 480 on Z layer 999, its font CXWndManager's seventh (font 6) when it
+  has seven. Its `OnProcessFrame` (@00437e49) writes `"%d:%02d:%02d"` of the hours, minutes and
+  seconds left every 500 ms (0 once past), green, yellow under 30 minutes, red under 1; `Draw`
+  (@00437dad) puts it at the top, right-aligned to 640. `CDisplay::InitGameUI` makes and
+  activates it only when `DAT_00807dcc` is above 0, ending that many seconds on. That's the last
+  dword (+0x9b4) of the 0x9b8-byte block eqgame hands eqmain.dll's `new_dll_main` (0x807418, by
+  `initializeEverQuestGraphics` @00558fb7). TAKP's eqmain.dll never writes it (nothing in it stores
+  at +0x9b4; it fills the login, password, server and zone fields at +0x40c..+0x68c), and eqgame
+  zeroes it at startup (WinMain's `memset` of 0x5eac0 bytes from `__HWnd`) and only reads it, so
+  TAKP's client never shows it; EQMacEmu's login packets carry no such time either. Ours hands over
+  0 the same (`FrontEndConfig::session_seconds`). Checked in the preview's `timeleft` replay test.
 - **The gems game** (`CGemsGameWnd` @0041cd06, `frontend/gems_game.*`, screen `GemsGameWnd`):
   /gems (@004fa556) opens it (`InitializeAndShowGemsGameWindow`) or, while it's up, takes it down
   paused (`HideGemsGameWindow`, its Deactivate; Done does the same). Gems (A_SpellGems' cells,

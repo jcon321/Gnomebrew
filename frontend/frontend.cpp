@@ -1297,6 +1297,7 @@ void FrontEnd::Update(uint64_t now_ms)
 		m_file_selection.Update();
 		m_music_player.Frame(); // UpdateMusicPlayerState
 		m_gems.Frame(); // CGemsGameWnd::ProcessGameState
+		m_time_left.Frame(now_ms); // CTimeLeftWnd::OnProcessFrame
 		FacePickFrame();
 		m_help_window.Frame(now_ms);
 		m_spell_book.Frame(now_ms);
@@ -3144,6 +3145,9 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 	if (!m_config.ui_dir.empty())
 		gems_host.scores_path = m_config.ui_dir + "/chs.dat";
 	m_gems.Attach(m_windows, std::move(gems_host));
+	// CTimeLeftWnd, made and activated only for a session length above 0 (DAT_00807dcc).
+	if (!m_time_left.Made() && m_config.session_seconds > 0)
+		m_time_left.Make(m_config.session_seconds, m_now_ms);
 	m_windows.CheckChildren(false);
 	KeyMapUpdated();
 	m_windows.TakeChanged();
@@ -8566,7 +8570,7 @@ void FrontEnd::RenderZone(Canvas &canvas, uint64_t now_ms)
 	Clock::time_point ui_start = Clock::now();
 	const TextStats text_before = m_text.stats;
 	// The 2D drawing over the world, a piece at a time (RetainedUi), in order.
-	enum : uint64_t { HelpPiece = 2, AltTooltipsPiece, StatCardPiece, CursorPiece, NetStatusPiece };
+	enum : uint64_t { HelpPiece = 2, AltTooltipsPiece, StatCardPiece, CursorPiece, NetStatusPiece, TimeLeftPiece };
 	std::vector<RetainedUi::Piece> pieces;
 	if (world)
 		pieces.push_back({HelpPiece, [this, width, height](Canvas &c) {
@@ -8578,6 +8582,8 @@ void FrontEnd::RenderZone(Canvas &canvas, uint64_t now_ms)
 	m_chats.Layout(m_text);
 	if (!m_ui_hidden && !loading) // DrawWindows
 		m_windows.Pieces(m_text, now_ms, pieces);
+	if (!m_ui_hidden && !loading && m_time_left.Active()) // CTimeLeftWnd, on Z layer 999
+		pieces.push_back({TimeLeftPiece, [this](Canvas &c) { m_time_left.Draw(c, m_text); }});
 	pieces.push_back({AltTooltipsPiece, [this, loading](Canvas &c) {
 		if (m_ui_hidden || loading) // the windows' PostDraws, from DrawWindows
 			return;

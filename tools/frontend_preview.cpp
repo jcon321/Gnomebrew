@@ -1872,6 +1872,32 @@ namespace
 		return 0;
 	}
 
+	// Replay "timeleft": the time left window (CTimeLeftWnd) with a made-up session of 90 s handed
+	// over as eqmain's +0x9b4 (TAKP's never sets one): its text and color as it counts down, a
+	// snapshot; and one of 3700 s and one run past its end, on their own.
+	int TimeLeftTest(FrontEnd &frontend, Harness &h)
+	{
+		const TimeLeftWindow &left = frontend.TimeLeftForTests();
+		auto print = [&](const char *what, const TimeLeftWindow &w) {
+			printf("[preview] %s: made %d active %d, '%s' color %06x\n", what, w.Made() ? 1 : 0, w.Active() ? 1 : 0, w.Text().c_str(),
+				w.Color());
+		};
+		h.RunUntil([] { return false; }, 700);
+		print("entered, 0.7 s", left);
+		h.Snapshot("timeleft");
+		h.RunUntil([] { return false; }, 2000);
+		print("2.7 s", left);
+		TimeLeftWindow hour;
+		hour.Make(3700, 0);
+		hour.Frame(600);
+		print("3700 s, 0.6 s in", hour);
+		TimeLeftWindow over;
+		over.Make(1, 0);
+		over.Frame(5000);
+		print("1 s, 5 s in", over);
+		return 0;
+	}
+
 	int AlarmTest(FrontEnd &frontend, Harness &h, const std::string &out_dir)
 	{
 		WindowManager &windows = frontend.Windows();
@@ -5887,6 +5913,9 @@ int main(int argc, char **argv)
 	bool alarm_test = argc == 7 && std::string(argv[6]) == "alarm";
 	bool music_test = argc == 7 && std::string(argv[6]) == "music";
 	bool gems_test = argc == 7 && std::string(argv[6]) == "gems";
+	bool time_left_test = argc == 7 && std::string(argv[6]) == "timeleft";
+	if (time_left_test)
+		config.session_seconds = 90; // eqmain's +0x9b4, which TAKP's never sets
 	bool help_test = argc == 7 && std::string(argv[6]) == "help";
 	bool skin_test = argc == 7 && std::string(argv[6]) == "skin";
 	bool ladder_test = argc == 7 && std::string(argv[6]) == "ladder";
@@ -6092,6 +6121,8 @@ int main(int argc, char **argv)
 			return MusicTest(frontend, h, music_mixer, argv[2]);
 		if (gems_test)
 			return GemsTest(frontend, h, argv[2]);
+		if (time_left_test)
+			return TimeLeftTest(frontend, h);
 		if (help_test)
 			return HelpTest(frontend, h);
 		if (skin_test)

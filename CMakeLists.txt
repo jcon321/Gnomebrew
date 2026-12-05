@@ -185,6 +185,7 @@ add_library(eqfrontend STATIC
     frontend/file_selection.cpp
     frontend/music_player.cpp
     frontend/gems_game.cpp
+    frontend/time_left.cpp
     frontend/tracking.cpp
     frontend/disciplines.cpp
     frontend/duel.cpp

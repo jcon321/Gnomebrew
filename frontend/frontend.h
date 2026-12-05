@@ -57,6 +57,7 @@
 #include "file_selection.h"
 #include "music_player.h"
 #include "gems_game.h"
+#include "time_left.h"
 #include "video_modes_window.h"
 #include "tracking.h"
 #include "duel.h"
@@ -97,6 +98,9 @@ struct FrontEndConfig
 	uint16_t world_port = 9000;
 	std::string record_dir; // each zone session's packets go to a packet log (.eqr) here; empty: none
 	std::string ui_dir;     // where the UI_<character>_<server>.ini window layouts go; empty: not kept
+	// What eqmain hands eqgame at the block's +0x9b4 (DAT_00807dcc): a session's seconds, for the
+	// time left window. TAKP's eqmain never sets it, nor do we: 0 (the preview's test sets one).
+	int session_seconds = 0;
 	std::string settings_ini; // Gnomebrew.ini: its [TextColors] (the chat's colors; empty: the built-in ones) and
 	                          // [Debug] (the debug menu's settings; empty: not kept)
 	int show_names = 4;       // /shownames: 0 (off) .. 7 (ShowNamesLevel)
@@ -259,6 +263,7 @@ public:
 	MusicPlayerWindow &MusicPlayerForTests() { return m_music_player; }
 	FileSelection &FileSelectionForTests() { return m_file_selection; }
 	GemsGame &GemsForTests() { return m_gems; }
+	const TimeLeftWindow &TimeLeftForTests() const { return m_time_left; }
 	audio::EqSound *SoundForTests() { return m_sound.get(); }
 	HelpWindow &HelpForTests() { return m_help_window; }
 	LoadskinWindow &LoadskinForTests() { return m_loadskin; }
@@ -1103,6 +1108,7 @@ private:
 	MusicPlayerWindow m_music_player; // MusicPlayerWnd
 	bool m_music_player_was_up = false; // taken down by DeactivateMainUI: ActivateMainUI puts it back (+0x118)
 	GemsGame m_gems; // CGemsGameWnd, /gems
+	TimeLeftWindow m_time_left; // CTimeLeftWnd
 	// A mode change waiting for the host (TakeVideoModeRequest), and whether it asks to keep it
 	// (Accept's 6682) or is the old one put back. The old mode: DAT_005fe990, 994, 998, 0063ae8c.
 	struct ModeRequest
