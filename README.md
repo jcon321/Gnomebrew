@@ -4462,7 +4462,23 @@ details and the nearest spawns at the top left and the radar at the top right.
   - **Drunkenness** (`Drunkness`): from 56, `(Drunkness - 40) / 16` more STR (berserk's bonus only
     under 56), more STA and less DEX; any at all multiplies WIS and INT by `1 - Drunkness * 0.005`,
     0.2 at least; past 20 (`Drunkness / 2`) `compute_tohit` (berserk's bonus only up to 20) and
-    `compute_defense` are times `(110 - Drunkness / 2) / 100`, 1 at most.
+    `compute_defense` are times `(110 - Drunkness / 2) / 100`, 1 at most. It's a short at the
+    profile's 4968 (EQMacEmu's u8 `intoxication`, then `eqbackground`, always 0), so it comes
+    with each zone; EQ_PC's constructor and `PrepareForRepop` (@004cff9d, with
+    `SetGenericEnvironment`) zero it, as the zone does on death.
+  - **Sobering** (`DoPassageOfTime`, @004c131d): more than 6000 ms on its own clock
+    (`_DAT_0063d740`, a global, so the first pass is at once) since the last, a point off while
+    over 0. Under 40 after that, the stagger off (ActorInfo's `DrunkMovementCounter` 0xffff,
+    `DrunkMovementModifier` 0.35, `DrunkMovementSize` 1) and `SetGenericEnvironment`; else the
+    counter started at 0 if it was off, the modifier `Drunkness / 4 * 0.01 + 0.35`, the size
+    `Drunkness / 8 + 1` and `SetSpecialEnvironment` (23, drugged). Either undoes a stun's or the
+    water's room. Over 0x45 `SetViewAngle` (first person); over 99 `MovementSpeedX` and `Y` set
+    to 0.001 where 0 (on land the next `process_physics` zeroes them again before it looks).
+  - **The stagger** (`process_physics`, @0054d964, after the motion and before `MovePlayer`'s
+    collision): with the counter 0 or more and `MovementSpeedX` or `Y` not 0, the counter back to
+    0 past 0x200, then the position pushed along the heading + 128 by `sin(counter) *
+    modifier` (512ths of a turn), the counter up by the size. Once a frame, not scaled by the
+    time; a rider (ActorInfo's `Mount`) returns before it, so not on a horse.
   - **Resists:** `basesave_*` by race (and a monk's disease and poison by level from 51), the worn
     items', and the class bonuses (a warrior's half level to magic; monk, ranger, beastlord,
     paladin, shadow knight and rogue more each level from 50), to 500. The Resistant Discipline

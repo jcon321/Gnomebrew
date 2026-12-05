@@ -278,14 +278,10 @@ no rules of its own.
      `FrontEnd::ApplyPoison`, `OP_ApplyPoison` and its answer @004e1778): done, not checked live
      (no test character has a poison). Alcohol Tolerance's skill-up is the zone's
      (`EQ_PC_CheckSkillImprove` is empty in eqgame). Drunkenness counts in the stats, to-hit,
-     defense and languages, and keeps us in first person past 69. Still to do for drunkenness:
-     - The profile's intoxication (byte 4968, which the zone lowers over time) isn't read: ours
-       (`ZoneProfile::drunk`) starts at 0 with each profile and only alcohol raises it.
-     - DoPassageOfTime's sobering, 1 off every 6 s, with the stagger it sets (ActorInfo's
-       DrunkMovementCounter, DrunkMovementModifier 0.35 + drunk / 4 * 0.01 and DrunkMovementSize
-       drunk / 8 + 1, which `process_physics` reads) and `CDisplay::SetSpecialEnvironment` from 40
-       (`SetGenericEnvironment` under it); past 99 MovementSpeedX and Y never left at 0 (0.001).
-     - PrepareForRepop's reset to 0 on death.
+     defense and languages, and keeps us in first person past 69. It comes with the profile
+     (4968), a point wears off every 6 s (`FrontEnd::DrunkPassageOfTime`), from 40 we stagger
+     (`PlayerMovement::SetDrunkMovement`, `DrunkNudge`) in the drugged room's sound, and death
+     zeroes it. The stagger is checked by driving `PlayerMovement` in a zone, not live.
      A charge or stack count the zone
      takes (`OP_DeleteCharge` from the zone) is done (37). Notes and books are read
      (EQ_Note::SendTextRequestMsg's OP_ReadBook; CNoteWnd's SetNote, checked live; CBookWnd's
@@ -485,10 +481,9 @@ no rules of its own.
    page (SyncDisplayPage, DisplayPageWndNotification, DisplayPageOnProcessFrame: names, sky, particles,
    clip plane, the windows' global fades, Video Modes and Level of Detail, 14) is done; Gamma does
    nothing, as in eqgame windowed. The Mouse page (SyncMousePage, MousePageWndNotification: Invert Y
-   Axis, Look Spring, Mouse Look and the sensitivity; `frontend_preview ... mouse`) is done. Still to
-   do: the reverb's drugged room (23) while drunk at 40 and
-   over (DoPassageOfTime's drunkenness wearing off isn't ours); the Keyboard page's
-   temporary red rows (commands not yet done) go once every command is done.
+   Axis, Look Spring, Mouse Look and the sensitivity; `frontend_preview ... mouse`) is done. The
+   reverb's drugged room (23) while drunk at 40 and over is done (2). Still to do: the Keyboard
+   page's temporary red rows (commands not yet done) go once every command is done.
    A combo box's list that's down takes any press (CXWndManager's 0x34): off it, the list goes
    and the press goes no further. Its list draws the choice on the select color and the row under
    the mouse in the hover color (style 0x10000), CListWnd's or CComboWnd::SetColors' (white, yellow

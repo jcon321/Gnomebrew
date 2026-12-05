@@ -110,6 +110,15 @@ public:
 	bool Climbing() const { return m_climbing; }
 	void SetLevitating(bool on) { m_levitating = on; }
 	bool Levitating() const { return m_levitating; }
+	// DoPassageOfTime's drunken stagger, ActorInfo's DrunkMovementCounter (off at -1, the new
+	// actor's), DrunkMovementModifier and DrunkMovementSize: turned on, the counter starts at 0
+	// unless it's going already. process_physics, each frame we move along the ground or through the
+	// air (and not on a horse: a rider leaves it before that), pushes us sideways (the heading + 128)
+	// by sin(counter) * modifier, the counter going up by the size, and back to 0 past 0x200.
+	void SetDrunkMovement(bool on, float modifier, int size);
+	// DoPassageOfTime past 99 Drunkness: MovementSpeedX and Y never left at 0 (0.001), which
+	// keeps the stagger going standing still until the damping takes it.
+	void DrunkNudge();
 	void Duck() { m_ducking = true; }
 	// EQPlayer::ChangeStance from 111 to 100: only where CanIFitHere standing, with the ceiling at
 	// least the ModelHeightOffset over the body's center; false (still ducking) otherwise.
@@ -183,6 +192,9 @@ private:
 	bool m_crouching = false;
 	bool m_ducking = false;
 	bool m_levitating = false;
+	float m_drunk_counter = -1; // DrunkMovementCounter (in frames at 60 a second), off under 0
+	float m_drunk_modifier = 0.35f;
+	int m_drunk_size = 1;
 	bool m_climbing = false; // ActorInfo+0x189 == 6
 	render::Vec3 m_floor_normal{0, 0, 1};
 	float m_ceiling = 0;               // ActorInfo's ZCeiling, CanIFitHere's last

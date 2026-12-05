@@ -265,6 +265,15 @@ void PlayerMovement::Tick(float t, const render::ZoneScene &scene)
 			m_velocity.y = 0;
 	}
 
+	// process_physics: the drunken stagger, after the motion and before MovePlayer's collision.
+	render::Vec3 move = m_velocity * t;
+	if (m_drunk_counter >= 0 && !m_mounted && (m_velocity.x != 0 || m_velocity.y != 0)) {
+		if (m_drunk_counter > 0x200)
+			m_drunk_counter = 0;
+		move += Along(m_heading + 128, std::sin(render::HeadingToRadians(m_drunk_counter)) * m_drunk_modifier * frames);
+		m_drunk_counter += m_drunk_size * frames;
+	}
+
 	// CDisplay::MovePlayer: the actor's sphere, lifted by the step height, sweeps from where we
 	// were to where the velocity takes us, sliding along what it meets; then the feet go onto
 	// the floor below the lifted center (DoFloorCheck, PutPlayerOnFloor). So anything lower than
@@ -272,8 +281,8 @@ void PlayerMovement::Tick(float t, const render::ZoneScene &scene)
 	// ledge we keep pushing at it, and a jump or a swim jump carries us over once we clear it.
 	render::Vec3 before = m_feet;
 	render::Vec3 lift{0, 0, m_height * BodyHeight + StepHeight()};
-	render::Vec3 wanted = m_feet + lift + m_velocity * t;
-	render::Vec3 center = Sweep(m_feet + lift, m_velocity * t, scene);
+	render::Vec3 wanted = m_feet + lift + move;
+	render::Vec3 center = Sweep(m_feet + lift, move, scene);
 	// MovePlayer: the collision put us more than a thousandth from where the motion took us (the
 	// actor's location after process_physics), and the climb is over.
 	if (climbing && (std::fabs(center.x - wanted.x) >= 0.001f || std::fabs(center.y - wanted.y) >= 0.001f ||
@@ -317,6 +326,24 @@ void PlayerMovement::Tick(float t, const render::ZoneScene &scene)
 	m_feet = feet;
 	m_was_swimming = swimming;
 	UpdateEnvironment(scene);
+}
+
+void PlayerMovement::SetDrunkMovement(bool on, float modifier, int size)
+{
+	if (!on)
+		m_drunk_counter = -1;
+	else if (m_drunk_counter < 0)
+		m_drunk_counter = 0;
+	m_drunk_modifier = modifier;
+	m_drunk_size = size;
+}
+
+void PlayerMovement::DrunkNudge()
+{
+	if (m_velocity.y == 0)
+		m_velocity.y = 0.001f;
+	if (m_velocity.x == 0)
+		m_velocity.x = 0.001f;
 }
 
 void PlayerMovement::UpdateEnvironment(const render::ZoneScene &scene)

@@ -2484,6 +2484,7 @@ void ZoneSession::HandlePacket(uint16_t opcode, std::vector<uint8_t> &data, std:
 		p.deity = Read<uint16_t>(data, 4944);
 		p.guild_id = Read<int16_t>(data, 4946);
 		p.guild_rank = data[4967];
+		p.drunk = Read<int16_t>(data, 4968); // intoxication (and eqbackground, always 0), as eqgame's short
 		p.hunger = Read<int32_t>(data, 3416);
 		p.thirst = Read<int32_t>(data, 3420);
 		p.birthday = Read<uint32_t>(data, 4948);

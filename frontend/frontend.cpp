@@ -1201,6 +1201,7 @@ void FrontEnd::Update(uint64_t now_ms)
 		RangedPassageOfTime(now_ms);
 		HungerAndThirst(now_ms);
 		StunPassageOfTime(now_ms);
+		DrunkPassageOfTime(now_ms);
 		CampPassageOfTime();
 		PoisonPassageOfTime(now_ms);
 		BreathPassageOfTime(now_ms);
@@ -5014,6 +5015,37 @@ void FrontEnd::StunPassageOfTime(uint64_t now_ms)
 		m_sound->SetGenericEnvironment();
 }
 
+void FrontEnd::DrunkPassageOfTime(uint64_t now_ms)
+{
+	// EQ_Character::DoPassageOfTime, more than 6 s since the last time (the first at once): a point
+	// of Drunkness off. Under 40 after that, the stagger off and SetGenericEnvironment; else the
+	// stagger by how drunk we are (DrunkMovementModifier 0.35 + Drunkness / 4 * 0.01,
+	// DrunkMovementSize Drunkness / 8 + 1) and SetSpecialEnvironment, the drugged room. Either one
+	// puts back what being stunned or underwater set. Past 99, MovementSpeedX and Y nudged off 0.
+	// Over 69 keeps us in first person (CameraControls' DrunkView). Not dead (Type 0 only).
+	if (m_dead || m_zone.GetState() != ZoneSession::State::InZone || !m_zone_view)
+		return;
+	if (now_ms - m_drunk_ms <= 6000)
+		return;
+	m_drunk_ms = now_ms;
+	ZoneProfile &me = const_cast<ZoneProfile &>(m_zone.Profile());
+	if (me.drunk > 0) {
+		--me.drunk;
+		if (me.drunk < 40) {
+			m_zone_view->SetDrunkMovement(false, 0.35f, 1);
+			if (m_sound)
+				m_sound->SetGenericEnvironment();
+		}
+		else {
+			m_zone_view->SetDrunkMovement(true, (me.drunk >> 2) * 0.01f + 0.35f, (me.drunk >> 3) + 1);
+			if (m_sound)
+				m_sound->SetSpecialEnvironment(23);
+		}
+	}
+	if (me.drunk > 99)
+		m_zone_view->DrunkNudge();
+}
+
 bool FrontEnd::AttackStunned()
 {
 	if (!m_stunned)
@@ -5279,6 +5311,11 @@ void FrontEnd::UpdateDeath(uint64_t now_ms)
 		m_raid.Died();
 		m_loot.Deactivate();
 		m_duel.Reset(); // EQ_PC::ResetPlayerStats
+		// EQ_PC::PrepareForRepop: sober (the zone zeroes its intoxication too) and
+		// SetGenericEnvironment.
+		const_cast<ZoneProfile &>(m_zone.Profile()).drunk = 0;
+		if (m_sound)
+			m_sound->SetGenericEnvironment();
 		if (m_zone.RequestZoneChange(m_zone.Profile().bind_zone, 10))
 			m_death_ms = UINT64_MAX;
 		if (m_zone_view) {

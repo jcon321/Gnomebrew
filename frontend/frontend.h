@@ -634,6 +634,7 @@ private:
 	// EQ_Character::StunMe (@004c0001), from OP_Stun; and DoPassageOfTime's end of it.
 	void StunMe(int32_t duration_ms);
 	void StunPassageOfTime(uint64_t now_ms);
+	void DrunkPassageOfTime(uint64_t now_ms);
 	// DoPassageOfTime's camp: called off once we aren't sitting, and the seconds left told.
 	void CampPassageOfTime();
 	// CEverQues_ApplyPoison (@00545c08): sitting down to apply a poison (its item number), and
@@ -1013,6 +1014,7 @@ private:
 	HeldKeys m_keys;
 	uint64_t m_controls_ms = 0; // the last CameraControls, for its frame units
 	uint64_t m_hunger_ms = 0;   // the last HungerAndThirst check (ActorInfo's UnknownTimer4)
+	uint64_t m_drunk_ms = 0;    // DoPassageOfTime's last sobering (_DAT_0063d740, kept across zones)
 	// Autorun (ExecuteCmd 1's DAT_00798600): on and off with its key, off with Move forward or
 	// back, any change of our stance (EQPlayer::ChangeStance) and a new zone (EnterZone).
 	bool m_autorun = false;

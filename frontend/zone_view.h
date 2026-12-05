@@ -123,6 +123,9 @@ public:
 	void SetAutoAttack(bool on) { m_auto_attack = on; }
 	// EQ_Character::Levitate and RemovePCAffectex's SPA 57: gravity off and back on.
 	void SetLevitating(bool on) { m_movement.SetLevitating(on); }
+	// DoPassageOfTime's drunken stagger and nudge, on our own actor (not an eye we steer).
+	void SetDrunkMovement(bool on, float modifier, int size) { m_movement.SetDrunkMovement(on, modifier, size); }
+	void DrunkNudge() { m_movement.DrunkNudge(); }
 	// Vision1 and Vision2 from our buffs and items (SPA 65 infravision, 66 ultravision: HitBySpell,
 	// RemovePCAffectex's InitInnates, CanISeeInvis), over our race's.
 	void SetVisionBuffs(bool infravision, bool ultravision)

@@ -72,7 +72,7 @@ struct ZoneProfile
 	int8_t fatigue = 0; // 0 rested .. 100 exhausted (OP_Stamina keeps it up to date)
 	int32_t hunger = 0, thirst = 0; // 0 .. 6000 eaten and drunk (the profile's, then OP_Stamina's)
 	int16_t air_remaining = -1;     // the profile's AirSupply (5900; EQ_Character+0x1708); -1 not sent
-	int16_t drunk = 0;  // Drunkness: 0 .. 200, ours alone (alcohol)
+	int16_t drunk = 0;  // Drunkness: 0 .. 200, the profile's intoxication, up with alcohol, down 1 every 6 s
 	uint8_t languages[32] = {}; // skill in each language, 0..100
 	float x = 0, y = 0, z = 0, heading = 0;
 	uint32_t zone_id = 0;
