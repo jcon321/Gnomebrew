@@ -133,6 +133,13 @@ public:
 		m_infravision_buff = infravision;
 		m_ultravision_buff = ultravision;
 	}
+	// CDisplay::TurnInfravisionEffectOff (@004b1559), from RemovePCAffectex's SPA 65 and 66: the
+	// glow's flag off (every spawn's constant ambient 0), so SetAmbientLight turns it back on only
+	// once the sky's light is under 0.53 again.
+	void TurnInfravisionEffectOff() { m_infravision_glow = false; }
+	// RemovePCAffectex's SPA 67: EQPlayer::headEnvironmentChange of pinstCharSpawn (the eye we
+	// walk) to our own IsSwimmingUnderwater: the underwater sound as ours is again.
+	void EyeHeadToOurs();
 	// CDisplay::SetViewAngle (@004acaa6): the lens (SPA 87's value as it lands).
 	void SetViewAngle(float angle) { m_cam->angle = angle; }
 	// Blind (SPA 20 or 34 on us: ActorInfo+0x18d): RealRender_World clears the world it drew to
@@ -786,6 +793,9 @@ private:
 	float m_drive_heading = 0, m_drive_speed = 0, m_drive_heading_speed = 0, m_drive_turn_ramp = 0;
 	float m_drive_center = 0; // its ModelHeightOffset
 	bool m_drive_walk = false;     // not a boat: m_drive_walker moves it
+	// The eye's IsSwimmingUnderwater: MovePlayer runs on pinstCharSpawn, so its head, not ours,
+	// gives the underwater sound while we walk it (headEnvironmentChange).
+	render::Environment m_drive_head = render::Environment::Dry;
 	PlayerMovement m_drive_walker;
 	struct GroundItemView
 	{

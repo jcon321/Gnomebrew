@@ -147,12 +147,11 @@ no rules of its own.
      shows its spell's name and icon in the item display (HandleSpellInfoDisplay), and Alt over
      the window shows every buff's tooltip (CBuffWindow::PostDraw, `FrontEnd::DrawBuffTooltips`).
      A bard's instrument and singing mastery are offline only; online the song's modifier comes in
-     OP_Action and counts in `Buffs::Total`. Still to do:
-     - TurnInfravisionEffectOff's spawn ambient reset (ours redoes the glow each frame).
-     - Levitation on our horse (MountEQPlayer's SetNoGrav on the Mount, `frontend/mounts.h`).
-     - The eye's `headEnvironmentChange`: the underwater sound and view follow pinstCharSpawn's
-       head in eqgame, ours follow us. RemovePCAffectex handing back a boat's helm too (ours
-       only lets go of an eye).
+     OP_Action and counts in `Buffs::Total`. Infravision or ultravision fading turns the glow off
+     until the sky's next fall under 0.53 (`ZoneView::TurnInfravisionEffectOff`); our horse
+     levitates as we do, and keeps floating after the buff fades until we're off it; the eye's head
+     gives the underwater sound while we walk it, and its fade lets go of a boat's helm too and
+     keeps the eye's view on a horse (`ZoneView::EyeHeadToOurs`). Not checked live, nor on replay.
    - Inventory: name, level, class (its title from 51), deity, HP, stats and resists (base, worn
      items, the next food and drink; `GameValues::Stat`, `Resist`), AC, ATK and weight (`GameValues::Ac`, `Atk`, `Weight`), money, the class picture, item icons in the slots, the Alt. Adv. row from 51, Done, and the
      Skills button opening the skills window (`frontend/game_windows.*`), and items picked up, put

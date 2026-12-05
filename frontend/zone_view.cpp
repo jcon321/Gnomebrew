@@ -784,7 +784,17 @@ void ZoneView::Steer(uint16_t id, bool levitating)
 		m_drive_walker.Place(m_drive_feet, m_drive_heading, view.center_height / 0.625f, view.walk_speed,
 			view.run_speed, m_info.gravity);
 		m_drive_walker.SetLevitating(levitating);
+		m_drive_head = render::Environment::Dry; // a new actor's IsSwimmingUnderwater
 	}
+}
+
+void ZoneView::EyeHeadToOurs()
+{
+	if (!m_driven || !m_drive_walk)
+		return;
+	if (m_sound)
+		ActorSound::HeadChanged(*m_sound, m_drive_head, m_sound_head);
+	m_drive_head = m_sound_head;
 }
 
 void ZoneView::SteerStep(const MoveControls &controls, float ms)
@@ -1020,9 +1030,18 @@ bool ZoneView::Move(const MoveControls &controls, uint64_t now_ms, bool looking)
 			m_my_sound.Landed(*m_sound, me, landing, wet, m_safe_fall, fall_damage);
 		render::Environment feet = m_movement.FeetEnvironment(), head = m_movement.HeadEnvironment();
 		m_my_sound.FeetChanged(*m_sound, me, m_sound_feet, feet, m_movement.Velocity().z);
-		ActorSound::HeadChanged(*m_sound, m_sound_head, head);
 		m_sound_feet = feet;
-		m_sound_head = head;
+		// MovePlayer's headEnvironmentChange is pinstCharSpawn's: the eye's while we walk it (ours
+		// stays as it was, MovePlayer not running on us), else ours.
+		if (m_driven && m_drive_walk) {
+			render::Environment eye = m_drive_walker.HeadEnvironment();
+			ActorSound::HeadChanged(*m_sound, m_drive_head, eye);
+			m_drive_head = eye;
+		}
+		else {
+			ActorSound::HeadChanged(*m_sound, m_sound_head, head);
+			m_sound_head = head;
+		}
 		m_my_sound.Animation(*m_sound, me, SoundAnimation(jumped), now_ms);
 	}
 	return jumped;

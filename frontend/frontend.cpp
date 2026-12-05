@@ -1307,7 +1307,16 @@ void FrontEnd::Update(uint64_t now_ms)
 			m_zone_view->SetAutoAttack(m_attack);
 			// Levitation while a buff of it's on us (Levitate as it lands, RemovePCAffectex as it
 			// fades), and Vision1 and 2 from buffs and items (CanISeeInvis' TotalSpellAffects).
-			m_zone_view->SetLevitating(m_buffs.HasAffect(57));
+			// On a horse it's the horse's LevitationState: SetNoGrav(2) by MountEQPlayer as we get on
+			// levitating, or by Levitate as it lands; RemovePCAffectex lets only us down, so it floats
+			// until we're off it.
+			bool mounted = m_mounts.Mounted();
+			if (!mounted)
+				m_horse_levitating = false;
+			else if (!m_was_mounted && m_buffs.HasAffect(57))
+				m_horse_levitating = true;
+			m_was_mounted = mounted;
+			m_zone_view->SetLevitating(mounted ? m_horse_levitating : m_buffs.HasAffect(57));
 			m_zone_view->SetVisionBuffs(m_game_values.SpellTotal(65) > 0, m_game_values.SpellTotal(66) > 0);
 			m_zone_view->SetSpeedModifier(m_buffs.SpeedModifier(m_zone.Self().run_speed, m_game_values.running));
 			// EQPlayer::InitSneakMod: half the walk speed sneaking, a rogue's 0.1 more a level past 50.
@@ -3845,7 +3854,9 @@ void FrontEnd::BuffEffect(const SpellInfo &spell, int slot, int level, bool land
 		int spa = spell.spas[i];
 		if (landed) {
 			switch (spa) {
-			case 57: // EQ_Character::Levitate: SetNoGrav(2), and the zone told (SpawnAppearance 0x13)
+			case 57: // EQ_Character::Levitate: SetNoGrav(2) on us and our horse, the zone told (0x13)
+				if (m_mounts.Mounted())
+					m_horse_levitating = true;
 				m_zone.SendAppearance(0x13, 2);
 				break;
 			case 20: case 34: // blindness: ActorInfo+0x18d
@@ -3960,10 +3971,21 @@ void FrontEnd::BuffEffect(const SpellInfo &spell, int slot, int level, bool land
 				if (auto it = m_zone.Spawns().find(m_game_values.target); it != m_zone.Spawns().end() && InvisibleToMe(it->second))
 					m_game_values.target = 0;
 			break;
-		case 67: // the Eye of Zomm: pinstCharSpawn our horse or us again, and our own eyes
-			if (m_zone_view && m_zone_view->Steered() && !m_zone_view->SteeringBoat())
-				m_zone_view->Steer(0);
-			SetViewActorByName(m_zone.MySpawnId());
+		case 65: case 66: // InitInnates, then TurnInfravisionEffectOff
+			if (m_zone_view)
+				m_zone_view->TurnInfravisionEffectOff();
+			break;
+		case 67:
+			// The Eye of Zomm: headEnvironmentChange of pinstCharSpawn to our own head's water, then
+			// pinstCharSpawn our horse or us again, whatever it was (a boat's helm let go too, the
+			// zone not told), and our own eyes (SetViewActorByName) only off a horse.
+			if (m_zone_view) {
+				m_zone_view->EyeHeadToOurs();
+				if (m_zone_view->Steered())
+					m_zone_view->Steer(0);
+			}
+			if (!m_mounts.Mounted())
+				SetViewActorByName(m_zone.MySpawnId());
 			break;
 		case 73: // back to our own eyes (SetViewActorByName of our name)
 			SetViewActorByName(m_zone.MySpawnId());

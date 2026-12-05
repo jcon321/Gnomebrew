@@ -1014,6 +1014,8 @@ private:
 	HeldKeys m_keys;
 	uint64_t m_controls_ms = 0; // the last CameraControls, for its frame units
 	uint64_t m_hunger_ms = 0;   // the last HungerAndThirst check (ActorInfo's UnknownTimer4)
+	bool m_horse_levitating = false; // our Mount's LevitationState 2 (SetNoGrav)
+	bool m_was_mounted = false;      // last frame's, for MountEQPlayer's SetNoGrav as we get on
 	uint64_t m_drunk_ms = 0;    // DoPassageOfTime's last sobering (_DAT_0063d740, kept across zones)
 	// Autorun (ExecuteCmd 1's DAT_00798600): on and off with its key, off with Move forward or
 	// back, any change of our stance (EQPlayer::ChangeStance) and a new zone (EnterZone).

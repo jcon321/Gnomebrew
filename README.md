@@ -2598,12 +2598,19 @@ details and the nearest spawns at the top left and the radar at the top right.
 - **What a buff does as it lands and fades** (`FrontEnd::BuffEffect`, `HitBySpell`'s loop over the
   effects and `RemovePCAffectex` @004cb0e2): levitation (57) is `EQ_Character::Levitate`
   (@004cac0d: `SetNoGrav(2)` on us and our horse, `OP_SpawnAppearance` 0x13 of `LevitationState`
-  2), no gravity and no jumps until it fades; invisibility (12, to animals 28, to the undead 29)
+  2), no gravity and no jumps until it fades; `MountEQPlayer` (@0051fd83) passes a
+  `LevitationState` of 2 to the horse as we get on, and fading lets only us down
+  (`EQPlayer::Levitating` 0: our `LevitationState` 0, gravity, `LevitationMovementCounter`
+  0xffff), so the horse floats until we're off it; invisibility (12, to animals 28, to the undead 29)
   is `UpdateMyVisibleStatus`; seeing invisible (13) is `CanISeeInvis` (@004c0d02,
   `TotalSpellAffects(13, 1)` over 0), which `CDisplay_IsInvisible` asks of a spawn with
   `VisibilityState` 1 (a GM's stays unseen by all but GMs), and fading it drops a target now
   unseen; infravision and ultravision (65, 66) set Vision1 and Vision2 (0 is on), which
-  `InitInnates` puts back to the race's as they fade (ultravision first); the lens (87) is
+  `InitInnates` puts back to the race's as they fade (ultravision first), then
+  `TurnInfravisionEffectOff` (@004b1559: the glow's flag, the decompile's
+  `this[1].field_0x164`, off and every spawn's constant ambient black), which `SetAmbientLight`
+  turns back on only under 0.53 of sky light, so a race's own infravision has no glow from then
+  until the sky's light falls under 0.53; the lens (87) is
   `SetViewAngle` of its value (CDisplay+0x2890, `ChangeVideoMode`), back to the view's as it
   fades; Bind Sight (73) needs a target (214, the buff cleared) and is `SetViewActorByName`
   (@004b3527) of its name: the camera sees from that spawn's eyes, "Successful change to %1's
@@ -2629,8 +2636,11 @@ details and the nearest spawns at the top left and the radar at the top right.
   drive the eye with our own ProcessControls and process_physics (`ZoneView::Steer`: a
   `PlayerMovement` with its size, race and speeds; mouse look turns it), and its
   `OP_ClientUpdate` goes with its id, which EQMacEmu takes while `has_zomm` and sends on to
-  everyone else, never back to us. Fading, `RemovePCAffectex` calls `headEnvironmentChange` on the
-  eye with our head's water, makes our horse or us pinstCharSpawn and `SetViewActorByName`s us;
+  everyone else, never back to us. While we walk it, `MovePlayer` runs on it, not us, so the
+  eye's head gives the underwater sound (`headEnvironmentChange`). Fading, `RemovePCAffectex`
+  calls `headEnvironmentChange` on pinstCharSpawn with our head's water, makes our horse or us
+  pinstCharSpawn whatever it was (a boat's helm let go, the zone not told) and, off a horse only,
+  `SetViewActorByName`s us;
   `~EQPlayer` of a pinstCharSpawn not us takes the SPA 67 buff off (`RemovePCAffect`) and makes us
   pinstCharSpawn.
 - **A spell with no duration landing on us** (`FrontEnd::SpellBind`, `SpellGate`,

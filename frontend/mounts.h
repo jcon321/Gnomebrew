@@ -36,9 +36,9 @@
 //     off its horse) and do_change_form (OP_Illusion: off, the new form, then the horse's
 //     MakeRiderMountUp puts it back on, which MountEQPlayer may refuse the new form).
 // Riding itself (the rider on the horse's RIDER_DAG, our horse under our controls) is ZoneView's
-// (SetMounts) and PlayerMovement's (SetMounted). Not yet: MountEQPlayer onto something not a horse
-// (its DagRightPoint), MountEQPlayer's levitation (SetNoGrav on the horse), and a mount following
-// its rider's visibility.
+// (SetMounts) and PlayerMovement's (SetMounted). MountEQPlayer's levitation (SetNoGrav on the horse)
+// is FrontEnd's m_horse_levitating. Not yet: MountEQPlayer onto something not a horse (its
+// DagRightPoint), and a mount following its rider's visibility.
 
 #include <cstdint>
 #include <functional>
