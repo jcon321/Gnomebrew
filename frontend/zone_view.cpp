@@ -244,17 +244,20 @@ bool ZoneView::ValidTeleport(float x, float y, float z, float heading, float dis
 	float fraction;
 	if (m_zone.SphereHit(from, to, 1.0f, fraction, nullptr, false))
 		return false;
+	// Only GetEnvironment's out flag counts: water, lava and slime are fine, a zone line isn't.
 	const render::ZoneRegions &regions = m_zone.Regions();
-	auto dry = [&](const render::Vec3 &at) {
-		return regions.Empty() || regions.RegionAt(at) < 0 || regions.EnvironmentAt(at) == render::Environment::Dry;
+	auto zone_line = [&](const render::Vec3 &at) {
+		bool line = false;
+		regions.EnvironmentAt(at, &line);
+		return line;
 	};
-	if (!dry(to))
+	if (zone_line(to))
 		return false;
 	float a = render::HeadingToRadians(heading);
 	render::Vec3 back{std::cos(a) * 2, std::sin(a) * 2, 0};
 	render::Vec3 at = to - back;
 	for (float left = distance - 2; left > 0; left -= 2) {
-		if (!dry(at))
+		if (zone_line(at))
 			return false;
 		at = at - back;
 	}

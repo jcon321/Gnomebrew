@@ -135,9 +135,13 @@ namespace render
 		return region >= 0 && region < static_cast<int>(m_types.size()) ? m_types[region] : none;
 	}
 
-	Environment ZoneRegions::EnvironmentAt(const Vec3 &point) const
+	Environment ZoneRegions::EnvironmentAt(const Vec3 &point, bool *zone_line) const
 	{
+		if (zone_line)
+			*zone_line = false;
 		for (const std::string &type : Types(RegionAt(point))) {
+			if (zone_line && type.size() > 4 && type[3] == 'T' && type[4] == 'P')
+				*zone_line = true;
 			Environment environment;
 			if (Known(type, environment))
 				return environment;

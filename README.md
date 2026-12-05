@@ -2646,9 +2646,11 @@ details and the nearest spawns at the top left and the radar at the top right.
     RandNbr % (value + 2)`), from our place at our height; the first that
     `CDisplay::IsValidTeleport` (@004af646) takes is ours, the wave 0x89, onto the floor. It takes
     a place `s3dCollideSphereWithWorld` reaches from us unblocked (CDisplay+0x2cc0's sphere,
-    `t3dCreateSphere(1.0)` in `StartWorldDisplay`: radius 1), whose `GetEnvironment` is 0,
-    and each 2 back toward us along the heading while more than 2 of the distance is left. None:
-    "Nothing happens." (12399, 0x111).
+    `t3dCreateSphere(1.0)` in `StartWorldDisplay`: radius 1) that isn't a zone line, nor is each
+    2 back toward us along the heading while more than 2 of the distance is left. Only
+    `GetEnvironment`'s out flag counts (a type looked at, up to the first known prefix, with TP
+    at 3 and 4); its return isn't read, so water, lava and slime are fine. None: "Nothing
+    happens." (12399, 0x111).
   - The teleports (83, 88 and 145): Succor's kind (88) does nothing 1 time in 100; Decession (2558)
     and Greater Decession (3244) only from a member of our group (`EQ_PC::IsAGroupMember`). With
     a zone named (spells_en field 3, EQ_Spell+0xd8), off any boat, at the spell's base values (y,

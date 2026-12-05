@@ -41,7 +41,9 @@ namespace render
 		int RegionAt(const Vec3 &point) const; // 0-based; -1 outside every region
 		// The regions a sphere reaches (traverseBspTree, as a light is put in them), sorted.
 		std::vector<int> RegionsTouched(const Vec3 &center, float radius) const;
-		Environment EnvironmentAt(const Vec3 &point) const;
+		// `zone_line` (GetEnvironment's out flag): a type looked at, up to the first known one, has
+		// TP at 3 and 4.
+		Environment EnvironmentAt(const Vec3 &point, bool *zone_line = nullptr) const;
 
 		struct Feet
 		{

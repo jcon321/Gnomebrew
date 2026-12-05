@@ -129,7 +129,8 @@ no rules of its own.
      again). A spell with no duration landing on us does HitBySpell's own branches: Bind Affinity
      (25: `EQWorldData::IsNoBindZone`, `InSpecialBindSpot`, FV's rules and the zone's time type;
      ZoneBound set and SavePC, or 105 / 259), Gate (26: 98 in 100, our bind, MoveToZone 6, else
-     260), Shadow Step (42: `CDisplay::IsValidTeleport` over 10001 random tries, else 12399) and
+     260), Shadow Step (42: `CDisplay::IsValidTeleport` over 10001 random tries, refusing only a
+     zone line, else 12399) and
      the teleports (83, 88, 145: the spell's zone and base values, the evacuations to "same" at
      the safe point, Decession only from our group, Succor's 1 in 100; MoveToZone 7), and the
      rest (`FrontEnd::SpellSense`, `SpellSenseTraps`, `SpellDetectMagic`, `SpellIdentify`,
@@ -152,10 +153,6 @@ no rules of its own.
      - The eye's `headEnvironmentChange`: the underwater sound and view follow pinstCharSpawn's
        head in eqgame, ours follow us. RemovePCAffectex handing back a boat's helm too (ours
        only lets go of an eye).
-     - Shadow Step's `CDisplay::IsValidTeleport` (@004af646) refuses a place only when
-       GetEnvironment's out flag marks a zone line (its region type with TP at 3 and 4); it never
-       reads GetEnvironment's return. Ours (`ZoneView::ValidTeleport`) refuses water, lava and
-       slime instead and lets a zone line through; README's Shadow Step says the same.
    - Inventory: name, level, class (its title from 51), deity, HP, stats and resists (base, worn
      items, the next food and drink; `GameValues::Stat`, `Resist`), AC, ATK and weight (`GameValues::Ac`, `Atk`, `Weight`), money, the class picture, item icons in the slots, the Alt. Adv. row from 51, Done, and the
      Skills button opening the skills window (`frontend/game_windows.*`), and items picked up, put

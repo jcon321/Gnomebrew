@@ -109,9 +109,9 @@ public:
 	// it where it is with none), the center ModelHeightOffset over that.
 	void SpellMove(float x, float y, float z, float heading, bool drop);
 	// CDisplay::IsValidTeleport (@004af646), for Shadow Step: nothing solid from our center to there
-	// (s3dCollideSphereWithWorld; ours a 0.5 sphere), no special environment there
-	// (CDisplay::GetEnvironment 0), nor at each 2 back toward us along `heading` while more than 2 of
-	// `distance` is left.
+	// (s3dCollideSphereWithWorld, a sphere of 1), no zone line there (CDisplay::GetEnvironment's out
+	// flag; its return, water or lava, isn't looked at), nor at each 2 back toward us along
+	// `heading` while more than 2 of `distance` is left.
 	bool ValidTeleport(float x, float y, float z, float heading, float distance) const;
 	void SetSwimSkill(int skill) { m_movement.SetSwimSkill(skill); } // the profile's swimming skill
 	void SetSafeFallSkill(int skill) { m_safe_fall = skill; }        // for the landing sounds
