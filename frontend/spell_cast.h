@@ -74,6 +74,10 @@ public:
 		std::function<bool()> stunned;              // StunnedState 1
 		const Buffs *buffs = nullptr;               // for the focus effects (GetFocusEffect)
 		std::function<int(const SpellInfo &)> aa_cast_modifier; // GetAACastingTimeModifier
+		// The other windows' waits for the zone (a combine, a merchant's, the loot window's, the
+		// trainer's, the ground's, a poison's, an ability's): DAT_007d0254's and DAT_007d0258's.
+		std::function<bool()> others_busy;
+		std::function<bool()> others_waiting;
 	};
 	static constexpr int AbilityGem = 9; // CastSpell's gem for Lay on Hands and Harm Touch
 
@@ -109,6 +113,8 @@ public:
 
 	// The spell bar's answers to wait for (DAT_007d0254): the book's requests count too.
 	bool Waiting() const { return m_waiting != 0; }
+	// DAT_007d0254 as a whole, ours and the other windows': no memorizing, scribing or forgetting.
+	bool Busy() const { return m_waiting != 0 || (m_host.others_busy && m_host.others_busy()); }
 	void Wait() { ++m_waiting; }
 	void Answered() { m_waiting = m_waiting > 0 ? m_waiting - 1 : 0; }
 

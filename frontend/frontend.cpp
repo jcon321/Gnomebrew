@@ -2946,6 +2946,7 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 	host.mounted = [this] { return m_mounts.Mounted(); };
 	host.mount_still = [this] { return m_zone_view && m_zone_view->Movement().speed == 0; };
 	host.chat = [this](const std::string &text, int type) { ChatOut(text, type); };
+	host.auto_attack_off = [this] { AutoAttackOff(12371); }; // "Auto attack is off."
 	SpellCast::Host cast_host;
 	cast_host.target = [this] { return m_game_values.target; };
 	cast_host.set_target = [this](uint16_t id) { m_game_values.target = id; };
@@ -2956,6 +2957,13 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 	cast_host.buffs = &m_buffs;
 	cast_host.aa_cast_modifier = [this](const SpellInfo &spell) {
 		return AltAdv::CastingTimeModifier(m_game_values.AltAdvCharacter(), spell);
+	};
+	cast_host.others_busy = [this] {
+		return m_containers.Combining() || m_merchant.Busy() || m_loot.Busy() || m_ground.Busy() || m_abilities.Busy() ||
+		       m_poison_waiting;
+	};
+	cast_host.others_waiting = [this] {
+		return m_merchant.Waiting() || m_train.Waiting() || m_loot.Waiting() || m_ground.Waiting() || m_poison_waiting;
 	};
 	m_spell_cast.Attach(m_windows, m_zone, m_ui.spells, m_ui.eqstr, std::move(cast_host));
 	m_buffs.Attach(m_zone, m_ui.spells, m_ui.eqstr, [this](const std::string &text, int type) { ChatOut(text, type); });

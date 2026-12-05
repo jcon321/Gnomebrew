@@ -80,6 +80,7 @@ public:
 		std::function<bool()> mounted;
 		std::function<bool()> mount_still;
 		std::function<void(const std::string &, int)> chat; // a line in a ChatType's color
+		std::function<void()> auto_attack_off;              // with auto attack on: off, 12371 said
 	};
 
 	void Attach(WindowManager &windows, GameWindowState &state, ZoneSession &zone, const GameValues &values,

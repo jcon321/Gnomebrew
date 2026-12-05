@@ -140,8 +140,13 @@ void SpellBook::Activate(uint64_t now_ms)
 		Say(12085, "You must be completely stopped before doing this action.", ChatType::Default);
 	else if (stance != 105 && stance != 115 && stance != 102) {
 		m_was_sitting = stance == Sitting;
-		if (!m_was_sitting && m_host.change_stance)
-			m_host.change_stance(Sitting);
+		if (!m_was_sitting) {
+			if (m_host.change_stance)
+				m_host.change_stance(Sitting);
+			// Auto attack off (12371, 0xd) whether the sit took or not (on a horse it doesn't).
+			if (m_host.auto_attack_off)
+				m_host.auto_attack_off();
+		}
 		// UpdateSpellBookDisplay's wrapper: nothing going on.
 		m_scribe_ticks = 0;
 		m_selected = m_mem_gem = m_mem_spell = m_scribe_slot = -1;
@@ -273,7 +278,7 @@ bool SpellBook::RightClick(const std::string &window, const std::string &control
 		for (int gem = 0; gem < GemCount; ++gem)
 			if (control == SlotId("CSPW_Spell", gem)) {
 				int spell = m_zone->Profile().mem_spells[gem];
-				if (Valid(spell) && !m_cast->Waiting() && m_zone->MemorizeSpell(gem, spell, 2))
+				if (Valid(spell) && !m_cast->Busy() && m_zone->MemorizeSpell(gem, spell, 2))
 					m_cast->Wait();
 			}
 		return true;
@@ -375,7 +380,7 @@ void SpellBook::ClickSlot(int slot)
 void SpellBook::StartMemorizationDrag(int slot)
 {
 	// IsOkToActivate: not over an item, nor with the quantity window up.
-	if (m_cast->Waiting() || m_state->QuantityUp() || m_mem_gem >= 0 || m_scribe_slot >= 0)
+	if (m_cast->Busy() || m_state->QuantityUp() || m_mem_gem >= 0 || m_scribe_slot >= 0)
 		return;
 	int spell = m_zone->Profile().spell_book[slot];
 	if (!Valid(spell))
@@ -399,7 +404,7 @@ void SpellBook::StartMemorizationDrag(int slot)
 
 void SpellBook::StartScribe(int slot, uint64_t now_ms)
 {
-	if (m_cast->Waiting() || m_mem_gem >= 0 || m_scribe_slot >= 0)
+	if (m_cast->Busy() || m_mem_gem >= 0 || m_scribe_slot >= 0)
 		return;
 	auto held = m_zone->Items().find(Inventory::Cursor);
 	if (held == m_zone->Items().end() || held->second.item_class != 0)
@@ -439,7 +444,7 @@ void SpellBook::StartScribe(int slot, uint64_t now_ms)
 
 bool SpellBook::BeginMemorize(int slot, int gem)
 {
-	if (m_cast->Waiting() || m_mem_gem >= 0 || m_scribe_slot >= 0 || slot < 0 || slot >= ZoneProfile::BookSlots)
+	if (m_cast->Busy() || m_mem_gem >= 0 || m_scribe_slot >= 0 || slot < 0 || slot >= ZoneProfile::BookSlots)
 		return false;
 	const ZoneProfile &me = m_zone->Profile();
 	if (Valid(me.mem_spells[gem])) // a gem with a spell takes none: forget it first
@@ -539,8 +544,14 @@ void SpellBook::MemorizeTicks(uint64_t now_ms)
 		int base;
 		step = (m_values->Stat(10, base) + m_values->Stat(7, base)) / 30 + 1; // INT and DEX
 	}
-	if (m_zone->Profile().skills[Meditate] < 254) // HasSkill (a bard's AA 0x7b doubling it: not yet)
-		step += 2 + m_values->Skill(Meditate) / 10;
+	// With Meditate (HasSkill): a bard with AA 0x7b (ActorInfo's AAAbilities) twice the step, anyone
+	// else 2 + a tenth of the skill more.
+	if (m_zone->Profile().skills[Meditate] < 254) {
+		if (ClassId() == Bard && m_zone->Profile().aa_ranks[0x7b] != 0)
+			step *= 2;
+		else
+			step += 2 + m_values->Skill(Meditate) / 10;
+	}
 	m_mem_ticks = std::max(m_mem_ticks - step, 0);
 	if (m_mem_ticks > 0)
 		return;

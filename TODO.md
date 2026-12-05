@@ -336,16 +336,11 @@ no rules of its own.
      display's "Your Cast Time" (3106). Lay on Hands and Harm Touch cast as gem 9
      (`SpellCast::CastAbility`, UseSkill's 'k' and 'i', their recast by
      AltAdvManager_AdjustSpellRecastTimeByClassAbility). A bard's song interrupted by a hit is
-     only `ApplyDamage`'s, which needs an attacker and so never runs online (the zone's). Still to
-     do:
-     - what the book doesn't do yet: Activate's auto attack off (12371) when ChangeStance's sit is
-       refused on a horse (eqgame turns it off anyway; ours only by the stance), a bard's AA 0x7b
-       doubling memorizing;
-     - the other windows' waits for the zone (the merchant's, the loot window's, the trainer's,
-       the ground's, a poison's: DAT_007d0254 and DAT_007d0258) don't stop a gem's cast
-       (`CCastSpellWnd::HandleSpellLeftClick`), memorizing or scribing (`BeginMemorize`,
-       `StartSpellMemorizationDrag`, `StartSpellScribe`); ours check only the spell bar's own (the
-       spell bar's does stop the others: `ZoneAnswerWaiting`);
+     only `ApplyDamage`'s, which needs an attacker and so never runs online (the zone's). Opening
+     the book turns auto attack off (12371) even on a horse, a bard's AA 0x7b doubles memorizing,
+     and every window's wait for the zone stops a gem's cast, memorizing, scribing and forgetting
+     (`SpellCast::Busy`, its host's `others_busy` and `others_waiting`); none checked live. Still
+     to do:
      - spellsets and memorizing a whole page are later eras (the default UI's "Mem. This Page"
        buttons are zero-sized and eqgame ignores them).
    - Our own stance: /sit, /stand and the Actions window's Sit and Stand (EQPlayer::ChangeStance),

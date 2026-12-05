@@ -86,7 +86,8 @@ void SpellCast::GemClicked(int gem, uint64_t now_ms)
 	if (!Valid(m_zone->Profile().mem_spells[gem]))
 		return;
 	if (m_recast_ms[gem] < now_ms && m_fizzle_ms < now_ms && !Casting()) {
-		if (m_waiting == 0 && m_casts == 0)
+		// Nothing waited on from the zone, by us or any other window (DAT_007d0254, DAT_007d0258).
+		if (!Busy() && m_casts == 0 && !(m_host.others_waiting && m_host.others_waiting()))
 			CastSpell(gem, now_ms);
 	}
 	else if (BardSong(Spell(m_spell))) // EQ_Character_IsBardCastingSpell_or_StopSpellCast

@@ -2413,12 +2413,21 @@ details and the nearest spawns at the top left and the radar at the top right.
   recast, the first SPA, target type, `goodEffect`, `AEDuration`, `CastingAnim` / `TargetAnim`,
   both effect indexes, `new_icon` and `deleteable`.
 - **Spellbook** (`frontend/spell_book.*`, `CSpellBookWnd` and `CCastSpellWnd`): the gems' book
-  button or `/book` opens it for casters and sits us down; standing up closes it. Left and Right
+  button or `/book` opens it for casters and sits us down; standing up closes it.
+  `CSpellBookWnd::Activate` (@0043441f), when we weren't sitting, turns auto attack off (12371,
+  0xd) after `ChangeStance(0x6e)`, whether the sit took or not (on a horse it doesn't). Left and Right
   turn two pages. Slots show the spell's `A_SpellIcons` cell on `Red`/`BlueIconBackground`.
   Scribing is a scroll on the cursor clicked onto an empty slot: `StartSpellScribe`'s checks, 92
   ticks, then `OP_MemorizeSpell` 0. Memorizing is a book spell onto the cursor (`CCursorAttachment`
   type 1) clicked onto an empty gem, `OP_MemorizeSpell` 1; a gem's right click forgets it (2). Two
   slots right clicked swap (`OP_SwapSpell`); Delete asks, then sends `OP_DeleteSpell`.
+  Memorizing counts down 92 ticks (`GetSpellMemTicksLeft`, @00434c05), a step each
+  `(class level - level + 5) * 100` ms (100 at least): 1, a bard's `(INT + DEX) / 30 + 1`; with
+  Meditate (`HasSkill(0x1f)`), a bard with AA 0x7b (`AAAbilities[0x7b]`) doubles it, anyone else
+  adds `2 + Meditate / 10`. Nothing starts while any window waits on the zone: memorizing
+  (`BeginMemorize`, `StartSpellMemorizationDrag`), scribing (`StartSpellScribe`) and forgetting
+  (`HandleSpellRightClick_MemorizeSpellFromGem`) need `DAT_007d0254` at 0, a gem's cast
+  (`HandleSpellLeftClick`, @0040a4f5) `DAT_007d0258` too.
 - **Gems:** the spell's `A_SpellGems` icon on the background ring in its target type's color,
   dimmed until it can be cast (`RefreshSpellGemButtons`, `setGaugeColor`).
 - **Casting** (`frontend/spell_cast.*`, `CastSpell`): a gem click or `/cast 1-8` runs eqgame's checks
