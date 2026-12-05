@@ -75,9 +75,10 @@
 //   - CInventoryWnd::HandleLButtonUp (@004217c8): a click on IW_CharacterView with an item on
 //     the cursor puts it away (AutoInventory);
 //   - CCursorAttachment::Activate's item (2): its icon (CA_Anim, A_DragItem) and a stack's count
-//     in font 1 in a dark box at its corner (DrawCursorAttachmentText). Escape and clicking the
-//     world leave it there (RemoveAttachment won't take an item; the world click would drop it,
-//     which we don't do yet), and nothing goes on the cursor over it (IsOkToActivate).
+//     in font 1 in a dark box at its corner (DrawCursorAttachmentText). Escape leaves it there
+//     (RemoveAttachment won't take an item), clicking the ground drops it, asking first unless
+//     /fastdrop (DropHeldItemOnGround, `frontend/ground_items.*`), and nothing goes on the
+//     cursor over it (IsOkToActivate).
 // The skills window (CSkillsWnd, @0043273a on): Activate lists the skills EQ_Character::HasSkill
 // gives us (its class and level table, and racial skills such as a halfling's sneak the server
 // marks 255), by number, then the languages we know some of, and the rows stay until it's opened
