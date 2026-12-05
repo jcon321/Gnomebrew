@@ -33,6 +33,10 @@ class SpellBook;
 class SpellCast;
 class SpellFile;
 class ZoneSession;
+namespace audio
+{
+	class Mp3Player;
+}
 struct ZoneItem;
 struct ZoneProfile;
 struct ZoneSpawn;
@@ -48,6 +52,7 @@ public:
 	const SpellCast *spell_cast = nullptr; // for the casting gauge
 	const Buffs *buffs = nullptr; // the spells on us; null: none
 	const Group *group = nullptr; // the group's members (the group window's gauges)
+	const audio::Mp3Player *mp3 = nullptr; // the music player's play-list (*DAT_0063dea8); null without sound
 	bool player_pets = true;      // CPlayerWnd+0x144, its menu's Pet Display: PetHP shown with a pet
 	uint64_t now_ms = 0;          // the frame's (pinstCDisplay->GameTimeMs: a buff blinks by it)
 	uint16_t target = 0; // spawn id; 0 none

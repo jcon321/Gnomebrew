@@ -8,8 +8,10 @@
 #include "spell_file.h"
 #include "world_client.h"
 #include "zone_session.h"
+#include "mp3_player.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cctype>
 #include <cmath>
 
@@ -718,6 +720,14 @@ int GameValues::Gauge(int eq_type, std::string &text)
 		text = pet->DisplayName();
 		return Permille(pet->hp, 100);
 	}
+	case 22: { // the music player's song: how far in, of its length in seconds (over 1 s long)
+		if (!mp3)
+			return 0;
+		int64_t length = mp3->DurationMs();
+		if (length < 1001)
+			return 0;
+		return static_cast<int>(std::clamp<int64_t>(mp3->ElapsedMs() / (length / 1000), -110, 1000));
+	}
 	default:
 		return -3;
 	}
@@ -798,6 +808,24 @@ bool GameValues::Label(int eq_type, std::string &text, uint32_t &color)
 				if (!std::isdigit(static_cast<unsigned char>(c)) && c != '#')
 					text.push_back(c == '_' ? ' ' : c);
 			}
+		return true;
+	}
+	case 75: // the music player's song, while one's playing or paused
+		text.clear();
+		if (mp3 && mp3->Status() != 0)
+			if (const audio::Mp3Player::Song *song = mp3->At(mp3->Current()))
+				text = song->name;
+		return true;
+	case 76: case 77: case 78: case 79: { // its length and how far in: minutes ("%d"), seconds ("%02d")
+		int64_t ms = 0;
+		if (mp3 && mp3->Status() != 0)
+			ms = eq_type <= 77 ? mp3->DurationMs() : mp3->ElapsedMs();
+		char buf[16];
+		if (eq_type == 76 || eq_type == 78)
+			std::snprintf(buf, sizeof buf, "%d", static_cast<int>(ms / 60000));
+		else
+			std::snprintf(buf, sizeof buf, "%02d", static_cast<int>(ms % 60000 / 1000));
+		text = buf;
 		return true;
 	}
 	case 69: { // our pet's HP percent; 0 without one

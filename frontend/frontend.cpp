@@ -1294,6 +1294,8 @@ void FrontEnd::Update(uint64_t now_ms)
 			AnswerInGame(false);
 		m_options.Frame(now_ms);
 		m_alarm.Frame(); // CAlarmWnd::ProcessAlarmTrigger
+		m_file_selection.Update();
+		m_music_player.Frame(); // UpdateMusicPlayerState
 		FacePickFrame();
 		m_help_window.Frame(now_ms);
 		m_spell_book.Frame(now_ms);
@@ -2596,6 +2598,7 @@ namespace
 		{PlayerNotes::Screen, false}, {Tracking::Screen, false}, {"BreathWindow", false},
 		{BugReport::Screen, false}, {Feedback::Screen, false}, {AlarmWindow::Screen, false},
 		{LoadskinWindow::Screen, false}, {FacePick::Screen, false}, {VideoModesWindow::Screen, false},
+		{FileSelection::Screen, false}, {MusicPlayerWindow::Screen, false},
 	};
 
 	// The selector's buttons (EQUI_SelectorWnd.xml), in CSelectorWnd::CSelectorWnd's order (@00431f37):
@@ -3103,6 +3106,31 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 	video_host.current = [this] { return CurrentVideoMode(); };
 	video_host.accept = [this](const VideoMode &mode) { ChangeVideoMode(mode, true); };
 	m_video_modes.Attach(m_windows, m_ui.eqstr, std::move(video_host));
+	// CFileSelectionWnd, and MusicPlayerWnd with its CheckAndResetMusicPlayer as it's first made;
+	// CDisplay_ActivateMainUI activates the music player if it was up.
+	m_file_selection.Attach(m_windows);
+	MusicPlayerWindow::Host music_host;
+	music_host.player = m_sound ? &m_sound->Player() : nullptr;
+	music_host.chat = [this](const std::string &text) { ChatOut(text, ChatType::Default); };
+	music_host.text = [this](uint32_t id, const std::vector<std::string> &args, const std::string &fallback) {
+		return FormatEqString(m_ui.eqstr, id, fallback, args);
+	};
+	music_host.load = [this](const std::string &key, const std::string &fallback) {
+		IniFile ini;
+		if (!m_ui_layout_path.empty())
+			ini.Load(m_ui_layout_path);
+		return ini.Get(MusicPlayerWindow::Screen, key, fallback);
+	};
+	music_host.store = [this] { SaveUiLayout(); };
+	music_host.now_ms = [this] { return m_now_ms; };
+	m_music_player.Attach(m_windows, m_file_selection, std::move(music_host));
+	if (!reload)
+		m_music_player.CheckAndReset();
+	if (m_windows.Shown(MusicPlayerWindow::Screen))
+		m_music_player.Activate();
+	if (!m_music_player.Active())
+		m_windows.Show(MusicPlayerWindow::Screen, false);
+	m_game_values.mp3 = m_sound ? &m_sound->Player() : nullptr;
 	m_windows.CheckChildren(false);
 	KeyMapUpdated();
 	m_windows.TakeChanged();
@@ -3115,6 +3143,7 @@ void FrontEnd::SaveUiLayout()
 	IniFile ini;
 	ini.Load(m_ui_layout_path); // keep what we don't manage
 	StorePetbars(ini);
+	m_music_player.Store(ini); // SaveSoundSettingsToUIIni
 	m_windows.Store(ini);
 	m_chats.Store(ini); // CChatManager::Deactivate's [ChatManager]
 	if (!ini.Save(m_ui_layout_path))
@@ -3198,6 +3227,8 @@ void FrontEnd::DeactivateMainUI()
 	m_spell_book.Deactivate();
 	m_train.Deactivate();
 	DeactivateFacePick();
+	m_music_player_was_up = m_music_player_was_up || m_music_player.Active();
+	m_music_player.Deactivate();
 }
 
 void FrontEnd::ActivateMainUI()
@@ -3206,6 +3237,9 @@ void FrontEnd::ActivateMainUI()
 	// or ReloadUI left (DAT_0063b3c4, never cleared) in the chat, red (print_chat_dsp_chat 0xd).
 	m_help_window.SetFile(HelpWindow::File);
 	m_alarm.Activate();
+	if (m_music_player_was_up) // up when the UI went down (its LoadIniInfo's +0x118)
+		m_music_player.Activate();
+	m_music_player_was_up = false;
 	if (!m_ui_message.empty())
 		ChatOut(m_ui_message, ChatType::Red);
 }
@@ -3609,7 +3643,8 @@ void FrontEnd::HandleWindowClicks()
 		    m_text_entry.Click(click.window, click.control) || m_bug_report.Click(click.window, click.control) ||
 		    m_feedback.Click(click.window, click.control) || m_alarm.Click(click.window, click.control) ||
 		    m_help_window.Click(click.window, click.control) || m_loadskin.Click(click.window, click.control) ||
-		    m_video_modes.Click(click.window, click.control) || FacePickClick(click.window, click.control))
+		    m_video_modes.Click(click.window, click.control) || FacePickClick(click.window, click.control) ||
+		    m_file_selection.Click(click.window, click.control, click.double_click) || m_music_player.Click(click))
 			continue;
 		// CInventoryWnd::WndNotification: the Alt. Adv. button opens the AA window, or closes it.
 		if (click.window == "InventoryWindow" && click.control == "IW_AltAdvBtn") {
@@ -7800,6 +7835,16 @@ void FrontEnd::ExecuteCmd(int cmd, bool down, int typed)
 		if (down && in_zone)
 			ActiveChat().PageDown();
 		break;
+	case KeyMap::ToggleMusicPlayerWin:
+		// ExecuteCmd 0x6e: pressed, in the new UI; MusicPlayerWnd's Activate, or its Deactivate
+		// (vtable 0x88) while +0x134 is set (which the close box leaves set).
+		if (down && in_zone) {
+			if (!m_music_player.Active())
+				m_music_player.Activate();
+			else
+				m_music_player.Deactivate();
+		}
+		break;
 	case KeyMap::ToggleRaidWin:
 		// ExecuteCmd 0x6d: pressed, with the raid's expansion; CRaidWnd::Activate or down.
 		if (down && in_zone && RaidAllowed())
@@ -8058,7 +8103,7 @@ void FrontEnd::RepeatKeys(uint64_t now_ms)
 	SidlWindow *editors[] = {m_windows.Find("SocialEditWnd"), m_windows.Find("QuantityWnd"),
 		m_windows.Find(ColorPicker::Screen), m_windows.Find(Friends::Screen), m_windows.Find(TextEntry::Screen),
 		m_windows.Find(InspectWindow::Screen), m_windows.Find(PlayerNotes::Screen), m_windows.Find(BugReport::Screen),
-		m_windows.Find(Feedback::Screen), m_windows.Find(AlarmWindow::Screen)};
+		m_windows.Find(Feedback::Screen), m_windows.Find(AlarmWindow::Screen), m_windows.Find(FileSelection::Screen)};
 	bool focused = m_chats.Typing() != nullptr || !m_windows.Focused().empty();
 	for (SidlWindow *editor : editors)
 		focused = focused || (editor && editor->Typing());
@@ -8104,6 +8149,7 @@ void FrontEnd::ZoneEvent(const InputEvent &event)
 	SidlWindow *bug_report = m_windows.Find(BugReport::Screen);
 	SidlWindow *feedback = m_windows.Find(Feedback::Screen);
 	SidlWindow *alarm = m_windows.Find(AlarmWindow::Screen);
+	SidlWindow *file_select = m_windows.Find(FileSelection::Screen);
 	// The chat's links light under the mouse, and a click on one asks the zone about it.
 	ItemTag link;
 	if (event.IsMouse() && !m_mouse_turn && !m_mouse_pan) {
@@ -8125,13 +8171,14 @@ void FrontEnd::ZoneEvent(const InputEvent &event)
 			                             : pressed == BugReport::Screen ? bug_report
 			                             : pressed == Feedback::Screen ? feedback
 			                             : pressed == AlarmWindow::Screen ? alarm
+			                             : pressed == FileSelection::Screen ? file_select
 			                                                              : nullptr;
 			int pressed_chat = m_chats.IndexOf(pressed);
 			if (pressed_editor && pressed_editor->Typing()) {
 				for (int i = 0; i < m_chats.Count(); ++i)
 					if (ChatManager::Window *chat = m_chats.At(i))
 						chat->chat->Close();
-				for (SidlWindow *other : {social_editor, quantity, color_picker, friends, text_entry, inspect, notes, bug_report, feedback, alarm})
+				for (SidlWindow *other : {social_editor, quantity, color_picker, friends, text_entry, inspect, notes, bug_report, feedback, alarm, file_select})
 					if (other && other != pressed_editor)
 						other->Focus("");
 			}
@@ -8143,7 +8190,7 @@ void FrontEnd::ZoneEvent(const InputEvent &event)
 					for (int i = 0; i < m_chats.Count(); ++i)
 						if (ChatManager::Window *chat = m_chats.At(i); chat && i != pressed_chat)
 							chat->chat->Close();
-					for (SidlWindow *other : {social_editor, quantity, color_picker, friends, text_entry, inspect, notes, bug_report, feedback, alarm})
+					for (SidlWindow *other : {social_editor, quantity, color_picker, friends, text_entry, inspect, notes, bug_report, feedback, alarm, file_select})
 						if (other)
 							other->Focus("");
 				}
@@ -8160,6 +8207,7 @@ void FrontEnd::ZoneEvent(const InputEvent &event)
 	                     : bug_report && bug_report->Typing()     ? bug_report
 	                     : feedback && feedback->Typing()         ? feedback
 	                     : alarm && alarm->Typing()               ? alarm
+	                     : file_select && file_select->Typing()   ? file_select
 	                                                              : social_editor;
 	bool editing = editor && editor->Typing();
 	switch (event.type) {
@@ -8293,6 +8341,9 @@ void FrontEnd::ZoneEvent(const InputEvent &event)
 	// Into the text entry's box (its notification 6): OK, if it's enabled.
 	if (editing && event.key == InputEvent::Key::Enter && editor == text_entry && m_text_entry.Enter())
 		return;
+	// Into the file picker's Entry (handleFileDialogEvents' 6): OK, if it's enabled.
+	if (editing && event.key == InputEvent::Key::Enter && editor == file_select && m_file_selection.Enter())
+		return;
 	// Into the inspect window's box: AcceptInspectText; into the notes, a new line (their 6).
 	if (editing && event.key == InputEvent::Key::Enter && editor == inspect && m_inspect.Enter())
 		return;
@@ -8352,18 +8403,26 @@ void FrontEnd::ZoneEvent(const InputEvent &event)
 			break;
 		}
 		// ExecuteCmd's escape: no target, then CDisplay_NewUIProcessEscape closes the first of its
-		// windows that's open (of the ones we have: the item display, quantity, the bank, a merchant,
+		// windows that's open (of the ones we have: the item display, quantity, the file picker (as
+		// its Cancel), the bank, a merchant,
 		// loot, a trade, a book, a note, help, the face picker, the AA window, skills, then every bag window at once, options, the
 		// spellbook, the social editor, inventory).
 		SetTarget(0);
 		ChatOut(EqString(12375, "You no longer have a target."), ChatType::Default);
 		for (const char *screen :
-			{"ItemDisplayWindow", "QuantityWnd", "BankWnd", "MerchantWnd", "LootWnd", "TradeWnd", "BookWindow",
+			{"ItemDisplayWindow", "QuantityWnd", FileSelection::Screen, "BankWnd", "MerchantWnd", "LootWnd", "TradeWnd", "BookWindow",
 			 "NoteWindow", "HelpWindow", FacePick::Screen, "AAWindow", "SkillsWindow", "", "OptionsWindow", "SpellBookWnd", "TrainWindow", "SocialEditWnd",
 			 "InventoryWindow", BazaarSearch::Screen, BazaarWindow::Screen}) {
 			if (!*screen) {
 				if (m_containers.CloseAll())
 					break;
+				continue;
+			}
+			if (std::string(screen) == FileSelection::Screen) {
+				if (m_file_selection.Active()) { // HandleFileDialogResult(0)
+					m_file_selection.Result(false);
+					break;
+				}
 				continue;
 			}
 			if (std::string(screen) == "BankWnd") {

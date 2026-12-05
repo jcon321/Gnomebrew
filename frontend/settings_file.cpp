@@ -176,6 +176,8 @@ namespace
 		{"Defaults", "ShowAlarmWindow", "true",
 			"true shows the alarm window as you first enter the world; its Never show again checkbox\n"
 			"writes false (OK or Cancel)."},
+		{"Defaults", "PlayMusic", "TRUE",
+			"/music on|off writes TRUE or FALSE \"for the next run\"; nothing reads it, as in eqgame."},
 		{"Defaults", "FastItemDestroy", "0",
 			"The General page's Fast Item Destroy: 1 destroys what's on the cursor without asking."},
 		{"Defaults", "GuildInvites", "1",

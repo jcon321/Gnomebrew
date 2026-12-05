@@ -72,6 +72,8 @@ public:
 		std::string control; // the button's ScreenID
 		bool alt = false;    // Alt was down (GetKeyboardFlags' 4), for a click
 		bool shift = false, ctrl = false; // and Shift and Ctrl (1 and 2)
+		bool double_click = false; // a list's row picked by a double click (CListWnd's notification 4)
+		int x = -1, y = -1;        // where the button came up (a gauge's click: CGaugeWnd's point)
 	};
 
 	// Forgets every window. The layout is for a screen this size.

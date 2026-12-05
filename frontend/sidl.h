@@ -482,6 +482,9 @@ public:
 	static constexpr int ScrollStep = 2;       // adjustScrollPosition's step, in pixels
 	// Returns the ScreenID of a button clicked by this event, or "". A click on an edit box focuses it.
 	std::string OnMouse(const InputEvent &event);
+	// The pick OnMouse last reported on a release (a list's row) came from a double click: CListWnd's
+	// notification 4 rather than 1.
+	bool LastPickDoubled() const { return m_pick_doubled; }
 	// A sizable list's separator under the mouse or being dragged (CListWnd's GetCursorToDisplay).
 	bool OverColumnSeparator() const;
 	// Typing into the focused edit box; false if there's none (or it's hidden).
@@ -659,6 +662,8 @@ private:
 	int m_slider = -1; // a slider being moved
 	int m_tab_changed = -1; // a TabBox whose page a press changed, told as the button comes up
 	std::string m_pressed_pick; // a list row or combo choice picked by the press, for the release
+	bool m_pressed_double = false; // that press was a double click
+	bool m_pick_doubled = false;   // the last release's pick was (LastPickDoubled)
 	ScrollPart m_scroll_hover_part = ScrollPart::None;
 	bool m_minimized = false;
 	bool m_no_closebox = false, m_no_minimizebox = false;

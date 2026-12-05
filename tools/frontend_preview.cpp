@@ -1443,6 +1443,253 @@ namespace
 
 	// The alarm window up as we enter, OK with 1 hour and 75 minutes, /played; then a 0 minute alarm
 	// (OK pressed again from here) going off, its dialog, and Never show again saved.
+	// Replay "music": the music player (MusicPlayerWnd), /mp3, /music and the file picker, over the
+	// EQ folder's own MP3s, the mix rendered by hand to move the songs on.
+	int MusicTest(FrontEnd &frontend, Harness &h, audio::Mixer &mixer, const std::string &out_dir)
+	{
+		WindowManager &windows = frontend.Windows();
+		audio::EqSound *sound = frontend.SoundForTests();
+		if (!sound) {
+			printf("[preview] no sound\n");
+			return 1;
+		}
+		audio::Mp3Player &player = sound->Player();
+		size_t chat_seen = frontend.Chat().Lines().size();
+		auto chat = [&] {
+			for (; chat_seen < frontend.Chat().Lines().size(); ++chat_seen)
+				printf("[preview] chat: %s\n", frontend.Chat().Lines()[chat_seen].text.c_str());
+		};
+		auto run = [&](int ms) {
+			h.RunUntil([] { return false; }, ms);
+			chat();
+		};
+		// The mix moved on `ms` (the device thread's, which the preview hasn't).
+		auto play = [&](int ms) {
+			std::vector<float> out(static_cast<size_t>(audio::Mixer::Rate / 100) * 2);
+			for (int t = 0; t < ms; t += 10)
+				mixer.Render(out.data(), audio::Mixer::Rate / 100);
+			run(300);
+		};
+		auto command = [&](const std::string &line) {
+			printf("[preview] > %s\n", line.c_str());
+			h.Key(InputEvent::Key::Enter);
+			h.Type(line);
+			h.Key(InputEvent::Key::Enter);
+			run(300);
+		};
+		auto control = [&](const char *screen, const char *id) -> SidlWindow::Control * {
+			SidlWindow *wnd = windows.Find(screen);
+			return wnd ? wnd->Find(id) : nullptr;
+		};
+		auto press = [&](const char *screen, const char *id, bool twice = false, float along = 0.5f) {
+			const SidlWindow::Control *c = control(screen, id);
+			if (!c) {
+				printf("[preview] no %s\n", id);
+				return;
+			}
+			Rect area = frontend.ScreenArea();
+			int x = area.x + c->rect.x + static_cast<int>(c->rect.w * along), y = area.y + c->rect.y + std::min(c->rect.h / 2, 8);
+			printf("[preview] %s %s\n", twice ? "double click" : "click", id);
+			frontend.OnEvent({InputEvent::Type::MouseMove, x, y});
+			frontend.OnEvent({twice ? InputEvent::Type::DoubleClick : InputEvent::Type::MouseDown, x, y});
+			frontend.OnEvent({InputEvent::Type::MouseUp, x, y});
+			run(300);
+		};
+		auto label = [&](const char *item) {
+			// The window's labels and gauge as GetLabelFromEQ and fn_GetGaugeLabelFromEQ give them.
+			std::string text;
+			uint32_t color = 0;
+			frontend.Values().Label(std::atoi(item), text, color);
+			return text;
+		};
+		auto state = [&](const char *what) {
+			std::string gauge_text;
+			const SidlWindow::Control *songs = control(MusicPlayerWindow::Screen, "SongSelector");
+			printf("[preview] %s: shown %d active %d, %d songs, current %d, status %d, %lld/%lld ms, shuffle %d, zone music %s, "
+			       "selector %d '%s', labels '%s' %s:%s/%s:%s, gauge %d\n",
+				what, windows.Shown(MusicPlayerWindow::Screen) ? 1 : 0, frontend.MusicPlayerForTests().Active() ? 1 : 0, player.Count(),
+				player.Current(), player.Status(), static_cast<long long>(player.ElapsedMs()), static_cast<long long>(player.DurationMs()),
+				player.Shuffle(), sound->GetStats().music.c_str(), songs ? songs->choice : -9, songs ? songs->tooltip.c_str() : "",
+				label("75").c_str(), label("78").c_str(), label("79").c_str(), label("76").c_str(), label("77").c_str(),
+				frontend.Values().Gauge(22, gauge_text));
+			std::string buttons;
+			for (const char *id : {"PlayButton", "PauseButton", "StopButton", "BackButton", "NextButton", "RandomButton", "DeleteButton",
+				     "AddButton", "ClearButton", "SaveButton"})
+				if (const SidlWindow::Control *c = control(MusicPlayerWindow::Screen, id))
+					buttons += std::string(" ") + id + "=" + (c->enabled ? "on" : "off") + (c->checked ? "+" : "");
+			printf("[preview]   buttons:%s\n", buttons.c_str());
+		};
+		auto files = [&](const char *what) {
+			const SidlWindow::Control *list = control(FileSelection::Screen, "FileList");
+			const SidlWindow::Control *dirs = control(FileSelection::Screen, "DirHistory");
+			const SidlWindow::Control *ok = control(FileSelection::Screen, "OK");
+			const SidlWindow::Control *up = control(FileSelection::Screen, "UpButton");
+			printf("[preview] %s: picker shown %d active %d, folders", what, windows.Shown(FileSelection::Screen) ? 1 : 0,
+				frontend.FileSelectionForTests().Active() ? 1 : 0);
+			if (dirs)
+				for (size_t i = 0; i < dirs->choices.size(); ++i)
+					printf(" %s%s", static_cast<int>(i) == dirs->choice ? "*" : "", dirs->choices[i].c_str());
+			printf(", OK %d, Up %d, %zu rows:", ok && ok->enabled ? 1 : 0, up && up->enabled ? 1 : 0, list ? list->rows.size() : 0);
+			if (list)
+				for (size_t i = 0; i < list->rows.size() && i < 8; ++i)
+					printf(" %s", list->rows[i][0].c_str());
+			printf("\n");
+		};
+		auto ui_ini = [&] {
+			IniFile ini;
+			std::error_code error;
+			for (std::filesystem::directory_iterator it(out_dir, error), end; !error && it != end; it.increment(error))
+				if (it->path().filename().string().rfind("UI_", 0) == 0)
+					ini.Load(it->path().string());
+			printf("[preview] UI ini [MusicPlayerWnd] LastM3U=%s Playing=%s Random=%s\n", ini.Get("MusicPlayerWnd", "LastM3U", "-").c_str(),
+				ini.Get("MusicPlayerWnd", "Playing", "-").c_str(), ini.Get("MusicPlayerWnd", "Random", "-").c_str());
+		};
+
+		run(500);
+		state("start");
+		command("/mp3 add nothing*.mp3");
+		command("/mp3");
+		state("/mp3 alone");
+		command("/mp3 add combattheme*.mp3");
+		command("/mp3 add deaththeme.mp3");
+		command("/mp3 list");
+		command("/mp3 count");
+		state("added");
+		h.Snapshot("music-added");
+		command("/mp3 play");
+		play(2000);
+		state("playing 2 s");
+		h.Snapshot("music-playing");
+		press(MusicPlayerWindow::Screen, "PauseButton");
+		play(1000);
+		state("paused (1 s more rendered)");
+		press(MusicPlayerWindow::Screen, "PlayButton");
+		play(500);
+		state("Play again");
+		press(MusicPlayerWindow::Screen, "SongTimer", false, 0.75f);
+		play(100);
+		state("SongTimer at 3/4");
+		press(MusicPlayerWindow::Screen, "NextButton");
+		state("Next");
+		press(MusicPlayerWindow::Screen, "BackButton");
+		state("Back (under 3 s in)");
+		// The song run out: the next starts (Mp3Manager_GiveTime).
+		player.SetPositionMs(player.DurationMs() - 200);
+		play(1000);
+		state("first song ran out");
+		// Volume: its slider moved (0xd).
+		if (SidlWindow::Control *volume = control(MusicPlayerWindow::Screen, "Volume")) {
+			printf("[preview] Volume slider %d of %d\n", volume->slider_value, volume->slider_ticks);
+			volume->slider_value = 10;
+			run(300);
+			printf("[preview] stream volume %.2f\n", player.Volume());
+		}
+		command("/mp3 shuffle");
+		state("/mp3 shuffle");
+		command("/mp3 ordered");
+		state("/mp3 ordered");
+		// Save through the file picker: Entry typed into, OK.
+		press(MusicPlayerWindow::Screen, "SaveButton");
+		files("Save's picker");
+		state("picker up");
+		auto row = [&](int index, bool twice) { // a row of the file list
+			SidlWindow *wnd = windows.Find(FileSelection::Screen);
+			SidlWindow::Control *list = wnd ? wnd->Find("FileList") : nullptr;
+			if (!list || index >= static_cast<int>(list->rows.size()))
+				return;
+			Rect r = wnd->ListRowRect(*list, index);
+			Rect area = frontend.ScreenArea();
+			int x = area.x + r.x + 10, y = area.y + r.y + r.h / 2;
+			printf("[preview] %s row %s\n", twice ? "double click" : "click", list->rows[static_cast<size_t>(index)][0].c_str());
+			frontend.OnEvent({InputEvent::Type::MouseMove, x, y});
+			frontend.OnEvent({InputEvent::Type::MouseDown, x, y});
+			frontend.OnEvent({InputEvent::Type::MouseUp, x, y});
+			if (twice) {
+				frontend.OnEvent({InputEvent::Type::DoubleClick, x, y});
+				frontend.OnEvent({InputEvent::Type::MouseUp, x, y});
+			}
+			run(300);
+		};
+		row(0, true); // My Computer's first drive
+		files("into it");
+		h.Snapshot("music-picker");
+		for (int i = 0; i < 40; ++i) { // a file's row clicked: into Entry
+			const SidlWindow::Control *list = control(FileSelection::Screen, "FileList");
+			if (list && i < static_cast<int>(list->rows.size()) && list->rows[static_cast<size_t>(i)][0][0] != '[') {
+				row(i, false);
+				printf("[preview] Entry '%s'\n", control(FileSelection::Screen, "Entry")->text.c_str());
+				break;
+			}
+		}
+		press(FileSelection::Screen, "UpButton");
+		files("Up");
+		control(FileSelection::Screen, "Entry")->text.clear();
+		press(FileSelection::Screen, "Entry");
+		h.Type(out_dir + "/mylist.txt");
+		files("typed");
+		h.Key(InputEvent::Key::Enter);
+		run(300);
+		files("Enter");
+		{
+			std::FILE *m3u = std::fopen((out_dir + "/mylist.m3u").c_str(), "r");
+			char line[512];
+			while (m3u && std::fgets(line, sizeof line, m3u))
+				printf("[preview] mylist.m3u: %s", line);
+			if (m3u)
+				std::fclose(m3u);
+			else
+				printf("[preview] no mylist.m3u\n");
+		}
+		ui_ini();
+		press(MusicPlayerWindow::Screen, "ClearButton");
+		state("Clear");
+		ui_ini();
+		// Add it back through the picker: the folder walked into from My Computer, the row double clicked.
+		press(MusicPlayerWindow::Screen, "AddButton");
+		files("Add's picker");
+		press(FileSelection::Screen, "Entry");
+		h.Type(out_dir + "/mylist.m3u");
+		press(FileSelection::Screen, "OK");
+		files("OK");
+		state("added the list");
+		ui_ini();
+		press(MusicPlayerWindow::Screen, "RandomButton");
+		state("Random");
+		// Escape answers the picker "none".
+		press(MusicPlayerWindow::Screen, "AddButton");
+		files("Add again");
+		state("picker up again");
+		h.Key(InputEvent::Key::Escape);
+		run(300);
+		files("Escape");
+		press(MusicPlayerWindow::Screen, "StopButton");
+		state("Stop");
+		ui_ini();
+		// Toggle Music Player Window (ExecuteCmd 110, Alt+K), and the close box leaving +0x134 set.
+		auto toggle = [&] {
+			InputEvent down;
+			down.type = InputEvent::Type::Key;
+			down.scan = 0x25;
+			down.alt = true;
+			frontend.OnEvent(down);
+			InputEvent up = down;
+			up.type = InputEvent::Type::KeyUp;
+			frontend.OnEvent(up);
+			run(300);
+		};
+		toggle();
+		state("Alt+K");
+		toggle();
+		state("Alt+K again");
+		command("/music");
+		command("/music on");
+		command("/music off");
+		IniFile settings;
+		settings.Load(out_dir + "/Gnomebrew.ini");
+		printf("[preview] [Defaults] PlayMusic=%s\n", settings.Get("Defaults", "PlayMusic", "-").c_str());
+		return 0;
+	}
+
 	int AlarmTest(FrontEnd &frontend, Harness &h, const std::string &out_dir)
 	{
 		WindowManager &windows = frontend.Windows();
@@ -5414,7 +5661,7 @@ int main(int argc, char **argv)
 	FrontEndConfig config;
 	config.ui_dir = argv[2];
 	// "settings": the plain replay, reading OUTDIR/Gnomebrew.ini (its [Filters] and the rest).
-	if (replay && argc >= 7 && (std::string(argv[6]) == "options" || std::string(argv[6]) == "settings" || std::string(argv[6]) == "mouse" || std::string(argv[6]) == "alarm" || std::string(argv[6]) == "keys"))
+	if (replay && argc >= 7 && (std::string(argv[6]) == "options" || std::string(argv[6]) == "settings" || std::string(argv[6]) == "mouse" || std::string(argv[6]) == "alarm" || std::string(argv[6]) == "keys" || std::string(argv[6]) == "music"))
 		config.settings_ini = std::string(argv[2]) + "/Gnomebrew.ini"; // the keymap's saves
 	if (replay && argc >= 7 && std::string(argv[6]) == "keys") {
 		// Toggle help window isn't on the Keyboard page and has no default key: Ctrl+H, from the ini.
@@ -5456,6 +5703,7 @@ int main(int argc, char **argv)
 	bool tracking_test = argc == 7 && std::string(argv[6]) == "tracking";
 	bool breath_test = argc == 7 && std::string(argv[6]) == "breath";
 	bool alarm_test = argc == 7 && std::string(argv[6]) == "alarm";
+	bool music_test = argc == 7 && std::string(argv[6]) == "music";
 	bool help_test = argc == 7 && std::string(argv[6]) == "help";
 	bool skin_test = argc == 7 && std::string(argv[6]) == "skin";
 	bool ladder_test = argc == 7 && std::string(argv[6]) == "ladder";
@@ -5488,6 +5736,10 @@ int main(int argc, char **argv)
 	SidlSkin skin;
 	GameData ui;
 	ui.eq_dir = eq_dir;
+	// "music": a mix for the sound manager (rendered by the test, not a device).
+	audio::Mixer music_mixer;
+	if (music_test)
+		ui.mixer = &music_mixer;
 	if (LoadSidlSkin(eq_dir, skin_name, skin, ui.skin_message, error)) {
 		ui.definitions = skin.definitions.get();
 		ui.textures = skin.textures.get();
@@ -5653,6 +5905,8 @@ int main(int argc, char **argv)
 			return BreathTest(frontend, h);
 		if (alarm_test)
 			return AlarmTest(frontend, h, argv[2]);
+		if (music_test)
+			return MusicTest(frontend, h, music_mixer, argv[2]);
 		if (help_test)
 			return HelpTest(frontend, h);
 		if (skin_test)

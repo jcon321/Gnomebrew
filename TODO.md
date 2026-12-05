@@ -63,8 +63,8 @@ no rules of its own.
      +0x13c nothing sets, so no widths are ever kept. Still to do: `DrawColumnSeparators` (each
      separator's 2-pixel line through the header, CListWnd+0x174's animation, not traced), `Sort`
      and `Compare` as the list's own (ours sort in each window), and, for a window that needs them
-     (none of ours does: only the file dialog's list is multi-select, style 0x20000, and no list
-     has an editable column, flag 1), `ToggleSel` and `ExtendSel` with Shift and Ctrl
+     (none of ours does: only the file picker's list is multi-select, style 0x20000, when its owner
+     asks, which the music player doesn't; no list has an editable column, flag 1), `ToggleSel` and `ExtendSel` with Shift and Ctrl
      (HandleListItemClick @0057bff0) and editing a cell in place (`CloseAndUpdateEditWindow`
      @0057c530).
    - ~~UI skins~~: done (`LoadSidlSkin` in `frontend/sidl.*`, `FrontEnd::UseSkin`, `ReloadUI`,
@@ -521,7 +521,7 @@ no rules of its own.
    - ExecuteCmd's (@0054050c) commands not done yet (the page's "No"):
      - 77, voice input (`InitializeVoiceRecognition` @0055785c; with /voice, /microphone and
        /vrdelay, see 35: kept out unless asked).
-     - 110, the music player window (34). (106, the video modes window, is done: 34.)
+     - (106, the video modes window, and 110, the music player window, are done: 34.)
      - Old UI only, nothing to do: 81..84, the chat line's cursor (`EQ_TextIO`'s; the new UI's edit box
        has its own keys, done), 62 Backdrop, 89 Lock windows (`[Defaults] LockWindows`, eqstr
        12376 and 12363) and 96 Toggle chat window (`HideChatWin`) return at once in the new UI.
@@ -862,14 +862,16 @@ no rules of its own.
       `CStmlWnd_LoadPage`, the box's history, Back and Contents, links, and its page keys:
       `GameInstance_handleKeyboardInput` @0041f731, Shift with Page Up or Page Down scrolling
       `Display` 98 pixels while the window itself has the keys, `ScrollPageKey`).
-    - Music player (`MusicPlayerWnd` @004285e3: `SongSelector`, `SongTimer`, `Volume`, and Add,
-      Delete, Clear, Play, Pause, Stop, Back, Next, Random and Save buttons;
-      `HandleMusicPlayerWndNotification` @0042898d; its file picker `CFileSelectionWnd` @0041af9a)
-      on Toggle Music Player Window (110), over `MusicManager`'s play list (`loadMusicPlaylist`
-      @005504da for `.m3u`, `ExportPlaylistToM3U` @0055041f, `SetPlaylistShuffleMode`,
-      `RemovePlaylistItem`, `SkipToNextTrack`); /mp3 (@004fa1cc: add, play, pause, stop, count,
-      list, clear, shuffle, ordered; eqstr 7531..7550) and /music (@004ff4f8: on or off into
-      `[Defaults] PlayMusic` for the next run, eqstr 6677 and 6678, else 6679).
+    - ~~Music player~~: done (`frontend/music_player.*`, `MusicPlayerWnd` @004285e3 and
+      `HandleMusicPlayerWndNotification` @0042898d; `audio/mp3_player.*`, the play-list at
+      `EqSoundManager`+0 and `SoundManager`'s stream, with the mix's pause, position and seek;
+      `frontend/file_selection.*`, `CFileSelectionWnd` @0041af9a): Toggle Music Player Window
+      (110), /mp3 and /music (`[Defaults] PlayMusic`, which nothing reads), the UI ini's
+      `[MusicPlayerWnd]`, labels 75..79 and gauge 22. Still to do: checking it on Windows (the
+      stream, the drives in the picker); the picker's shell namespace (My Computer's own names
+      for the drives, Control Panel and the other `::` folders, hidden files by their attribute
+      rather than a leading '.'), its multi-select (`showFileSelectionDialog`'s 0x100, which no
+      owner passes), its Z layer (`SetZLayer`), and eqstr 3154 when COM fails.
     - ~~Load UI skin~~: done (`frontend/loadskin_window.*`: `CLoadskinWnd`'s constructor, Activate,
       `UpdateSkinList` and `HandleWindowNotification`, from the options' button; /loadskin
       @004f8655, `FrontEnd::LoadSkin`; the reload is 1's).
@@ -915,7 +917,7 @@ no rules of its own.
     /showspelleffects (@004f9f4d), /viewport (@004ffb00; the GPU renderer's not checked on Windows) and /showgrass
     (@004faa05).
     Still to do:
-    - /mp3, /music and /gems (34).
+    - /gems (34).
     - The chat channels, all through `CEverQuest::ChatServerMessage` (@00524de9) to the chat
       server the world names (`OP_SetChatServer`; `ChatServerConnect` @00524cae,
       `ChatServerGiveTime` @00524885 from `DoMainLoop`, `CshOnMessage` @00524b2c,

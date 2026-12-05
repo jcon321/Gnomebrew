@@ -54,6 +54,8 @@
 #include "alarm_window.h"
 #include "help_window.h"
 #include "loadskin_window.h"
+#include "file_selection.h"
+#include "music_player.h"
 #include "video_modes_window.h"
 #include "tracking.h"
 #include "duel.h"
@@ -253,6 +255,9 @@ public:
 	InspectWindow &InspectForTests() { return m_inspect; }
 	Tracking &TrackingForTests() { return m_tracking; }
 	AlarmWindow &AlarmForTests() { return m_alarm; }
+	MusicPlayerWindow &MusicPlayerForTests() { return m_music_player; }
+	FileSelection &FileSelectionForTests() { return m_file_selection; }
+	audio::EqSound *SoundForTests() { return m_sound.get(); }
 	HelpWindow &HelpForTests() { return m_help_window; }
 	LoadskinWindow &LoadskinForTests() { return m_loadskin; }
 	VideoModesWindow &VideoModesForTests() { return m_video_modes; }
@@ -1092,6 +1097,9 @@ private:
 	HelpWindow m_help_window; // CHelpWnd and its pages
 	LoadskinWindow m_loadskin; // CLoadskinWnd
 	VideoModesWindow m_video_modes; // CVideoModesWnd
+	FileSelection m_file_selection; // CFileSelectionWnd
+	MusicPlayerWindow m_music_player; // MusicPlayerWnd
+	bool m_music_player_was_up = false; // taken down by DeactivateMainUI: ActivateMainUI puts it back (+0x118)
 	// A mode change waiting for the host (TakeVideoModeRequest), and whether it asks to keep it
 	// (Accept's 6682) or is the old one put back. The old mode: DAT_005fe990, 994, 998, 0063ae8c.
 	struct ModeRequest

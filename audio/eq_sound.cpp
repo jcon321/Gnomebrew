@@ -88,6 +88,11 @@ namespace audio
 		  m_effects_level(settings.effects_level)
 	{
 		g_seed = static_cast<uint32_t>(time(nullptr)); // LoadGlobalMusic's srand(time(0))
+		m_player = std::make_unique<Mp3Player>(mixer, [this](bool on) {
+			m_music_manager_on = on; // MusicPlayer_SetMusicPlayerState, then MusicManager::GiveTime
+			MusicGiveTime();
+		});
+		m_player->SetFolder(eq_dir);
 		for (int i = 0; i < PoolCount; ++i)
 			m_pools.push_back({PoolCapacity[i]});
 		m_waves.resize(WaveSlots);
@@ -116,6 +121,7 @@ namespace audio
 
 	EqSound::~EqSound()
 	{
+		m_player.reset();
 		for (auto &instance : m_instances)
 			m_mixer.Stop(instance->voice);
 	}
@@ -714,6 +720,7 @@ namespace audio
 	void EqSound::GiveTime(uint64_t now_ms)
 	{
 		m_now_ms = now_ms;
+		m_player->GiveTime();
 		for (auto &emitter : m_emitters)
 			EmitterGiveTime(emitter, now_ms);
 		for (auto &entry : m_actor_loops)

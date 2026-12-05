@@ -45,6 +45,7 @@
 // finish fading out.
 
 #include "mixer.h"
+#include "mp3_player.h"
 #include "pfs.h"
 
 #include <cstdint>
@@ -108,8 +109,13 @@ namespace audio
 		void SetWind(bool on);
 		void SetCovered(bool covered);
 
-		// EqSoundManager::GiveTime, once a frame: the emitters, the music, and the voices that finished.
+		// EqSoundManager::GiveTime, once a frame: the music player's play-list (Mp3Manager_GiveTime),
+		// the emitters, the music, and the voices that finished.
 		void GiveTime(uint64_t now_ms);
+		// The music player's play-list and stream (EqSoundManager+0). While a song plays the zone's
+		// music is off (MusicPlayer_SetMusicPlayerState: MusicManager+0xc, which GiveTime reads).
+		Mp3Player &Player() { return *m_player; }
+		const Mp3Player &Player() const { return *m_player; }
 
 		void SetVolumes(const Settings &settings); // the levels, and the effects level
 
@@ -312,7 +318,9 @@ namespace audio
 		Vec3 m_listener, m_forward{1, 0, 0};
 		std::function<void(const std::string &)> m_wave_log;
 		Switches m_switches;
-		bool MusicOn() const { return m_switches.sound && m_switches.music; }
+		bool m_music_manager_on = true; // MusicManager+0xc: off while the music player plays
+		std::unique_ptr<Mp3Player> m_player;
+		bool MusicOn() const { return m_switches.sound && m_switches.music && m_music_manager_on; }
 		bool AmbienceOn() const { return m_switches.sound && m_switches.ambience; }
 		bool GameOn() const { return m_switches.sound && m_switches.game; }
 		bool WeatherOn() const { return m_switches.sound && m_switches.weather; }

@@ -514,7 +514,8 @@ bool WindowManager::OnMouse(const InputEvent &event, uint64_t now_ms)
 			else {
 				std::string clicked = w.wnd.OnMouse(event);
 				if (!clicked.empty() && !m_held)
-					m_clicks.push_back({w.screen, clicked, event.alt, event.shift, event.ctrl});
+					m_clicks.push_back(
+						{w.screen, clicked, event.alt, event.shift, event.ctrl, w.wnd.LastPickDoubled(), event.x, event.y});
 			}
 			w.wnd.SetTitleBoxes(w.wnd.TitleBoxAt(event.x, event.y), Box::None);
 			m_press = -1;

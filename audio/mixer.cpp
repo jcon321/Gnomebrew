@@ -36,6 +36,33 @@ namespace audio
 		std::vector<float> frames; // stereo, decoded and not yet played past
 		bool ended = false;
 		bool decoded = false; // anything since the start (a file with nothing to decode doesn't loop)
+		uint64_t dropped = 0; // frames let go of from the front of `frames` since the start (or a seek)
+
+		// Starts decoding again at the frame holding sample `target` (frames of its own); the
+		// samples before it in that frame are `skip`.
+		void Seek(uint64_t target, double &skip)
+		{
+			mp3dec_t scan;
+			mp3dec_init(&scan);
+			size_t at = 0;
+			uint64_t before = 0;
+			while (at < data->size()) {
+				mp3dec_frame_info_t info{};
+				int samples = mp3dec_decode_frame(&scan, data->data() + at, static_cast<int>(data->size() - at), nullptr, &info);
+				if (info.frame_bytes <= 0)
+					break;
+				if (samples > 0 && before + static_cast<uint64_t>(samples) > target)
+					break;
+				at += static_cast<size_t>(info.frame_bytes);
+				before += samples > 0 ? static_cast<uint64_t>(samples) : 0;
+			}
+			offset = at;
+			mp3dec_init(&decoder);
+			frames.clear();
+			ended = false;
+			dropped = before;
+			skip = static_cast<double>(target > before ? target - before : 0);
+		}
 
 		// Decodes until there's at least `needed` frames buffered, or the data runs out.
 		void Fill(size_t needed, int &loops_left, bool forever)
@@ -85,6 +112,7 @@ namespace audio
 		bool forever = false;
 		double position = 0; // frames into the clip or the MP3's buffer
 		bool finished = false;
+		bool paused = false; // Pause: silent, and not moving on
 
 		float volume = 0, target = 0, step = 0; // step: per output frame
 		Placement placement;
@@ -206,6 +234,77 @@ namespace audio
 		std::lock_guard<std::mutex> lock(m_mutex);
 		auto it = m_voices.find(id);
 		return it != m_voices.end() && !it->second->finished;
+	}
+
+	void Mixer::Pause(Voice id, bool paused)
+	{
+		std::lock_guard<std::mutex> lock(m_mutex);
+		auto it = m_voices.find(id);
+		if (it != m_voices.end())
+			it->second->paused = paused;
+	}
+
+	bool Mixer::Paused(Voice id) const
+	{
+		std::lock_guard<std::mutex> lock(m_mutex);
+		auto it = m_voices.find(id);
+		return it != m_voices.end() && it->second->paused;
+	}
+
+	int64_t Mixer::PositionMs(Voice id) const
+	{
+		std::lock_guard<std::mutex> lock(m_mutex);
+		auto it = m_voices.find(id);
+		if (it == m_voices.end())
+			return 0;
+		const VoiceState &voice = *it->second;
+		if (voice.kind == VoiceState::Kind::Clip && voice.clip && voice.clip->rate > 0)
+			return static_cast<int64_t>(voice.position * 1000 / voice.clip->rate);
+		if (voice.kind == VoiceState::Kind::Mp3 && voice.mp3 && voice.mp3->rate > 0)
+			return static_cast<int64_t>((static_cast<double>(voice.mp3->dropped) + voice.position) * 1000 / voice.mp3->rate);
+		return 0;
+	}
+
+	void Mixer::SeekMs(Voice id, int64_t ms)
+	{
+		std::lock_guard<std::mutex> lock(m_mutex);
+		auto it = m_voices.find(id);
+		if (it == m_voices.end())
+			return;
+		VoiceState &voice = *it->second;
+		ms = std::max<int64_t>(ms, 0);
+		if (voice.kind == VoiceState::Kind::Clip && voice.clip) {
+			double frame = static_cast<double>(ms) * voice.clip->rate / 1000;
+			voice.position = std::min(frame, static_cast<double>(voice.clip->Frames()));
+			if (voice.position >= static_cast<double>(voice.clip->Frames()))
+				voice.finished = true;
+		}
+		else if (voice.kind == VoiceState::Kind::Mp3 && voice.mp3) {
+			Mp3Stream &mp3 = *voice.mp3;
+			if (mp3.rate <= 0) // nothing decoded yet: the first frame says the rate
+				mp3.Fill(1, voice.loops_left, voice.forever);
+			if (mp3.rate <= 0)
+				return;
+			mp3.Seek(static_cast<uint64_t>(ms) * static_cast<uint64_t>(mp3.rate) / 1000, voice.position);
+		}
+	}
+
+	int64_t Mixer::Mp3DurationMs(const std::vector<uint8_t> &data)
+	{
+		mp3dec_t scan;
+		mp3dec_init(&scan);
+		size_t at = 0;
+		double ms = 0;
+		while (at < data.size()) {
+			mp3dec_frame_info_t info{};
+			int samples = mp3dec_decode_frame(&scan, data.data() + at, static_cast<int>(data.size() - at), nullptr, &info);
+			if (info.frame_bytes <= 0)
+				break;
+			at += static_cast<size_t>(info.frame_bytes);
+			if (samples > 0 && info.hz > 0)
+				ms += samples * 1000.0 / info.hz;
+		}
+		return static_cast<int64_t>(ms);
 	}
 
 	size_t Mixer::ActiveVoices() const
@@ -351,6 +450,7 @@ namespace audio
 					size_t drop = static_cast<size_t>(voice.position) - 1;
 					mp3.frames.erase(mp3.frames.begin(), mp3.frames.begin() + static_cast<long>(drop * 2));
 					voice.position -= static_cast<double>(drop);
+					mp3.dropped += drop;
 				}
 			}
 			if (!StepVolume(voice, 1)) {
@@ -391,7 +491,7 @@ namespace audio
 		m_wet.assign(static_cast<size_t>(frames), 0.0f);
 		for (auto &entry : m_voices) {
 			VoiceState &voice = *entry.second;
-			if (!voice.finished && voice.kind != VoiceState::Kind::Sequence)
+			if (!voice.finished && !voice.paused && voice.kind != VoiceState::Kind::Sequence)
 				RenderVoice(voice, out, frames);
 		}
 		// The reverb on what the voices sent it (FUN_21115f60's FUN_21114cb0, after the mix).

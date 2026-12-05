@@ -1709,12 +1709,17 @@ std::string SidlWindow::OnMouse(const InputEvent &event)
 	bool down = event.type == InputEvent::Type::MouseDown || event.type == InputEvent::Type::DoubleClick;
 	if (down) {
 		m_pressed_pick = clicked;
+		m_pressed_double = event.type == InputEvent::Type::DoubleClick && !clicked.empty();
 		return clicked;
 	}
 	if (event.type == InputEvent::Type::MouseUp) {
-		if (clicked.empty())
+		m_pick_doubled = false;
+		if (clicked.empty()) {
 			clicked = m_pressed_pick;
+			m_pick_doubled = m_pressed_double && !clicked.empty();
+		}
 		m_pressed_pick.clear();
+		m_pressed_double = false;
 	}
 	return clicked;
 }

@@ -121,7 +121,7 @@ namespace KeyMap
 			{ToggleBazaarSearchWin, 6608, "Toggle bazaar search window", UI, true},
 			{ToggleCompassWin, 3144, "Toggle Compass", UI, true},
 			{ToggleRaidWin, 5107, "Toggle Raid Window", UI, true},
-			{ToggleMusicPlayerWin, 3150, "Toggle Music Player Window", UI, false},
+			{ToggleMusicPlayerWin, 3150, "Toggle Music Player Window", UI, true},
 			{ForwardCam, 6692, "Raise camera", Camera, true},
 			{BackCam, 6693, "Lower camera", Camera, true},
 			{RightCam, 6694, "Tether-slide camera right", Camera, true},

@@ -172,6 +172,7 @@ TrackSortType=NORMAL
 TrackFilterType=0
 ShowInspectMessage=TRUE
 ShowAlarmWindow=true
+PlayMusic=TRUE
 
 [Filters]
 DamageShields=0
@@ -303,7 +304,8 @@ WeatherSounds=1
   NPC colors (1 green, 2 blue, 4 white, 8 yellow, 16 red, 32 light blue), read only (/trackfilter
   doesn't write it). `ShowAlarmWindow` (`true` with no key; shown for a value starting `t`, `T` or
   `1`) puts the alarm window up as we first enter the world; its Never show again box writes
-  `false` on OK or Cancel.
+  `false` on OK or Cancel. `PlayMusic` is /music's `TRUE` or `FALSE`, which nothing reads (eqgame's
+  doesn't either).
 - `[Filters]` are `/filter`'s switches and `/serverfilter`, kept as they change (eqgame keeps them in
   `eqOptions1.opt` and `eqOptions2.opt`): `DamageShields` and `NpcSpells` 0 shown, 1 hidden; `PcSpells`
   0 all, 1 off, 2 the group's; `BardSongs` 0 all, 1 ours, 2 the group's, 3 off; `GuildSay` through
@@ -865,7 +867,7 @@ build/eqclient -u USER -p PASS [options]
 
 ```
 build/frontend_preview EQDIR OUTDIR [HOST:PORT USER PASSWORD [charselect|create|createluclin|explore|shop|train|ground|commands|group|duel|bazaar|raid|guild|skills|aa]]
-build/frontend_preview EQDIR OUTDIR --replay FILE [SECONDS [options|settings|mounts|mountsluclin|mountshorse|pet|boats|death|rez|cameras|packets|spells|switches|itemdisplay|slash|mouse|friends|chatwindows|multiline|inspect|tracking|breath|ladder|videomodes|reload]]
+build/frontend_preview EQDIR OUTDIR --replay FILE [SECONDS [options|settings|mounts|mountsluclin|mountshorse|pet|boats|death|rez|cameras|packets|spells|switches|itemdisplay|slash|mouse|friends|chatwindows|multiline|inspect|tracking|breath|ladder|videomodes|music|reload]]
 build/frontend_preview EQDIR OUTDIR --singleplayer BUNDLE_DIR|PINS.ini ROOT
 ```
 
@@ -949,6 +951,14 @@ time, and moves the player window to show Use INI keeping it (`Default 1`) or no
 `OUTDIR/Gnomebrew.ini`) prints the alarm window as we enter, types into its boxes,
 presses OK and /played, then arms a 0 minute alarm with Never show again checked, prints its
 dialog and presses OK, and prints `ShowAlarmWindow` as saved;
+`music` (with a sound manager on a mix the test renders, and `OUTDIR/Gnomebrew.ini`) adds the
+EQ folder's combat and death themes with /mp3 and lists them, plays, pauses, plays on, clicks the
+song timer at 3/4, Next and Back, runs the first song out, moves the volume, shuffles and puts it
+back, saves the list through the file picker (into `[/]` and Up, the path typed and Enter), clears,
+adds it back through the picker's OK, presses Random, answers the picker with Escape, stops,
+toggles the window with Alt+K twice and runs /music, printing the play-list, the labels, gauge and
+buttons, the picker's folders and rows, the saved `.m3u`, the UI ini's `[MusicPlayerWnd]` and
+`PlayMusic` at each step;
 `chatwindows` opens the main chat window's menu, makes a new window, filters tells there and
 injects one, sends Worn Off there, sets its channel to Group, locks it (Always Chat Here), renames
 it through the text entry, opens its input with Enter, injects our melee hits and misses on the
@@ -4643,11 +4653,94 @@ objects, `MusicManager`, the emitters), on our own mix (`audio/mixer.cpp`) inste
   draws none of it (the sound stays on its own switch), and a row with the weather's fog and its
   particles. Not done: the particle density option (at its highest), and the distance level of detail
   eqgfx gives a cloud made a second time.
+- **The music player** (`MusicPlayerWnd` @004285e3, `frontend/music_player.*`, screen
+  `MusicPlayerWnd`; its play-list `audio/mp3_player.*`). Its play-list is the object at
+  `EqSoundManager`+0 (`SoundDevice_initializeSoundDevice` @00550090): +4 the song, +8 songs ever
+  added (each one's number), +0x14 a song started, +0x18 the shuffle mode, +0x1c the count and +0x20
+  on the songs, each `{name, file, seconds, random, number}`; +0 (repeat the song) is 0 and +1 (go
+  round) is 1, and nothing changes them. Songs play on `SoundManager`'s one Miles stream
+  (`PlayAudioStream`: `AIL_open_stream` of an `.mp3` or `.wav`, at the stream's own volume, 1 to
+  start, not the music volume; the same file paused goes on). Its status
+  (`SoundManager::StreamingMp3Status`) is 1 playing, 2 paused (`AIL_stream_status` 4 and 8), else 0.
+  - `loadMusicPlaylist` (@005504da) takes `FindFirstFileA`'s matches of a name (wildcards allowed),
+    each by its full path through `loadAudioFile` (@005505b3): an `.mp3` or `.wav` that exists is a
+    song, named by the file less its folder and extension; an `.m3u`'s lines (`fgets` of 0x400, the
+    trailing control characters cut) are songs in turn, each from the list's folder unless it starts
+    `\` or has a ':', and those under 4 characters skipped; `#EXTINF:<seconds>,<title>` names the
+    next one (without a comma, the seconds alone). A relative name is from eqgame's working folder,
+    the EQ folder (ours too).
+  - Playing (`StreamManager_CloseStreamIfNotActive_AIL_close_stream` @005501b8) turns the zone's
+    music off (`MusicPlayer_SetMusicPlayerState`: `MusicManager`+0xc, which `MusicManager::GiveTime`
+    reads), even with no songs, and starts the song, its seconds set from the stream's length when it
+    has none; stopping (`StopMusicAndUpdatePlayerState` @00550199) turns it back on and closes the
+    stream. `Mp3Manager_GiveTime` (@00550234, first in `EqSoundManager::GiveTime`) moves a song that's
+    run out on to the next, round to the first after the last. Back (`SkipToPreviousTrack` @00550294)
+    is the song before only under 3 s in, else this one again. Shuffling (`SetPlaylistShuffleMode`
+    @005500f5) gives each song a `rand()` and sorts by it (by number to put it back); a song playing
+    stays the one, else the first starts. Saving (`ExportPlaylistToM3U` @0055041f) writes
+    `#EXTM3U`, then `#EXTINF:%d,%s` and the file of each, in number order; songs that haven't played
+    have 0 seconds.
+  - The window (`HandleMusicPlayerWndNotification` @0042898d): Add and Save open the file picker
+    below; the song combo box plays its pick; Random shuffles (or sorts back) and plays; Play plays,
+    Stop stops, both writing the UI ini; Pause, Back and Next; Delete takes the song the combo shows;
+    Clear stops, empties the list, forgets the list file (`"***"`) and writes the UI ini. A click
+    on the song timer gauge moves the song to that share of its length; stopped, it starts the song
+    and pauses it. The volume slider (21 ticks) is the stream's volume, its value * 0.05. Add's file
+    gets ".*" when it has no '.', is loaded (eqstr 7540 with the count, or 7541), and an `.m3u`
+    (its last four `.M3U` in any case) is kept as `LastM3U`; Save's is the name to its last '.'
+    with ".m3u". `UpdateMusicPlayerState` (@00428933) every 250 ms while it's up (+0x134) refills
+    the combo when another song's on and enables the buttons (`UpdateMusicPlayerControlsState`
+    @00428f69: Play with songs and not playing, Pause playing or paused, Stop with a stream,
+    Delete, Clear, Random, Save and the combo with songs and the picker down, Add with the picker
+    down; Random checked by the shuffle mode). The combo isn't refilled when songs are added
+    without the song changing (`/mp3 add`). Closing it (9) only stores its visibility: +0x134 stays
+    set, so Toggle Music Player Window (ExecuteCmd 110, Alt+K) then hides it again before it shows.
+  - Its labels (`GetLabelFromEQ`) are 75 the song while one's playing or paused, 76 and 77 its
+    length (`"%d"` minutes, `"%02d"` seconds), 78 and 79 how far in; the gauge
+    (`fn_GetGaugeLabelFromEQ` 22) is the milliseconds in over the length in seconds, 0 for a song
+    of 1 s or less.
+  - The UI ini's `[MusicPlayerWnd]`: `LastM3U` (`"***"` none), `Playing` and `Random`
+    (`LoadUISettingsFromIniFile` @00429132: on for `1`, `t` or `T`). As the window's made
+    (`CheckAndResetMusicPlayer` @004288c8, from `InitGameUI`), a kept list is loaded again, shuffled
+    if `Random`, started if `Playing`. `SaveSoundSettingsToUIIni` (@0042927d) writes `Playing` 1
+    while a song plays or is paused, and writes `Random` with that same value (the shuffle mode it
+    reads goes unused). `CDisplay_ActivateMainUI` puts it back up if it was.
+  - **/mp3** (@004fa1cc), with a sound manager: alone, eqstr 7531 and the window; `add` (a prefix,
+    7538) loads the name after it (7540, 7541); `play` (7533) the song numbered after it, or the one
+    we're on (7543); `clear` (7537) the song numbered after it (7545) or every song (7546); whole
+    words `pause` (7544), `stop` (7542), `shuffle` (7550), `ordered` (7549) and `list` (7539, then
+    `"  %d = %s"` each). `count` (7532) is in the format line but nothing checks for it.
+  - **/music** (@004ff4f8): `off` (12946, its first three letters) or `on` (12947, two) writes
+    `[Defaults] PlayMusic` `FALSE` or `TRUE` in eqclient.ini (Gnomebrew.ini here) and says 6678 or
+    6677, "the NEXT time you run the game"; anything else 6679. Nothing in eqgame.exe or eqmain.dll
+    reads `PlayMusic`, so it changes nothing.
+  - **The file picker** (`CFileSelectionWnd`, `frontend/file_selection.*`, screen
+    `FileSelectionWnd`), only the music player's. `InitializeFileSelectionWindow` (@0041af9a) starts
+    it in My Computer (`SHGetSpecialFolderLocation` CSIDL_DRIVES, 0x11) and it keeps where it's been
+    from one showing to the next. Showing it (`showFileSelectionDialog` @0041b276) answers an owner
+    it was up for "none" first, empties Entry and gives it the keys. `populateFileDialogContents`
+    (@0041bd2d) puts the folders down to this one in DirHistory and the folder's contents in the list
+    (at most 0x2800): a folder `[name]` (only one `FindFirstFileA("<folder>\*.*")` can look into, or
+    a `::` one: `isDirectoryExists` @0041bb6b), a file its name, sorted folders first and then by
+    name in any case (`compareFileEntries` @0041bb27), but not in My Computer.
+    `handleFileDialogEvents` (@0041b578): a file's row clicked goes into Entry, a row double clicked
+    goes into its folder or picks its file, UpButton goes up, DirHistory back to its pick, Entry
+    changed clears the list's selection, Enter in Entry is OK while OK's enabled, OK picks Entry's
+    name, Cancel and closing it pick none. A name is a path (`getFilePathString` @0041b3ae) as it is
+    when it has a ':', else the folder's path, `\` and the name (in My Computer, `\` and the name).
+    OK is enabled unless Entry says "My Computer" (`updateFileDialogButtonStates` @0041ba6a); Up
+    while there's a folder above. The owner hears `WndNotification` 0x20 with 1 or 0 and reads the
+    pick from +0x158 (`HandleFileDialogResult` @0041b382). Escape answers "none"
+    (`CDisplay_NewUIProcessEscape`, after the quantity window and the text entry). eqstr 3154, when
+    COM didn't load, isn't ours. Ours walks the folders with `std::filesystem` rather than the shell:
+    My Computer holds the drives by letter (`[C:]`; `[/]` alone on Linux, where a name from the root
+    is a whole path too), and names starting '.' are left out.
+  - Checked in the preview's `music` replay test with the EQ folder's MP3s, not on Windows.
 - **The debug menu's SOUND section** shows the track playing and its number (1 the opening, 4 character
   select, 17 on the zones' music), the voices, the ambient ones by name and distance (of four), the
   creatures' loops, the emitters switched on and in range, the time of day and ceiling the emitters see,
-  and the files the zone wanted that aren't there; and switches for all sound, the music (MusicManager's
-  own, `/music`: what's playing fades out), the zone's ambience, the game's sounds (doors, steps, jumps,
+  and the files the zone wanted that aren't there; and switches for all sound, the music (ours; off, what's
+  playing fades out, as when the music player turns `MusicManager`+0xc off), the zone's ambience, the game's sounds (doors, steps, jumps,
   splashes, creatures) and the weather (rain, wind, thunder). Its weather row shows what's coming, here or
   going (with the cloud's fade and when thunder comes next), the last `OP_Weather`, and the weather's sounds
   playing by name. The switches last until the client exits.

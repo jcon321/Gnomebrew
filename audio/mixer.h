@@ -63,6 +63,15 @@ namespace audio
 		void Move(Voice voice, const Vec3 &position);
 		void Stop(Voice voice);
 		bool Active(Voice voice) const;
+		// A stream's controls (Miles' AIL_pause_stream, AIL_stream_ms_position and
+		// AIL_set_stream_ms_position), for a clip's or an MP3's voice: paused, it holds where it is
+		// and is silent; where it is, in milliseconds of its own; and moving it there.
+		void Pause(Voice voice, bool paused);
+		bool Paused(Voice voice) const;
+		int64_t PositionMs(Voice voice) const;
+		void SeekMs(Voice voice, int64_t ms);
+		// How long an MP3 plays, from its frames' headers (nothing decoded).
+		static int64_t Mp3DurationMs(const std::vector<uint8_t> &mp3);
 		size_t ActiveVoices() const;
 
 		// Where we hear from, and the way we face (level).
