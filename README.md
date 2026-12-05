@@ -2887,8 +2887,10 @@ details and the nearest spawns at the top left and the radar at the top right.
   13210 and 13211. Then, every time, 13212 (able to inspect by right-clicking) or 13213 (not).
   `RightClickedOnPlayer` reads the flag before `CEverQuest_doInspect`.
 - **Inspecting** (`frontend/inspect_window.*`). `CEverQuest::RightClickedOnPlayer` (@00532949)
-  ends, after whatever its branches did (those that return aside), with `CEverQuest_doInspect`
-  (@0054390e) when `pinstCDisplay->CursorItemSet` is 0, `DAT_007cf28c` is on and our deity isn't
+  ends, after whatever its branches did (those that return aside), with `_consider` of our
+  target and then `CEverQuest_doInspect`; a spawn of race under 0x8cd with TargetType (its body
+  type) 11, 65, 67 or 60 returns before the `_consider`, so gets neither. doInspect (@0054390e) runs
+  when `pinstCDisplay->CursorItemSet` is 0, `DAT_007cf28c` is on and our deity isn't
   20000; a click on ourselves skips every branch and goes straight there. doInspect takes only a
   player (+0xa8, Type, 0): `PlayerDistance` 20 or more says 12378, else `OP_InspectRequest` 0x40b5
   {u16 their id, u16 ours} (EQMacEmu's `Inspect_Struct` {TargetID, PlayerID}; the zone sends it on

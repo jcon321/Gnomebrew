@@ -238,9 +238,8 @@ no rules of its own.
      and our guildmaster turn auto attack off (1466). After the /consider, a player's inspect
      (`CEverQuest_doInspect`, `InspectClicked`: nothing on the cursor, /inspect on, deity not
      20000; see 29). Use centerscreen does the same from the keyboard (ExecuteCmd 14,
-     `UseCenterScreen`). Still to do: RightClickedOnPlayer's TargetType (body type) check before
-     the /consider (@00532949): a spawn of race under 0x8cd with body type 11, 60, 65 or 67 gets
-     neither the /consider nor the inspect; ours does both.
+     `UseCenterScreen`). A spawn of race under 0x8cd with body type 11, 60, 65 or 67 gets neither
+     the /consider nor the inspect (RightClickedOnPlayer's TargetType check, @00532949).
    - Guildmaster training: done (`frontend/train_window.*`, CTrainWnd): msg_req_guildmaster's
      SetGMData and Activate, UpdateSkill's rows and CostToTrain's prices, the headings' sorts,
      Train through BitchCanTrain (`frontend/skills.*`: setskill with New Tanaan Crafting Mastery,

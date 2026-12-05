@@ -5581,6 +5581,11 @@ void FrontEnd::RightClickedOnPlayer(uint16_t spawn)
 			            {GameValues::ClassDesc(m_ui.eqstr, who.class_id - 16)}),
 				10);
 	}
+	// A spawn of race under 0x8cd with TargetType (body type) 11, 65, 67 or 60 stops here: no
+	// /consider and no inspect.
+	if (who.race < 0x8cd &&
+		(who.body_type == 11 || who.body_type == 65 || who.body_type == 67 || who.body_type == 60))
+		return;
 	// Anything else: _consider with nothing typed, which considers our target (not who was clicked).
 	if (!dead)
 		InterpretCommand("/consider");
