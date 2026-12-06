@@ -662,6 +662,9 @@ void ZoneView::DriveHorse(uint64_t now_ms)
 		m_movement.OnGround(), m_movement.BodyEnvironment(), m_movement.FeetEnvironment());
 	ZoneSpawn spawn = m_horse_spawn;
 	spawn.size = m_height;
+	// ChangeHeight carries our new height on to the horse (SetHeights, its scale).
+	if (view.resolved && SpawnModelKey(spawn) != view.model_key)
+		view.resolved = false;
 	ResolveModel(view, spawn);
 	if (view.model)
 		view.actor.Animate(spawn, *view.model, ms, now_ms);
@@ -1197,6 +1200,9 @@ void ZoneView::PlayAnimation(int id, float speed)
 		return;
 	m_action = code;
 	m_action_rate = speed > 0 ? speed : 1;
+	// PlayAnimationTrack2's speed for the model (a Luclin one's socials at three quarters...).
+	m_action_rate = render::AnimationRate(render::AnimationNumber(code), m_action_rate, m_model->Luclin(),
+		m_model->Variation(), m_appearance->race, m_appearance->gender);
 	m_animation = code;
 	m_animation_ms = 0;
 	// CDisplay_PlayAnimationSound, as PlayAnimationTrack2 starts it (a swing's whoosh, a kick).
@@ -1326,6 +1332,10 @@ void ZoneView::ChooseAnimation(float ms)
 		m_animation = animation;
 		m_animation_ms = 0;
 	}
+	// PlayAnimationTrack2's speed for the model (a Luclin one's idles at half...).
+	if (m_model && m_appearance)
+		rate = render::AnimationRate(render::AnimationNumber(animation), rate, m_model->Luclin(), m_model->Variation(),
+			m_appearance->race, m_appearance->gender);
 	m_animation_reversed = reversed;
 	m_animation_rate = rate;
 	m_animation_ms += ms * rate;
@@ -1392,6 +1402,12 @@ ZoneView::DebugStats ZoneView::Stats() const
 	stats.zone_objects = m_zone.ObjectCount();
 	stats.light = m_daylight;
 	return stats;
+}
+
+int ZoneView::SpawnAnimation(uint16_t id) const
+{
+	auto it = m_actors.find(id);
+	return it == m_actors.end() || !it->second.model ? -1 : it->second.actor.Animation();
 }
 
 bool ZoneView::SpawnStats(uint16_t id, SpawnDebug &out) const
@@ -1954,8 +1970,9 @@ void ZoneView::Render(Canvas &canvas, uint64_t now_ms)
 	m_renderer->SetVertexLight({1, 1, 1}, {0, 0, 0});
 	m_times.zone = since(start);
 	start = Clock::now();
-	// Our own model isn't drawn in first person, or with the camera pushed into our head.
-	m_model_shown = m_model && m_cam->view != CameraView::FirstPerson && distance >= 1.5f;
+	// Our own model isn't drawn in first person, or with the camera pushed into our head, or while
+	// we're invisible to ourselves (SetSelfHidden).
+	m_model_shown = m_model && m_cam->view != CameraView::FirstPerson && distance >= 1.5f && !m_self_hidden;
 	if (m_model) {
 		// The animation's own clock once we're moving (the preview tool never moves: real time).
 		uint64_t time = m_last_move_ms ? static_cast<uint64_t>(m_animation_ms) : now_ms;
@@ -2481,6 +2498,9 @@ void ZoneView::UpdateSpawns(const std::map<uint16_t, ZoneSpawn> &spawns, uint16_
 			moved.heading_speed = by.heading_speed;
 			moved.updated_ms = by.updated_ms;
 			moved.size = by.size > 0 ? by.size : (render::IsPlayerRace(by.race) ? render::RaceHeight(by.race) : 6);
+			// ChangeHeight carries a rider's new height on to its horse (SetHeights, its scale).
+			if (view.resolved && SpawnModelKey(moved) != view.model_key)
+				view.resolved = false;
 			PoseSpawn(view, moved, now_ms);
 		}
 		else if (IsBoatRace(spawn.race)) {

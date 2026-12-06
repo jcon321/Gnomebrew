@@ -111,10 +111,12 @@ rules of its own.
        "Error in your GUI XML files" and exits.
      - **To do:** `ProcessGameLoop` reloads the UI at every main loop start (`ReloadUI(1)` unless a
        merchant's up), ours only as the world's entered.
-   - **[PARTLY]** **Cursors.**
-     - **Done:** the resize and drag cursors are the SIDL ones.
-     - **To do:** the usual cursor is still eqmain's `cursor.bmp` rather than `A_DefaultCursor`
-       (`CXWndManager::GetCursorToDisplay` @005a0690).
+   - **[UNCHECKED]** **Cursors.**
+     - **Done:** the resize and drag cursors are the SIDL ones, and the usual cursor on eqgame's
+       screens (character select and creation, the zone) is `A_DefaultCursor`
+       (`CXWndManager::GetCursorToDisplay` @005a0690, `FrontEnd::DrawDefaultCursor`); eqmain's
+       screens keep `cursor.bmp`.
+     - **Not checked:** on Windows, or on a replay (no recording or server was at hand).
 2. **[PARTLY]** **Display-only windows**, showing what the server already sends:
    - **[DONE]** **Player window** and **target window** (`frontend/game_values.*`, gauges in
      `sidl.cpp`).
@@ -490,12 +492,12 @@ rules of its own.
        line starting with `;` is /chat's (35), where ours says it.
    - **[PARTLY]** **The MOTD as we enter** (`WorldSession::TakeEnteringMotd`).
      - **Done:** `DoMainLoop`'s 12359 after "You have entered %1.", once after character select.
+       "You have entered %1." itself through eqstr 12357 with the zone's long name, color 0x111.
      - **To do:** before it, 12358 "You are no longer in a PvP immunity zone." (color 13) when
        `DAT_00799758` is 4 (the server type), under level 6, outside a newbie zone
        (`EQWorldData::IsNewbieZone` @00523f15, by `IsSpecialZone`'s zone flags, which aren't ours).
      - **To do:** a second `OP_MOTD` (EQMacEmu sends one with every zone) emptying /motd's text, as
        eqgame's 0x41dd does (ours keeps it).
-     - **To do:** "You have entered %1." itself through eqstr 12357.
    - **[TODO]** **`%R` in a string** (`orderedStringExpansion` @004f7ea2).
      - **To do:** the grammar rules of `GrammarRulesClass::Resolve` (@0054bf5c; English's
        `RuleEn1`..`RuleEn4` @0054c04c on, and the Korean, French and German ones), which
@@ -1211,9 +1213,11 @@ rules of its own.
    - **Done:** lit as renderNameTag does (the world's ambient light +0.4, `NameSpriteLit`), on the
      animated head point (DagHeadPoint, renderSceneHierarchy's lift) and depth tested pixel by pixel
      in the 3D pass (`ZoneView::DrawNameSprites`). A Bazaar trader's "Trader " (5503) in the Bazaar,
-     in place of an AA title, and its 0x40ffff (SetNameSpriteState, SetNameSpriteTint).
-   - **To do:** the names eqgame hides in some animations (skeletons, gargoyles and mimics lying or
-     feigning: animations 0x10, 0x21, 0x26).
+     in place of an AA title, and its 0x40ffff (SetNameSpriteState, SetNameSpriteTint). The names
+     SetNameSpriteState hides: a skeleton (race 60, no owner) in 16, it, a gargoyle (29), a mimic
+     (52) or race 280 in 33 or 38, race 244 always (`ZoneView::SpawnAnimation`).
+   - **Not checked:** the hidden names live (no skeleton, gargoyle or mimic lying about was
+     recorded).
    - **To do:** the guild list in packet logs (replays show "Unknown Guild").
    - **To do:** character select's name is still drawn on the 2D canvas (`DrawNameSprite`) at the
      model's top, not the head point.
@@ -1329,9 +1333,12 @@ rules of its own.
       (`UpdateAttachmentAnimations`). They never take the old models' `Global<n>_amr` Velious
       textures, even with `LoadVeliousArmorsWithLuclin`; they wear what those stand in for
       (`BodyMaterial`). Unset hair (eye color 0xff) gets `SetDefaultFacialFeaturesByFace`'s defaults
-      from `CreatePlayerActor`.
-    - **To do:** `PlayAnimationTrack2`'s Luclin speeds: idles, sitting and standing (and a
-      woman's 17) at half speed, socials at three quarters, at the normal speed.
+      from `CreatePlayerActor`. `PlayAnimationTrack2`'s Luclin speeds (`render::AnimationRate`, for
+      the spawns and our own model): idles, sitting down and getting up, and a woman's walk at
+      half speed, socials at three quarters, at the normal speed; a woman's walk at three quarters
+      of another speed; a skeleton's walk and run at half in variant A.
+    - **Not checked:** the Luclin speeds against the TAKP client (unit tested only:
+      `parser_tests`' AnimationRates).
     - **To do:** a body slot's material of 200 and up on a Luclin model
       (`CDisplay::HandleMaterialEx`: IT<material> on the slot's point through
       `CDisplay_UpdateItemSlot2`, plate under it).
@@ -1391,14 +1398,13 @@ rules of its own.
       refused, a horse or rider going (`Dismount2`), and an illusion (`do_change_form`: off, then
       the horse's `MakeRiderMountUp`, refused for a form with an old model); the mount's hunger
       messages, fall damage, spell book and targeting. Checked through replays of our horse (each
-      model setting) and another player's.
+      model setting) and another player's. A ridden horse follows its rider's visibility
+      (`UpdatePlayerVisibility`, see 47) and height (`EQPlayer::ChangeHeight`: its model built
+      again at the rider's new size).
     - **To do:** MountEQPlayer's levitation (`SetNoGrav` on the horse of a levitating rider; no
       levitation yet), onto something not a horse (its `DagRightPoint`), and a boat's
       `AttachedEntity` branch.
-    - **To do:** `UpdatePlayerVisibility`: a ridden horse follows its rider's visibility (we draw
-      the invisible).
-    - **To do:** `EQPlayer::ChangeHeight` of a rider (a `/height` or size change) carrying on to its
-      horse.
+    - **Not checked:** a rider's visibility and height carried to its horse, live.
     - **To do:** being hit on a horse (`ReportSuccessfulHit`'s `DeacSpellScreen` and `ChangeStance`)
       and the right button on one (24, 2), `PlayAnimationTrack2`'s horse pitch (64) and its
       riding-skill `EQ_PC_CheckSkillImprove` while the horse moves, and the horse's swim jump (the
@@ -1469,6 +1475,18 @@ rules of its own.
     - **[TODO]** **`CDisplay::SetUserRender`** (@004afb6e, from `InitDDraw` and `StartWorldDisplay`)
       and `SetCameraFogMode` (@004aca90): not read yet.
     - **[OUT]** **`CDisplay::renderDoll`** is the old UI's (46).
+47. **[PARTLY]** **Spawn visibility** (`CDisplay::UpdatePlayerVisibility` @004af894, each frame
+    from `RealRender_World`).
+    - **Done:** a spawn of body type 0x40 or under invisible to us (`CDisplay_IsInvisible`,
+      `FrontEnd::InvisibleToMe`) isn't drawn, nor the horse it rides (its `Mount` takes the rider's
+      visibility), nor we and our horse while we're invisible to ourselves
+      (`ZoneView::SetHiddenSpawns`, `SetSelfHidden`). The untextured horses and those with an old
+      model's rider stay unseen (38).
+    - **To do:** a player, or an NPC on the move, not heard from in 12 s is hidden too
+      (`ActorInfo`+0x19c+0xc set while it's moving or an NPC stands still, `IsMovingTimer`; not
+      races 72, 73 and 141): no update clock of ours yet.
+    - **Not checked:** live (an invisible player and an invisible rider, with and without seeing
+      invisible).
 
 ## Infrastructure / tooling
 

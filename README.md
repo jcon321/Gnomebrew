@@ -340,6 +340,11 @@ group, buffs, spell gems, hotbuttons, chat and the selector, whose buttons run t
 open and close the others). You drag them (by the title bar, or anywhere on one that isn't sizable), resize sizable
 ones (`Style_Sizable`, such as chat and target) from their border's pieces as eqgame does, the
 corners both ways, with eqgame's resize cursors over them, and close and minimize them from their title bars.
+The cursor is `CXWndManager::GetCursorToDisplay`'s (@005a0690): the window under the mouse's own
+(vtable 0x30: a border that sizes, a list's column separator) or the one moving or sizing a window,
+else the default, `A_DefaultCursor`, the first of the six cursor animations `CDisplay::InitNewUI`
+loads. eqgame's UI screens (character select and creation too) all show it; eqmain's screens keep
+its `cursor.bmp` (`FrontEnd::DrawDefaultCursor`, with `cursor.bmp` if the skin has no default).
 Which sides and corners size a window is `CXWnd`'s 0x78, set in code rather than the SIDL: all
 (0xff) by default; `CMerchantWnd`, `CLootWnd` and `COptionsWnd` set 0x11, the top and bottom only,
 and `CSocialEditWnd` 0x44, the sides (bits: 1 top, 2 top right, 8 bottom right, 0x10 bottom, 0x20
@@ -604,7 +609,12 @@ eqgame's `OP_MoveItem`.
   and z writes off, at the head point's depth, so walls, trees and models in front cover it pixel by
   pixel. Ours (`ZoneView::DrawNameSprites`) draws each line as a camera-facing quad of its text's
   coverage (`TextRenderer::Coverage`) in the 3D pass the same way: translucent, depth tested, not
-  written. Your target's name flashes from white back to its color, as eqgame shows
+  written. `SetNameSpriteState` hides a few NPCs' and corpses' names (not players'): a skeleton
+  (race 60) with no owner lying dead (16, D05), and it, a gargoyle (29), a mimic (52) or race 280
+  in their 33 or 38 (P02, P07), the poses they lie about in as scenery; race 244's always.
+  `UpdatePlayerVisibility` runs it for every spawn each frame (`RealRender_World`), so it goes by
+  the animation playing now (`ZoneView::SpawnAnimation`). Your target's name flashes from white
+  back to its color, as eqgame shows
   the target (no ring: the client of this era had none). Name sprites are lit as `renderNameTag`
   lights them: the world's ambient plus 0.4, each channel at most full. F1, or clicking our own
   model in the chase view, targets ourselves.
@@ -1457,9 +1467,15 @@ functions):
   shield alone C, another secondary F; a primary alone of type 1 E, else B; nothing A. Without that
   variant `toggleAnimationState` tries B (A for B), then A. The Vah Shir male's A tracks of some
   combat moves (`C02A`, `C03A`...) hold the shield point turned round; with a shield it plays B.
-  `PlayAnimationTrack2` swaps 50 (`S08`) and 62 (`S20`) on these models, and at the normal speed
-  plays their idles (32, 38, 71, 74), sitting and standing (26, 72, 73) and a woman's 17 at half
-  speed and socials (`S..`) at three quarters; we don't (TODO).
+  `PlayAnimationTrack2` swaps 50 (`S08`) and 62 (`S20`) on these models, and asked for the normal
+  speed (1.0) plays their idles (`isStandingAnimation`: 32, 38, 71, 74), sitting down and getting
+  up (`isAnimationSitOrStand`: 26, 72, 73) and a woman's walk (17) at half speed, and the socials
+  at three quarters (the decompile's `isAnimationTypeRunning` is whether the animation's name in
+  CDisplay's table starts with 'S'). Asked for another speed, a woman's walk goes at three
+  quarters of it, and a skeleton's (race 60) walk and run at half in variant A. The old models'
+  own: the horse (216) runs at 0.4 of the speed asked and plays the rest at half, and races 42
+  and 120 of gender 2 all but their walk at half. Ours: `render::AnimationRate`, for the spawns
+  (`SpawnActor::Play`) and our own model (`ZoneView::ChooseAnimation`, `PlayAnimation`).
 - **Two textures:** a Luclin material's bitmap is its skin and a `<file>_LAYER` (`HUMCHSK01.DDS`,
   `HUMCH0101.DDS_LAYER`: the armor). `setRenderEffectState` mode 2 binds the layer in stage 1 and
   `t3dRenderSpecialEffects` draws the skin, then the layer modulated by the same vertex color and
@@ -1549,6 +1565,20 @@ it; the client puts the rider on it. Ported in `frontend/mounts.*` (who's on wha
   `ForceInvisible`): an untextured horse, and a horse whose `Rider` has an old model. Ours aren't
   drawn (`ZoneView::SetHiddenSpawns`), so they have no name, take no click and aren't in view for
   targeting.
+- **Invisible spawns** (`UpdatePlayerVisibility`, each frame from `RealRender_World`): every spawn
+  of body type 0x40 or under (`TargetType`) that `CDisplay_IsInvisible` says is invisible to us
+  isn't drawn, ourselves included (no exception for the local player: invisible without seeing
+  invisible, our model goes in the chase views too), and a rider's pass sets its `Mount`'s actor
+  to the rider's visibility. A horse is newer than its rider and new spawns go at the head of
+  `pinstSpawnList`, so the rider's pass comes after the horse's own and the horse follows its
+  rider. Ours: `FrontEnd`'s frame puts them in `ZoneView::SetHiddenSpawns` (the horse by
+  `Mounts::MountOf`) and `SetSelfHidden`. The same function also hides a player, or an NPC on the
+  move, not heard from in 12 s (`ActorInfo`+0x19c+0xc, `IsMovingTimer`), which isn't ours.
+- **A rider's height** (`EQPlayer::ChangeHeight` @0050c160): the height, `SetHeights` and the
+  actor's scale, then the same for its `Mount`, and on down. `MountEQPlayer` and a `/height` or
+  size change (`msg_stat_change` 0x1d) both go through it, so a horse is always as tall as its
+  rider. Ours sizes a ridden horse by its rider each frame and builds its model again when that
+  changes the size (`ZoneView::UpdateSpawns`, `DriveHorse`).
 - **The old models' horse** follows from that: no horse is seen, the buff stays (unless some
   Luclin model is on and the rider's isn't), the rider has no Mount and goes on as before (own
   speeds, no acceleration, speed buffs counting: `eqspa_movement_rate` leaves out the positive ones
@@ -3148,7 +3178,9 @@ details and the nearest spawns at the top left and the radar at the top right.
   print, `"~"` from the constructor and `SetDefaultGameValues` (each `DoCharacterSelection`).
   `OP_MOTD` (0x41dd) copies its text there only while it still starts with '~', empties it
   otherwise, and then copies it to /motd's text (`DAT_0079998a`). After "You have entered %1."
-  (12357) DoMainLoop prints 12359 "MESSAGE OF THE DAY: %1" in color 15 unless it's empty or
+  (12357 with the zone's long name, `DAT_007987e4`, through `CEverQuest_dsp_chat`: color 0x111,
+  `DefaultText`; ours the same) DoMainLoop prints 12359 "MESSAGE OF THE DAY: %1" in color 15
+  unless it's empty or
   starts with '~', and empties it: the MOTD shows once, on the first zone after character
   select. EQMacEmu's world sends `OP_MOTD` with every `OP_EnterWorld`, each zone included, so in
   eqgame a second one empties /motd's text too; ours keeps the last text for /motd

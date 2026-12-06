@@ -51,6 +51,43 @@ namespace render
 		return id == Anim::Idle || id == Anim::Sitting || id == Anim::Stand2 || id == 74;
 	}
 
+	bool IsSitOrStandAnimation(int id)
+	{
+		return id == 26 || id == 72 || id == 73;
+	}
+
+	int AnimationNumber(const std::string &code)
+	{
+		for (int id = 1; id < Anim::Count; ++id)
+			if (code == AnimationCode(id))
+				return id;
+		return -1;
+	}
+
+	float AnimationRate(int id, float rate, bool luclin, int variation, uint16_t race, uint8_t gender)
+	{
+		if (luclin) {
+			if (rate == 1) {
+				if (IsStandingAnimation(id) || IsSitOrStandAnimation(id) || (id == Anim::Walk && gender == 1))
+					return 0.5f;
+				if (AnimationCode(id)[0] == 'S') // isAnimationTypeRunning: the name table's 'S'
+					return 0.75f;
+			}
+			else if (race == 60) {
+				if (variation == 0 && (id == Anim::Walk || id == Anim::Run))
+					return 0.5f;
+			}
+			else if (id == Anim::Walk && gender == 1)
+				return rate * 0.75f;
+			return rate;
+		}
+		if (race == 216)
+			return id == Anim::Run ? rate * 0.4f : 0.5f;
+		if ((race == 42 || race == 120) && gender == 2 && id != Anim::Walk)
+			return 0.5f;
+		return rate;
+	}
+
 	bool IsMovementAnimation(int id)
 	{
 		return id == Anim::Idle || (id > 0 && id < 17) || (id > 41 && id < 48) || id == 254 || id == 17 || id == 75 ||

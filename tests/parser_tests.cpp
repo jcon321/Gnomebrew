@@ -19,6 +19,7 @@
 #include "tga.h"
 #include "wld.h"
 #include "xml.h"
+#include "animations.h"
 #include "setup_panel.h"
 #include "login_guard.h"
 #ifdef GNOMEBREW_SINGLE_PLAYER
@@ -758,6 +759,31 @@ TEST(LoginGuardDeniesTakp)
 	CHECK(LoginGuard::Check("localhost").empty());
 	CHECK(!LoginGuard::Check("70.35.159.18").empty());
 	CHECK(!LoginGuard::Check("loginserver.takproject.net").empty());
+}
+
+TEST(AnimationRates)
+{
+	// PlayAnimationTrack2's speeds: a Luclin model at the normal speed, then at another, then the
+	// old models'.
+	using render::AnimationRate;
+	CHECK(AnimationRate(32, 1, true, 0, 1, 0) == 0.5f);    // P01, an idle
+	CHECK(AnimationRate(26, 1, true, 0, 1, 0) == 0.5f);    // O01, sitting down
+	CHECK(AnimationRate(73, 1, true, 0, 1, 0) == 0.5f);    // getting up
+	CHECK(AnimationRate(17, 1, true, 0, 1, 1) == 0.5f);    // a woman's walk
+	CHECK(AnimationRate(17, 1, true, 0, 1, 0) == 1);       // a man's
+	CHECK(AnimationRate(27, 1, true, 0, 1, 0) == 0.75f);   // S01, a social
+	CHECK(AnimationRate(18, 1, true, 0, 1, 0) == 1);       // L02, a run
+	CHECK(AnimationRate(17, 2, true, 0, 1, 1) == 1.5f);    // a woman's walk at 2: three quarters
+	CHECK(AnimationRate(17, 2, true, 0, 1, 0) == 2);
+	CHECK(AnimationRate(18, 2, true, 0, 60, 0) == 0.5f);   // a skeleton's run, variant A
+	CHECK(AnimationRate(18, 2, true, 1, 60, 0) == 2);      // in variant B
+	CHECK(AnimationRate(32, 1, false, 0, 1, 0) == 1);      // an old model's idle
+	CHECK(AnimationRate(18, 2, false, 0, 216, 0) == 0.8f); // the horse's run
+	CHECK(AnimationRate(32, 1, false, 0, 216, 0) == 0.5f);
+	CHECK(AnimationRate(32, 1, false, 0, 42, 2) == 0.5f);
+	CHECK(AnimationRate(17, 1, false, 0, 42, 2) == 1);
+	CHECK(render::AnimationNumber("L01") == 17 && render::AnimationNumber("S01") == 27 &&
+		  render::AnimationNumber("XYZ") == -1);
 }
 
 int main()

@@ -1190,6 +1190,22 @@ void FrontEnd::Update(uint64_t now_ms)
 		m_mounts.Frame();
 		std::set<uint16_t> hidden = m_mounts.Hidden();
 		hidden.insert(m_hidden_corpses.begin(), m_hidden_corpses.end()); // /hidecorpses
+		// UpdatePlayerVisibility: a spawn of body type 0x40 or under (TargetType) that's invisible
+		// to us (CDisplay_IsInvisible) isn't drawn, and its horse (ActorInfo's Mount) takes its
+		// visibility: the rider's pass comes after the horse's, the horse being newer at the head of
+		// pinstSpawnList. We aren't drawn either while invisible to ourselves, nor our horse.
+		for (const auto &[id, spawn] : m_zone.Spawns())
+			if (spawn.body_type <= 0x40 && InvisibleToMe(spawn)) {
+				hidden.insert(id);
+				if (uint16_t horse = m_mounts.MountOf(id))
+					hidden.insert(horse);
+			}
+		const ZoneSpawn &self = m_zone.Self();
+		bool self_hidden = self.body_type <= 0x40 && InvisibleToMe(self);
+		if (self_hidden)
+			if (uint16_t horse = m_mounts.MountOf(m_zone.MySpawnId()))
+				hidden.insert(horse);
+		m_zone_view->SetSelfHidden(self_hidden);
 		m_zone_view->SetHiddenSpawns(std::move(hidden));
 		m_zone_view->SetMounts(m_mounts.Riders());
 		m_zone_view->UpdateSpawns(m_zone.Spawns(), m_zone.MySpawnId(), now_ms);
@@ -1606,10 +1622,25 @@ void FrontEnd::Render(Canvas &canvas, uint64_t now_ms)
 	if (m_cursor_visible && !m_mouse_grabbed && m_screen == Screen::Zone && !m_dialog.open)
 		DrawCursorAttachment(screen, m_text, m_windows, m_window_state, m_game_values, m_mouse_x - area.x,
 			m_mouse_y - area.y, now_ms);
-	// In the zone, the windows' own cursors while moving or sizing one (or over a border that sizes).
+	// In the zone, the windows' own cursors while moving or sizing one (or over a border that sizes);
+	// else eqgame's default on its own screens, eqmain's cursor.bmp on eqmain's and its dialog.
+	bool eqgame_screen = (m_screen == Screen::CharacterSelect || m_screen == Screen::CharacterCreate ||
+							 m_screen == Screen::Zone) && !m_dialog.open;
 	if (m_cursor_visible && !m_mouse_grabbed &&
-	    !(m_screen == Screen::Zone && !m_dialog.open && m_windows.DrawCursor(screen, m_mouse_x - area.x, m_mouse_y - area.y, now_ms)))
+	    !(m_screen == Screen::Zone && !m_dialog.open && m_windows.DrawCursor(screen, m_mouse_x - area.x, m_mouse_y - area.y, now_ms)) &&
+	    !(eqgame_screen && DrawDefaultCursor(screen, m_mouse_x - area.x, m_mouse_y - area.y, now_ms)))
 		canvas.Blit(m_art.Get("cursor.bmp"), m_mouse_x, m_mouse_y, true);
+}
+
+bool FrontEnd::DrawDefaultCursor(Canvas &canvas, int x, int y, uint64_t now_ms) const
+{
+	const SidlAnimation *animation = m_ui.definitions ? m_ui.definitions->Animation("A_DefaultCursor") : nullptr;
+	const SidlFrame *frame = animation && m_ui.textures ? animation->FrameAt(now_ms) : nullptr;
+	const Image *image = frame ? m_ui.textures->Get(frame->texture) : nullptr;
+	if (!image)
+		return false;
+	canvas.Stretch(*image, frame->source, {x - frame->hotspot_x, y - frame->hotspot_y, frame->source.w, frame->source.h});
+	return true;
 }
 
 int FrontEnd::CursorSpeed() const
@@ -2357,6 +2388,16 @@ void FrontEnd::BuildNameSprites(uint64_t now_ms)
 		// SetNameSpriteState's state: players' (us too) with Show PC Names, the rest with Show NPC Names.
 		if (spawn->npc == 0 ? !m_pc_names : !m_npc_name_sprites)
 			continue;
+		// SetNameSpriteState hides the names of a few that lie about as scenery: a skeleton (race 60,
+		// no owner) lying dead (16, D05), and it, a gargoyle (29), a mimic (52) or race 280 in their
+		// 33 or 38 (P02, P07); race 244 always. Not players'.
+		if (spawn->npc != 0 &&
+			((spawn->race == 60 && spawn->pet_owner == 0) || spawn->race == 29 || spawn->race == 52 ||
+				spawn->race == 280 || spawn->race == 244)) {
+			int animation = m_zone_view->SpawnAnimation(id);
+			if ((spawn->race == 60 && animation == 16) || animation == 33 || animation == 38 || spawn->race == 244)
+				continue;
+		}
 		std::string text = NameSpriteText(*spawn, m_config.show_names, m_zone.Guilds(), m_ui.eqstr, targeted,
 			m_zone.Profile().zone_id == 151);
 		if (text.empty())
@@ -6507,7 +6548,9 @@ void FrontEnd::HandleZoneEvents(const std::vector<ZoneSession::Event> &events)
 	for (const auto &event : events) {
 		switch (event.type) {
 		case Type::ZoneInfo: {
-			AddZoneLog("You have entered " + m_zone.Info().long_name + ".", ZoneYellow);
+			// DoMainLoop: eqstr 12357 with the zone's long name, through CEverQuest_dsp_chat (0x111).
+			ChatOut(FormatEqString(m_ui.eqstr, 12357, "You have entered %1.", {m_zone.Info().long_name}),
+				ChatType::Default);
 			// DoMainLoop: the world's message of the day, the first time in after character select.
 			if (std::string motd = m_world.TakeEnteringMotd(); !motd.empty())
 				ChatOut(FormatEqString(m_ui.eqstr, 12359, "MESSAGE OF THE DAY: %1", {motd}), ChatType::Yellow);
@@ -8620,7 +8663,7 @@ void FrontEnd::RenderZone(Canvas &canvas, uint64_t now_ms)
 			if (!m_cursor_visible || m_mouse_grabbed || m_ui_hidden)
 				return;
 			DrawCursorAttachment(c, m_text, m_windows, m_window_state, m_game_values, m_mouse_x, m_mouse_y, now_ms);
-			if (!m_windows.DrawCursor(c, m_mouse_x, m_mouse_y, now_ms))
+			if (!m_windows.DrawCursor(c, m_mouse_x, m_mouse_y, now_ms) && !DrawDefaultCursor(c, m_mouse_x, m_mouse_y, now_ms))
 				c.Blit(m_art.Get("cursor.bmp"), m_mouse_x, m_mouse_y, true);
 		}});
 

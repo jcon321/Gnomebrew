@@ -45,6 +45,17 @@ namespace render
 	bool IsStandingAnimation(int id);
 	// isMovementAnimation (@004d92ff).
 	bool IsMovementAnimation(int id);
+	// isAnimationSitOrStand (@004d92e3): 26, 72 and 73, sitting down and getting up.
+	bool IsSitOrStandAnimation(int id);
+	// The animation number for a track code ("L01" -> 17), -1 for none.
+	int AnimationNumber(const std::string &code);
+	// PlayAnimationTrack2's speed for animation `id` asked for at `rate`. A Luclin model (`luclin`,
+	// its track variant `variation`) at the normal speed plays its idles, sitting down and getting
+	// up, and a woman's walk at half speed and the socials (`S..`) at three quarters; at another
+	// speed a woman's walk goes at three quarters of it, and a skeleton's (race 60) walk and run at
+	// half in variant A. Of the old models the horse (216) runs at 0.4 of it and plays the rest at
+	// half, and races 42 and 120 of gender 2 all but their walk at half.
+	float AnimationRate(int id, float rate, bool luclin, int variation, uint16_t race, uint8_t gender);
 
 	// mapCharacterPrefixToRaceCode (@004d8065): the model whose tracks a model plays when it has
 	// none of its own for a bone, e.g. the human male's are the elf male's ("HUM" -> "ELM"), a

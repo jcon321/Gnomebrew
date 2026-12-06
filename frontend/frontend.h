@@ -219,6 +219,10 @@ public:
 	// GetMouseInputData's DAT_0079858c (/mousespeed), from character select on: how many times as far
 	// the host moves the cursor as the mouse went (1: as it did). Mouse look's own movement isn't.
 	int CursorSpeed() const;
+	// CXWndManager::GetCursorToDisplay's default cursor, A_DefaultCursor (InitNewUI's first cursor
+	// animation), at x, y by its hotspot: eqgame's UI screens (character select and creation, the
+	// zone) when no window asks for another. False without it (eqmain's cursor.bmp then).
+	bool DrawDefaultCursor(Canvas &canvas, int x, int y, uint64_t now_ms) const;
 	bool QuitRequested() const { return m_quit; }
 	std::string Username() const { return m_user.text; }
 	Screen CurrentScreen() const { return m_screen; }

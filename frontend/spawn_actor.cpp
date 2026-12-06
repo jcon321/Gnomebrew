@@ -441,11 +441,8 @@ bool SpawnActor::Play(const ZoneSpawn &spawn, const CharacterModel &model, int i
 	if (spawn.stance != 100 && (id == Anim::Idle || id == Anim::Shuffle || id == Anim::Stand2 || id == Anim::Fidget ||
 								   id == Anim::Fidget2 || (id > 11 && id < 16)))
 		return false;
-	// A few models play slower.
-	if (spawn.race == 216)
-		rate = id == Anim::Run ? rate * 0.4f : 0.5f;
-	else if ((spawn.race == 42 || spawn.race == 120) && spawn.gender == 2 && id != Anim::Walk)
-		rate = 0.5f;
+	// PlayAnimationTrack2's speeds (a Luclin model's, and a few old models play slower).
+	rate = render::AnimationRate(id, rate, model.Luclin(), model.Variation(), spawn.race, spawn.gender);
 	m_played.push_back(id); // CDisplay_PlayAnimationSound, for every track played
 	if (!restart && id == m_animation && reversed == m_reversed && !(m_end == End::Once && Finished(model))) {
 		m_rate = rate;

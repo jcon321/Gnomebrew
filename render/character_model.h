@@ -97,6 +97,10 @@ namespace render
 			const std::string &animation = "P01", bool loop = true) const;
 		bool HasAnimation(const std::string &animation) const { return m_animations->count(animation) != 0; }
 		uint32_t AnimationMs(const std::string &animation) const; // one loop
+		// A Luclin model (ActorInfo's model, +0x3b0) and the variant of its tracks it plays
+		// (EQPlayer+0x150, SetAnimVariation's): PlayAnimationTrack2's speeds go by them.
+		bool Luclin() const { return m_luclin; }
+		int Variation() const { return m_variation; }
 
 		// Extent of the idle's first frame, scaled (model space).
 		float MinZ() const { return m_min_z; }
@@ -167,6 +171,8 @@ namespace render
 		std::vector<Emitter> m_emitters;
 		float m_min_z = 0, m_max_z = 0, m_head_z = 0;
 		int m_head_bone = -1;
+		bool m_luclin = false;
+		int m_variation = 0;
 		float m_scale = 1;
 		float m_origin_over_feet = 0;
 		// Draw's scratch: the posed bones as matrices, and the vertices' light.

@@ -706,6 +706,8 @@ namespace render
 			animations = std::move(set);
 		}
 		model->m_animations = animations;
+		model->m_luclin = luclin;
+		model->m_variation = variation;
 		auto idle = model->m_animations->find("P01");
 		std::vector<Transform> bones = PoseSkeleton(skeleton, idle == model->m_animations->end() ? nullptr : &idle->second, 0);
 		model->m_head_z = 0;

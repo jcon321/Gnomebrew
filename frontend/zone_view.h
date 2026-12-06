@@ -357,6 +357,8 @@ public:
 	// Spawns kept out of sight (EQPlayer::ForceInvisible, CDisplay::UpdatePlayerVisibility's horses):
 	// not drawn, so no name, no click and no target in view.
 	void SetHiddenSpawns(std::set<uint16_t> ids) { m_hidden = std::move(ids); }
+	// Our own model kept out of sight too (UpdatePlayerVisibility: invisible to ourselves).
+	void SetSelfHidden(bool hidden) { m_self_hidden = hidden; }
 	// What the models tell the mounts, once loaded (CharacterModels' LuclinPcModels, IsLuclin and
 	// HasOwnModel).
 	bool LuclinPcModels() const { return m_loaded && m_models->LuclinPcModels(); }
@@ -510,6 +512,8 @@ public:
 		render::Vec3 feet; // world space
 		render::Environment body_environment = render::Environment::Dry;
 	};
+	// The animation a spawn's model is playing (ActorInfo's Animation), -1 when it has no actor.
+	int SpawnAnimation(uint16_t id) const;
 	bool SpawnStats(uint16_t id, SpawnDebug &out) const;
 	// The spawn that's the nearest thing drawn under a window pixel (after Render; not a ground
 	// item in front of it); 0 for none. In the chase view our own model is one of them, as `me`.
@@ -698,6 +702,7 @@ private:
 	std::unique_ptr<render::CharacterModel> m_model;
 	render::HeldParticles m_held; // our torch's flame and smoke
 	bool m_model_shown = false;
+	bool m_self_hidden = false; // SetSelfHidden
 	render::Vec3 m_server_position; // x, y, z as the server sends them
 	float m_heading = 0;
 	bool m_position_dirty = false;
