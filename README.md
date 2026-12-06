@@ -797,6 +797,39 @@ additions of ours, or ones taken from TAKP's eqgame.dll or Zeal rather than stoc
   `global_chr.s3d`, so its later skeleton model is the one drawn; we skip global6's `SKE` (its model
   and tracks) and draw global_chr's.
 
+### Left out
+
+eqgame features deliberately not ported: dead Windows plumbing, Miles settings or Sony services
+with nothing to do against EQMacEmu. Typed, each command answers with our "isn't supported yet."
+line, as every command without a handler does (`chat_commands.cpp`'s `Command::None`).
+
+- **/mcicontrol** (@004ff739): passes the line to Windows' `mciSendStringA` (the Media Control
+  Interface, e.g. `play cdaudio`) and prints "MCI Return: " with its answer and "MCI Error: " with
+  `mciGetErrorStringA`'s text, both in color `0x111`. A CD player in the chat line; nothing of the
+  game's.
+- **/webupdate** (@004f3951): sends the world opcode `0x423c` with our name (not the line typed),
+  `strlen + 1` bytes. A Sony web-profile hook; EQMacEmu has no `0x423c` in any patch file and drops
+  it.
+- **Voice recognition** (`InitializeVoiceRecognition` @0055785c, from `InitializeDirectSound`): a
+  Microsoft speech engine made through COM (`CoCreateInstance`), grammar "EverQuest" in US English,
+  with 63 spoken phrases bound to ExecuteCmd commands ("Computer", "Slash", "Delete Line", "Auto
+  Run", "Attack", "Consider", "Inventory"...). /voice (@004f6041: on, off or flipped for the next
+  run, eqstr 13049 and 13050), /microphone (@004f60e0: window message `0x4c8`), /vrdelay
+  (@004f6150, eqstr 13053..13058) and keymap command 77 (voice input) drive it. The speech API it
+  needs is long gone.
+- **The Miles commands:** eqgame plays sound through the Miles Sound System (`mss32.dll` and its
+  `.m3d` providers in the game folder). Gnomebrew doesn't load Miles: it reimplements what the game
+  uses of it on our own mix (see Sound: the XMI sequences, Fast 2D positional voices, the reverb,
+  the MP3 stream). Three commands only set Miles or nothing at all:
+  - /mixahead (@004fa100): 1..100 into `[Defaults] SoundMixAhead` and
+    `EqSoundManager::SetMixAhead`, whose `SoundManager_SetMixAhead` (@0054ea8d) clamps it to 4..96
+    for `AIL_set_preference(0x2a, n)` and `AIL_serve`, Miles' mixer setting; eqstr 7528 (usage)
+    and 7529 (the value).
+  - /reversesound (@004fb9a2): "normal" or "reverse" into `DAT_00799678`, saved in
+    `eqOptions2.opt`, with eqstr 13214..13218. Nothing else in eqgame reads it.
+  - /audiodebug (@004f60f6, only in the command table): on or off into the byte at `0x809484`,
+    eqstr 13051 or 13052. Nothing else in eqgame reads it.
+
 ## Console client
 
 ```

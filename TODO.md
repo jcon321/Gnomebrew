@@ -520,11 +520,9 @@ no rules of its own.
    zone is entered; the mouse look check is our right button held. Still to do:
    - ExecuteCmd's (@0054050c) commands not done yet (the page's "No"):
      - 77, voice input (`InitializeVoiceRecognition` @0055785c; with /voice, /microphone and
-       /vrdelay, see 35: kept out unless asked).
+       /vrdelay): left out (README's Custom changes, Left out).
      - (106, the video modes window, and 110, the music player window, are done: 34.)
-     - Old UI only, nothing to do: 81..84, the chat line's cursor (`EQ_TextIO`'s; the new UI's edit box
-       has its own keys, done), 62 Backdrop, 89 Lock windows (`[Defaults] LockWindows`, eqstr
-       12376 and 12363) and 96 Toggle chat window (`HideChatWin`) return at once in the new UI.
+     - Old UI only: 81..84, 62, 89 and 96 (46).
    - ExecuteCmd's numbers past the page: 119 the petition queue window (36), 209 a line to our
      target (not traced), and 198, 199 and 205, which only
      store the key's state. (200 Escape, 202 quit and 206 the chat line's Enter are ours by
@@ -666,8 +664,8 @@ no rules of its own.
       0xff: 12897 and the answer);
     - AllowedToAttack's server PvP types and the water;
     - /filter's client side: the chat channels and the bad word filter
-      (msg_new_text's `SpeakBabel`, see 3; `bad_word_class` @005054e4). (The old UI's hit windows,
-      `DrawHits` @00501483, stay out: 44. /hitsmode and /clearhits are done as the new UI has them.)
+      (msg_new_text's `SpeakBabel`, see 3; `bad_word_class` @005054e4). (The old UI's hit windows
+      are 46's. /hitsmode and /clearhits are done as the new UI has them.)
     - fatigue's own changes (`EQ_PC::ProcessFatigue` @004d0424, from `DoPassageOfTime`): up 1 out of
       food or drink, running and moving (DAT_0079856d), or swimming (water types 5..10); down 10
       when it hasn't changed since the last call and we're fed and watered; 0 under DAT_00798560
@@ -847,7 +845,8 @@ no rules of its own.
       ours are untinted but the bazaar window's.
     - Not checked: a trader's stack's count in the merchant window's slot (ours shows 1), and
       Request Item and the right button on a result live.
-    - `msg_snd_trader_eq` (0x4217) is the old UI's; IsOkToTransact's deity 20000 and mount checks.
+    - IsOkToTransact's deity 20000 and mount checks. (`msg_snd_trader_eq`, 0x4217, is the old UI's:
+      46.)
 34. **The smaller windows**, each opened by its command or key:
     - ~~Breath~~: done (`FrontEnd::BreathPassageOfTime`, `CBreathWnd`, `CanIBreathe`,
       `MaxAirSupply`, `ProcessAirSupply` and drowning's `ApplyDamage`; `AirSupply` from each
@@ -928,20 +927,14 @@ no rules of its own.
       joined at login.", or three usage lines). EQMacEmu has no chat server for this client:
       waits on one.
     - The client settings, each a `[Defaults]` key in eqgame (ours go in Gnomebrew.ini):
-      - /invwinlabels (@004fdc50, `InvWinLabels`, `DAT_007cf20c`): on, off or flipped, "Inventory
-        Window Labels *ON*" or "*OFF*"; the labels are the old UI's.
-      - /mixahead (@004fa100, `SoundMixAhead` 1..100, `EqSoundManager::SetMixAhead`, eqstr 7528
-        and 7529), /reversesound (@004fb9a2: normal or reverse, 13214..13218) and /audiodebug
-        (@004f60f6: 13051 on, 13052 off): Miles' own; ask before giving them a meaning in our mix.
-      - /dopropertinting (@004fffdd, `DoProperTinting`) and /newui (@004ffa57, `NewUI`: eqstr
-        15012 and 15013, the old UI the next run): ours is the new UI only.
-      - /wincolor (@004fddcd): the old UI's windows (`WriteWindowColor` @004fdcfb); nothing to do.
+      - /mixahead, /reversesound and /audiodebug: left out (README's Custom changes, Left out:
+        Miles' own, or read by nothing).
+      - /dopropertinting (@004fffdd): `DoProperTinting` TRUE or FALSE for the next run, with its
+        usage lines and "Proper Tinting will be *ON*" or "*OFF*"; nothing in eqgame reads the key.
+      - /invwinlabels, /newui and /wincolor are the old UI's (46).
       - /toggletell is a GM's (36).
-    - Kept out unless asked: /mcicontrol (@004ff739, `mciSendStringA` with the line, the error
-      printed), /webupdate (@004f3951, 0x423c with the text), /edit (@004fa6fc, `EQ_Guide::Edit`,
-      the old UI's), and voice recognition: /voice (@004f6041: on, off or flipped for the next
-      run, eqstr 13049 and 13050), /microphone (@004f60e0: a window message, 0x4c8) and /vrdelay
-      (@004f6150, 13053..13058).
+    - Left out (README's Custom changes, Left out): /mcicontrol, /webupdate, voice recognition
+      (/voice, /microphone, /vrdelay) and the Miles commands (above). /edit is the old UI's (46).
 36. **GM tools**, for a GM account: /goto, /summon, /zone, /kill, /kick, /hideme, /becomenpc,
     /searchcorpse, /delcorpse, /emotezone, /servers, /find, /lastname, /approval and the
     `OP_GM*` packets; /private (@004f9062, GM level 1: the text through `send_private`
@@ -1309,8 +1302,7 @@ no rules of its own.
       163 (Grieg's End) is given a race at random.
     - `CDisplay::SetUserRender` (@004afb6e, from `InitDDraw` and `StartWorldDisplay`) and
       `SetCameraFogMode` (@004aca90): not read yet.
-    - `CDisplay::renderDoll` (@0049f61b, from `RealRender_World`) draws the old UI's inventory
-      model; nothing to do in the new UI.
+    - `CDisplay::renderDoll` is the old UI's (46).
 
 ## Infrastructure / tooling
 
@@ -1360,25 +1352,19 @@ no rules of its own.
     - The crash handler checked on Windows (no crash has been made to happen yet).
 44. **What stays out**, so the decompile's function list (8128 in eqgame.exe, 5431 past the
     unwind stubs) isn't combed for it again. Ask before taking any of it up:
-    - The old UI (`DAT_008092d8` 0, /newui): `EQ_Main` and its 17 subclasses (`draw`,
-      `ProcessButton`, `doHotButton`, `DoMerchant`, `DoLoot`...), `EQ_Bag`, `EQ_Book`,
-      `EQ_CharCreateS`, `EQ_CharSelS`, `EQ_CreateBS`, `EQ_DragItem`, `EQ_Guide`, `EQ_ItemData`,
-      `EQ_3DView`'s drawing, `EQ_TextIO`, `EQ_Overlay`, `EQ_HSlider`, `EQ_Requestor`,
-      `EQ_Columns` (the old UI's gems game), and every `DAT_008092d8 == 0` branch of the commands
-      and packets (/wincolor, /invwinlabels, the hit windows (`DrawHits`), Backdrop, Lock windows, Toggle chat window,
-      `msg_snd_trader_eq`, /note's `notes.txt` line).
+    - The old UI (46).
     - Playing offline (`GameState` 1 or `DAT_00798620`): `SpellFizzled`,
       `CastingRequirementsMet` with `HasEnoughItemsForSpell` and `ExpendItemCharge`,
       `EQSwitch::SwitchWasOpened`, and what the server works out for itself at creation and on a
       level (`EQ_Character::InitMyLanguages` @004ba03a, `InitializeCharacterSkills` @004bce1d,
       `setSkillsByLevel` @004effec).
     - Sony's services: the chat server until a server has one (35), the message board
-      (`EQBBoard` @0049c140), housing (`EQ_Main::ClearHouseBank`, MSG_REQ_HOUSELOCK), /webupdate,
-      the client checks (`fillEvilProcessNames` @0055890c, `initializeClientValidationString`
-      @005588b7, the exe checksum of 25), account screens (43).
-    - Voice recognition (`InitializeVoiceRecognition` @0055785c, /voice, /microphone,
-      /vrdelay), the IME (`CIMEManager`, `CEditWnd`'s composition handlers) and the other
-      locales' text (the Korean, French and German grammar rules, `ConvertNameToLocal`).
+      (`EQBBoard` @0049c140), housing (`EQ_Main::ClearHouseBank`, MSG_REQ_HOUSELOCK), /webupdate
+      (left out, README's Custom changes), the client checks (`fillEvilProcessNames` @0055890c,
+      `initializeClientValidationString` @005588b7, the exe checksum of 25), account screens (43).
+    - Voice recognition (left out, README's Custom changes), the IME (`CIMEManager`, `CEditWnd`'s
+      composition handlers) and the other locales' text (the Korean, French and German grammar
+      rules, `ConvertNameToLocal`).
     - Windows and Miles plumbing we replace rather than port: `EverQuest_wndproc`, DirectInput
       (`initializeDirectInputKeyboard`, `GetMouseInputData`), `rdp_*` and `NetworkConnection`
       (`third_party/rdplib`), `SoundManager`'s Miles calls, `CXStr`, the XML and SIDL
@@ -1409,6 +1395,33 @@ no rules of its own.
     - UCS and QueryServ aren't started (no chat channels, no query logging).
     - Quitting from the zone without camping: the zone gets Ctrl+C and shuts down, but whatever it
       hadn't saved since the last save is lost (as when a server stops).
+
+## Old UI
+
+46. **The old UI** (`DAT_008092d8` 0; eqgame's UI before the SIDL windows). Gnomebrew has only
+    the new UI, so all of this stays out; it's gathered here so the decompile isn't combed for it
+    again. Ask before taking any of it up.
+    - The classes: `EQ_Main` and its 17 subclasses (`draw`, `ProcessButton`, `doHotButton`,
+      `DoMerchant`, `DoLoot`...), `EQ_Bag`, `EQ_Book`, `EQ_CharCreateS`, `EQ_CharSelS`,
+      `EQ_CreateBS`, `EQ_DragItem`, `EQ_Guide`, `EQ_ItemData`, `EQ_3DView`'s drawing, `EQ_TextIO`,
+      `EQ_Overlay`, `EQ_HSlider`, `EQ_Requestor`, and `EQ_Columns` (the old UI's gems game).
+    - `CDisplay::renderDoll` (@0049f61b, from `RealRender_World`): the inventory's 3D model.
+    - The hit windows (`DrawHits` @00501483). /hitsmode and /clearhits are done as the new UI has
+      them (24).
+    - Keymap commands (6) that return at once in the new UI: 81..84, the chat line's cursor
+      (`EQ_TextIO`'s; the new UI's edit box has its own keys, done), 62 Backdrop, 89 Lock windows
+      (`[Defaults] LockWindows`, eqstr 12376 and 12363) and 96 Toggle chat window (`HideChatWin`).
+    - Commands (35):
+      - /newui (@004ffa57, `[Defaults] NewUI`: eqstr 15012 and 15013, the old UI the next run).
+      - /edit (@004fa6fc): a GM's, old UI only (`IsGameMaster` and `DAT_008092d8` 0).
+        `EQ_Guide::Edit` (@0044fb96), with the guide window up (+0x10) in its state 4 (+0x8c),
+        copies the line (up to 255 characters) into its current entry, or says eqstr 0x4293 for
+        none.
+      - /invwinlabels (@004fdc50, `InvWinLabels`, `DAT_007cf20c`): on, off or flipped, "Inventory
+        Window Labels *ON*" or "*OFF*"; the labels are the old inventory's.
+      - /wincolor (@004fddcd): the old windows' color (`WriteWindowColor` @004fdcfb).
+    - Packets and the rest of eqgame's `DAT_008092d8 == 0` branches: `msg_snd_trader_eq` (0x4217,
+      33), /note's `notes.txt` line (29).
 
 ## Order
 
