@@ -1,5 +1,7 @@
 #include "spawn_actor.h"
 
+#include "actor_tags.h"
+
 #include "animations.h"
 #include "character_model.h"
 #include "zone_scene.h"
@@ -55,7 +57,7 @@ void SpawnActor::Update(const ZoneSpawn &spawn, float height, float gravity, uin
 	// unpack_physics: the update's position, heading, speed, turn and velocity, as they come.
 	m_updated_ms = spawn.updated_ms;
 	m_taken_ms = now_ms;
-	Vec3 feet{spawn.y, spawn.x, spawn.z - m_height / 5 * 3.125f}; // the server's z is ModelHeightOffset over the feet
+	Vec3 feet{spawn.y, spawn.x, spawn.z - render::ModelHeightOffset(spawn.race, m_height)}; // the server's z is ModelHeightOffset over the feet
 	if (m_placed && spawn.fly_mode == 2 && std::fabs(feet.z - m_feet.z) <= 5)
 		feet.z = m_feet.z; // levitating: small corrections in z are ignored
 	if (!m_placed)

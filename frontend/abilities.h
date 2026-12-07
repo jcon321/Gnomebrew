@@ -105,6 +105,9 @@ public:
 	// CActionsWnd::SelectSkillForCombatBtn and SelectSkillForAbilityBtn (DoHotButtonRightClick's 2
 	// and 3 too): the skill select window for that button.
 	void OpenSelect(bool combat, int index);
+	// CSkillsSelectWnd::Refresh (@00432486): SetTypesToDisplay again with the page it has, shown or
+	// not (msg_level_update's, a level gained).
+	void RefreshSelect();
 	// InitInnates: Lay on Hands is a paladin's, Harm Touch a shadow knight's.
 	bool ClassAbility(int skill) const;
 	// A left click on one of the buttons or the skill select window's list; true if it was one.
@@ -132,11 +135,14 @@ public:
 	// OP_CancelSneakHide.
 	void CancelSneakHide();
 	bool Busy() const { return m_busy > 0; }   // DAT_007d0254
+	void ReleaseWaits() { m_busy = m_waiting = 0; } // OP_ReturnClientControl: DAT_007d0254, DAT_007d0258
 	bool Hidden() const { return m_hidden; }   // DAT_00798780
 	int Activity() const { return m_activity; } // DAT_007989e2: 9 bandaging, 29 hiding, 53 tracking, 55 fishing
 	void SetActivity(int activity) { m_activity = activity; } // the tracking window's Track and Done
 
 private:
+	// CSkillsSelectWnd::SetTypesToDisplay: the list for the combat page or the abilities page.
+	bool SetTypesToDisplay(bool combat);
 	void UseCombatSkill(int skill, uint64_t now_ms); // DoAttack 100
 	// UseSkill's branches past the timer.
 	void Sneak();

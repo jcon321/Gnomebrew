@@ -101,6 +101,7 @@ void MerchantWindow::Request(uint16_t merchant)
 	m_merchant = merchant;
 	m_trader = false;
 	m_active = false;
+	m_wait_released = false;
 	m_zone->ShopRequest(merchant);
 }
 
@@ -111,6 +112,7 @@ void MerchantWindow::RequestTrader(uint16_t trader)
 	m_merchant = trader;
 	m_trader = true;
 	m_active = false;
+	m_wait_released = false;
 	m_zone->TraderShop(trader);
 }
 

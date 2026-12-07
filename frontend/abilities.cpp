@@ -232,10 +232,24 @@ bool Abilities::RightClick(const std::string &window, const std::string &control
 void Abilities::OpenSelect(bool combat, int index)
 {
 	// The tab's SetTypesToDisplay (2 the combat page, 3 the abilities page), then Activate.
+	if (!SetTypesToDisplay(combat))
+		return;
+	m_select_index = index;
+	m_windows->Show("SkillsSelectWindow", true);
+	m_windows->Raise("SkillsSelectWindow");
+}
+
+void Abilities::RefreshSelect()
+{
+	SetTypesToDisplay(m_select_combat);
+}
+
+bool Abilities::SetTypesToDisplay(bool combat)
+{
 	SidlWindow *wnd = m_windows ? m_windows->Find("SkillsSelectWindow") : nullptr;
 	SidlWindow::Control *list = wnd ? wnd->Find("SKSW_SkillSelectorList") : nullptr;
-	if (!list)
-		return;
+	if (!list || !m_zone)
+		return false;
 	int types = combat ? 2 : 3;
 	const ZoneProfile &me = m_zone->Profile();
 	m_select_skills.clear();
@@ -262,9 +276,7 @@ void Abilities::OpenSelect(bool combat, int index)
 			list->rows.push_back({SkillName(m_eqstr, ability)});
 		}
 	m_select_combat = combat;
-	m_select_index = index;
-	m_windows->Show("SkillsSelectWindow", true);
-	m_windows->Raise("SkillsSelectWindow");
+	return true;
 }
 
 bool Abilities::Click(const std::string &window, const std::string &control, uint64_t now_ms)

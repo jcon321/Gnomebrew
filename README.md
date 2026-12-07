@@ -1915,7 +1915,18 @@ the rejection).
   `DoSwimJump` (at most every 1.5 s, where it isn't water ahead: `MovementSpeedZ += 3 x 2.5 x 1.35` and
   a push of 0.5) to climb out. The look pitch is the view's tilt from where each camera starts. In water
   we play `P06` swimming (at `1 + velocity / 2`) or `L09` treading water, and so do other spawns whose
-  body is in water. Not yet: breath and drowning, the underwater sound, levitation.
+  body is in water.
+- **A region's sphere and PVS** (0x22, as eqgfx's `createSphereListObject` @1002ea60 reads it;
+  `WldFile::ReadRegionMap`, `ZoneRegions::VisibleRegions`): after the name and flags, nine words
+  (all 0 in TAKP's zones but the one at +32, a count of 28-byte entries that follow), a u16 count
+  and the PVS (that many words, or bytes when flags & 0x80), then with flags & 1 the bounding
+  sphere {x, y, z, radius}. `s3dDecodePVSForRegion` (@100283b0) gives the regions it can see:
+  flags & 0x20 a word list (top bits 0 skip the low 14; 0x4000 skip bits 7..13 then take 0..6;
+  0x8000 take 7..13 then skip 0..6; 0xc000 take the low 14), flags & 0x80 a byte list (0x3f and
+  0xff followed by a word: skip, take; else by the top bits, 0x00 skip the low 6, 0x40 skip bits
+  3..5 then take 0..2, 0x80 take 3..5 then skip 0..2, 0xc0 take the low 6), else the regions
+  themselves in order with the region put in among them. All of Oasis's 1718 regions decode in
+  order, within the zone, each seeing itself (`parser_tests`).
 - **Teleports from the zone** (`OP_RequestClientZoneChange`, 0x414d, MSG_TELEPORT_PC: {u32 zone, float
   y, x, z, heading, u32 type}; EQMacEmu's `MovePC`, so `#goto`, `#zone`, `#summon`, a boat's
   arrival): `HandleWorldMessage` goes on only if `<short name>.s3d` is there
@@ -3377,9 +3388,12 @@ details and the nearest spawns at the top left and the radar at the top right.
   `CreatePlayerActor` asks again as the actor's made and wears that definition, or `HUF_ACTORDEF`
   (gender 1) or `HUM_ACTORDEF` when there's none. `SetHeights` gives them `CameraHeightOffset` 6,
   `ModelHeightOffset` 0 (0.1) and a scale factor of 1: the object at its own size, its origin on
-  the feet. Ours: `ZoneScene::Objects`, `ZoneView::NearestActorTag`, `CharacterModels::BuildObject`
-  (from `<zone>_obj.s3d`); we take every region in reach, not the PVS, and keep the size's center
-  as the server's z. Checked live: Illusion: Tree (601) in Oasis wears `ISLANDPALM1`, in South
+  the feet, the server's z 0.1 over them. Ours: `ZoneScene::Objects`, `ZoneView::NearestActorTag`,
+  `CharacterModels::BuildObject` (from `<zone>_obj.s3d`), `render::ModelHeightOffset` (ours, a
+  spawn's and `PlayerMovement`'s); `s3dGetWorldVisibleActorList`'s regions are the place's region's
+  PVS whose spheres reach within the distance (outside every region, nothing), an object being in
+  the regions its bounding sphere touches (eqgfx's `updateRegionCollisions`; one with a collision
+  mesh takes the mesh's). Checked live: Illusion: Tree (601) in Oasis wears `ISLANDPALM1`, in South
   Qeynos is refused; Minor Illusion (287) at Qeynos' safe point wears `LANTERN1` (the rain barrel
   nearer is too big), in Oasis is refused (the nearest small object is 815 away, past 700).
 - **OP_ManaUpdate** (0x4219, {u16 spawn, u16 mana}) sets our mana, whoever it names. **OP_DespawnDoor**
@@ -3402,7 +3416,8 @@ details and the nearest spawns at the top left and the radar at the top right.
   there, its speeds and velocities to 0, its floor from `GetPlayerFloorHeight` at z + 1, and
   `UpdatePlayerActor`.
 - **What the client tells the zone of its own** (`ZoneSession::SetRunMode`, `SavePC`,
-  `ReportEnvDamage`, `SafeFallSuccess`, `TargetGroupBuff`):
+  `CurrentProfile`, `ReportEnvDamage`, `ReportDamage`, `SafeFallSuccess`, `TargetGroupBuff`;
+  `FrontEnd::SavePC`, `ApplyDamage`, `ProcessEnvironment`):
   - `OP_SetRunMode` (0x401f, {u8 mode, 3}): `DoPassageOfTime` takes `__RunWalkState` the first time
     without a word, then sends it each time we go from walking to running or back. EQMacEmu tires a
     runner (fatigue) by it, and starts each of us running.
@@ -3410,8 +3425,34 @@ details and the nearest spawns at the top left and the radar at the top right.
     (`DoPassageOfTime`'s `DAT_007cd847`), closing the bank, merchant (before `OP_ShopEnd`) and loot
     windows, a finished trade, /anonymous, /roleplay and the options' Anonymous and Roleplaying,
     not dead or under 1 HP, and not while the zone's answer to something is waited on (then the
-    next tick). eqgame sends its 0x210c-byte profile; ours is the one the zone sent. EQMacEmu reads
-    none of it and saves the character.
+    next tick). The body is 0x210c bytes: `crc32mem` (the CRC-32 table with no final complement)
+    of the next 0x2104, `EQ_Character`'s first 0x2104 bytes (the profile from its byte 4: the
+    profile's offsets are `EQ_Character`'s + 4), then a byte saying why: 0xf the 18-minute tick,
+    0x19 the bank, 0x14 a merchant, 0x15 a loot, 0x10 a trade, 0xb /anonymous, 10 /roleplay, 0x12
+    the options page, 0xe `HitBySpell`'s bind, 2 and 3 `msg_stat_change`'s GM flag and anonymous
+    state on us (SpawnAppearance 20, 21), 0x20 a zone refused (`MoveToZone_2`, from the safe point
+    it moves us to), 0x18 the old UI's city bind (`ProcessConfirmation` type 4, which nothing
+    opens). Before it, ZoneEnter and the heading take where we are, the primary's and secondary's
+    IT numbers go in +0xcf4 and +0xcf8, +0xd24 is 1 for a GM, the armor's materials and tints are
+    the player's (`SetArmorType`, @179 and @188), and the item numbers are written again from the
+    inventory: each of the worn and general slots (@224, 0 the cursor), the bags' (@766, then the
+    cursor bag's @926), the bank's (@4768) and its bags' (@4784) set to -1 with bytes 0 and 2 of
+    its `ItemProperties_Struct` cleared, then each item numbered over 999, and a common one's 10
+    bytes from the item's @276 (its charges at +2). Then any number still 0..999 sends
+    `OP_ClientError` (0x4148, 0x5c bytes {-1, -1, which: 1 the slots, 2 the bags, 3 the bank, 4
+    its bags}), which therefore never goes. The tick's save (its second argument 1) prints "%1
+    saved." (12322, `CEverQuest_dsp_chat`) after it, but for deity 20000. EQMacEmu reads none of
+    the body and saves the character. Ours: `ZoneSession::CurrentProfile` writes what we keep (the
+    level, highest level, experience, practices, HP, mana, coins, skills, book, gems, buffs from
+    `Buffs`, zone, bind, guild, hunger, thirst, drunkenness, air, fatigue, AA points, anonymous,
+    GM, boat) over the profile as the zone sent it; on a boat ZoneEnter is the world's place, not
+    `vehicle_premove`'s.
+  - `OP_SaveOnZoneReq` (0x4155): `CEverQuest::SavePCForce` (@0052b089), `EQ_Character`'s 0x2104
+    bytes alone (no crc, no why), ZoneEnter from where we are. `MoveToZone_2` sends it, then
+    `OP_DeleteSpawn`, as a zone change is approved (not going home dead, its third argument 1:
+    `RefitNewbieEQ` instead); `DoMainLoop`'s way out (`DAT_00799777`, after a camp's `OP_Logout`)
+    sends both too for us alive (no `DeathTimer`). EQMacEmu's `Handle_OP_SaveOnZoneReq` is
+    `Handle_OP_Save`.
   - A fall: `CDisplay::CheckForUnderFloor` calls `EQPlayer::IHaveFallen` at 2.5 down or faster with
     the speed past 2.5; `EQ_Character::TakeFallDamage` (@004bfe16) adds a hundredth of what we carry
     (`cur_encumbrance`) and takes 1.5 off: 10 damage a unit of that, 20000 from 9. With safe fall
@@ -3422,6 +3463,26 @@ details and the nearest spawns at the top left and the radar at the top right.
     first 0x18 bytes: us from no one, type 252), which EQMacEmu takes the HP for and sends back,
     and `ReportSuccessfulHit` says it here ("YOU were injured by falling.", with `fall_hit`).
     `IHaveFallen`'s sound is `fall_hit` when it did damage, else `jumpland`.
+  - `EQ_Character::ApplyDamage` (@004c0150), as its three callers (`TakeFallDamage`,
+    `ProcessEnvironment`, `ProcessAirSupply`) call it: on us from no one, no spell, reported (its
+    fourth argument 1) and with runes (its sixth 1). Nothing while dead (StunnedState 4), frozen
+    (stance 102) or linkdead, nor for races 141, 72, 73 and 114; divine aura (SPA 40) makes it -5,
+    which stops there, as does HP already under -10 (1 for deity 20000). `OP_EnvDamage` goes for
+    types 0xf4, 0xf6 and 0xfa..0xfd only, and any type `isDamageTypeFromMelee` (@004f30e8) says
+    isn't melee prints "You were hit by non-melee for %1 damage." (12481, color 0x11b). A
+    mesmerize (SPA 31) breaks, and a spin (SPA 64) one time in 10 (spell 303 by level: always
+    from 40, 1 in 2 from 31, 1 in 12 from 25; spell 619 1 in 20); either way
+    `SetGenericEnvironment_StunRelated` (StunnedState 0, the stun timer gone, 12480 "You are no
+    longer stunned."). A rune (SPA 55; for type 0xe7 SPA 78 too) takes it but for falls, drowning
+    and lava (0xfc, 0xfb, 0xfa): its counters less the damage, the rest going on and the rune
+    fading, else -6. Then `ModifyCurHP`, `KnockedOut` under 1 HP, and past -10 (1 for deity
+    20000) `SendDeathMessage` in place of `OP_Damage` and `ReportSuccessfulHit`. Its stun (types
+    10 and 30 from an attacker) and the damage shield sums it throws away never apply.
+  - `EQ_Character::ProcessEnvironment` (@004c0e32), each second after `ProcessAirSupply`: the body
+    (`SwimmingWaterType`) in lava (7; 3 too, which no region gives) is 50 damage of type 0xfa, 200
+    in zones 217 and 212, less a third of our fire resist; in zone 200 lava rots instead, 100 less
+    a third of our disease resist (0xf4); `VW` water (8; 4 too) freezes, 50 less a third of our
+    cold resist (0xf6); never under 10, each through `ApplyDamage`.
   - `OP_TGB` (0x4220, u32): /targetgroupbuff and /tgb "off" (3 letters) or "on" (2) keep
     `[Defaults] TargetGroupBuff` (eqclient.ini in eqgame) and send 0 or 1; either way then 2, which
     asks the zone to say which it is (`TGB_ON`/`TGB_OFF`). `DoMainLoop` sends the kept one as each
@@ -4078,11 +4139,14 @@ details and the nearest spawns at the top left and the radar at the top right.
 - **`OP_LevelUpdate`** (0x4198, {u32 level, u32 old level, u32 exp};
   `CEverQuest_HandleWorldMessage_LevelUpdate` @004e06ef) counts only for a level above ours: 5
   practices when it's also above the packet's old level, the level, the highest level reached
-  (PCData+0x1360), the experience, `CSkillsSelectWnd::Refresh`, our spawn's level with
+  (PCData+0x1360, the profile's `level2` @4964), the experience, `CSkillsSelectWnd::Refresh`
+  (`SetTypesToDisplay` again with its page, shown or not), our spawn's level with
   `InitSneakMod`, and wave 0x8b. A level no higher than ours is dropped whole, its experience
   too, so eqgame keeps showing the old level after a lost one (EQMacEmu's `Client::SetLevel`
   sends the same packet both ways) until the next profile. `ZoneSession` does the same and raises
-  `LevelGained` for the wave.
+  `LevelGained` for the wave and `Abilities::RefreshSelect`. The highest level reached counts in
+  `EQ_Character::HasSkill` (@004b9f08) and `Skill` (@004b8efd): a level under it is taken as up to
+  two more, to it (ours in `Skills::HasSkill`; `GameValues::Skill` has no level cap at all).
 - **Skill limits** (`frontend/skills.*`): `__SkillDict` +0x98 holds a second cap per class, used
   with any of the profile's expansion bits (+3392 in the packet, `+0xd3c`, `& 0x1f`):
   `GetSkillLimit2` picks it. `setskill` (@004d0808) is whether a skill is at the most our level
@@ -4117,9 +4181,15 @@ details and the nearest spawns at the top left and the radar at the top right.
   0 when our HP is over 0, stance 100 and `DAT_007cf1e4` 0. `OP_ReturnClientControl` (0x40b0, no
   body) is `ChangeStance(100)`, 1394 "You have control of yourself again." in color 4, and the
   two waits (`DAT_007d0254`, `DAT_007d0258`) let go. 0x40be is the freeze again with
-  `DAT_007cf1e4` 1; EQMacEmu doesn't send it. Ours: `ZoneSession`'s `ClientControl` event and
-  `FrontEnd`'s `m_frozen`; stance 102 already takes the movement keys, auto attack, /quit and
-  the teleports away.
+  `DAT_007cf1e4` 1; EQMacEmu doesn't send it. `DoMainLoop` sends our `OP_ClientUpdate` without
+  control of ourselves (StunnedState over 2, knocked out or dead, or stance 102) only when frozen
+  and `DAT_007cf1e4` is 0: on `DoPassageOfTime`'s second flag, at most every 300 ms, the
+  identical-update limit skipped; otherwise not at all. StunnedState 2 is otherwise read only as
+  under 3 (`ApplyDamage` and `DoPassageOfTime` knock us out at 0 HP) and over 0 (0x406e, a GM's
+  goto, refused). Ours: `ZoneSession`'s `ClientControl` event (3 for 0x40be) and `UpdateMode`,
+  `FrontEnd`'s `m_frozen` and `m_frozen_silent`, `ReleaseZoneWaits` (each window's count of the
+  two waits); stance 102 already takes the movement keys, auto attack, /quit and the teleports
+  away.
 - **`OP_MerchantItemPacket`** (0x4031) isn't a merchant's: the zone's `ItemPacketTrade` (what
   `PutItemInInventory` sends: something bought, traded for or handed back by an NPC) goes out
   under it, and eqgame's `HandleWorldMessage` gives it to `msg_snd_ieq` as it does
@@ -4967,15 +5037,20 @@ A rejected world login gets no error packet. The server just drops the connectio
   does nothing while frozen (stance 102); a camp already running is called off ("You abandon your
   preparations to camp.", 12290); mesmerized (SPA 31) says 12368, not sitting (stance 110) 12291, on
   a horse 12292; else it sends `0x4207`, sets `CampingInProgress` to now + 30 s and says 12293, all in
-  color 0x111. Any `ChangeStance` of ours calls the camp off with 12290, and `DoPassageOfTime` calls
+  color 0x111. /camp (@004fd311) sets `DAT_007f95bc` first: 1 for "desk" (13258), 2 for "server"
+  (13259), their first 4 letters in any case, else 0; `0x4207` carries it as a u32 when it isn't 0
+  (EQMacEmu reads no body), and calling a camp off sets it to 0. Any `ChangeStance` of ours calls the camp off with 12290, and `DoPassageOfTime` calls
   it off with 12683 once we aren't sitting, and says 12684 ("It will take about %1 more seconds...")
   each time the whole seconds left reach a multiple of 5 (25, 20, 15, 10, 5). Nothing is sent when a
   camp is called off. While it runs, `IsOkToTransact`, trades, loot and the world's right clicks
   are refused. Ours: `FrontEnd::StartCamp` and `CampPassageOfTime`; the session stays `InZone`
   through the timer (`ZoneSession::Camp`, `CancelCamp`, `CampRemainingMs`) and is `Camping` once
   `OP_Logout` is out. On the wire: `0x4207` Camp, then `0x4150` Logout 30 seconds later (the server's camp timer), and
-  `0x4159` LogoutReply. On it `DoMainLoop` ends with 0xca, and before the connection closes
-  `ProcessGameLoop` ("Cleaning up groups") clears the group selection and invitation, calls
+  `0x4159` LogoutReply. Right after `OP_Logout`, `DoMainLoop`'s way out (`DAT_00799777`) sends
+  `OP_SaveOnZoneReq` and `OP_DeleteSpawn` for us alive. `DoMainLoop` then ends with 0xcb, a plain
+  camp, back to character select (`CEverQuest::ProcessGame` @00543cb9 sends world 0x40d9), or with
+  `DAT_007f95bc` 1 or 2 with 0xca, the game ending (GameState 0xff; both alike in this eqgame).
+  For either, before the connection closes `ProcessGame` ("Cleaning up groups") clears the group selection and invitation, calls
   `CEverQuest_Disband` (`OP_GroupDisband` with our name, grouped or not), and in a raid
   `SetTargetRaidPlayer(0)` and `RemoveRaidMember` (`OP_RaidInvite` 5 with our name twice), then
   `ResetRaid`. `ZoneSession` keeps the session open after LogoutReply for these (`FinishLogout`, or

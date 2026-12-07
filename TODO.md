@@ -805,25 +805,39 @@ rules of its own.
     - **[TODO]** **Worn effects in TotalSpellAffects**: it adds the worn items' effects only for
       attack speed; the other SPAs (`Buffs::Total`) leave them out.
 
-25. **[PARTLY]** **What eqgame tells the zone that we don't** (`ZoneSession::SetRunMode`, `SavePC`,
-    `ReportEnvDamage`, `SafeFallSuccess`, `TargetGroupBuff`; `FrontEnd::SavePC`, `TakeFallDamage`).
-    - **Done:** OP_SetRunMode as we walk or run (`DoPassageOfTime`'s `__RunWalkState`), OP_Save
-      (`SavePC`'s callers: every 181 six-second ticks, closing the bank, merchant and loot windows,
-      a finished trade, /anonymous, /roleplay and the options' Anonymous and Roleplaying; not while
-      the zone's answer to something is waited on), a fall's OP_EnvDamage and OP_Damage
-      (`TakeFallDamage` with what we carry and safe fall, whose OP_SafeFallSuccess goes too), and
-      /targetgroupbuff and DoMainLoop's OP_TGB. Drowning (`ProcessAirSupply`, 34).
-    - **To do:** OP_Save carries the profile as the zone sent it, not eqgame's current copy
-      (EQMacEmu reads none of it); and `SavePC`'s other callers: `MoveToZone_2`'s `SavePCForce` and
-      OP_DeleteSpawn as we zone, `msg_stat_change`'s anonymous state for us, the bind in
-      `ProcessConfirmation` and `HitBySpell`.
-    - **To do:** ApplyDamage's own half for a fall: the HP taken here before the zone's update and
-      divine aura. (Its stun, and Stalwart Endurance against it, need an attacker, which no caller
-      passes.)
-    - **To do:** the other environment damage the client reports: lava and the rest
-      (`ProcessEnvironment` @004c0e32).
-    - **To do:** OP_ClientError.
-    - **To do:** camping's own checks and messages (40).
+25. **[UNCHECKED]** **What eqgame tells the zone that we don't** (`ZoneSession::SetRunMode`, `SavePC`,
+    `CurrentProfile`, `ReportEnvDamage`, `ReportDamage`, `SafeFallSuccess`, `TargetGroupBuff`;
+    `FrontEnd::SavePC`, `TakeFallDamage`, `ApplyDamage`, `ProcessEnvironment`).
+    - **Done:** OP_SetRunMode as we walk or run (`DoPassageOfTime`'s `__RunWalkState`). OP_Save as
+      `CEverQuest::SavePC` (@00535eca) builds it: `crc32mem` of the profile as eqgame has it then
+      (`CurrentProfile`: the level, highest level, experience, practices, HP, mana, ZoneEnter from
+      where we are, coins, skills, book, gems, the buffs as they are, zone, bind, guild, hunger,
+      thirst, drunkenness, air, fatigue, AA points, anonymous, GM, boat, the armor's materials and
+      tints, the primary's and secondary's IT numbers, +0xd24, and every item number and common
+      item's properties written again from the inventory) and each caller's why byte; its callers
+      (every 181 six-second ticks with "%1 saved." (12322) after it, the bank, merchant and loot
+      windows closing, a finished trade, /anonymous, /roleplay, the options' Anonymous and
+      Roleplaying, a bind, `msg_stat_change`'s GM flag and anonymous state on us, a zone refused
+      from the safe point; not while the zone's answer to something is waited on), and
+      `OP_ClientError` (0x4148) from its check of the item numbers. `SavePCForce` (@0052b089)'s
+      `OP_SaveOnZoneReq` (0x4155) before `OP_DeleteSpawn`, as a zone change is approved (not going
+      home dead) and after a camp's `OP_Logout`. `ApplyDamage` (@004c0150) as its callers have it:
+      races 141, 72, 73, 114, dead, frozen and linkdead spared, divine aura, `OP_EnvDamage` for
+      0xf4, 0xf6 and 0xfa..0xfd only, "You were hit by non-melee for %1 damage." (12481), a mez
+      broken and a spin by chance (12480), a rune's share, then `OP_Damage` or our death. A fall's
+      `OP_SafeFallSuccess`, `ProcessEnvironment` (@004c0e32: lava, `VW` water, Lxanvom's rot) each
+      second, drowning (`ProcessAirSupply`, 34), /targetgroupbuff and DoMainLoop's OP_TGB.
+    - **Not checked:** live or on a replay (no server was running and no recording was at hand):
+      OP_Save's and OP_SaveOnZoneReq's bodies, the lava, cold and rot damage, a rune taking
+      environmental damage, a mez broken by it.
+    - **Left out:** `SavePC`'s `vehicle_premove` frame for ZoneEnter on a boat (ours is the world's
+      place) and an item's property bytes other than its charges as they've changed since the item
+      came (ours are the item packet's).
+    - **Notes:** `OP_ClientError` never goes in practice: `SavePC` writes only item numbers over 999
+      before it looks for any from 0 to 999. `CConfirmationDialog::ProcessConfirmation`'s city bind
+      (type 4, 0x18) is the old UI's and nothing opens a type 4 confirmation. `CEverQuest::Camp`'s
+      `DAT_0079875c` (our HP) and `DAT_00798744` are written and never read. EQMacEmu reads none of
+      OP_Save's or OP_SaveOnZoneReq's body.
     - **[BLOCKED]** **The checksums** `ProcessGameLoop` sends the world as the game starts (and
       `CEverQuest_HandleWorldMessage_do_quit` again): `SendSpellChecksum` (@004f2cf6, 0x4135, a CRC
       over `spells_us.txt`) and `SendExeChecksum` (@004f2ed0, 0x4139, over eqgame.exe's own file).
@@ -1093,7 +1107,7 @@ rules of its own.
 37. **[PARTLY]** **What the zone sends that isn't handled yet.**
     - **Notes:** eqgame's dispatchers (`CEverQuest::HandleWorldMessage` @004e829f and its second
       half `FUN_004ebe1c`; Ghidra's split-off copies of the tail, `FUN_004e9eca` and its kin, add
-      none) take 254 opcodes; `ZoneSession` takes 148, 146 of them eqgame's.
+      none) take 254 opcodes; `ZoneSession` takes 149, 147 of them eqgame's.
     - **Done:** from earlier lists: `OP_ManaUpdate`, `OP_PlaySound`, `OP_DespawnDoor`,
       `OP_CancelSneakHide` (`CEverQuest_CancelSneakHide`), `OP_ShopEndConfirm` (the merchant
       window's Deactivate), `OP_BerserkStart` and `OP_BerserkEnd` (under 24), `OP_CorpsePosition`
@@ -1113,16 +1127,23 @@ rules of its own.
       `OP_UnfreezeClientControl` and `OP_ReturnClientControl` (stance 102 and back, 1394).
     - **Not checked:** all six checked on replay (`frontend_preview ... packets`), none live.
     - **[PARTLY]** **Left over from those:**
-      - **To do:** `OP_LevelUpdate`: the highest level reached (PCData+0x1360, not in our profile)
-        raised with it and `CSkillsSelectWnd::Refresh`. A level lost isn't shown until the next
-        profile, as in eqgame (it drops the packet).
-      - **To do:** the control packets: what reads StunnedState 2 isn't traced (ours keeps
-        `m_frozen` and reads it nowhere; stance 102 does the work), `OP_ReturnClientControl` letting
-        the waits go (`DAT_007d0254`, `DAT_007d0258`; ours are each window's own), `DAT_007cf1e4`
-        (not known), and 0x40be (the freeze with `DAT_007cf1e4` 1; EQMacEmu doesn't send it).
-      - **Not checked:** the stance our model shows frozen, and a charm live.
-      - **Notes:** `OP_Reward`'s giver is looked up among the spawns by id; eqgame's `trimName` of
-        it is our `DisplayName`.
+      - **Done:** `OP_LevelUpdate`'s highest level reached (PCData+0x1360, the profile's `level2`
+        @4964: `ZoneProfile::highest_level`, counted in `Skills::HasSkill`) and
+        `CSkillsSelectWnd::Refresh` (`Abilities::RefreshSelect`). The control packets:
+        `OP_ReturnClientControl` lets the waits go (`FrontEnd::ReleaseZoneWaits`: each window's
+        count of `DAT_007d0254` and `DAT_007d0258`), 0x40be's freeze with `DAT_007cf1e4`
+        (`ClientControl` 3, `m_frozen_silent`), and `DoMainLoop`'s position without control of
+        ourselves (`ZoneSession::UpdateMode`: frozen, every 300 ms on the second's flag; knocked
+        out, dead or 0x40be's freeze, none).
+      - **To do:** `EQ_Character::Skill` (@004b8efd)'s cap by `GetSkillLimit` at our level (or up to
+        two past it, to the highest reached): `GameValues::Skill` has none.
+      - **Not checked:** the stance our model shows frozen, a charm live, the waits let go, and the
+        position updates while frozen or knocked out.
+      - **Notes:** StunnedState 2 is read only as under 3 (`ApplyDamage` and `DoPassageOfTime` knock
+        us out at 0 HP) and over 0 (0x406e, `OP_GMGoto`, which EQMacEmu only receives).
+        `OP_Reward`'s giver is looked up among the spawns by id; eqgame's `trimName` of it is our
+        `DisplayName`. A level lost isn't shown until the next profile, as in eqgame (it drops the
+        packet).
     - **[TODO]** **Sent by EQMacEmu, handled by eqgame, dropped here** (found by matching the
       packets the server builds against `ZoneSession`'s cases):
       - **Notes:** `OP_MultiLineMsg` (0x4014): the text a line at a time (`ParseNextLine`), color 10
@@ -1156,13 +1177,18 @@ rules of its own.
       `OP_LogoutWorld` (0x4134), `OP_GMGoto`, `OP_GMSummon`, `OP_GMSearchCorpse` and
       `OP_ResetModulationTimer` (0x426a). Worth a look only if the server starts sending them.
     - **[PARTLY]** **`OP_Illusion`'s leftovers:**
-      - **To do:** `GetNearestActorTag`'s list is `s3dGetWorldVisibleActorList`'s, the zone regions
-        the place's region can see (its PVS); ours takes every region in reach.
-      - **To do:** `SetHeights` for races 142 and 143: `ModelHeightOffset` 0 (0.1), so the server's
-        z is the object's foot; ours keeps the size's center (size / 5 * 3.125) for where we stand
-        and what we send. The eye (`CameraHeightOffset` 6) and the object's scale 1 are done.
+      - **Done:** `GetNearestActorTag`'s list as `s3dGetWorldVisibleActorList` makes it: the place's
+        region's PVS (0x22, `s3dDecodePVSForRegion`: `WldFile::ReadRegionMap`,
+        `ZoneRegions::VisibleRegions`), the regions whose sphere reaches, the objects in them
+        (`ZoneView::NearestActorTagAt`). `SetHeights`' `ModelHeightOffset` 0.1 for races 142 and
+        143 (`render::ModelHeightOffset`): the server's z on the object's foot, ours, a spawn's and
+        `PlayerMovement`'s.
       - **To do:** `do_change_form`'s old (`spells.eff`) clouds and sprites on the spawn: whether
         eqgfx keeps them on the deleted actor isn't known; ours stay on the spawn.
+      - **Not checked:** an illusion into a tree or a lantern live with the PVS and the new height.
+      - **Notes:** an object is in the regions its bounding sphere touches (eqgfx's
+        `updateRegionCollisions`); one with a collision mesh is put in the mesh's regions
+        (`updateActorRegionCollisions`), which ours doesn't do.
       - **Notes:** a dwarf's, halfling's or gnome's z + 1 going to another zone (`DoTeleportB`)
         isn't sent anywhere and isn't ours.
     - **[BLOCKED]** **Not sent by EQMacEmu** (no `OP_` name in `patch_Mac.conf`; their original
@@ -1177,14 +1203,17 @@ rules of its own.
       ground), MSG_INVITE_OK (0x4042, group follow 2, under 2), the inventory's `msg_del_inventory`
       (@004e7ab9), `msg_mod_inventory` (@004e7d13), `msg_delete_item` (@004e3c33) and its bank and
       coin kin, and 0x40d2 (a GM's level set, 36).
-40. **[PARTLY]** **Camping** (`FrontEnd::StartCamp`, `CampPassageOfTime`, `ZoneSession::Camp` and
+40. **[UNCHECKED]** **Camping** (`FrontEnd::StartCamp`, `CampPassageOfTime`, `ZoneSession::Camp` and
     `CancelCamp`).
     - **Done:** `CEverQuest_Camp` (@00530c7b)'s checks (frozen, mesmerized 12368, not sitting 12291,
       mounted 12292), /camp again calling it off (12290), `ChangeStance` calling it off, and
-      `DoPassageOfTime`'s interruption (12683) and countdown (12684).
-    - **To do:** `OP_Camp`'s 4 bytes of `DAT_007f95bc` when that's set (not known; ours sends none),
-      and `CEverQuest_Camp`'s HP remembered (`DAT_0079875c`) and `DAT_00798744`, whose readers
-      aren't traced.
+      `DoPassageOfTime`'s interruption (12683) and countdown (12684). /camp's "desk" and "server"
+      (`DAT_007f95bc`: `ZoneSession::SetCampTo`), sent as `OP_Camp`'s u32, and the game ended
+      (0xca) as such a camp ends; `DoMainLoop`'s `OP_SaveOnZoneReq` and `OP_DeleteSpawn` after
+      `OP_Logout`.
+    - **Not checked:** /camp desktop and server, and the save after `OP_Logout`, live.
+    - **Notes:** `CEverQuest_Camp`'s `DAT_0079875c` (our HP) and `DAT_00798744` are written and
+      never read.
 43. **[TODO]** **The front end's other screens** (eqmain.dll's `new_dll_main` @10025300).
     - **Notes:** the start screen's CREDITS and OPTIONS and server select's NEWS say "not
       implemented" (`SISATEXT_NOT_IMPLEMENTED`), and server select's CHAT button isn't drawn.

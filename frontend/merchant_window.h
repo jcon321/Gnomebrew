@@ -72,8 +72,15 @@ public:
 	void Reset(); // a new zone
 
 	bool Active() const { return m_active; }       // the window's up (Activated)
-	bool Waiting() const { return m_merchant != 0 && !m_active; } // asked, no answer yet
+	// Asked, no answer yet (DAT_007d0258), until OP_ReturnClientControl lets it go.
+	bool Waiting() const { return m_merchant != 0 && !m_active && !m_wait_released; }
 	bool Busy() const { return m_busy > 0; }        // DAT_007d0254: a buy or sell the zone hasn't answered
+	// OP_ReturnClientControl's DAT_007d0254 and DAT_007d0258 at 0 (an answer that comes is still taken).
+	void ReleaseWaits()
+	{
+		m_busy = 0;
+		m_wait_released = true;
+	}
 	uint16_t Merchant() const { return m_merchant; } // pinstActiveMerchant; 0 none
 	void Request(uint16_t merchant);                // OP_ShopRequest
 	void RequestTrader(uint16_t trader);            // OP_TraderShop
@@ -113,6 +120,7 @@ private:
 	bool m_opened_inventory = false;
 	uint64_t m_next_check_ms = 0;
 	int m_busy = 0;
+	bool m_wait_released = false;
 	bool m_shift = false, m_ctrl = false; // as Buy or Sell was clicked
 	std::string m_highlight_window, m_highlight_control;
 };

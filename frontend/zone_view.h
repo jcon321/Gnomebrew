@@ -614,6 +614,7 @@ private:
 	render::Transform MyPlacement() const;
 	render::Vec3 MyFeet() const;
 	float MyEyeHeight() const; // CameraHeightOffset
+	float MyCenter() const;    // ModelHeightOffset: the server's z over our feet (0.1 for races 142, 143)
 	struct SpawnView;
 	void PoseSpawn(SpawnView &view, const ZoneSpawn &spawn, uint64_t now_ms);
 	// The model built (or rebuilt) for a spawn near enough to be seen.

@@ -80,7 +80,7 @@ bool LootWindow::LootCorpse(uint16_t corpse)
 	if (m_host.make_visible)
 		m_host.make_visible();
 	m_corpse = corpse;
-	m_open = m_ended = false;
+	m_open = m_ended = m_wait_released = false;
 	m_zone->LootRequest(corpse);
 	return true;
 }

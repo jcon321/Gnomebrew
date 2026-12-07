@@ -56,6 +56,7 @@ public:
 
 	bool Active() const { return m_active; }                  // field200_0x134: the window's up
 	bool Waiting() const { return m_waiting; }                // DAT_007d0258: asked, no answer yet
+	void ReleaseWaits() { m_waiting = false; }                // OP_ReturnClientControl
 	uint16_t Guildmaster() const { return m_guildmaster; }    // pinstActiveGMaster; 0 none
 	void Request(uint16_t guildmaster);                       // OP_GMTraining
 	void ZoneEvent(const ZoneSession::Event &event);          // msg_req_guildmaster

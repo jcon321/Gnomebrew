@@ -252,7 +252,11 @@ namespace Skills
 		int cls = me.class_id;
 		if (value > 253 || cls < 1 || cls > Classes || info.cap[cls - 1] == 0)
 			return racial;
-		if (info.level[cls - 1] <= me.level)
+		// Under the highest level we've reached (+0x1360), up to two levels more, to it.
+		int level = me.level;
+		if (me.highest_level > level)
+			level = std::min(level + 2, static_cast<int>(me.highest_level));
+		if (info.level[cls - 1] <= level)
 			return value < 1 ? 1 : value;
 		return value > 0 ? racial : 0;
 	}

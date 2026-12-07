@@ -168,8 +168,22 @@ struct WldRegionMap
 		std::string user_data; // e.g. "WTN__01258000000000000000000000___000000000000"
 		std::vector<uint32_t> regions; // 0-based
 	};
+	// A region (0x22), as eqgfx's createSphereListObject reads one: its bounding sphere (flags & 1)
+	// and its PVS, the regions it can see, as the file has it: encoding 1 (flags & 0x20) a word
+	// run-length list, 2 (flags & 0x80) a byte one, 0 a plain list of words; `pvs_count` its words
+	// (or bytes for 2).
+	struct Region
+	{
+		bool sphere = false;
+		WldVec3 center;
+		float radius = 0;
+		uint32_t pvs_encoding = 0;
+		uint32_t pvs_count = 0;
+		std::vector<uint8_t> pvs;
+	};
 	std::vector<Node> nodes;
 	size_t region_count = 0;
+	std::vector<Region> regions; // region_count of them, in order
 	std::vector<Group> groups;
 };
 

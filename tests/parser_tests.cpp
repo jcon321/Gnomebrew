@@ -19,6 +19,7 @@
 #include "tga.h"
 #include "wld.h"
 #include "xml.h"
+#include "zone_regions.h"
 #include "animations.h"
 #include "setup_panel.h"
 #include "login_guard.h"
@@ -30,6 +31,7 @@
 #include "zip_reader.h"
 #endif
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -564,6 +566,34 @@ TEST(RealFilesWhenThere)
 			read += wld.ReadMesh(i, mesh) ? 1 : 0;
 		}
 	CHECK(meshes > 0 && read == meshes);
+	{
+		// The Northern Desert of Ro's regions: a sphere and a PVS each (as createSphereListObject
+		// reads them), each list in order, inside the zone, with the region itself in it.
+		PfsArchive oasis;
+		CHECK(oasis.Open(dir + "/oasis.s3d", true));
+		std::vector<uint8_t> zone_data;
+		CHECK(oasis.Read("oasis.wld", zone_data));
+		WldFile zone_wld;
+		CHECK(zone_wld.Load(std::move(zone_data)));
+		WldRegionMap map;
+		CHECK(zone_wld.ReadRegionMap(map) && map.regions.size() == map.region_count && map.region_count > 0);
+		render::ZoneRegions regions;
+		regions.Load(map);
+		int sorted = 0, inside = 0, self = 0, spheres = 0;
+		for (int r = 0; r < static_cast<int>(map.region_count); ++r) {
+			std::vector<int> seen = regions.VisibleRegions(r);
+			sorted += std::is_sorted(seen.begin(), seen.end()) ? 1 : 0;
+			inside += seen.empty() || (seen.front() >= 0 && seen.back() < static_cast<int>(map.region_count)) ? 1 : 0;
+			self += std::binary_search(seen.begin(), seen.end(), r) ? 1 : 0;
+			render::Vec3 center;
+			float radius = 0;
+			spheres += regions.RegionSphere(r, center, radius) && radius > 0 ? 1 : 0;
+		}
+		int count = static_cast<int>(map.region_count);
+		printf("  oasis: %d regions, %d in order, %d inside, %d see themselves, %d spheres\n", count, sorted, inside,
+			self, spheres);
+		CHECK(sorted == count && inside == count && self == count && spheres == count);
+	}
 	EqStr eqstr;
 	CHECK(eqstr.Load(dir + "/eqstr_en.txt") && eqstr.Has(6682));
 	EqText text;
@@ -574,6 +604,29 @@ TEST(RealFilesWhenThere)
 	std::string xml((std::istreambuf_iterator<char>(xml_file)), std::istreambuf_iterator<char>());
 	std::string error;
 	CHECK(!xml.empty() && ParseXml(xml, error) != nullptr);
+}
+
+TEST(RegionPvsDecodes)
+{
+	// s3dDecodePVSForRegion's three encodings, region 3 of 40.
+	auto decode = [](uint32_t encoding, std::vector<uint8_t> bytes, uint32_t count) {
+		WldRegionMap map;
+		map.region_count = 40;
+		map.regions.resize(40);
+		map.regions[3].pvs_encoding = encoding;
+		map.regions[3].pvs_count = count;
+		map.regions[3].pvs = std::move(bytes);
+		render::ZoneRegions regions;
+		regions.Load(map);
+		return regions.VisibleRegions(3);
+	};
+	// Words: skip 2, take 3 (0xc003), skip 1 take 2 (0x4000 | 1 << 7 | 2), take 1 skip 4 (0x8000 | 1 << 7 | 4).
+	CHECK((decode(1, {0x02, 0x00, 0x03, 0xc0, 0x82, 0x40, 0x84, 0x80}, 4) == std::vector<int>{2, 3, 4, 6, 7, 8}));
+	// Bytes: skip 1, take 2 (0xc2), 0x3f skip 2, 0xff take 2, 0x4a skip 1 take 2, 0x91 take 2 skip 1.
+	CHECK((decode(2, {0x01, 0xc2, 0x3f, 0x02, 0x00, 0xff, 0x02, 0x00, 0x4a, 0x91}, 10) ==
+		std::vector<int>{1, 2, 5, 6, 8, 9, 10, 11}));
+	// A plain list: the region put in among them.
+	CHECK((decode(0, {0x01, 0x00, 0x05, 0x00}, 2) == std::vector<int>{1, 3, 5}));
 }
 
 TEST(SetupPanelChecksItsFields)

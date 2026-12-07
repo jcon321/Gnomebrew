@@ -49,6 +49,36 @@ void Buffs::Attach(ZoneSession &zone, const SpellFile *spells, const EqStr *eqst
 	m_spells = spells;
 	m_eqstr = eqstr;
 	m_chat = std::move(chat);
+	// SavePC's copy of PCData: the buffs as they are now.
+	zone.current_buffs = [this](ZoneBuff *slots) {
+		for (int i = 0; i < Slots; ++i)
+			slots[i] = m_slots[i];
+	};
+}
+
+int Buffs::AffectSlot(int spa) const
+{
+	for (int slot = 0; slot < Slots; ++slot) {
+		const ZoneBuff &b = m_slots[slot];
+		const SpellInfo *spell = b.type != 0 ? Spell(b.spell) : nullptr;
+		if (spell && spell->HasSpa(spa))
+			return slot;
+	}
+	return -1;
+}
+
+void Buffs::RemoveSlot(int slot)
+{
+	if (slot >= 0 && slot < Slots && m_slots[slot].type != 0)
+		Remove(slot, true);
+}
+
+void Buffs::SetCounters(int slot, uint16_t counters)
+{
+	if (slot < 0 || slot >= Slots)
+		return;
+	m_slots[slot].counters = counters;
+	++m_serial;
 }
 
 void Buffs::Reset(uint64_t now_ms)

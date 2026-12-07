@@ -31,6 +31,7 @@ namespace render
 	void ZoneRegions::Load(const WldRegionMap &map)
 	{
 		m_nodes = map.nodes;
+		m_regions = map.regions;
 		m_types.assign(map.region_count, {});
 		m_flags.assign(map.region_count, 0);
 		auto flag = [](const std::string &type) -> uint32_t {
@@ -127,6 +128,80 @@ namespace render
 		std::sort(regions.begin(), regions.end());
 		regions.erase(std::unique(regions.begin(), regions.end()), regions.end());
 		return regions;
+	}
+
+	std::vector<int> ZoneRegions::VisibleRegions(int region) const
+	{
+		std::vector<int> out;
+		if (region < 0 || region >= static_cast<int>(m_regions.size()))
+			return out;
+		const WldRegionMap::Region &r = m_regions[region];
+		const std::vector<uint8_t> &d = r.pvs;
+		int next = 0; // the region the next run starts at
+		auto skip = [&](int n) { next += n; };
+		auto take = [&](int n) {
+			for (; n > 0; --n)
+				out.push_back(next++);
+		};
+		if (r.pvs_encoding == 1) {
+			// Words: 0x0000 skip the low 14 bits; 0x4000 skip bits 7..13, take 0..6; 0x8000 take
+			// bits 7..13, skip 0..6; 0xc000 take the low 14.
+			for (uint32_t i = 0; i < r.pvs_count && i * 2 + 1 < d.size(); ++i) {
+				int w = d[i * 2] | d[i * 2 + 1] << 8;
+				int low = w & 0x3fff;
+				switch (w & 0xc000) {
+				case 0x0000: skip(low); break;
+				case 0x4000: skip(low >> 7); take(w & 0x7f); break;
+				case 0x8000: take(low >> 7); skip(w & 0x7f); break;
+				default: take(low); break;
+				}
+			}
+		}
+		else if (r.pvs_encoding == 2) {
+			// Bytes: 0x3f and 0xff with a word after (skip, take); else by the top two bits, 0x00
+			// skip the low 6, 0x40 skip bits 3..5 then take 0..2, 0x80 take 3..5 then skip 0..2,
+			// 0xc0 take the low 6.
+			size_t i = 0;
+			while (i < d.size()) {
+				int b = d[i];
+				if ((b == 0x3f || b == 0xff) && i + 2 < d.size()) {
+					int n = d[i + 1] | d[i + 2] << 8;
+					if (b == 0x3f)
+						skip(n);
+					else
+						take(n);
+					i += 3;
+					continue;
+				}
+				switch (b & 0xc0) {
+				case 0x00: skip(b & 0x3f); break;
+				case 0x40: skip((b & 0x3f) >> 3); take(b & 7); break;
+				case 0x80: take((b & 0x3f) >> 3); skip(b & 7); break;
+				default: take(b & 0x3f); break;
+				}
+				++i;
+			}
+		}
+		else {
+			// The words in order, with the region itself put in before the first past it.
+			uint32_t i = 0;
+			for (; i < r.pvs_count && i * 2 + 1 < d.size() && (d[i * 2] | d[i * 2 + 1] << 8) < region; ++i)
+				out.push_back(d[i * 2] | d[i * 2 + 1] << 8);
+			out.push_back(region);
+			for (; i < r.pvs_count && i * 2 + 1 < d.size(); ++i)
+				out.push_back(d[i * 2] | d[i * 2 + 1] << 8);
+		}
+		return out;
+	}
+
+	bool ZoneRegions::RegionSphere(int region, Vec3 &center, float &radius) const
+	{
+		if (region < 0 || region >= static_cast<int>(m_regions.size()) || !m_regions[region].sphere)
+			return false;
+		const WldRegionMap::Region &r = m_regions[region];
+		center = {r.center.x, r.center.y, r.center.z};
+		radius = r.radius;
+		return true;
 	}
 
 	const std::vector<std::string> &ZoneRegions::Types(int region) const

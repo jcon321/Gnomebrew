@@ -75,7 +75,7 @@ bool PlayerMovement::MoveTo(const render::Vec3 &feet, float heading, const rende
 	m_speed = m_heading_speed = m_strafe = 0;
 	m_velocity = {};
 	float floor_z;
-	render::Vec3 lift{0, 0, m_height * BodyHeight + StepHeight()};
+	render::Vec3 lift{0, 0, ModelHeightOffset() + StepHeight()};
 	if (!FloorUnder(m_feet + lift, scene, floor_z, &m_vehicle)) {
 		m_vehicle = 0;
 		return false;
@@ -280,7 +280,7 @@ void PlayerMovement::Tick(float t, const render::ZoneScene &scene)
 	// the sphere's bottom is walked onto, and a wall doesn't take the velocity: pressed against a
 	// ledge we keep pushing at it, and a jump or a swim jump carries us over once we clear it.
 	render::Vec3 before = m_feet;
-	render::Vec3 lift{0, 0, m_height * BodyHeight + StepHeight()};
+	render::Vec3 lift{0, 0, ModelHeightOffset() + StepHeight()};
 	render::Vec3 wanted = m_feet + lift + move;
 	render::Vec3 center = Sweep(m_feet + lift, move, scene);
 	// MovePlayer: the collision put us more than a thousandth from where the motion took us (the
@@ -365,7 +365,7 @@ void PlayerMovement::UpdateEnvironment(const render::ZoneScene &scene)
 		if (!info.zone_line.empty() && !placed_here)
 			m_zone_line = info.zone_line;
 	}
-	render::Vec3 body = m_feet + render::Vec3{0, 0, m_height * BodyHeight};
+	render::Vec3 body = m_feet + render::Vec3{0, 0, ModelHeightOffset()};
 	region = regions.RegionAt(body);
 	if (region >= 0 && region != m_body_region) {
 		m_body_region = region;
@@ -383,7 +383,7 @@ bool PlayerMovement::CanSwimJump(const render::ZoneScene &scene) const
 {
 	// CDisplay::GetEnvironment(player): ModelHeightOffset ahead, a unit under the body; no
 	// region or a dry one there means the edge.
-	float body = m_height * BodyHeight;
+	float body = ModelHeightOffset();
 	render::Vec3 ahead = m_feet + Along(m_heading, body) + render::Vec3{0, 0, body - 1};
 	int region = scene.Regions().RegionAt(ahead);
 	return region < 0 || scene.Regions().EnvironmentAt(ahead) == render::Environment::Dry;
@@ -395,7 +395,7 @@ float PlayerMovement::StepHeight() const
 	// ogres half their ModelHeightOffset, the rest three quarters, and 5.4375 at most.
 	if (m_crouching)
 		return 0;
-	float offset = m_height * BodyHeight;
+	float offset = ModelHeightOffset();
 	if (m_race == 2 || m_race == 9 || m_race == 10)
 		return offset * 0.5f;
 	return offset < 7.25f ? offset * 0.75f : 5.4375f;
@@ -404,7 +404,7 @@ float PlayerMovement::StepHeight() const
 float PlayerMovement::Radius() const
 {
 	// CreatePlayerActor: a player's sphere is half its ModelHeightOffset, wider for the short races.
-	float radius = m_height * BodyHeight * 0.5f;
+	float radius = ModelHeightOffset() * 0.5f;
 	switch (m_race) {
 	case 8:  // dwarf
 	case 11: // halfling
@@ -448,7 +448,7 @@ bool PlayerMovement::CanIFitHere(const render::Vec3 &feet, const render::ZoneSce
 {
 	if (m_mounted)
 		return true; // a ridden horse's room (its ModelHeightOffset * 3) isn't ours yet
-	const float body = m_height * BodyHeight;
+	const float body = ModelHeightOffset();
 	const render::Vec3 center = feet + render::Vec3{0, 0, body}; // Position.z
 	float floor_z;
 	if (!FloorUnder(center - render::Vec3{0, 0, 0.5f}, scene, floor_z))
@@ -479,7 +479,7 @@ bool PlayerMovement::StandUp(const render::ZoneScene &scene)
 {
 	if (!m_ducking)
 		return true;
-	const float body = m_height * BodyHeight;
+	const float body = ModelHeightOffset();
 	if (!CanIFitHere(m_feet, scene, true) || m_ceiling - (m_feet.z + body) < body)
 		return false;
 	m_ducking = false;
@@ -494,7 +494,7 @@ bool PlayerMovement::FloorUnder(const render::Vec3 &center, const render::ZoneSc
 	// CDisplay_IsCollisionValid makes it our AttachedEntity). That callback also passes over the
 	// switches it doesn't take for floors (the swinging doors among them), so an opening door
 	// swings through us rather than lifting us onto it.
-	float radius = std::max(m_height * BodyHeight * 0.25f, 0.1f);
+	float radius = std::max(ModelHeightOffset() * 0.25f, 0.1f);
 	render::Vec3 from = center + render::Vec3{0, 0, 0.5f};
 	render::Vec3 to = from - render::Vec3{0, 0, 1000};
 	float fraction;
@@ -531,7 +531,7 @@ int PlayerMovement::GetOnLadder(const render::ZoneObject &ladder, const render::
 	}
 	// Our collision sphere's radius (at least 2) and half a unit.
 	float reach = std::max(Radius(), 2.0f) + 0.5f;
-	float offset = m_height * BodyHeight; // ModelHeightOffset
+	float offset = ModelHeightOffset(); // ModelHeightOffset
 	float center_z = m_feet.z + offset;   // Position.z
 	float top = lz + height;
 	if (std::hypot(m_feet.x - lx, m_feet.y - ly) > 25) // TrueDistance with no height

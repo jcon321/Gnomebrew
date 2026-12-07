@@ -659,8 +659,36 @@ bool WldFile::ReadRegionMap(WldRegionMap &map) const
 				node.back = Get<int32_t>(p + 24);
 			}
 		}
-		else if (f.type == 0x22)
+		else if (f.type == 0x22) {
 			++map.region_count;
+			// After the flags, nine words (the counts of what's unused but the 28-byte entries at
+			// +32), those entries, the PVS (a u16 count of its words, bytes for encoding 2), then
+			// the sphere {x, y, z, radius} with flags & 1.
+			WldRegionMap::Region region;
+			size_t end = f.offset + f.size;
+			if (f.size >= 40) {
+				uint32_t flags = Get<uint32_t>(f.offset);
+				region.pvs_encoding = (flags & 0x20) ? 1 : (flags & 0x80) ? 2 : 0;
+				size_t p = f.offset + 40 + static_cast<size_t>(Get<uint32_t>(f.offset + 32)) * 28;
+				if (p + 2 <= end) {
+					region.pvs_count = Get<uint16_t>(p);
+					p += 2;
+					size_t bytes = region.pvs_encoding == 2 ? region.pvs_count : region.pvs_count * 2u;
+					if (p + bytes <= end) {
+						region.pvs.assign(m_data.begin() + p, m_data.begin() + p + bytes);
+						p += bytes;
+						if ((flags & 1) && p + 16 <= end) {
+							region.sphere = true;
+							region.center = {Get<float>(p), Get<float>(p + 4), Get<float>(p + 8)};
+							region.radius = Get<float>(p + 12);
+						}
+					}
+					else
+						region.pvs_count = 0;
+				}
+			}
+			map.regions.push_back(std::move(region));
+		}
 		else if (f.type == 0x29 && f.size >= 8) {
 			WldRegionMap::Group group;
 			group.name = f.name;

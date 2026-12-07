@@ -1179,7 +1179,14 @@ void FrontEnd::Update(uint64_t now_ms)
 	if (m_screen == Screen::Zone && !m_safelock.empty() && (m_left_down || m_right_down) && m_zone.Self().stance != 102)
 		ChatOut(EqString(12095, "Interface locked.  Please use /safelock to unlock it."), ChatType::Default);
 	if (m_zone_view && m_screen == Screen::Zone) {
-		// Our movement, then OP_ClientUpdate (ZoneSession paces it like DoMainLoop).
+		// Our movement, then OP_ClientUpdate (ZoneSession paces it like DoMainLoop): without control
+		// of ourselves (stance 102, or StunnedState over 2: knocked out or dead) only stance 102's,
+		// and not under 0x40be's freeze (DAT_007cf1e4).
+		using UpdateMode = ZoneSession::UpdateMode;
+		if (m_zone.Self().stance == 102)
+			m_zone.SetUpdateMode(m_frozen_silent ? UpdateMode::None : UpdateMode::Frozen);
+		else
+			m_zone.SetUpdateMode(m_knocked_out || m_dead ? UpdateMode::None : UpdateMode::Normal);
 		int hour;
 		float minute;
 		if (m_zone.GameTime(hour, minute))
@@ -1367,7 +1374,7 @@ void FrontEnd::Update(uint64_t now_ms)
 			if (now_ms - m_save_tick_ms > 6000) {
 				m_save_tick_ms = now_ms;
 				if (++m_save_ticks > 180)
-					SavePC();
+					SavePC(0xf, true);
 			}
 			// DoMainLoop: [Defaults] TargetGroupBuff, if it's set, as we come in.
 			if (!m_tgb_sent) {
@@ -3054,7 +3061,7 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 	m_containers.Attach(m_windows, m_zone, m_game_values, std::move(bag_host)); // the bag windows hidden
 	BankWindow::Host bank_host;
 	bank_host.chat = [this](const std::string &text, int type) { ChatOut(text, type); };
-	bank_host.save = [this] { SavePC(); };
+	bank_host.save = [this] { SavePC(0x19); };     // CBankWnd::Deactivate, LeaveBankMode
 	bank_host.close_bags = [this] { m_containers.CloseAll(); };
 	bank_host.music = [this](bool on) {
 		if (m_sound)
@@ -3064,7 +3071,7 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 	m_bank.Attach(m_windows, m_zone, m_window_state, m_game_values, m_ui.eqstr, std::move(bank_host)); // hidden too
 	MerchantWindow::Host merchant_host;
 	merchant_host.chat = [this](const std::string &text, int type) { ChatOut(text, type); };
-	merchant_host.save = [this] { SavePC(); };
+	merchant_host.save = [this] { SavePC(0x14); }; // CMerchantWnd::Deactivate
 	merchant_host.sound = bag_sound;
 	merchant_host.close_bag = [this](int16_t slot) { m_containers.Close(slot); };
 	merchant_host.clear_target = [this] { m_game_values.target = 0; }; // pinstTarget, not the zone's
@@ -3083,7 +3090,7 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 	m_train.Attach(m_windows, m_zone, m_ui.eqstr, std::move(train_host));
 	LootWindow::Host loot_host;
 	loot_host.chat = [this](const std::string &text, int type) { ChatOut(text, type); };
-	loot_host.save = [this] { SavePC(); };
+	loot_host.save = [this] { SavePC(0x15); };     // CLootWnd::fn_releaseloot
 	loot_host.sound = bag_sound;
 	loot_host.change_stance = [this](uint8_t stance) { ChangeStance(stance); };
 	loot_host.clear_target = [this] { m_game_values.target = 0; };
@@ -3096,7 +3103,7 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 	m_loot.loot_no_drop = m_config.loot_no_drop;
 	TradeWindow::Host trade_host;
 	trade_host.chat = [this](const std::string &text, int type) { ChatOut(text, type); };
-	trade_host.save = [this] { SavePC(); };
+	trade_host.save = [this] { SavePC(0x10); };    // CTradeWnd::CompleteTrade
 	trade_host.set_target = [this](uint16_t id) { m_game_values.target = id; };
 	trade_host.height = [this](uint16_t id) { return m_zone_view ? m_zone_view->CenterHeight(id) : 0.0f; };
 	// msg_req_trade: busy too while auto attack's on.
@@ -4133,7 +4140,7 @@ void FrontEnd::SpellBind(uint16_t caster_id)
 		}
 		if (gm || expansion == 0 || city || InSpecialBindSpot(zone, here.x, here.y, here.z)) {
 			bind();
-			SavePC();
+			SavePC(0xe);
 			return;
 		}
 	}
@@ -4966,13 +4973,26 @@ void FrontEnd::YelledForHelp(uint16_t id)
 	ChatOut(FormatEqString(m_ui.eqstr, text, fallbacks[text - 12907], {them.DisplayName()}), 0x11a);
 }
 
+void FrontEnd::ReleaseZoneWaits()
+{
+	m_spell_cast.ReleaseWaits();
+	m_abilities.ReleaseWaits();
+	m_ground.ReleaseWaits();
+	m_containers.CombineAnswered();
+	m_merchant.ReleaseWaits();
+	m_loot.ReleaseWaits();
+	m_train.ReleaseWaits();
+	m_poison_waiting = false;
+	m_window_state.busy = false;
+}
+
 bool FrontEnd::ZoneAnswerWaiting() const
 {
 	return m_window_state.busy || m_spell_cast.Waiting() || m_merchant.Waiting() || m_train.Waiting() ||
 	       m_loot.Waiting() || m_ground.Waiting() || m_poison_waiting;
 }
 
-void FrontEnd::SavePC()
+void FrontEnd::SavePC(uint8_t why, bool tell)
 {
 	// CEverQuest::SavePC: not dead nor out of the world; while the zone's answer to something is
 	// waited on, the next six-second tick tries again (DAT_007cd847 = 0xb5).
@@ -4982,8 +5002,10 @@ void FrontEnd::SavePC()
 		m_save_ticks = 181;
 		return;
 	}
-	m_zone.SavePC();
+	m_zone.SavePC(why);
 	m_save_ticks = 0;
+	if (tell && m_zone.Profile().deity != 20000) // CEverQuest_dsp_chat
+		ChatOut(FormatEqString(m_ui.eqstr, 12322, "%1 saved.", {m_zone.Profile().name}), 0x111);
 }
 
 int FrontEnd::TakeFallDamage(float fall)
@@ -5020,23 +5042,128 @@ int FrontEnd::TakeFallDamage(float fall)
 
 void FrontEnd::ApplyDamage(uint8_t type, int damage)
 {
-	// ApplyDamage (@004c0150): OP_EnvDamage; then, past -10 HP (1 for deity 20000), our death
-	// (SendDeathMessage, the type as the skill, the damage) in place of OP_Damage and
-	// ReportSuccessfulHit's line and sound here, as an incoming hit's. The HP drop is the zone's to
-	// send back.
-	int least = m_zone.Profile().deity != 20000 ? -10 : 1;
-	if (m_game_values.CurHp() - damage <= least) {
-		m_zone.ReportEnvDamage(type, damage, false);
+	// EQ_Character::ApplyDamage (@004c0150), as its three callers have it: on us from no one, no
+	// spell, reported (its fourth argument 1) and runes counting (its sixth 1). Its stun (a bash or
+	// kick from an attacker) and the damage shield sums it throws away don't come into it.
+	const ZoneProfile &me = m_zone.Profile();
+	// Nothing dead (StunnedState 4), without control of ourselves (stance 102) or linkdead, nor for
+	// races 141, 72, 73 and 114.
+	if (m_dead || m_zone.Self().stance == 102 || m_zone.Self().linkdead)
+		return;
+	if (me.race == 0x8d || me.race == 0x48 || me.race == 0x49 || me.race == 0x72)
+		return;
+	// Divine aura (SPA 40): -5, which goes no further.
+	if (m_buffs.Total(40) > 0)
+		damage = -5;
+	// Already past dying (under -10, under 1 for deity 20000): nothing.
+	int least = me.deity != 20000 ? -10 : 1;
+	if (m_game_values.CurHp() < least || damage < 1)
+		return;
+	// OP_EnvDamage for the environment's own (0xf4, 0xf6, 0xfa..0xfd); "You were hit by non-melee
+	// for %1 damage." (12481) for all but a melee type.
+	if (type == 0xf4 || type == 0xf6 || (type > 0xf9 && type < 0xfe))
+		m_zone.ReportEnvDamage(type, damage);
+	ChatOut(FormatEqString(m_ui.eqstr, 12481, "You were hit by non-melee for %1 damage.", {std::to_string(damage)}), 0x11b);
+	// Mesmerized (SPA 31): it breaks, and SetGenericEnvironment_StunRelated (StunnedState 0, the stun
+	// timer gone, "You are no longer stunned.").
+	auto stun_related = [this] {
+		if (m_sound)
+			m_sound->SetGenericEnvironment();
+		m_stun_until_ms = 0;
+		m_stunned = false;
+		ChatOut(EqString(12480, "You are no longer stunned."), 0x111);
+	};
+	if (int slot = m_buffs.AffectSlot(31); slot >= 0) {
+		m_buffs.RemoveSlot(slot);
+		stun_related();
+	}
+	// Spinning (SPA 64): one chance in 10 to break it; Whirl till you hurl (303) by our level (1 in
+	// 1 from 40, 2 from 31, 12 from 25), Dyn's Dizzying Draught (619) 1 in 20.
+	if (int slot = m_buffs.AffectSlot(64); slot >= 0) {
+		int chance = 10;
+		int16_t spell = m_buffs.Slot(slot).spell;
+		if (spell == 0x12f)
+			chance = me.level >= 40 ? 1 : me.level >= 31 ? 2 : me.level > 24 ? 12 : 10;
+		else if (spell == 0x26b)
+			chance = 20;
+		if (chance - 1 < 1 || Rand() % chance == 0) { // EQ_Character_generateRandomNumberInRange
+			m_buffs.RemoveSlot(slot);
+			stun_related();
+		}
+	}
+	// A rune (SPA 55; a spell's damage, 0xe7, magic runes too, SPA 78) takes it but for a fall,
+	// drowning and lava: its counters less the damage; what's left over goes on as the damage and the
+	// rune fades, else -6 (all of it absorbed).
+	if (type != 0xfc && type != 0xfb && type != 0xfa) {
+		int slot = m_buffs.AffectSlot(55);
+		if (slot < 0 && type == 0xe7)
+			slot = m_buffs.AffectSlot(78);
+		while (slot >= 0 && damage >= 1) {
+			do {
+				int left = static_cast<int16_t>(m_buffs.Slot(slot).counters) - damage;
+				left = std::max(left, -0x7fff);
+				m_buffs.SetCounters(slot, static_cast<uint16_t>(static_cast<int16_t>(left)));
+				if (left < 1) {
+					damage = std::abs(static_cast<int16_t>(left));
+					m_buffs.RemoveSlot(slot);
+				}
+				else
+					damage = -6;
+				slot = m_buffs.AffectSlot(55);
+			} while (slot >= 0 && damage >= 1);
+			if (type == 0xe7)
+				slot = m_buffs.AffectSlot(78);
+		}
+	}
+	// ModifyCurHP (ours through the hit's report below); past -10 HP (1 for deity 20000) our death
+	// (SendDeathMessage, the type as the skill) in place of OP_Damage and ReportSuccessfulHit's line
+	// and sound, which here are an incoming hit's. KnockoutPassageOfTime knocks us out under 1.
+	int hp = m_game_values.CurHp() - (damage == -6 ? 0 : damage);
+	if (hp <= least) {
 		SendDeathMessage(0, -1, type, damage);
 		return;
 	}
-	m_zone.ReportEnvDamage(type, damage);
+	m_zone.ReportDamage(type, damage);
 	ZoneCast hit;
 	hit.target = m_zone.MySpawnId();
 	hit.type = type;
 	hit.spell = -1;
 	hit.damage = damage;
 	ApplyCombat(m_combat.Damaged(hit, m_zone, m_game_values.target, m_game_values.CurHp()));
+}
+
+void FrontEnd::ProcessEnvironment()
+{
+	// EQ_Character::ProcessEnvironment (@004c0e32), each second (DoPassageOfTime) for us alive: our
+	// body in lava (SwimmingWaterType 7; 3 never comes from the zone's regions) burns, 50 (200 in
+	// zones 217 and 212) less a third of our fire resist, or in zone 200 rots, 100 less a third of
+	// our disease resist (type 0xf4); in Velious water (8; 4 never comes) we freeze, 50 less a third
+	// of our cold resist (0xf6). Never under 10. Type 0xfa for the burning.
+	if (!m_zone_view)
+		return;
+	uint8_t water = static_cast<uint8_t>(m_zone_view->BodyEnvironment());
+	if (water <= 2 || water == 5)
+		return;
+	const ZoneProfile &me = m_zone.Profile();
+	int base = 0;
+	int damage = 0;
+	uint8_t type = 0xfa;
+	if (water == 3 || water == 7) {
+		damage = me.zone_id == 217 || me.zone_id == 212 ? 200 : 50;
+		if (me.zone_id == 200) {
+			type = 0xf4;
+			damage = static_cast<int16_t>(100 - m_game_values.Resist(13, base) / 3);
+		}
+		else
+			damage = static_cast<int16_t>(damage - m_game_values.Resist(14, base) / 3);
+		damage = std::max(damage, 10);
+	}
+	if (water == 4 || water == 8) {
+		type = 0xf6;
+		damage = std::max<int>(static_cast<int16_t>(50 - m_game_values.Resist(15, base) / 3), 10);
+	}
+	if (damage > 0)
+		ApplyDamage(type, damage);
 }
 
 bool FrontEnd::CanIBreathe() const
@@ -5092,6 +5219,7 @@ void FrontEnd::BreathPassageOfTime(uint64_t now_ms)
 			}
 			else
 				--m_air;
+			ProcessEnvironment(); // DoPassageOfTime: right after ProcessAirSupply
 		}
 	}
 	m_game_values.air_supply = m_air;
@@ -6030,7 +6158,7 @@ void FrontEnd::SetGeneralOption(OptionsWindow::Host::General setting, int value)
 		                                   : EqString(13234, "You are no longer roleplaying."));
 		ChatOut(text, ChatType::Default);
 		m_zone.SetAnonymous(static_cast<uint8_t>(std::clamp(value, 0, 3)));
-		SavePC();
+		SavePC(0x12); // COptionsWnd::GeneralPageWndNotification
 		break;
 	}
 	case General::PlayerTrade:
@@ -6441,7 +6569,7 @@ void FrontEnd::StartCamp()
 	if (stance == 102) // frozen: nothing said
 		return;
 	if (m_zone.CampRemainingMs() != 0) {
-		m_zone.CancelCamp();
+		m_zone.CancelCamp(); // DAT_007f95bc 0 too
 		ChatOut(EqString(12290, "You abandon your preparations to camp."), 0x111);
 	}
 	else if (m_buffs.Total(31) != 0) // mesmerized
@@ -6561,7 +6689,7 @@ void FrontEnd::HandleZoneEvents(const std::vector<ZoneSession::Event> &events)
 			if (m_stunned && m_sound)
 				m_sound->SetGenericEnvironment();
 			m_stunned = false;
-			m_frozen = false;
+			m_frozen = m_frozen_silent = false; // CEverQuest_EnterZone: DAT_007cf1e4 0
 			m_stun_until_ms = 0;
 			m_death_ms = 0;
 			m_knocked_out = false; // a new zone's StunnedState is the profile's: not knocked out
@@ -6636,16 +6764,26 @@ void FrontEnd::HandleZoneEvents(const std::vector<ZoneSession::Event> &events)
 					m_zone_view->SetStance(102);
 			}
 			else if (event.value == 1) {
-				// 0x406b: StunnedState 0 with HP over 0, stance 100.
+				// 0x406b: StunnedState 0 with HP over 0, stance 100, DAT_007cf1e4 0.
+				m_frozen_silent = false;
 				if (m_game_values.CurHp() > 0)
 					m_frozen = m_stunned = m_knocked_out = false;
 				if (m_zone_view)
 					m_zone_view->SetStance(100);
 			}
+			else if (event.value == 3) {
+				// 0x40be: 0x406a's, and DAT_007cf1e4 (DoMainLoop sends none of our position).
+				m_frozen = m_frozen_silent = true;
+				m_stunned = m_knocked_out = false;
+				if (m_zone_view)
+					m_zone_view->SetStance(102);
+			}
 			else {
-				// 0x40b0: ChangeStance(100), which tells the zone, and the line in color 4.
+				// 0x40b0: ChangeStance(100), which tells the zone, the line in color 4, and the waits
+				// on the zone (DAT_007d0254, DAT_007d0258) let go.
 				ChangeStance(100);
 				ChatOut(EqString(1394, "You have control of yourself again."), 4);
+				ReleaseZoneWaits();
 			}
 			break;
 		case Type::ChargeNotFound:
@@ -6679,8 +6817,9 @@ void FrontEnd::HandleZoneEvents(const std::vector<ZoneSession::Event> &events)
 			m_abilities.ZoneEvent(event);
 			break;
 		case Type::LevelGained:
-			// CEverQuest_HandleWorldMessage_LevelUpdate: the level's in the profile and on our spawn;
-			// the wave.
+			// CEverQuest_HandleWorldMessage_LevelUpdate: the level (and the highest reached) in the
+			// profile and on our spawn; CSkillsSelectWnd::Refresh; the wave.
+			m_abilities.RefreshSelect();
 			if (m_sound)
 				m_sound->PlayWave(0x8b);
 			break;
@@ -6838,9 +6977,16 @@ void FrontEnd::HandleZoneEvents(const std::vector<ZoneSession::Event> &events)
 			if (m_zone_view) {
 				const ZoneInfo &info = m_zone.Info();
 				m_zone_view->SetPlayerPosition(info.safe_x, info.safe_y, info.safe_z, m_zone_view->Movement().heading);
+				m_zone.SetMovement(m_zone_view->Movement()); // ZoneEnter, as SavePC takes it
 			}
+			// MoveToZone_2: SavePC(0x20) from there.
+			SavePC(0x20);
 			break;
 		}
+		case Type::SaveAsked:
+			// msg_stat_change's GM flag or anonymous state on us.
+			SavePC(static_cast<uint8_t>(event.value));
+			break;
 		case Type::Departed: {
 			// Back to world, zoning: it sends the next zone's address (a ZoneServer event).
 			std::string character = m_zone.Profile().name;
@@ -7165,6 +7311,12 @@ void FrontEnd::HandleZoneEvents(const std::vector<ZoneSession::Event> &events)
 			m_group.Clear();
 			m_raid.Clear();
 			m_zone.FinishLogout();
+			if (m_zone.CampTo() != 0 && m_logout_text.empty()) {
+				// /camp desktop or server: DoMainLoop's 0xca, the game ends (GameState 0xff).
+				m_zone.SetCampTo(0);
+				m_quit = true;
+				break;
+			}
 			ShowMessage(m_logout_text.empty() ? "You have camped." : m_logout_text, [this](bool) { EnterStart(); });
 			m_logout_text.clear();
 			break;

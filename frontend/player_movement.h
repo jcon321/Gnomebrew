@@ -64,6 +64,10 @@ public:
 	void SetEyeHeight(float eye) { m_eye = eye; } // above the feet (CameraHeightOffset)
 	void SetSwimSkill(int skill) { m_swim_skill = skill; }
 	void SetRace(int race) { m_race = race; } // the collision sphere's size and lift
+	// SetHeights' ModelHeightOffset: 5/8 of the height over the feet, or this when it's 0 or more
+	// (0.1 for races 142 and 143); -1 back to the height's.
+	void SetModelHeightOffset(float offset) { m_model_offset = offset; }
+	float ModelHeightOffset() const { return m_model_offset >= 0 ? m_model_offset : m_height * 0.625f; }
 	// ActorInfo's MovementSpeedModifier (our buffs'): added to the speed forward, taken from it
 	// back; below -1000 we're rooted.
 	void SetSpeedModifier(float modifier) { m_speed_modifier = modifier; }
@@ -168,6 +172,7 @@ private:
 	render::Vec3 m_feet;
 	float m_heading = 0;
 	float m_height = 6;
+	float m_model_offset = -1; // SetModelHeightOffset's
 	float m_walk_speed = 0.46f, m_run_speed = 0.7f;
 	float m_gravity = 0.4f;
 

@@ -241,6 +241,8 @@ namespace
 			item.book_file = CString(d, o + 231, 30);
 		}
 		item.charges = Read<int8_t>(d, o + 278);
+		for (int i = 0; i < 10; ++i)
+			item.properties[i] = d[o + 276 + i];
 		item.effect_type2 = Read<int8_t>(d, o + 279);
 		item.effect2 = Read<int16_t>(d, o + 280);
 		item.house_lock = Read<int16_t>(d, o + 284);
@@ -637,6 +639,7 @@ bool ZoneSession::RequestZoneChange(uint32_t zone_id, int32_t reason)
 	memcpy(body + 64, &zone, 4);
 	memcpy(body + 68, &reason, 4);
 	m_zone_target = zone_id;
+	m_zone_reason = reason;
 	m_zone_state_ms = NowMs();
 	m_state = State::ZoneRequested;
 	return Send(ZoneOp::ZoneChange, body, sizeof(body), "OP_ZoneChange " + std::to_string(zone_id));
@@ -1644,14 +1647,182 @@ void ZoneSession::SetRunMode(bool run)
 	Send(ZoneOp::SetRunMode, body, sizeof(body), run ? "OP_SetRunMode run" : "OP_SetRunMode walk");
 }
 
-void ZoneSession::SavePC()
+std::vector<uint8_t> ZoneSession::CurrentProfile() const
 {
-	if (m_state != State::InZone || m_profile_bytes.empty())
-		return;
-	Send(ZoneOp::Save, m_profile_bytes.data(), m_profile_bytes.size(), "OP_Save");
+	std::vector<uint8_t> body = m_profile_bytes;
+	if (body.size() < ProfileSize)
+		return body;
+	const ZoneProfile &p = m_profile;
+	auto put8 = [&](size_t at, uint8_t v) { body[at] = v; };
+	auto put16 = [&](size_t at, int16_t v) { memcpy(&body[at], &v, 2); };
+	auto put32 = [&](size_t at, int32_t v) { memcpy(&body[at], &v, 4); };
+	auto putf = [&](size_t at, float v) { memcpy(&body[at], &v, 4); };
+	// The profile's offsets are EQ_Character's + 4.
+	put8(148, p.level);
+	put32(152, static_cast<int32_t>(p.exp));
+	put16(156, p.practice_points);
+	put16(158, p.mana);
+	put16(160, p.cur_hp);
+	// SavePC (its third argument, 1 from every caller) and SavePCForce: ZoneEnter and the heading
+	// from where we are (on a boat, vehicle_premove's frame; ours is the world's).
+	float y = p.y, x = p.x, z = p.z, heading = p.heading;
+	if (m_have_movement) {
+		y = m_movement.y;
+		x = m_movement.x;
+		z = m_movement.z;
+		heading = m_movement.heading;
+	}
+	putf(2904, y);
+	putf(2908, x);
+	putf(2912, z);
+	putf(2916, heading);
+	const int32_t coins[12] = {p.platinum, p.gold, p.silver, p.copper, p.bank_platinum, p.bank_gold, p.bank_silver,
+		p.bank_copper, p.cursor_platinum, p.cursor_gold, p.cursor_silver, p.cursor_copper};
+	for (int i = 0; i < 12; ++i)
+		put32(2924 + i * 4, coins[i]);
+	for (int i = 0; i < 100; ++i)
+		put16(2988 + i * 2, p.skills[i]);
+	for (int i = 0; i < ZoneProfile::BookSlots; ++i)
+		put16(1846 + i * 2, p.spell_book[i]);
+	for (int i = 0; i < ZoneProfile::Gems; ++i)
+		put16(2870 + i * 2, p.mem_spells[i]);
+	ZoneBuff buffs[ZoneProfile::BuffSlots];
+	for (int i = 0; i < ZoneProfile::BuffSlots; ++i)
+		buffs[i] = p.buffs[i];
+	if (current_buffs)
+		current_buffs(buffs);
+	for (int i = 0; i < ZoneProfile::BuffSlots; ++i) {
+		size_t at = 616 + i * 10;
+		put8(at, buffs[i].type);
+		put8(at + 1, buffs[i].level);
+		put8(at + 2, buffs[i].bard_modifier);
+		put8(at + 3, buffs[i].activated);
+		put16(at + 4, buffs[i].spell);
+		put16(at + 6, buffs[i].duration);
+		put16(at + 8, static_cast<int16_t>(buffs[i].counters));
+	}
+	put8(3348, p.autosplit ? 1 : 0);
+	put32(3444, static_cast<int32_t>(p.zone_id));
+	put32(3784, static_cast<int32_t>(p.bind_zone));
+	putf(3804, p.bind_y);
+	putf(3824, p.bind_x);
+	putf(3844, p.bind_z);
+	put32(3416, p.hunger);
+	put32(3420, p.thirst);
+	put16(4946, p.guild_id);
+	put8(4962, static_cast<uint8_t>(p.fatigue));
+	put8(4964, p.highest_level);
+	put8(4965, m_self.anon); // AnonymousState
+	put8(4966, p.gm);
+	put8(4967, p.guild_rank);
+	put8(4968, static_cast<uint8_t>(std::clamp<int>(p.drunk, 0, 255))); // Drunkness, a byte
+	if (p.air_remaining >= 0)
+		put16(5900, p.air_remaining);
+	put16(5902, p.aa_unspent);
+	put8(5425, static_cast<uint8_t>(p.aa_percentage));
+	memset(&body[3256], 0, 32);
+	memcpy(&body[3256], p.boat.data(), std::min<size_t>(p.boat.size(), 31));
+	// EQ_PC::SetArmorType of EQPlayer::GetArmorType for the nine, and EQPlayer's tints.
+	for (int i = 0; i < 9; ++i) {
+		put8(179 + i, static_cast<uint8_t>(m_self.equipment[i]));
+		put32(188 + i * 4, static_cast<int32_t>(m_self.colors[i]));
+	}
+	// +0xcf4 and +0xcf8: the primary's and secondary's IT number (their idfile past "IT"), 0 none.
+	auto it_number = [&](int16_t slot) {
+		auto it = m_items.find(slot);
+		if (it == m_items.end() || it->second.idfile.size() < 3)
+			return 0;
+		const std::string digits = it->second.idfile.substr(2);
+		if (digits.find_first_not_of("0123456789") != std::string::npos)
+			return 0;
+		return std::atoi(digits.c_str());
+	};
+	put32(3320, it_number(13));
+	put32(3324, it_number(14));
+	put32(3368, m_self.gm != 0 || p.gm != 0 ? 1 : 0); // +0xd24
+	// The item numbers: -1 each, its properties' bytes 0 and 2 cleared, then each item over 999 (and a
+	// common one's properties). Slots 0 (the cursor) to 29; the bags in 22..29 and the cursor's; the
+	// bank's eight and their bags.
+	auto slots = [&](size_t ids, size_t props, int count) {
+		for (int i = 0; i < count; ++i) {
+			put16(ids + i * 2, -1);
+			body[props + i * 10] = 0;
+			body[props + i * 10 + 2] = 0;
+		}
+	};
+	auto fill = [&](size_t ids, size_t props, int index, int16_t slot) {
+		auto it = m_items.find(slot);
+		if (it == m_items.end())
+			return;
+		int16_t id = static_cast<int16_t>(it->second.id);
+		if (id <= 999)
+			return;
+		put16(ids + index * 2, id);
+		if (it->second.item_class == 0) {
+			uint8_t props_now[10];
+			memcpy(props_now, it->second.properties, 10);
+			props_now[2] = static_cast<uint8_t>(it->second.charges);
+			memcpy(&body[props + index * 10], props_now, 10);
+		}
+	};
+	auto bag_slots = [&](int16_t slot) {
+		auto it = m_items.find(slot);
+		return it != m_items.end() && it->second.item_class == 1 ? std::min<int>(it->second.bag_slots, 10) : 0;
+	};
+	slots(224, 316, 30);
+	for (int i = 0; i < 30; ++i)
+		fill(224, 316, i, static_cast<int16_t>(i));
+	slots(766, 946, 90); // containerinv[80], then cursorbaginventory[10]
+	for (int n = 0; n < bag_slots(0); ++n)
+		fill(766, 946, 80 + n, static_cast<int16_t>(330 + n));
+	for (int bag = 0; bag < 8; ++bag)
+		for (int n = 0; n < bag_slots(static_cast<int16_t>(22 + bag)); ++n)
+			fill(766, 946, bag * 10 + n, static_cast<int16_t>(250 + bag * 10 + n));
+	slots(4768, 3884, 8);
+	slots(4784, 3964, 80);
+	for (int i = 0; i < 8; ++i)
+		fill(4768, 3884, i, static_cast<int16_t>(2000 + i));
+	for (int bag = 0; bag < 8; ++bag)
+		for (int n = 0; n < bag_slots(static_cast<int16_t>(2000 + bag)); ++n)
+			fill(4784, 3964, bag * 10 + n, static_cast<int16_t>(2030 + bag * 10 + n));
+	return body;
 }
 
-void ZoneSession::ReportEnvDamage(uint8_t type, int32_t damage, bool hit_too)
+void ZoneSession::SavePC(uint8_t why)
+{
+	if (m_state != State::InZone || m_profile_bytes.size() < ProfileSize)
+		return;
+	std::vector<uint8_t> body = CurrentProfile();
+	// The item numbers just written, any from 0 to 999: the last kind found goes as OP_ClientError.
+	int32_t error = 0;
+	auto check = [&](size_t at, int count, int32_t kind) {
+		for (int i = 0; i < count; ++i) {
+			int16_t id = Read<int16_t>(body, at + i * 2);
+			if (id >= 0 && id < 1000)
+				error = kind;
+		}
+	};
+	check(224, 30, 1);
+	check(766, 90, 2);
+	check(4768, 8, 3);
+	check(4784, 80, 4);
+	if (error != 0) {
+		uint8_t report[0x5c] = {};
+		int32_t none = -1;
+		memcpy(report, &none, 4);
+		memcpy(report + 4, &none, 4);
+		memcpy(report + 8, &error, 4);
+		Send(ZoneOp::ClientError, report, sizeof(report), "OP_ClientError " + std::to_string(error));
+	}
+	// crc32mem: the CRC-32 table without the final complement.
+	uint32_t crc = ~Crc32(body.data() + 4, 0x2104);
+	memcpy(body.data(), &crc, 4);
+	body[0x2108] = why;
+	body[0x2109] = body[0x210a] = body[0x210b] = 0;
+	Send(ZoneOp::Save, body.data(), 0x210c, "OP_Save " + std::to_string(why));
+}
+
+void ZoneSession::ReportEnvDamage(uint8_t type, int32_t damage)
 {
 	if (m_state != State::InZone)
 		return;
@@ -1665,8 +1836,13 @@ void ZoneSession::ReportEnvDamage(uint8_t type, int32_t damage, bool hit_too)
 	int16_t no_spell = -1;
 	memcpy(env + 0x1e, &no_spell, 2);
 	Send(ZoneOp::EnvDamage, env, sizeof(env), "OP_EnvDamage " + std::to_string(type) + " " + std::to_string(damage));
-	if (!hit_too)
+}
+
+void ZoneSession::ReportDamage(uint8_t type, int32_t damage)
+{
+	if (m_state != State::InZone)
 		return;
+	int16_t no_spell = -1;
 	uint8_t hit[0x18] = {};
 	memcpy(hit, &m_my_id, 2);
 	hit[4] = type;
@@ -1965,6 +2141,7 @@ void ZoneSession::LogoutNow()
 		return;
 	m_state = State::Camping;
 	m_camp_started_ms = 1;
+	m_logout_dead = true;
 }
 
 void ZoneSession::GuildInvite(const std::string &other, int32_t officer)
@@ -2240,7 +2417,12 @@ void ZoneSession::SendMovement(uint64_t now_ms)
 		m_last_tick_ms = now_ms;
 		m_movement_dirty = true;
 	}
-	if (!m_movement_dirty || now_ms - m_last_update_ms <= 150)
+	// DoMainLoop without control of ourselves (StunnedState over 2, or stance 102): only frozen,
+	// and not by 0x40be, every 300 ms, whatever the last ones were.
+	if (m_update_mode == UpdateMode::None)
+		return;
+	const bool frozen = m_update_mode == UpdateMode::Frozen;
+	if (!m_movement_dirty || now_ms - m_last_update_ms <= (frozen ? 300u : 150u))
 		return;
 
 	// pack_physics: SpawnPositionUpdate_Struct after the spawn id.
@@ -2263,8 +2445,11 @@ void ZoneSession::SendMovement(uint64_t now_ms)
 	                  (static_cast<uint32_t>(dy) & 0x7ff);
 	memcpy(body + 9, &deltas, 4);
 
-	// The same update goes out at most 6 times in a row.
-	if (memcmp(body, m_last_update, sizeof(body)) == 0) {
+	// The same update goes out at most 6 times in a row (ActorInfo's IsMovingTimer).
+	if (frozen) {
+		// pack_physics and send, IsMovingTimer left alone.
+	}
+	else if (memcmp(body, m_last_update, sizeof(body)) == 0) {
 		if (++m_identical_updates >= 7) {
 			m_identical_updates = 7;
 			return;
@@ -2288,6 +2473,9 @@ bool ZoneSession::Camp()
 	if (m_state != State::InZone || m_camp_started_ms != 0)
 		return false;
 	m_camp_started_ms = NowMs();
+	m_logout_dead = false;
+	if (m_camp_to != 0)
+		return Send(ZoneOp::Camp, &m_camp_to, 4, "OP_Camp " + std::to_string(m_camp_to));
 	return Send(ZoneOp::Camp, nullptr, 0, "OP_Camp");
 }
 
@@ -2296,6 +2484,7 @@ void ZoneSession::CancelCamp()
 	// CampingInProgress back to 0; nothing is sent (EQMacEmu ends its own camp when we stand).
 	if (m_state == State::InZone)
 		m_camp_started_ms = 0;
+	m_camp_to = 0;
 }
 
 bool ZoneSession::NetworkStats(RdpStats &out) const
@@ -2441,6 +2630,7 @@ void ZoneSession::HandlePacket(uint16_t opcode, std::vector<uint8_t> &data, std:
 		p.level = data[148];
 		p.exp = Read<uint32_t>(data, 152);
 		p.practice_points = Read<int16_t>(data, 156);
+		p.highest_level = data[4964];
 		p.expansions = Read<uint32_t>(data, 3392);
 		p.mana = Read<int16_t>(data, 158);
 		p.cur_hp = Read<int16_t>(data, 160);
@@ -2999,6 +3189,8 @@ void ZoneSession::HandlePacket(uint16_t opcode, std::vector<uint8_t> &data, std:
 			if (old_level < level)
 				m_profile.practice_points = static_cast<int16_t>(m_profile.practice_points + 5);
 			m_profile.level = static_cast<uint8_t>(level);
+			if (m_profile.highest_level < level) // PCData+0x1360
+				m_profile.highest_level = static_cast<uint8_t>(level);
 			m_profile.exp = Read<uint32_t>(data, 8);
 			m_self.level = m_profile.level;
 			Event e{Event::Type::LevelGained};
@@ -3082,6 +3274,15 @@ void ZoneSession::HandlePacket(uint16_t opcode, std::vector<uint8_t> &data, std:
 		events.push_back(e);
 		break;
 	}
+	case ZoneOp::FreezeClientControlSilent:
+		// 0x40be: 0x406a's freeze for our name, and DAT_007cf1e4.
+		if (CString(data, 0, 64) == m_self.name) {
+			m_self.stance = 102;
+			Event e{Event::Type::ClientControl};
+			e.value = 3;
+			events.push_back(e);
+		}
+		break;
 	case ZoneOp::InspectRequest:
 		// HandleWorldMessage's 0x40b5 (msg_req_inspect): Inspect_Struct's player, who asks.
 		if (data.size() >= 4) {
@@ -3952,8 +4153,22 @@ void ZoneSession::HandlePacket(uint16_t opcode, std::vector<uint8_t> &data, std:
 					if (id != 0 && id == m_my_id && value == 0)
 						events.push_back(Event(Event::Type::OwnLinkdeadCleared));
 					break;
-				case AppearanceGm: spawn->gm = static_cast<uint8_t>(value); break;
-				case AppearanceAnonymous: spawn->anon = static_cast<uint8_t>(value); break;
+				case AppearanceGm:
+				case AppearanceAnonymous:
+					if (type == AppearanceGm)
+						spawn->gm = static_cast<uint8_t>(value);
+					else
+						spawn->anon = static_cast<uint8_t>(value);
+					// msg_stat_change's 0x14 and 0x15 on us: PCData's GM flag (+0x1362) or
+					// AnonymousState, then SavePC(2) or (3).
+					if (spawn == &m_self) {
+						if (type == AppearanceGm)
+							m_profile.gm = static_cast<uint8_t>(value);
+						Event e{Event::Type::SaveAsked};
+						e.value = type == AppearanceGm ? 2 : 3;
+						events.push_back(e);
+					}
+					break;
 				default: spawn->afk = static_cast<uint8_t>(value); break;
 				}
 			}
@@ -4392,7 +4607,12 @@ void ZoneSession::HandlePacket(uint16_t opcode, std::vector<uint8_t> &data, std:
 			break;
 		Event e(success == 1 ? Event::Type::ZoneApproved : Event::Type::ZoneDenied);
 		if (success == 1) {
-			// MoveToZone_2: OP_DeleteSpawn with our spawn id, then wait to be let go.
+			// MoveToZone_2: SavePCForce (not going home dead, its third argument 1: then
+			// RefitNewbieEQ in its place), OP_DeleteSpawn with our spawn id, then wait to be let go.
+			if (m_zone_reason != 10 && m_profile_bytes.size() >= ProfileSize) {
+				std::vector<uint8_t> profile = CurrentProfile();
+				Send(ZoneOp::SaveOnZoneReq, profile.data() + 4, 0x2104, "OP_SaveOnZoneReq");
+			}
 			Send(ZoneOp::DeleteSpawn, &m_my_id, sizeof(m_my_id), "OP_DeleteSpawn (leaving)");
 			m_state = State::Departing;
 			m_zone_state_ms = NowMs();
@@ -4565,6 +4785,13 @@ void ZoneSession::Pump(int timeout_ms, std::vector<Event> &events)
 		m_camp_started_ms = 0; // send once
 		m_state = State::Camping;
 		Send(ZoneOp::Logout, nullptr, 0, "OP_Logout");
+		// DoMainLoop's next pass, DAT_00799777 set: alive (no DeathTimer), ZoneEnter where we are,
+		// SavePCForce and OP_DeleteSpawn; then wait_for_disconnect.
+		if (!m_logout_dead && m_profile_bytes.size() >= ProfileSize) {
+			std::vector<uint8_t> profile = CurrentProfile();
+			Send(ZoneOp::SaveOnZoneReq, profile.data() + 4, 0x2104, "OP_SaveOnZoneReq");
+			Send(ZoneOp::DeleteSpawn, &m_my_id, sizeof(m_my_id), "OP_DeleteSpawn (leaving)");
+		}
 		if (m_replay) { // no zone to answer
 			m_state = State::LoggedOut;
 			events.push_back({Event::Type::LoggedOut});

@@ -79,6 +79,12 @@ public:
 	bool RemoveAffect(int spa, bool notify = false);
 	// EQ_Character::GetPCSpellAffect: whether a buff has the effect.
 	bool HasAffect(int spa) const;
+	// GetPCSpellAffect's buff: the first slot with the effect, -1 none.
+	int AffectSlot(int spa) const;
+	// EQ_Character::RemovePCAffect of a slot: its fading text, the zone told.
+	void RemoveSlot(int slot);
+	// A buff's counters (+8: a rune's absorption left), as ApplyDamage wears them down.
+	void SetCounters(int slot, uint16_t counters);
 	// EQ_Character::HasSpellEffect: a buff of this spell on us (its level not 0).
 	bool HasSpell(int spell) const;
 

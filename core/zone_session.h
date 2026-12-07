@@ -88,6 +88,10 @@ struct ZoneProfile
 	// 0 it has it untrained.
 	int16_t skills[100] = {};
 	int16_t practice_points = 0; // PracticePoints (+0x98): training sessions to spend at a guildmaster
+	// EQ_Character+0x1360 (the profile's level2 @4964): the highest level we've reached, raised by
+	// OP_LevelUpdate (and LevelUpAffects offline). EQ_Character::Skill and HasSkill take a level
+	// under it as up to two more, to it.
+	uint8_t highest_level = 0;
 	uint32_t expansions = 0;     // +0xd3c: the expansions the account has (bits; 0x1f the skill caps')
 	// +0xd14, profile byte 3352 (in a block EQMacEmu leaves 0, so each zone's profile clears it):
 	// we're an NPC to fight (OP_GMBecomeNPC sets it). Read by eqspa_change_form, CastSpell's mana
@@ -433,6 +437,9 @@ struct ZoneItem
 	int16_t effect1 = 0;     // Effect1: a scroll's spell
 	uint8_t stackable = 0;   // IsStackable, @276
 	int8_t charges = 0;
+	// Its 10 bytes @276 (stackable, @277, charges, EffectType2, Effect2, @282, HouseLockID): what
+	// SavePC copies of a common item into the profile's ItemProperties_Struct for its slot.
+	uint8_t properties[10] = {};
 	int8_t effect_type2 = 0; // EffectType2 (@279): the click's kind for CInvSlot_DoDrinkEatPoison (0 none, 2 worn)
 	int16_t effect2 = 0;     // Effect2: the spell of its effect
 	int16_t house_lock = 0;  // HouseLockID (@284): an item of type 39's skill with a door click
@@ -543,8 +550,11 @@ public:
 			Stunned,      // OP_Stun: value the duration in ms (0 from Client::UnStun)
 			// The zone taking control of us (a charm): value 0 frozen (OP_FreezeClientControl, our
 			// stance 102 already), 1 let go (OP_UnfreezeClientControl, stance 100 already), 2
-			// OP_ReturnClientControl.
+			// OP_ReturnClientControl, 3 frozen by 0x40be (as 0, with DAT_007cf1e4 set).
 			ClientControl,
+			// msg_stat_change's SpawnAppearance 20 (GM) and 21 (anonymous) on us: Profile()'s gm and
+			// our anon set; value SavePC's why (2 and 3) for the save that follows.
+			SaveAsked,
 			BecameNpc, // OP_GMBecomeNPC: Profile().become_npc set
 			// OP_DeleteCharge from the zone with nothing in the slot to take from ("MOVE ITEM FAILED
 			// IN CLIENT APPLICATION."); one that worked is in Items() already and makes no event.
@@ -817,12 +827,39 @@ public:
 	void SetAutoSplit(bool on);
 	// OP_SetRunMode: running (1) or walking (0).
 	void SetRunMode(bool run);
-	// OP_Save (CEverQuest::SavePC): the profile as the zone last sent it (eqgame sends its own
-	// current copy; EQMacEmu reads none of it and saves what it has).
-	void SavePC();
-	// Our own damage from the environment (EQ_Character::ApplyDamage): OP_EnvDamage, then (unless
-	// it killed us: `hit` false) OP_Damage, both on us from no one, of `type` (0xfc falling), no spell.
-	void ReportEnvDamage(uint8_t type, int32_t damage, bool hit = true);
+	// OP_Save (CEverQuest::SavePC @00535eca): the profile as eqgame keeps it now (CurrentProfile),
+	// its crc32mem and `why` (the caller's: 0xf the 18-minute tick, 0x19 the bank, 0x14 a merchant,
+	// 0x15 a loot, 0x10 a trade, 0xb /anonymous, 10 /roleplay, 0x12 the options, 0xe a bind, 2 and 3
+	// msg_stat_change, 0x20 a zone refused). First OP_ClientError if an item number in it is under
+	// 1000 (it never is: CurrentProfile writes only those over 999). EQMacEmu reads none of it and
+	// saves the character.
+	void SavePC(uint8_t why);
+	// SavePC's copy (and SavePCForce's): the profile as the zone sent it, with what eqgame has
+	// changed since written over it: level, experience, practices, HP, mana, where we are (ZoneEnter
+	// and heading, from our movement), coins, skills, the book and gems, the buffs (current_buffs),
+	// the zone, the bind, guild, hunger, thirst, drunkenness, air, fatigue, the AA points, anonymous
+	// and GM, the boat, the armor's materials and tints (SetArmorType, ours), the primary's and
+	// secondary's IT numbers (+0xcf4, +0xcf8), +0xd24 for a GM, and the item numbers and properties
+	// of the worn and general slots, their bags', the cursor bag's and the bank's (each slot -1 and
+	// its properties' bytes 0 and 2 cleared, then an item over 999 written, a common one's
+	// properties too).
+	std::vector<uint8_t> CurrentProfile() const;
+	// The buffs as they are now (frontend/buffs.h keeps them past the profile): filled for
+	// CurrentProfile; unset, the profile's are used.
+	std::function<void(ZoneBuff *slots)> current_buffs;
+	// DoMainLoop's OP_ClientUpdate for us, by how much control we have:
+	//   - Normal: as SetMovement says.
+	//   - Frozen (stance 102: a charm's OP_FreezeClientControl): only DoPassageOfTime's second flag,
+	//     at most every 300 ms, with no limit on updates the same.
+	//   - None (knocked out or dead, StunnedState over 2, or frozen by 0x40be, DAT_007cf1e4): none;
+	//     the flag waits for control again.
+	enum class UpdateMode { Normal, Frozen, None };
+	void SetUpdateMode(UpdateMode mode) { m_update_mode = mode; }
+	// Our own damage from the environment (EQ_Character::ApplyDamage), on us from no one, of `type`
+	// (0xfc falling), no spell: OP_EnvDamage, before a rune takes its share, and OP_Damage after
+	// (-6 all absorbed) unless it killed us.
+	void ReportEnvDamage(uint8_t type, int32_t damage);
+	void ReportDamage(uint8_t type, int32_t damage);
 	// EQ_Character::SendDeathMessage (@004bfcfc): our own death as OP_Death (Death_Struct: us, the
 	// killer, no corpse, our level, the spell, the attack skill, the damage, is_PC 1), and the
 	// Died event CEverQuest::ReportDeath takes here as it would the zone's.
@@ -920,9 +957,17 @@ public:
 	bool PetCommand(uint32_t command, uint16_t target);
 	// /camp: OP_Camp, then OP_Logout once the 30 second camp timer has run (Handle_OP_Logout expects that).
 	// We stay InZone while the timer runs (eqgame's CampingInProgress); Camping is the logout sent.
+	// OP_Camp carries CampTo()'s u32 when it's set, else nothing. After OP_Logout, DoMainLoop's way
+	// out (DAT_00799777) for us alive: SavePCForce's OP_SaveOnZoneReq from where we are, then
+	// OP_DeleteSpawn.
 	bool Camp();
-	// The camp called off before its timer ran (/camp again, standing up): nothing sent.
+	// The camp called off before its timer ran (/camp again, standing up): nothing sent, CampTo 0.
 	void CancelCamp();
+	// DAT_007f95bc: /camp's "desk..." (eqstr 13258, 4 letters) 1, "serv..." (13259) 2, else 0, set
+	// before CEverQuest::Camp; 0 again as a camp's called off. 1 or 2 ends the game as the camp
+	// ends (DoMainLoop's 0xca) in place of character select.
+	void SetCampTo(uint32_t to) { m_camp_to = to; }
+	uint32_t CampTo() const { return m_camp_to; }
 	// Ask to leave for another zone (a zone line): our position, then OP_ZoneChange. The answer
 	// comes as ZoneApproved (then Departed) or ZoneDenied.
 	bool RequestZoneChange(uint32_t zone_id, int32_t reason = 0);
@@ -1226,6 +1271,8 @@ private:
 	bool m_sent_exp_zonein = false;
 	uint64_t m_started_ms = 0;
 	uint64_t m_camp_started_ms = 0;
+	uint32_t m_camp_to = 0;      // DAT_007f95bc
+	bool m_logout_dead = false;  // LogoutNow's: DoMainLoop's way out saves nothing (a DeathTimer)
 	std::vector<ZonePoint> m_zone_points;
 	std::vector<ZoneDoor> m_doors;
 	uint32_t m_zone_target = 0;
@@ -1236,6 +1283,8 @@ private:
 	// OP_ClientUpdate pacing (DoMainLoop / ProcessControls)
 	ZoneMovement m_movement;
 	bool m_have_movement = false;
+	UpdateMode m_update_mode = UpdateMode::Normal;
+	int32_t m_zone_reason = 0; // RequestZoneChange's reason: 10 going home dead (MoveToZone's 1)
 	bool m_movement_dirty = false;
 	float m_flagged_heading = 0, m_flagged_speed = 0;
 	uint64_t m_last_update_ms = 0, m_last_tick_ms = 0;

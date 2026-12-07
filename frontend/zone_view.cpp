@@ -227,7 +227,7 @@ void ZoneView::SpellMove(float x, float y, float z, float heading, bool drop)
 	if (drop && m_placed) {
 		float floor_z;
 		if (m_zone.FloorBelow({y, x, z}, 10000, floor_z))
-			z = floor_z + m_height / 5 * 3.125f;
+			z = floor_z + MyCenter();
 	}
 	m_movement.ClearVehicle();
 	m_server_position = {x, y, z};
@@ -239,7 +239,7 @@ bool ZoneView::ValidTeleport(float x, float y, float z, float heading, float dis
 {
 	if (!m_placed)
 		return false;
-	render::Vec3 from = MyFeet() + render::Vec3{0, 0, m_height / 5 * 3.125f};
+	render::Vec3 from = MyFeet() + render::Vec3{0, 0, MyCenter()};
 	render::Vec3 to{y, x, z};
 	float fraction;
 	if (m_zone.SphereHit(from, to, 1.0f, fraction, nullptr, false))
@@ -544,7 +544,7 @@ void ZoneView::PlacePlayer()
 			std::string error, object;
 			if (render::IsObjectRace(m_appearance->race)) {
 				// From our Position (the server's place: our center over the feet).
-				render::Vec3 at = m_placed ? MyFeet() + render::Vec3{0, 0, m_height / 5 * 3.125f}
+				render::Vec3 at = m_placed ? MyFeet() + render::Vec3{0, 0, MyCenter()}
 				                           : render::Vec3{m_server_position.y, m_server_position.x, m_server_position.z};
 				NearestActorTagAt(at, m_appearance->race == 143 ? 8 : 7, m_appearance->race == 142, object);
 			}
@@ -565,18 +565,25 @@ void ZoneView::PlacePlayer()
 	if (m_appearance)
 		height = m_appearance->height > 0 ? m_appearance->height : render::RaceHeight(m_appearance->race);
 	m_height = height;
-	m_feet = {m_server_position.y, m_server_position.x, m_server_position.z - height / 5 * 3.125f}; // WLD x/y are the server's y/x
+	m_feet = {m_server_position.y, m_server_position.x, m_server_position.z - MyCenter()}; // WLD x/y are the server's y/x
 	float floor_z;
 	if (m_zone.FloorBelow({m_feet.x, m_feet.y, m_feet.z + 2}, 10, floor_z))
 		m_feet.z = floor_z;
 	if (m_distance <= 0)
 		m_distance = m_zoom_target = height * 2 + 6;
 	m_movement.SetRace(m_appearance ? m_appearance->race : 1);
+	m_movement.SetModelHeightOffset(m_appearance && render::IsObjectRace(m_appearance->race) ? MyCenter() : -1);
 	m_movement.Place(m_feet, m_heading, height, m_walk_speed, m_run_speed, m_info.gravity);
 	m_movement.SetEyeHeight(MyEyeHeight());
 	m_placed = true;
 	if (m_horse)
 		ConfigureHorse(); // put somewhere else on it
+}
+
+float ZoneView::MyCenter() const
+{
+	// Our ModelHeightOffset: the server's z over our feet.
+	return render::ModelHeightOffset(m_appearance ? m_appearance->race : 1, m_height);
 }
 
 float ZoneView::MyEyeHeight() const
@@ -644,7 +651,7 @@ void ZoneView::StopRiding()
 	m_movement.SetRace(m_appearance ? m_appearance->race : 1);
 	m_movement.Place(m_feet, m_heading, m_height, m_walk_speed, m_run_speed, m_info.gravity);
 	m_movement.SetEyeHeight(MyEyeHeight());
-	m_server_position = {m_feet.y, m_feet.x, m_feet.z + m_height / 5 * 3.125f};
+	m_server_position = {m_feet.y, m_feet.x, m_feet.z + MyCenter()};
 }
 
 void ZoneView::DriveHorse(uint64_t now_ms)
@@ -720,7 +727,7 @@ bool ZoneView::PlaceOnVehicle()
 	VehicleMove out;
 	out.to = boat.Feet() + render::Vec3{0, 0, boat.center_height};
 	out.to_heading = boat.actor.Heading();
-	float center = m_height / 5 * 3.125f; // our ModelHeightOffset
+	float center = MyCenter(); // our ModelHeightOffset
 	auto try_at = [&](const render::Vec3 &local) {
 		render::Vec3 feet = out.Carry(local) - render::Vec3{0, 0, center};
 		// GetPlayerFloorHeight from our center + 1 (MoveTo drops from the lifted center).
@@ -750,7 +757,7 @@ void ZoneView::MoveToSafePoint(float x, float y, float z)
 		return;
 	}
 	// The safe point is our center; down onto the floor from 1 over it, with nothing attached.
-	float center = m_height / 5 * 3.125f;
+	float center = MyCenter();
 	m_movement.MoveTo({y, x, z - center + 1}, m_heading, m_zone);
 	m_movement.ClearVehicle();
 	m_feet = m_movement.Feet();
@@ -999,7 +1006,7 @@ bool ZoneView::Move(const MoveControls &controls, uint64_t now_ms, bool looking)
 	}
 	// Riding, the horse's x and y and its floor plus our ModelHeightOffset (DoMainLoop's update for a
 	// pinstCharSpawn with a Rider): the same, the horse being as tall as we are.
-	m_server_position = {m_feet.y, m_feet.x, m_feet.z + m_height / 5 * 3.125f};
+	m_server_position = {m_feet.y, m_feet.x, m_feet.z + MyCenter()};
 	if (m_horse) {
 		DriveHorse(now_ms);
 		if (m_movement.HeadEnvironment() != m_horse_head) {
@@ -1073,7 +1080,7 @@ ActorSound::Actor ZoneView::MyActor() const
 		me.secondary = static_cast<int>(m_appearance->equip[8]);
 	}
 	me.height = m_height;
-	me.center = m_feet + render::Vec3{0, 0, m_height / 5 * 3.125f};
+	me.center = m_feet + render::Vec3{0, 0, MyCenter()};
 	return me;
 }
 
@@ -1518,7 +1525,7 @@ void ZoneView::UpdateMissiles(uint64_t now_ms)
 	if (m_missiles.All().empty())
 		return;
 	Missiles::World world;
-	float my_center = m_height / 5 * 3.125f;
+	float my_center = MyCenter();
 	world.find = [&](uint16_t id, Missiles::Spawn &spawn) {
 		if (id == 0)
 			return false;
@@ -1656,7 +1663,7 @@ bool ZoneView::PickGroundItem(int x, int y, uint16_t me, uint32_t &drop_id) cons
 float ZoneView::CenterHeight(uint16_t id) const
 {
 	if (id != 0 && id == m_my_id)
-		return m_height / 5 * 3.125f;
+		return MyCenter();
 	auto it = m_actors.find(id);
 	return it != m_actors.end() ? it->second.center_height : 0;
 }
@@ -1682,7 +1689,7 @@ ZoneDoors::Touch ZoneView::TouchSwitch(uint16_t me, uint16_t cursor_item, uint32
 	int door = m_doors.TouchedSwitch(m_doors_under, m_touch_from, m_feet.z, m_height, zone_id);
 	if (door < 0)
 		return {};
-	return m_doors.Touching(door, me, cursor_item, MyFeet() + render::Vec3{0, 0, m_height / 5 * 3.125f}, m_height, now_ms,
+	return m_doors.Touching(door, me, cursor_item, MyFeet() + render::Vec3{0, 0, MyCenter()}, m_height, now_ms,
 		percent);
 }
 
@@ -1699,7 +1706,7 @@ ZoneDoors::Use ZoneView::ClickDoor(int x, int y, const ZoneDoors::Held &held, ui
 	float fraction;
 	if (door < 0 || m_zone.SegmentHit(from, from + direction * picked.distance, fraction, nullptr, false))
 		return ZoneDoors::Use::Nothing;
-	render::Vec3 center = m_feet + render::Vec3{0, 0, m_height / 5 * 3.125f};
+	render::Vec3 center = m_feet + render::Vec3{0, 0, MyCenter()};
 	return m_doors.Click(door, center, m_height, held, id, item, skill);
 }
 
@@ -1744,7 +1751,7 @@ int ZoneView::GetOnLadder(const render::ZoneObject &ladder)
 	if (result == 0 || result == 3) {
 		m_feet = m_movement.Feet();
 		m_heading = m_movement.Heading();
-		m_server_position = {m_feet.y, m_feet.x, m_feet.z + m_height / 5 * 3.125f};
+		m_server_position = {m_feet.y, m_feet.x, m_feet.z + MyCenter()};
 	}
 	if (result == 0) // Pitch -75: a 512th's units, from where the camera starts out
 		m_pitch = std::clamp((m_cam->view == CameraView::Chase ? -12.0f : 0.0f) - 75.0f * 360 / 512, -80.0f, 60.0f);
@@ -1811,7 +1818,7 @@ render::Camera ZoneView::MakeCamera(float &distance) const
 	camera.fog_color = ScaleColor(m_info.fog_color, {level, level, level});
 	if (WeatherShown() && m_weather.flash) {
 		// SetAmbientLight's flash: no channel of the fog darker than our floor's exposure.
-		uint32_t least = static_cast<uint32_t>(std::clamp(ExposureAt(m_feet + render::Vec3{0, 0, m_height / 5 * 3.125f}), 0.0f, 1.0f) * 255);
+		uint32_t least = static_cast<uint32_t>(std::clamp(ExposureAt(m_feet + render::Vec3{0, 0, MyCenter()}), 0.0f, 1.0f) * 255);
 		uint32_t flashed = 0;
 		for (int shift : {16, 8, 0})
 			flashed |= std::max((camera.fog_color >> shift) & 0xff, least) << shift;
@@ -1943,7 +1950,7 @@ void ZoneView::Render(Canvas &canvas, uint64_t now_ms)
 	// infravision's glow on when the sky's light falls under 0.53, off when it's over 0.7.
 	float elapsed = m_vision_ms && now_ms > m_vision_ms ? (now_ms - m_vision_ms) / 1000.0f : 0;
 	m_vision_ms = now_ms;
-	float exposure = ExposureAt(m_feet + render::Vec3{0, 0, m_height / 5 * 3.125f});
+	float exposure = ExposureAt(m_feet + render::Vec3{0, 0, MyCenter()});
 	float step = std::min(0.6f * elapsed, std::fabs(exposure - m_vision_exposure));
 	m_vision_exposure += exposure > m_vision_exposure ? step : -step;
 	DayLight light = Lighting();
@@ -1990,7 +1997,7 @@ void ZoneView::Render(Canvas &canvas, uint64_t now_ms)
 		render::Transform placement = MyPlacement();
 		uint64_t time = m_player_time_ms;
 		bool held = !m_player_loops;
-		m_model->Draw(*m_renderer, placement, ModelLightingAt(MyFeet() + render::Vec3{0, 0, m_height / 5 * 3.125f}), time,
+		m_model->Draw(*m_renderer, placement, ModelLightingAt(MyFeet() + render::Vec3{0, 0, MyCenter()}), time,
 			m_animation, !held);
 		m_held.Draw(*m_renderer, *m_model, placement, time, m_animation, !held, now_ms, light.ambient);
 	}
@@ -2311,14 +2318,28 @@ std::unique_ptr<render::CharacterModel> ZoneView::BuildModel(const render::Chara
 bool ZoneView::NearestActorTagAt(const render::Vec3 &at, int type, bool small, std::string &tag) const
 {
 	// GetNearestActorTag: s3dGetWorldVisibleActorList from the place out to the zone's fog end
-	// (instEQZoneInfo's, before the Clip Plane slider) less 100, at least 50: the actors reaching
-	// within that (their scaled bounding radius counted). Of those typed `type` (and for race 142
-	// no bigger than 20), the nearest's definition. The list is the regions the place's region
-	// can see (its PVS); we don't have those and take every region.
+	// (instEQZoneInfo's, before the Clip Plane slider) less 100, at least 50: the regions the
+	// place's region can see (s3dDecodePVSForRegion), those whose bounding sphere reaches within
+	// that, and the actors in them reaching within it too (their scaled bounding radius counted).
+	// Of those typed `type` (and for race 142 no bigger than 20), the nearest's definition. Outside
+	// every region, none. An object is in the regions its bounding sphere touches
+	// (updateRegionCollisions; eqgfx takes a collision mesh's own regions for one that has one).
 	tag.clear();
 	if (!m_loaded || !m_error.empty())
 		return false;
+	const render::ZoneRegions &regions = m_zone.Regions();
+	int place = regions.RegionAt(at);
+	if (place < 0)
+		return false;
 	float reach = std::max(m_info.fog_end - 100, 50.0f);
+	std::set<int> seen;
+	for (int region : regions.VisibleRegions(place)) {
+		render::Vec3 center;
+		float radius = 0;
+		if (regions.RegionSphere(region, center, radius) && render::Length(center - at) >= reach + radius)
+			continue;
+		seen.insert(region);
+	}
 	float best = 0;
 	for (const render::ZoneObject &object : m_zone.Objects()) {
 		if (object.type != type)
@@ -2326,6 +2347,14 @@ bool ZoneView::NearestActorTagAt(const render::Vec3 &at, int type, bool small, s
 		float radius = object.radius * object.scale; // t3dGetScaledActorBoundingRadius
 		float distance = render::Length(object.position - at);
 		if (distance >= reach + radius || (small && radius > 20))
+			continue;
+		bool visible = false;
+		for (int region : regions.RegionsTouched(object.position, radius))
+			if (seen.count(region)) {
+				visible = true;
+				break;
+			}
+		if (!visible)
 			continue;
 		if (tag.empty() || distance < best) {
 			best = distance;
@@ -2342,7 +2371,7 @@ bool ZoneView::NearestActorTag(uint16_t id, uint16_t race, std::string &tag) con
 	if (id != 0 && id == m_my_id) {
 		if (!m_placed)
 			return false;
-		at = MyFeet() + render::Vec3{0, 0, m_height / 5 * 3.125f};
+		at = MyFeet() + render::Vec3{0, 0, MyCenter()};
 	}
 	else {
 		auto it = m_actors.find(id);
@@ -2561,7 +2590,7 @@ void ZoneView::UpdateSpawns(const std::map<uint16_t, ZoneSpawn> &spawns, uint16_
 			view.lit = spawn->light;
 		view.light = spawn->light;
 		view.warm = spawn->body_type != 3 && spawn->body_type != 5 && spawn->body_type != 8 && spawn->body_type != 12;
-		view.center_height = size / 5 * 3.125f;
+		view.center_height = render::ModelHeightOffset(spawn->race, size);
 		view.size = size;
 		render::Transform dag;
 		view.attached = RiderDag(horse, dag);
@@ -2598,7 +2627,7 @@ void ZoneView::PlaceCarriedLights(uint64_t now_ms)
 		m_carried_light_regions.push_back(m_zone.Regions().RegionsTouched(light.position, light.radius));
 	};
 	if (m_placed)
-		add(m_my_lit, m_feet, m_height / 5 * 3.125f, m_heading, m_movement.BodyEnvironment());
+		add(m_my_lit, m_feet, MyCenter(), m_heading, m_movement.BodyEnvironment());
 	for (const auto &[id, view] : m_actors)
 		add(view.lit, view.Feet(), view.center_height, view.actor.Heading(), view.actor.BodyEnvironment());
 	// The missiles' (CreateLight, MoveLight): right where they are.
@@ -2629,7 +2658,7 @@ void ZoneView::PlaceCarriedLights(uint64_t now_ms)
 ZoneView::Hearing ZoneView::SoundListener(bool surroundings) const
 {
 	Hearing hearing;
-	hearing.position = m_feet + render::Vec3{0, 0, m_height / 5 * 3.125f}; // the server's z: the model's center
+	hearing.position = m_feet + render::Vec3{0, 0, MyCenter()}; // the server's z: the model's center
 	float yaw = render::HeadingToRadians(m_heading + m_orbit);
 	hearing.forward = {std::cos(yaw), std::sin(yaw), 0};
 	if (!surroundings || !m_loaded || !m_error.empty())
@@ -2698,7 +2727,7 @@ void ZoneView::PoseSpawn(SpawnView &view, const ZoneSpawn &spawn, uint64_t now_m
 		view.lit = spawn.light;
 	view.light = spawn.light;
 	view.warm = spawn.body_type != 3 && spawn.body_type != 5 && spawn.body_type != 8 && spawn.body_type != 12;
-	view.center_height = size / 5 * 3.125f;
+	view.center_height = render::ModelHeightOffset(spawn.race, size);
 	view.size = size;
 
 	// Up close they move with the floor and the water under them; far off they just carry on.

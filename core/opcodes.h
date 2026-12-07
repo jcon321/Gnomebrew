@@ -174,6 +174,9 @@ namespace ZoneOp
 	constexpr uint16_t FreezeClientControl = 0x406a;
 	constexpr uint16_t UnfreezeClientControl = 0x406b;
 	constexpr uint16_t ReturnClientControl = 0x40b0;
+	// 0x40be (no OP_ name; EQMacEmu never sends it): 0x406a's freeze, with DAT_007cf1e4 set, so
+	// DoMainLoop sends none of our position while it lasts.
+	constexpr uint16_t FreezeClientControlSilent = 0x40be;
 	// BecomeNPC_Struct {u32 id, u32 maxlevel}: a GM's /becomenpc on us, handed on by the zone
 	// (HandleWorldMessage's 0x418c: eqstr 1382, color 0xd, and PCData+0xd14 set; the id isn't read).
 	constexpr uint16_t GMBecomeNPC = 0x418c;
@@ -241,8 +244,16 @@ namespace ZoneOp
 	constexpr uint16_t EnvDamage = 0x401e;
 	// SetRunMode_Struct {u8 mode, u8[3]}: EQ_Character::DoPassageOfTime as __RunWalkState changes.
 	constexpr uint16_t SetRunMode = 0x401f;
-	// CEverQuest::SavePC (@00535eca): the profile, 0x210c bytes; the zone saves the character.
+	// CEverQuest::SavePC (@00535eca): {u32 crc32mem of the next 0x2104, EQ_Character's first 0x2104
+	// bytes (the profile from its byte 4), u8 why, u8[3]}, 0x210c bytes; the zone saves the character.
 	constexpr uint16_t Save = 0x402e;
+	// CEverQuest::SavePCForce (@0052b089), as MoveToZone_2 leaves for another zone: EQ_Character's
+	// first 0x2104 bytes alone (no crc, no why); EQMacEmu saves the character as for OP_Save.
+	constexpr uint16_t SaveOnZoneReq = 0x4155;
+	// MSG_EXCEPTION, 0x5c bytes {i32 -1, i32 -1, i32 what, the rest left as the stack had it}:
+	// SavePC's check of the profile's item numbers it has just written (1 the worn and general, 2
+	// the bags', 3 the bank's, 4 the bank bags'). EQMacEmu logs it.
+	constexpr uint16_t ClientError = 0x4148;
 	// No body: EQ_Character::TakeFallDamage with the safe fall skill (the zone's skill up).
 	constexpr uint16_t SafeFallSuccess = 0x41ab;
 	// u32: /targetgroupbuff 0 off, 1 on, 2 ask (the zone says which), and DoMainLoop's setting.
@@ -588,6 +599,7 @@ inline const OpcodeEntry ZoneOpcodes[] = {
 	{ZoneOp::FreezeClientControl, "OP_FreezeClientControl"},
 	{ZoneOp::UnfreezeClientControl, "OP_UnfreezeClientControl"},
 	{ZoneOp::ReturnClientControl, "OP_ReturnClientControl"},
+	{ZoneOp::FreezeClientControlSilent, "0x40be (freeze, silent)"},
 	{ZoneOp::GMBecomeNPC, "OP_GMBecomeNPC"},
 	{ZoneOp::WhoAllRequest, "OP_WhoAllRequest"},
 	{ZoneOp::FriendsWho, "OP_FriendsWho"},
@@ -630,6 +642,8 @@ inline const OpcodeEntry ZoneOpcodes[] = {
 	{ZoneOp::EnvDamage, "OP_EnvDamage"},
 	{ZoneOp::SetRunMode, "OP_SetRunMode"},
 	{ZoneOp::Save, "OP_Save"},
+	{ZoneOp::SaveOnZoneReq, "OP_SaveOnZoneReq"},
+	{ZoneOp::ClientError, "OP_ClientError"},
 	{ZoneOp::SafeFallSuccess, "OP_SafeFallSuccess"},
 	{ZoneOp::TargetGroupBuff, "OP_TGB"},
 	{ZoneOp::Split, "OP_Split"},

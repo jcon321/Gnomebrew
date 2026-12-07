@@ -63,8 +63,16 @@ public:
 	void Reset(); // a new zone
 
 	bool Active() const { return m_open; }                 // the window's up (Unk1)
-	bool Waiting() const { return m_corpse != 0 && !m_open; } // asked, no answer yet
+	// Asked, no answer yet (DAT_007d0258), until OP_ReturnClientControl lets it go.
+	bool Waiting() const { return m_corpse != 0 && !m_open && !m_wait_released; }
 	bool Busy() const { return m_busy > 0; }               // a slot asked for and not answered
+	// OP_ReturnClientControl's DAT_007d0254 and DAT_007d0258 at 0: nothing waited on (an answer
+	// that comes is still taken).
+	void ReleaseWaits()
+	{
+		m_busy = 0;
+		m_wait_released = true;
+	}
 	uint16_t Corpse() const { return m_corpse; }           // pinstActiveCorpse
 	// CEverQuest_LootCorpse: false when it doesn't ask (too far, on a boat, the zone's answer to
 	// something else waited on, camping, dead, deity 20000).
@@ -100,6 +108,7 @@ private:
 	bool m_kneeling = false;
 	uint64_t m_next_check_ms = 0;
 	int m_busy = 0;
+	bool m_wait_released = false;
 	// The NO DROP item the confirmation dialog asks about: its loot slot (-1 none), how, until when.
 	int m_confirm_index = -1;
 	bool m_confirm_auto = false;

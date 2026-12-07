@@ -45,6 +45,7 @@ public:
 
 	bool Busy() const { return m_busy > 0; }       // DAT_007d0254: a pickup or container asked for
 	bool Waiting() const { return m_waiting > 0; } // DAT_007d0258
+	void ReleaseWaits() { m_busy = m_waiting = 0; } // OP_ReturnClientControl
 	// LMouseUp with an item on the cursor: true when the click's taken (dropped, asked about, or
 	// said no to); false for the items that click the doors instead.
 	bool DropRequest(uint64_t now_ms);

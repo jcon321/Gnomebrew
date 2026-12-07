@@ -302,9 +302,13 @@ public:
 	// EQ_Character::TakeFallDamage (@004bfe16) for a fall of `fall` past 2.5: the damage, told to
 	// the zone and shown as ApplyDamage does (0 for none). The zone view's landing calls it.
 	int TakeFallDamage(float fall);
-	// EQ_Character::ApplyDamage (@004c0150) of our own (a fall's 0xfc, drowning's 0xfb): OP_EnvDamage,
-	// and our death past -10 HP (1 for deity 20000), else the hit as an incoming one's.
+	// EQ_Character::ApplyDamage (@004c0150) of our own (a fall's 0xfc, drowning's 0xfb, lava's 0xfa,
+	// cold's 0xf6, rot's 0xf4): nothing under divine aura; OP_EnvDamage, the non-melee line, mez and
+	// spin broken, a rune's share, and our death past -10 HP (1 for deity 20000), else OP_Damage and
+	// the hit as an incoming one's.
 	void ApplyDamage(uint8_t type, int damage);
+	// EQ_Character::ProcessEnvironment (@004c0e32): lava, Velious water and Lxanvom's rot, each second.
+	void ProcessEnvironment();
 	// EQ_Character::CanIBreathe (@004c0dab): the head out of water outside a no-air zone, deity 20000,
 	// races 74, 24 and 35, or water breathing (SPA 14).
 	bool CanIBreathe() const;
@@ -1077,6 +1081,7 @@ private:
 	bool m_left_down = false, m_right_down = false; // the mouse buttons, as last seen (GetMouseInputData)
 	std::vector<InputEvent> m_locked_ups; // buttons let go of while locked, for when we're unlocked
 	bool m_frozen = false;          // EQ_Character's StunnedState 2 (OP_FreezeClientControl)
+	bool m_frozen_silent = false;   // DAT_007cf1e4: frozen by 0x40be, none of our position sent
 	uint64_t m_stun_until_ms = 0;   // ActorInfo's stun timer (+0xc4): 0 not stunned
 	uint64_t m_death_ms = 0;        // ActorInfo's DeathTimer: when we lay down; 1 once told we're going home
 	int m_cycle_index = -1;         // CycleNearestTarget's place in the list (Zeal's last_index)
@@ -1164,10 +1169,15 @@ private:
 	int m_run_walk_state = -1;        // __RunWalkState: what the zone was told (-1: not yet taken)
 	int m_save_ticks = 0;             // DAT_007cd847: 6 s ticks toward SavePC's every 181st
 	uint64_t m_save_tick_ms = 0;
-	// CEverQuest::SavePC (@00535eca): OP_Save, if we're alive in the world and the zone isn't
-	// answering something (then on the next tick).
-	void SavePC();
+	// CEverQuest::SavePC (@00535eca): OP_Save with `why` (ZoneSession::SavePC), if we're alive in
+	// the world and the zone isn't answering something (then on the next tick). `tell` (its second
+	// argument, the 18-minute tick's): "<name> saved." (12322) after, but for deity 20000.
+	void SavePC(uint8_t why, bool tell = false);
 	bool ZoneAnswerWaiting() const; // DAT_007d0254, DAT_007d0258: an answer from the zone waited on
+	// OP_ReturnClientControl: DAT_007d0254 and DAT_007d0258 at 0, each window's count of them
+	// (the spell bar's and book's, the abilities', a pickup's, a combine's, a merchant's, a loot's,
+	// a guildmaster's, a poison's) let go; an answer that comes after is still taken.
+	void ReleaseZoneWaits();
 	// msg_yell (@004e17cc): someone near yelled for help, and which way they are from where we face.
 	void YelledForHelp(uint16_t id);
 

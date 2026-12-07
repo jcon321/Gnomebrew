@@ -117,6 +117,7 @@ public:
 	bool Busy() const { return m_waiting != 0 || (m_host.others_busy && m_host.others_busy()); }
 	void Wait() { ++m_waiting; }
 	void Answered() { m_waiting = m_waiting > 0 ? m_waiting - 1 : 0; }
+	void ReleaseWaits() { m_waiting = 0; } // OP_ReturnClientControl: DAT_007d0254 at 0
 
 private:
 	const SpellInfo *Spell(int id) const;

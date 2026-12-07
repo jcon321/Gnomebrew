@@ -41,6 +41,11 @@ namespace render
 		int RegionAt(const Vec3 &point) const; // 0-based; -1 outside every region
 		// The regions a sphere reaches (traverseBspTree, as a light is put in them), sorted.
 		std::vector<int> RegionsTouched(const Vec3 &center, float radius) const;
+		// s3dDecodePVSForRegion (eqgfx @100283b0): the regions `region` can see, 0-based, in order;
+		// a plain list has `region` put in its place among them.
+		std::vector<int> VisibleRegions(int region) const;
+		// A region's bounding sphere (the 0x22's, flags & 1); false for none.
+		bool RegionSphere(int region, Vec3 &center, float &radius) const;
 		// `zone_line` (GetEnvironment's out flag): a type looked at, up to the first known one, has
 		// TP at 3 and 4.
 		Environment EnvironmentAt(const Vec3 &point, bool *zone_line = nullptr) const;
@@ -66,5 +71,6 @@ namespace render
 		std::vector<WldRegionMap::Node> m_nodes;
 		std::vector<std::vector<std::string>> m_types; // per region
 		std::vector<uint32_t> m_flags;                  // per region
+		std::vector<WldRegionMap::Region> m_regions;    // per region: its sphere and PVS
 	};
 }

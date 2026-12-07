@@ -1614,7 +1614,7 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 		ChatOut(anon == 0 ? format(13237, "You are no longer anonymous.", {}) : format(13236, "You are now anonymous.", {}),
 			ChatType::Default);
 		m_zone.SetAnonymous(anon);
-		SavePC();
+		SavePC(0xb);
 		break;
 	}
 	case Command::Split: {
@@ -1917,7 +1917,7 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 		ChatOut(anon < 2 ? format(13234, "You are no longer roleplaying.", {}) : format(13233, "You are now roleplaying.", {}),
 			ChatType::Default);
 		m_zone.SetAnonymous(anon);
-		SavePC();
+		SavePC(10);
 		break;
 	}
 	case Command::Assist: {
@@ -2377,9 +2377,16 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 		if (allow())
 			m_group.Disband();
 		break;
-	case Command::Camp:
+	case Command::Camp: {
+		// /camp (@004fd311): "desk" (13258) or "server" (13259), their first 4 letters in any case,
+		// say where the camp ends (DAT_007f95bc), then CEverQuest::Camp.
+		auto starts = [&](uint32_t id, const char *word) {
+			return Lower(args).substr(0, 4) == Lower(format(id, word, {})).substr(0, 4) && args.size() >= 4;
+		};
+		m_zone.SetCampTo(starts(13258, "desk") ? 1 : starts(13259, "server") ? 2 : 0);
 		StartCamp();
 		break;
+	}
 	case Command::ClearChat: // /clearchat (@004fdb05): the active window's CChatWindow::Clear
 		ActiveChat().Clear();
 		break;

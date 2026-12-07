@@ -32,7 +32,8 @@ namespace Skills
 	// (an Iksar's swimming 100), else 0.
 	int RacialLevel(uint16_t race, int skill);
 	// EQ_Character::HasSkill (@004b9f08): our value of a skill we have (1 for one at 0), the race's
-	// own level for one we haven't (254 and 255 are "can't"), or 0.
+	// own level for one we haven't (254 and 255 are "can't"), or 0. A level under the highest we've
+	// reached counts as up to two more, to it.
 	int HasSkill(const ZoneProfile &me, int skill);
 
 	// The cap each class (1..15) reaches with an expansion on (__SkillDict +0x98..): where

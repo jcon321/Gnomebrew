@@ -14,4 +14,8 @@ namespace render
 	// Minor Illusion (142) and Tree (143): CreatePlayerActor gives them the nearest zone object's
 	// actor (GetNearestActorTag), not a model of their own.
 	inline bool IsObjectRace(uint16_t race) { return race == 142 || race == 143; }
+	// EQPlayer::SetHeights' ModelHeightOffset: where the server's z is over the feet, size / 5 *
+	// 3.125 (Mob::CalcZOffset), but 0.1 for races 142 and 143 (the object at its own size, its
+	// origin on the feet).
+	inline float ModelHeightOffset(uint16_t race, float size) { return IsObjectRace(race) ? 0.1f : size / 5 * 3.125f; }
 }
