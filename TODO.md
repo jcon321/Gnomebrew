@@ -795,8 +795,12 @@ rules of its own.
         ATK (`compute_tohit`: level * 2 / 5 while Drunkness / 2 is 20 or under) count.
       - **To do:** past that, compute_tohit takes a value of the drunkenness the decompile loses (an
         `__ftol`), not ours.
-    - **[TODO]** **The blood** of our crushing, slashing, piercing, backstab and bash hits
-      (SpurtBloodOnDag).
+    - **[PARTLY]** **The blood** of our crushing, slashing, piercing, backstab and bash hits
+      (`SpellEffects::SpurtBlood`, `CDisplay::SpurtBloodOnDag`).
+      - **Done:** BSPURT_PCD bound to the victim's `<tag>_BLD_DAG` (`Combat::Report::blood`).
+      - **To do:** the only model with that bone, IVM (race 127), has no meshes, and
+        `CharacterModel` refuses a model without meshes (`"has no meshes"`), so it gets no actor;
+        eqgame makes the actor from its skeleton alone. Until it does, no blood shows.
     - **[PARTLY]** **DoPassageOfTime's HP tick** (`FrontEnd::HitPointsTick`).
       - **To do:** a monk's 2 past level 50 reads ActorInfo+0x18e, which nothing in eqgame sets but
         to 0; the mez broken by a DoT turns the stun's sound room off with `SetGenericEnvironment`

@@ -42,7 +42,7 @@
 // switches (ChatFilters) say which misses and hits are told, and whether others' damage shields are.
 // A melee hit on us (EQPlayer::IWasHit) takes off our invisibility (SPA 12, 28, 29 buffs) and pushes
 // us along the hit's heading by its force.
-// Not done: the blood spurt of our hits (SpurtBloodOnDag), hide and sneak, a duel's end, the group
+// Not done: hide and sneak, a duel's end, the group
 // window's member HP on a death, and the tracking window.
 
 #include "filters.h"
@@ -90,6 +90,9 @@ public:
 		float force = 0, heading = 0, pitch = 0;
 		int32_t my_damage = 0; // what to take off our hit points now (ModifyCurHP)
 		bool told = true;      // Died: whether the killing blow is told (for a spell's, SpellCasting's)
+		// CDisplay::SpurtBloodOnDag on the victim: our own crushing, slashing, backstab, bash or
+		// piercing hit (types 0..3, 8, 10, 36) for damage, on anyone not a corpse.
+		bool blood = false;
 	};
 
 	// msg_successful_hit of a Damaged event that isn't a spell's. `target`: ours, 0 none.

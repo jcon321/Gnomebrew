@@ -389,8 +389,14 @@ void Combat::ReportHit(const ZoneCast &hit, bool told, const ZoneSession &zone, 
 		}
 		report.lines.push_back(std::move(line));
 	}
-	if (damage > 0)
+	if (damage > 0) {
 		Hurt(hit.target, damage, animation == NoAnimation ? 13 : animation, zone, report); // D02 unless the environment's
+		// local_24: set with the verb of our own hit of these types (the "you" line), checked past
+		// LAB_0052ad13's corpse return.
+		bool bleeds = type <= 3 || type == 8 || type == 10 || type == 36;
+		if (attacker_me && bleeds && victim->npc <= 1)
+			report.blood = true;
+	}
 }
 
 bool Combat::HitModeText(const Line &line, int mode, std::string &text) const

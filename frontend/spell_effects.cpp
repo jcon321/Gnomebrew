@@ -227,11 +227,12 @@ int SpellEffects::Bone(const render::CharacterModel &model, int attach)
 	if (it != m_bones.end())
 		return it->second;
 	// The attach point's bones, the first the model has; none, its root (t3dGetDag 0).
-	static const char *const Names[9][2] = {{nullptr, nullptr}, {nullptr, nullptr}, {"CH_DAG", "CHEST_POINT_DAG"},
+	// 9 is ours: the blood's (SpurtBloodOnDag).
+	static const char *const Names[10][2] = {{nullptr, nullptr}, {nullptr, nullptr}, {"CH_DAG", "CHEST_POINT_DAG"},
 		{"HEAD_POINT_DAG", nullptr}, {"L_POINT_DAG", "SPELL_POINT_DAG"}, {"R_POINT_DAG", "SPELL_POINT_DAG"},
-		{"BO_L_DAG", "BOFOOTL_DAG"}, {"BO_R_DAG", "BOFOOTR_DAG"}, {"WEAPON_POINT_DAG", nullptr}};
+		{"BO_L_DAG", "BOFOOTL_DAG"}, {"BO_R_DAG", "BOFOOTR_DAG"}, {"WEAPON_POINT_DAG", nullptr}, {"_BLD_DAG", nullptr}};
 	int bone = 0;
-	if (attach >= 2 && attach <= 8)
+	if (attach >= 2 && attach <= 9)
 		for (const char *name : Names[attach])
 			if (name) {
 				int found = model.FindBone(model.Code() + name);
@@ -426,6 +427,43 @@ const SpellEffects::Blit *SpellEffects::FindBlit(const std::string &name)
 		it = m_blits.emplace(name, std::move(blit)).first;
 	}
 	return it->second.frames.empty() ? nullptr : &it->second;
+}
+
+void SpellEffects::SpurtBlood(uint16_t victim, const FindActor &find)
+{
+	Actor actor;
+	if (!find(victim, actor) || !actor.model || actor.model->FindBone(actor.model->Code() + "_BLD_DAG") < 0)
+		return;
+	const Blit *blit = FindBlit("I_BLOODSPRITE");
+	if (!blit)
+		return;
+	// t3dDefineParticleCloud("BSPURT_PCD", 3, 0x401, 100, 1.0, {0, 0, 1}, -, -, 1, 500, -, -,
+	// {0, 0, 0}, 0, 128, 500, 5.0, 5, 0.25, white, the sprite), then t3dCreateParticleCloud and
+	// t3dBindParticleCloudSpawn to the dag.
+	render::ParticleCloudDef def;
+	def.kind = render::ParticleCloudDef::Kind::Sprites;
+	def.spawn = render::ParticleCloudDef::Spawn::Sphere;
+	def.flags = 0x401;
+	def.max_particles = 100;
+	def.gravity = 1.0f;
+	def.gravity_direction = {0, 0, 1};
+	def.duration_ms = 500;
+	def.radius = 0;
+	def.angle = 128;
+	def.lifespan_ms = 500;
+	def.speed = 5.0f;
+	def.interval_ms = 5;
+	def.size = 0.25f;
+	def.color = 0xffffff;
+	def.frames = blit->frames;
+	def.frame_ms = blit->frame_ms;
+	OldCloud cloud;
+	cloud.cloud = std::make_unique<render::ParticleCloud>(def, render::PCloudDensity(), nullptr, nullptr);
+	cloud.binding = static_cast<uint32_t>(victim) << 8 | 9;
+	render::Transform bone;
+	if (PlaceBone(cloud.binding, find, bone))
+		cloud.cloud->SetEmitter(bone);
+	m_clouds.push_back(std::move(cloud));
 }
 
 void SpellEffects::MakeCloud(int pcloud, const OldEmitter &emitter, const render::Vec3 &at, uint32_t binding, int duration_ms)

@@ -121,6 +121,14 @@ namespace
 	};
 	MissileOption g_missile;
 
+	// --blood TARGET MS: our hit's blood (CDisplay::SpurtBloodOnDag) on an --npc spawn, run MS in
+	// 16 ms frames (only a model with a <tag>_BLD_DAG bleeds: IVM, race 127's).
+	struct BloodOption
+	{
+		int target = 0, ms = 0;
+	};
+	BloodOption g_blood;
+
 	void WriteWav(const std::string &path, const std::vector<float> &stereo)
 	{
 		FILE *file = fopen(path.c_str(), "wb");
@@ -388,6 +396,20 @@ namespace
 						std::hypot(m.at.x - to.y, m.at.y - to.x), m.stuck ? " stuck" : "", view.Effects().EmitterCount());
 			}
 		}
+		if (g_blood.ms > 0 && spawns.count(static_cast<uint16_t>(g_blood.target))) {
+			view.UpdateSpawns(spawns, PreviewMyId, spawn_clock);
+			view.Render(canvas, spawn_clock);
+			size_t before = view.Effects().EmitterCount();
+			view.SpurtBlood(static_cast<uint16_t>(g_blood.target));
+			printf("blood on %d: %zu cloud(s) made\n", g_blood.target, view.Effects().EmitterCount() - before);
+			for (int ms = 0; ms <= g_blood.ms; ms += 16) {
+				spawn_clock += 16;
+				view.UpdateSpawns(spawns, PreviewMyId, spawn_clock);
+				view.Render(canvas, spawn_clock);
+				if (ms % 160 < 16)
+					printf("  %5d ms: %zu emitters\n", ms, view.Effects().EmitterCount());
+			}
+		}
 		double total = 0;
 		for (int f = 0; f < frames; ++f) {
 			view.UpdateSpawns(spawns, PreviewMyId, spawn_clock + f);
@@ -523,6 +545,10 @@ int main(int argc, char **argv)
 				g_effect.cast_ms = atoi(argv[++i]);
 				g_effect.anim = atoi(argv[++i]);
 			}
+		}
+		else if (arg == "--blood" && i + 2 < argc) {
+			g_blood.target = atoi(argv[++i]);
+			g_blood.ms = atoi(argv[++i]);
 		}
 		else if (arg == "--missile" && i + 6 < argc) {
 			g_missile.source = atoi(argv[++i]);

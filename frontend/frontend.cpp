@@ -6088,6 +6088,8 @@ void FrontEnd::ApplyCombat(const Combat::Report &report)
 		if (stance == 110 || stance == 105)
 			ChangeStance(100);
 	}
+	if (report.blood && m_zone_view)
+		m_zone_view->SpurtBlood(report.victim);
 	if (report.animation >= 0 && report.victim != 0) {
 		if (report.victim != m_zone.MySpawnId())
 			m_zone.PlayAnimation(report.victim, report.animation);

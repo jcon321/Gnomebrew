@@ -315,6 +315,8 @@ public:
 	// light, a spell's effect riding on it. The spells are for a bolt's (kind 9).
 	void SetSpellFile(const SpellFile *spells) { m_missiles.SetSpells(spells); }
 	void LaunchMissile(const ZoneMissile &missile);
+	// CDisplay::SpurtBloodOnDag on a spawn (SpellEffects::SpurtBlood).
+	void SpurtBlood(uint16_t id);
 	const Missiles &Flying() const { return m_missiles; }
 	// The spells' stage sounds lately (for the debug menu), newest last: played from the spawn on
 	// the game sounds' switch, as EQPlayer::PlaySoundA plays them.

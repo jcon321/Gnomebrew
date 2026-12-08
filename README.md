@@ -1099,7 +1099,7 @@ build/scene_preview EQDIR OUT.png --player RACE GENDER --zone NAME --at X Y Z [-
                     [--debug-draw wireframe,nofog,walls,floor,noculling,noclip] [--door NAME TYPE X Y Z HEADING INCLINE SIZE PARAM]
                     [--door-open MS] [--click X Y] [--jump MS] [--sound OUT.wav] [--weather rain|snow MS]
                     [--vision none|infra|ultra] [--spell-effect STAGE EFFECT CASTER TARGET MS [CAST_MS ANIM]]
-                    [--missile SOURCE TARGET KIND OBJECT MODEL MS]
+                    [--missile SOURCE TARGET KIND OBJECT MODEL MS] [--blood TARGET MS]
 ```
 
 `scene_preview` renders the 3D view to a PNG: the character select scene for any race, gender,
@@ -2828,6 +2828,15 @@ details and the nearest spawns at the top left and the radar at the top right.
   on bones and floors, and `EQEffect` sprite flashes and rings that light like lanterns. The debug
   menu's Luclin spell effects switch forces them for every spell. Each stage's sound plays from the
   caster or the target.
+- **Blood** (`SpellEffects::SpurtBlood`, `CDisplay::SpurtBloodOnDag` @004b166d): our own hit for
+  damage of type 0..3, 8, 10 or 36 (the skills whose "you" line sets `ReportSuccessfulHit`'s
+  `local_24`) on anyone not a corpse makes a cloud of the once-defined `BSPURT_PCD`
+  (`t3dDefineParticleCloud(world, name, 3 sprites, flags 0x401, 100, gravity 1, {0, 0, 1}, -, -, 1
+  sphere, 500 ms duration, -, -, normal {0, 0, 0}, radius 0, angle 128, 500 ms life, speed 5, every 5
+  ms, size 0.25, white, I_BLOODSPRITE)`: gequip's BLOOD.BMP) bound to the victim's
+  `ActorInfo+0x2a0`, `UpdateDAGPointers`' `"%s_BLD_DAG"`. Only IVM (race 127, chequip and
+  potorment_chr) has that bone among TAKP's 3524 skeletons, so no other model bleeds.
+  `scene_preview --blood TARGET MS` makes one on an `--npc` spawn.
 - **Missiles** (`frontend/missiles.*`, `EQMissile` @00502540): `OP_Projectile` (`0x4045`,
   `Arrow_Struct`, the missile's own first 0x70 bytes) is an arrow, a thrown weapon or a bolt in
   flight, only to look at: the zone says what it hit. The caster plays `GetAnimationIdForAttack`'s

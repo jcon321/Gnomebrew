@@ -1513,6 +1513,11 @@ void ZoneView::DrawGroundItems(uint64_t now_ms)
 	}
 }
 
+void ZoneView::SpurtBlood(uint16_t id)
+{
+	m_spell_effects.SpurtBlood(id, [this](uint16_t spawn, SpellEffects::Actor &actor) { return FindActor(spawn, actor); });
+}
+
 void ZoneView::LaunchMissile(const ZoneMissile &missile)
 {
 	if (m_loaded && m_error.empty())
