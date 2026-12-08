@@ -2772,6 +2772,7 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 	abilities_host.attacking = [this] { return m_attack; };
 	abilities_host.casting = [this] { return m_spell_cast.Casting() && m_zone.Profile().class_id != 8; };
 	abilities_host.stunned = [this] { return m_stunned; };
+	abilities_host.attack_held = [this] { return AttackHeld(); };
 	abilities_host.open_tracking = [this] { m_tracking.Activate(); };
 	abilities_host.waiting = [this] { return m_spell_cast.Waiting() || ZoneAnswerWaiting(); };
 	abilities_host.ability_ready = [this] { return m_spell_cast.AbilityReady(m_now_ms); };
@@ -5299,12 +5300,14 @@ void FrontEnd::DrunkPassageOfTime(uint64_t now_ms)
 		m_zone_view->DrunkNudge();
 }
 
-bool FrontEnd::AttackStunned()
+bool FrontEnd::AttackRefused()
 {
-	if (!m_stunned)
-		return false;
-	ChatOut(EqString(125, "You can't attack while stunned!"), 0xd);
-	return true;
+	// StunnedState 7 refuses too, but nothing in eqgame sets it.
+	if (m_stunned) {
+		ChatOut(EqString(125, "You can't attack while stunned!"), 0xd);
+		return true;
+	}
+	return AttackHeld();
 }
 
 void FrontEnd::HungerAndThirst(uint64_t now_ms)

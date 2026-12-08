@@ -2663,6 +2663,7 @@ void ZoneSession::HandlePacket(uint16_t opcode, std::vector<uint8_t> &data, std:
 		p.zone_id = Read<uint32_t>(data, 3444);
 		p.autosplit = Read<uint8_t>(data, 3348) != 0;
 		p.become_npc = data[3352] != 0;
+		p.attack_block = Read<int32_t>(data, 3332);
 		{
 			const char *boat = reinterpret_cast<const char *>(data.data() + 3256);
 			p.boat.assign(boat, strnlen(boat, 32));

@@ -741,9 +741,14 @@ rules of its own.
         zone's OP_Projectile back to us, as eqgame's (DoAttack makes its own EQMissile only with no
         target).
       - **Not checked:** live: none of the test characters has a bow or anything to throw.
-    - **[TODO]** **DoAttack's other StunnedStates** (2..4 and 7 say nothing; 1, stunned, is done),
-      the ActorInfo +0xc8c+0x74 and DAT_007985f0 refusals, and DAT_00798560 (CanIHitTarget always
-      passing).
+    - **[BLOCKED]** **DoAttack's other refusals** (`FrontEnd::AttackRefused`, `AttackHeld`).
+      - **Done:** stunned (1) says 125; frozen (2), knocked out (3), dead (4) and the profile's
+        +0xd00 (`ZoneProfile::attack_block`, int 3332) refuse silently, for swings, shots and
+        combat skills.
+      - **To do:** DAT_007985f0, set and cleared by MSG_HARMLESS_SET and MSG_HARMLESS_CLEAR
+        (0x4078, 0x40c9, naming us), which EQMacEmu doesn't send (37).
+      - **Notes:** StunnedState 7 refuses too, but nothing in eqgame sets it. DAT_00798560 (CanIHit
+        always passing, no missiles sent) is set by nothing online.
     - **[UNCHECKED]** **The tracking window** (`frontend/tracking.*`, `CTrackingWnd`).
       - **Done:** /trackplayers, /tracksort, /trackfilter, DoPassageOfTime's direction lines.
       - **Not checked:** live (no ranger to test with).

@@ -680,7 +680,10 @@ private:
 	uint64_t m_locate_vehicle_until_ms = 0; // IFoundMyVehicle waiting; 0 not
 	// DoAttack's own check (@0050a0f8): stunned, "You can't attack while stunned!" (125); true when
 	// that stops the attack.
-	bool AttackStunned();
+	// EQPlayer::DoAttack's refusals before anything else: stunned (StunnedState 1, "You can't attack
+	// while stunned!"), and silently frozen (2), knocked out (3), dead (4) or the profile's +0xd00.
+	bool AttackRefused();
+	bool AttackHeld() const { return m_frozen || m_knocked_out || m_dead || m_zone.Profile().attack_block != 0; }
 	bool AutoEat(bool food);
 	// EQ_Note::SendTextRequestMsg (@004ce45d): the right button on a book or note closes its window,
 	// and asks for its text unless it was this one's (CNoteWnd::CheckNote, CBookWnd::CheckBook); the

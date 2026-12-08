@@ -2652,7 +2652,11 @@ details and the nearest spawns at the top left and the radar at the top right.
   spells while invulnerable!", 174) then stunned ("You can't cast spells while stunned!", 175),
   both in 0x121 right after the standing check, for gems and clicked items alike. `DoAttack`
   (melee, the Range button, combat skills) says "You can't attack while stunned!" (125, color 0xd)
-  after its casting check; pick pockets says "You can't try to steal while STUNNED!" (12407) after
+  after its casting check, and refuses without a word at StunnedState 2 (frozen), 3 (knocked
+  out), 4 (dead) or 7 (set by nothing), with `DAT_007985f0` set (MSG_HARMLESS_SET 0x4078 naming
+  us, cleared by MSG_HARMLESS_CLEAR 0x40c9; EQMacEmu sends neither) or with the character's +0xd00
+  set (profile int 3332, which EQMacEmu leaves 0; the character info is the profile 4 bytes on);
+  pick pockets says "You can't try to steal while STUNNED!" (12407) after
   the corpse check. A new zone starts unstunned (`StartWorldDisplay`'s `SetGenericEnvironment`).
   The zone interrupts a stunned cast itself (`Mob::Stun`).
 - **Lifetaps** (`SpellCasting::TapReply`, `FrontEnd::SpellDamaged`): after our tap (target type

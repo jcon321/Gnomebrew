@@ -97,6 +97,9 @@ struct ZoneProfile
 	// we're an NPC to fight (OP_GMBecomeNPC sets it). Read by eqspa_change_form, CastSpell's mana
 	// check and encum_factor.
 	bool become_npc = false;
+	// +0xd00, profile int 3332 (in the block EQMacEmu leaves 0): EQPlayer::DoAttack refuses any
+	// attack while it's set. Nothing in eqgame sets it but the profile (EQ_PC's constructor clears it).
+	int32_t attack_block = 0;
 	bool autosplit = false;      // IsAutoSplitEnabled: our share of a corpse's coins split with the group
 	// EQ_Character+0xcb4 (the profile @3256): the boat we're on, by its spawn name; empty none.
 	// DoPassageOfTime keeps it (the boat under us, cleared two seconds off one), and zoning in with

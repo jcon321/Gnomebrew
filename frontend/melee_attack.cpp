@@ -77,7 +77,7 @@ void FrontEnd::MeleeAttack(int16_t hand, uint16_t target_id)
 	const ZoneProfile &me = m_zone.Profile();
 	if (m_spell_cast.Casting() && me.class_id != 8)
 		return;
-	if (AttackStunned())
+	if (AttackRefused())
 		return;
 	AttackBegins();
 	// The weapons back in our hands after shooting (UpdateItemSlot 7 and 8).
