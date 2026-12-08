@@ -160,11 +160,11 @@ uint16_t FrontEnd::HitPointsTick()
 	const uint16_t my_id = m_zone.MySpawnId();
 	bool conscious = m_game_values.CurHp() > 0;
 	uint16_t killer = 0;
-	if (int heal = m_buffs.Total(100) + m_buffs.WornTotal(100))
+	if (int heal = static_cast<int16_t>(m_buffs.Total(100, true)))
 		AddHp(heal);
 	int worn = m_buffs.WornTotal(0);
 	int cap = me.level > 60 ? me.level - 30 : 30;
-	int total = m_buffs.Total(0) + std::min(worn, cap);
+	int total = static_cast<int16_t>(m_buffs.Total(0, false)) + std::min(worn, cap); // CalculateSpellEffectModifier's
 	if (total < 0) {
 		uint16_t caster = m_buffs.WhoPutThisEffectOnMe(0);
 		auto it = m_zone.Spawns().find(caster);
@@ -234,8 +234,8 @@ void FrontEnd::DoMeditation()
 	// starving or parched), 2 sitting; not a bard, sitting (or IsCharacterMeditating) with
 	// Meditate, 3, 4 past 1 skill, and a fifteenth of the skill past 14 more
 	// (EQ_PC_CheckSkillImprove is empty in this eqgame); Mental Clarity's ranks (AA 224) and 1 with
-	// Body and Mind Rejuvenation (119); 1 past 61 and past 63; 1 with a buff of SPA 101; SPA 15's
-	// total up to 15; 65 at most. DAT_00799770's (the language's) +10 sitting or +6 under 21 is
+	// Body and Mind Rejuvenation (119); 1 past 61 and past 63; 1 with a buff of SPA 101; the worn
+	// items' SPA 15 (CalculateSpellEffectModifier, not the buffs') up to 15; 65 at most. DAT_00799770's (the language's) +10 sitting or +6 under 21 is
 	// Korean's only.
 	ZoneProfile &me = m_zone.EditProfile();
 	int max = m_game_values.MaxMana();
@@ -259,7 +259,7 @@ void FrontEnd::DoMeditation()
 	regen += (me.level > 61) + (me.level > 63);
 	if (m_buffs.HasAffect(101))
 		regen += 1;
-	regen += std::min(m_buffs.Total(15), 15);
+	regen += std::min(m_buffs.WornTotal(15), 15); // CalculateSpellEffectModifier: the worn items' alone
 	regen = std::min(regen, 65);
 	me.mana = static_cast<int16_t>(me.mana + regen);
 }

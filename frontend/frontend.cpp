@@ -2786,7 +2786,7 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 	abilities_host.heading = [this] { return m_zone.Profile().heading; };
 	abilities_host.sense_heading = [this] { m_compass.SenseHeading(); };
 	abilities_host.remove_affect = [this](int spa) { m_buffs.RemoveAffect(spa); };
-	abilities_host.total = [this](int spa) { return m_buffs.Total(spa); };
+	abilities_host.total = [this](int spa) { return m_buffs.Total(spa, true); };
 	abilities_host.change_stance = [this](uint8_t stance) { ChangeStance(stance); };
 	abilities_host.swimming = [this] { return m_zone_view && m_zone_view->Swimming(); };
 	abilities_host.velocity = [this](float &x, float &y, float &z) {
@@ -3016,7 +3016,7 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 	cast_host.set_target = [this](uint16_t id) { m_game_values.target = id; };
 	cast_host.can_see = [this](uint16_t id) { return CanSee(id); };
 	cast_host.chat = [this](const std::string &text, int type) { ChatOut(text, type); };
-	cast_host.total = [this](int spa) { return m_buffs.Total(spa); };
+	cast_host.total = [this](int spa) { return m_buffs.Total(spa, true); };
 	cast_host.stunned = [this] { return m_stunned; };
 	cast_host.buffs = &m_buffs;
 	cast_host.aa_cast_modifier = [this](const SpellInfo &spell) {
@@ -5056,7 +5056,7 @@ void FrontEnd::ApplyDamage(uint8_t type, int damage)
 	if (me.race == 0x8d || me.race == 0x48 || me.race == 0x49 || me.race == 0x72)
 		return;
 	// Divine aura (SPA 40): -5, which goes no further.
-	if (m_buffs.Total(40) > 0)
+	if (m_buffs.Total(40, true) > 0)
 		damage = -5;
 	// Already past dying (under -10, under 1 for deity 20000): nothing.
 	int least = me.deity != 20000 ? -10 : 1;
@@ -5175,7 +5175,7 @@ bool FrontEnd::CanIBreathe() const
 	bool head_dry = !m_zone_view || static_cast<uint8_t>(m_zone_view->HeadEnvironment()) < 5;
 	if ((head_dry && !NoAirZone(me.zone_id)) || me.deity == 20000 || me.race == 74 || me.race == 24 || me.race == 35)
 		return true;
-	return m_buffs.Total(14) > 0; // water breathing
+	return m_buffs.Total(14, true) > 0; // water breathing
 }
 
 int FrontEnd::MaxAirSupply() const
@@ -5245,7 +5245,7 @@ void FrontEnd::StunMe(int32_t duration_ms)
 	// Client::UnStun, stuns us a second unless we're stunned already). Only when the stun timer is
 	// clear: the drugged room (SetSpecialEnvironment 0x17), our speed 0 (no control from here) and
 	// "You are stunned!" (12479).
-	if (m_buffs.Total(40) > 0)
+	if (m_buffs.Total(40, true) > 0)
 		return;
 	if (duration_ms < 1000)
 		duration_ms = 1000;
@@ -5348,7 +5348,7 @@ void FrontEnd::HungerAndThirst(uint64_t now_ms)
 		me.hunger = me.thirst = 32000;
 		return;
 	}
-	bool sustained = m_buffs.Total(115) != 0; // SPA 115, Song of Sustenance's
+	bool sustained = m_buffs.Total(115, true) != 0; // SPA 115, Song of Sustenance's
 	if (sustained) {
 		me.hunger = std::max(me.hunger, 3500);
 		me.thirst = std::max(me.thirst, 3500);
@@ -6561,7 +6561,7 @@ float FrontEnd::GroundDistance(uint16_t id) const
 
 bool FrontEnd::CanIHitTarget(uint16_t id, float extra)
 {
-	if (m_buffs.Total(40) >= 1) { // divine aura
+	if (m_buffs.Total(40, true) >= 1) { // divine aura
 		ChatOut(EqString(12695, "You can't attack while invulnerable!"), ChatType::Default);
 		return false;
 	}
@@ -6629,7 +6629,7 @@ void FrontEnd::StartCamp()
 		m_zone.CancelCamp(); // DAT_007f95bc 0 too
 		ChatOut(EqString(12290, "You abandon your preparations to camp."), 0x111);
 	}
-	else if (m_buffs.Total(31) != 0) // mesmerized
+	else if (m_buffs.Total(31, true) != 0) // mesmerized
 		ChatOut(EqString(12368, "You do not have control of yourself right now."), 0x111);
 	else if (stance != 110)
 		ChatOut(EqString(12291, "You must be sitting to prepare to camp."), 0x111);
@@ -7828,7 +7828,7 @@ void FrontEnd::ExecuteCmd(int cmd, bool down, int typed)
 		break;
 	case KeyMap::ToggleCam:
 		// CDisplay_ToggleView: the next of the five views (CEverQuest_saveOptions leaving a user camera).
-		if (down && in_zone && m_zone_view && m_zone_view->ToggleView(m_zone.Profile().drunk, m_buffs.Total(87)))
+		if (down && in_zone && m_zone_view && m_zone_view->ToggleView(m_zone.Profile().drunk, m_buffs.Total(87, true)))
 			SaveCameras();
 		else if (down && m_exploring && m_charselect_view)
 			m_charselect_view->ToggleCamera();

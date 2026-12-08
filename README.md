@@ -3585,7 +3585,8 @@ details and the nearest spawns at the top left and the radar at the top right.
   `IsCharacterMeditating` (@004c36a1: not attacking, on a horse whose `MovementSpeed` is 0) and
   with Meditate (`HasSkill` 31), 3, 4 past 1, plus a fifteenth of the skill past 14; then
   `GetAbility` 224 (Mental Clarity) and 1 with 119 (Body and Mind Rejuvenation), 1 past level 61
-  and past 63, 1 with a buff of SPA 101, and SPA 15's total up to 15; 65 at most, added to
+  and past 63, 1 with a buff of SPA 101, and the worn items' SPA 15 up to 15
+  (`CalculateSpellEffectModifier(15)`: no buff's mana regeneration counts); 65 at most, added to
   `Mana`. `EQ_PC_CheckSkillImprove` (@004d0c0e), which it and others call, is empty in this
   eqgame. Language `DAT_00799770` 1 (Korean) adds 10 sitting or 6 under level 21. The zone's mana
   packets set it over ours.
@@ -4712,9 +4713,15 @@ details and the nearest spawns at the top left and the radar at the top right.
     to hand without a weapon. `offense` adds the buffs' ATK (`TotalSpellAffects(2, 0)`, buffs only)
     and the worn items' effects' (`CalculateSpellEffectModifier(2)`, to 250); with spell 2434 on us
     (`HasSpellEffect(0x982)`, a buff's level) 100 moves from the buffs' side to the items'.
-  - **Spell effects in the totals:** `TotalSpellAffects(spa, 1)` adds to the buffs' total the worn
-    items' effects (slots 1..21, a type 2 effect whose spell has a duration), which every stat,
-    resist, `old_ac`, `Max_HP` and `Max_Mana` use (`GameValues::SpellTotal`). `Max_Mana` takes the
+  - **Spell effects in the totals:** `TotalSpellAffects(spa, worn)` (`Buffs::Total`) adds to the
+    buffs' total, with `worn` 1, the worn items' effects (slots 1..21, a type 2 effect whose spell
+    has a duration, at its effect level), which every stat, resist, `old_ac`, `Max_HP` and
+    `Max_Mana` use (`GameValues::SpellTotal`). Every caller passes 1 but `offense` (2) and
+    `DoPassageOfTime`'s damage over time (0), which take the items' through
+    `CalculateSpellEffectModifier` (the worn sum alone) instead. SPA 3 (movement) is the most
+    negative of the buffs' worst and the items' worst snare, else the best of either's speed; 11
+    is `AttackSpeed`; 120 the buffs' smallest absolute value under 100 (else 0); a bard's song
+    counts at its modifier and a type 4 buff negated, both for the buffs only. `Max_Mana` takes the
     items' mana through `AntiTwinkAdj` as the stats do.
   - **Drunkenness** (`Drunkness`): from 56, `(Drunkness - 40) / 16` more STR (berserk's bonus only
     under 56), more STA and less DEX; any at all multiplies WIS and INT by `1 - Drunkness * 0.005`,

@@ -830,8 +830,11 @@ rules of its own.
         for 13 and 14, and for 100 only {target, 100, skill}) and EQMissile's constructor (a shot
         with no target, which CanIHit turns down online). DoPassageOfTime reads only the fist's type
         and skill. Nothing a player sees depends on it; the damage is the zone's.
-    - **[TODO]** **Worn effects in TotalSpellAffects**: it adds the worn items' effects only for
-      attack speed; the other SPAs (`Buffs::Total`) leave them out.
+    - **[PARTLY]** **TotalSpellAffects** (`Buffs::Total(spa, worn)`).
+      - **Done:** the worn items' effects with eqgame's flag at every caller, SPA 3's, 11's and
+        120's own sums; DoMeditation's SPA 15 is the worn items' alone
+        (`CalculateSpellEffectModifier`).
+      - **To do:** a PvP server's (DAT_006ec740 not 0) halving of a player's negative SPAs 46..50.
 
 25. **[UNCHECKED]** **What eqgame tells the zone that we don't** (`ZoneSession::SetRunMode`, `SavePC`,
     `CurrentProfile`, `ReportEnvDamage`, `ReportDamage`, `SafeFallSuccess`, `TargetGroupBuff`;

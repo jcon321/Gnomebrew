@@ -193,7 +193,7 @@ void Buffs::Land(const ZoneCast &cast)
 	Caster caster;
 	if (!spell || !FindCaster(cast.caster, caster))
 		return;
-	if (Total(40) > 0 && cast.spell != 982) // Divine Aura
+	if (Total(40, true) > 0 && cast.spell != 982) // Divine Aura (HitBySpell's)
 		return;
 	int level = caster.level;
 	if (cast.spell >= 1252 && cast.spell <= 1266 && cast.level > 0 && cast.level < 61)
@@ -496,9 +496,11 @@ bool Buffs::ClickOff(int slot)
 	return true;
 }
 
-int Buffs::Total(int spa) const
+int Buffs::Total(int spa, bool worn) const
 {
-	int sum = 0, snare = 0, speed = 0;
+	if (spa == 11)
+		return AttackSpeed();
+	int sum = 0, snare = 0, speed = 0, smallest = 100;
 	for (const ZoneBuff &b : m_slots) {
 		const SpellInfo *spell = b.type != 0 ? Spell(b.spell) : nullptr;
 		if (!spell)
@@ -507,8 +509,11 @@ int Buffs::Total(int spa) const
 			if (spell->spas[i] != spa)
 				continue;
 			int value = OurValue(*spell, b.level, i, &b);
+			if (spa == 120)
+				smallest = std::min(smallest, std::abs(static_cast<int>(static_cast<int16_t>(value))));
 			if (b.bard_modifier > 10)
 				value = value * b.bard_modifier / 10;
+			value = static_cast<int16_t>(value);
 			if (value < 0)
 				snare = std::min(snare, value);
 			else
@@ -516,8 +521,36 @@ int Buffs::Total(int spa) const
 			sum += b.type == 4 ? -value : value;
 		}
 	}
-	if (spa == 3)
-		return snare != 0 ? snare : speed;
+	int worn_snare = 0, worn_speed = 0;
+	if (worn && m_zone)
+		for (int16_t slot = 1; slot <= 21; ++slot) {
+			auto it = m_zone->Items().find(slot);
+			if (it == m_zone->Items().end())
+				continue;
+			const ZoneItem &item = it->second;
+			if (item.item_class != 0 || item.stackable < 2 || item.effect_type != 2)
+				continue;
+			const SpellInfo *spell = Spell(item.effect1);
+			if (!spell || spell->duration_formula == 0)
+				continue;
+			for (int i = 0; i < 12; ++i) {
+				if (spell->spas[i] != spa)
+					continue;
+				int value = static_cast<int16_t>(OurValue(*spell, item.effect_level, i, nullptr));
+				sum += value;
+				if (value < 0)
+					worn_snare = std::min(worn_snare, value);
+				else
+					worn_speed = std::max(worn_speed, value);
+			}
+		}
+	if (spa == 120)
+		return smallest > 0 && smallest < 100 ? smallest : 0;
+	if (spa == 3) {
+		if (snare != 0 || worn_snare != 0)
+			return std::min(snare, worn_snare);
+		return std::max(speed, worn_speed);
+	}
 	return sum;
 }
 
@@ -640,8 +673,8 @@ int Buffs::AttackSpeed() const
 
 float Buffs::SpeedModifier(float run_speed, bool running) const
 {
-	int root = Total(99);
-	int rate = root < 0 ? root : Total(3);
+	int root = Total(99, true);
+	int rate = root < 0 ? root : Total(3, true);
 	if (rate < -999)
 		return static_cast<float>(rate);
 	rate = std::max(rate, -65);

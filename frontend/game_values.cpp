@@ -168,7 +168,7 @@ int GameValues::Skill(int skill) const
 
 int GameValues::SpellTotal(int spa) const
 {
-	return buffs ? static_cast<int16_t>(buffs->Total(spa) + buffs->WornTotal(spa)) : 0;
+	return buffs ? static_cast<int16_t>(buffs->Total(spa, true)) : 0;
 }
 
 int GameValues::DrunkFactor(int value) const
@@ -523,7 +523,7 @@ int GameValues::Atk() const
 	// The buffs' ATK (TotalSpellAffects 2 without the worn items) and the worn items' (their own
 	// CalculateSpellEffectModifier, to 250); with spell 2434 on us (HasSpellEffect 0x982), 100 of
 	// it moves from the buffs' to the items'.
-	int buff_atk = buffs ? static_cast<int16_t>(buffs->Total(2)) : 0;
+	int buff_atk = buffs ? static_cast<int16_t>(buffs->Total(2, false)) : 0;
 	int worn_atk = buffs ? static_cast<int16_t>(buffs->WornTotal(2)) : 0;
 	if (buffs && buffs->HasSpell(2434)) {
 		worn_atk += 100;
@@ -609,7 +609,7 @@ int GameValues::MaxHp(bool with_buffs) const
 	int base = 0;
 	int sta = Stat(6, base);
 	if (!with_buffs && buffs) // Stat counts them
-		sta = std::clamp(sta - static_cast<int16_t>(buffs->Total(7)), 1, 255);
+		sta = std::clamp(sta - static_cast<int16_t>(buffs->Total(7, false)), 1, 255);
 	if (sta > 255)
 		sta = (sta - 255) / 2 + 255;
 	int items = 0;

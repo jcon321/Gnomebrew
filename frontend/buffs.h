@@ -96,7 +96,11 @@ public:
 	uint16_t LandingCaster() const { return m_landing_caster; } // during `effects` as a spell lands: its caster
 	// IsValidAffect: a buff there of a spell we know.
 	const SpellInfo *SlotSpell(int slot) const;
-	int Total(int spa) const; // TotalSpellAffects
+	// EQ_Character::TotalSpellAffects (@004c6b6d): the buffs' `spa` (a bard's song by its modifier,
+	// type 4 taken off), and with `worn` the worn items' too (WornTotal's). SPA 3 is the worst snare
+	// of either, else the best speed of either; 11 is AttackSpeed; 120 the buffs' smallest, under
+	// 100, else 0; the rest a sum. (A PvP server halves a player's negative 46..50.)
+	int Total(int spa, bool worn) const;
 	// The worn items' (slots 1..21) effect `spa` at their EffectLevel1: a common, stackable-over-1
 	// item with a worn effect (EffectType1 2) of a spell with a duration (TotalSpellAffects' items,
 	// EQ_Character::CalculateSpellEffectModifier @004c1235).
