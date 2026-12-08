@@ -754,16 +754,13 @@ rules of its own.
       - **Not checked:** live (no ranger to test with).
       - **Notes:** a selection isn't kept across a refresh (UpdateTrackingList's callers all pass 0,
         so neither is eqgame's).
-    - **[TODO]** **The AA and innate abilities' leftovers.**
-      - **To do:** the AA abilities (105 Harm Touch and 107 Lay on Hands: CastSpell gem 9 of spell
-        88 and 87, the profile's timers at +0xc7a and +0xc7e, with
-        AdjustSpellRecastTimeByClassAbility's 12 min a rank of Fervent Blessing or Touch of the
-        Wicked off; 111 Slam as bash) and the innate abilities' names on the Actions window's
-        buttons and in the skill picker (`CEverQuest_GetInnateDesc` @00530118, from
-        `CActionsWnd::UpdateButtonText` and `CSkillsSelectWnd::UpdateSkill`: eqstr 6604 Slam, 6605
-        Lay Hands, 6606 Harm Touch, 6609 Awareness, 6610 Bash Door, 6615 Breathe Fire, 6616 Harmony,
-        6617 Infravision, 6618 Lore, 6619 No Bash, 6620 Regeneration, 6621 Surprise, 6622
-        Ultravision).
+    - **[PARTLY]** **The AA and innate abilities' leftovers.**
+      - **Done:** Lay on Hands and Harm Touch (CastSpell gem 9 of 87 and 88, the AA's recast cut),
+        their names (`CEverQuest_GetInnateDesc`'s 6605, 6606, as `SkillName`). Slam (111,
+        `Abilities::Slam`): InitInnates' +0xc86 by our spawn's race (2, 9, 10, 90, 92, 93; an
+        illusion's too), listed first in the skill picker, its button down with the combat timer,
+        and UseSkill's 'o' as DoAttack(100, Bash) without the shield check.
+      - **Not checked:** Slam live (no barbarian, troll or ogre test character).
       - **To do:** UseSkill's horse check by ActorInfo's Mount (ours is the SPA 113 buff, which a
         Mount always has), stealing under the PvP deity rules (DAT_006ec740 4: NotOnSameDeity, the
         level range, 12412, 12413), fishing's splash particles (DoParticleEffect 2) and the pole

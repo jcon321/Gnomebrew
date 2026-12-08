@@ -87,7 +87,7 @@ public:
 		std::function<bool()> ability_ready;                // RecastTimeout[9] past (SpellCast::AbilityReady)
 		std::function<void(int)> cast_ability;              // CastSpell(9, spell) (SpellCast::CastAbility)
 	};
-	static constexpr int HarmTouch = 105, LayOnHands = 107; // UseSkill's 'i' and 'k'
+	static constexpr int HarmTouch = 105, LayOnHands = 107, Slam = 111; // UseSkill's 'i', 'k' and 'o'
 
 	void Attach(WindowManager &windows, GameWindowState &state, ZoneSession &zone, const EqStr *eqstr, Host host);
 	void Reset(); // a new character: no skills on the buttons, every timer ready
@@ -109,7 +109,8 @@ public:
 	// CSkillsSelectWnd::Refresh (@00432486): SetTypesToDisplay again with the page it has, shown or
 	// not (msg_level_update's, a level gained).
 	void RefreshSelect();
-	// InitInnates: Lay on Hands is a paladin's, Harm Touch a shadow knight's.
+	// InitInnates: Lay on Hands is a paladin's (+0xc7e), Harm Touch a shadow knight's (+0xc7a), Slam
+	// (+0xc86) our spawn's race's, illusions too (SetHeights): 2, 9, 10, 90, 92 and 93.
 	bool ClassAbility(int skill) const;
 	// A left click on one of the buttons or the skill select window's list; true if it was one.
 	bool Click(const std::string &window, const std::string &control, uint64_t now_ms);

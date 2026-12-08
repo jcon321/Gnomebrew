@@ -81,7 +81,7 @@ void Abilities::Load(const IniFile &ini)
 		read("Abilities", "Ability" + std::to_string(i + 1), m_abilities[i]);
 	for (int i = 0; i < CombatSlots; ++i)
 		read("CombatSkills", "CombatSkill" + std::to_string(i + 1), m_combat[i]);
-	// loadCustom: a skill we don't have comes off its button (the AA abilities aren't ours yet), and
+	// loadCustom: a skill we don't have comes off its button (past 100, InitInnates' abilities), and
 	// a hot button holding an empty one is cleared.
 	const ZoneProfile &me = m_zone->Profile();
 	auto check = [&](int &skill) {
@@ -125,9 +125,14 @@ uint32_t Abilities::ModifyAttackSpeed(uint32_t delay, int haste)
 
 bool Abilities::ClassAbility(int skill) const
 {
-	// InitInnates' Lay on Hands (+0xc7e, a paladin's) and Harm Touch (+0xc7a, a shadow knight's).
+	// InitInnates' Lay on Hands (+0xc7e, a paladin's) and Harm Touch (+0xc7a, a shadow knight's),
+	// and Slam (+0xc86) by the race SetHeights gives it (our spawn's, an illusion's too).
 	if (!m_zone)
 		return false;
+	if (skill == Slam) {
+		uint16_t race = m_zone->Self().race;
+		return race == 2 || race == 9 || race == 10 || race == 90 || race == 92 || race == 93;
+	}
 	int class_id = m_zone->Profile().class_id;
 	return (skill == LayOnHands && class_id == 3) || (skill == HarmTouch && class_id == 5);
 }
@@ -136,6 +141,8 @@ bool Abilities::Ready(int skill) const
 {
 	if (skill == LayOnHands || skill == HarmTouch)
 		return m_host.ability_ready ? m_host.ability_ready() : true;
+	if (skill == Slam)
+		return m_alt_ready; // a bash
 	if (skill < 0 || skill >= SkillCount)
 		return false;
 	return Skills::Get(skill).type == Skills::Combat ? m_alt_ready : m_available[skill];
@@ -268,9 +275,8 @@ bool Abilities::SetTypesToDisplay(bool combat)
 			list->rows.push_back({SkillName(m_eqstr, skill)});
 		}
 	}
-	// After them, SetTypesToDisplay lists Lay on Hands and Harm Touch for those who have them (and
-	// Slam, 111, for its races: not ours).
-	for (int ability : {LayOnHands, HarmTouch})
+	// After them, SetTypesToDisplay lists Slam, Lay on Hands and Harm Touch for those who have them.
+	for (int ability : {Slam, LayOnHands, HarmTouch})
 		if (ClassAbility(ability)) {
 			m_select_skills.push_back(ability);
 			list->rows.push_back({SkillName(m_eqstr, ability)});
@@ -399,8 +405,16 @@ void Abilities::Use(int skill, uint64_t now_ms)
 			m_host.cast_ability(skill == HarmTouch ? 88 : 87);
 		return;
 	}
+	if (skill == Slam) {
+		// 'o': the combat timer taken, then with the innate (+0xc86) DoAttack(100, Bash): a bash
+		// without the shield check.
+		m_alt_ready = false;
+		if (ClassAbility(Slam))
+			UseCombatSkill(Bash, now_ms);
+		return;
+	}
 	if (skill >= SkillCount)
-		return; // 111, Slam (InitInnates' +0xc86 for its races): a combat ability, not ours yet
+		return;
 	const Skills::Info &info = Skills::Get(skill);
 	if (info.type == Skills::Combat) {
 		m_alt_ready = false;

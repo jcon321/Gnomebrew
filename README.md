@@ -2545,7 +2545,9 @@ details and the nearest spawns at the top left and the radar at the top right.
   144 the least and most cast time.
 - **Lay on Hands and Harm Touch** (`UseSkill`'s 'k', 107, and 'i', 105, for which `InitInnates`
   sets +0xc7e for a paladin and +0xc7a for a shadow knight; `CSkillsSelectWnd::SetTypesToDisplay`
-  lists them, and Slam, 111, +0xc86 for barbarians, trolls, ogres and race 90, after the skills):
+  lists Slam, 111, +0xc86 for races 2, 9, 10, 90, 92 and 93 by the spawn's race (SetHeights runs
+  InitInnates again for an illusion), then them, after the skills; Slam takes the combat timer
+  and is `DoAttack(100, 10)`, a bash without UseSkill's shield check):
   with nothing waiting on the zone and `RecastTimeout[9]` past, `CastSpell(9, 87 or 88)`; else
   "You haven't recovered yet..." (12029, 0x10e). `CastSpell` sets that timer 10 s on for the
   zone's answer, and `OP_MemorizeSpell` 3 for gem 9 the spell's recast less 720000 ms a rank of
