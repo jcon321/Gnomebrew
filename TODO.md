@@ -26,15 +26,17 @@ rules of its own.
    - **Done:** `frontend/window_manager.*` (drag, resize, close, minimize, focus order, fading,
      `UI_<char>_<server>.ini`, BGTint and BGType drawn, the window menu and the color picker:
      `CContextMenuManager`, `CColorPickerWnd`).
-   - **[PARTLY]** **The windows' own menus** over the default one.
-     - **Done:** the chat windows' (see 3). The player and group windows'
+   - **[DONE]** **The windows' own menus** over the default one.
+     - **Done:** `WindowManager::AddMenu`, `SetMenu`, `SetWindowMenu` (CXWnd's 0x12c), checked and
+       disabled items (`MenuItem::checked`, `enabled`) and `menu_opening` to fill a menu as it
+       opens. The chat windows' (see 3). The player and group windows'
        (`FrontEnd::BuildPetMenus`, `PetMenuPick`, `StorePetbars`: `CPlayerWnd::CreateLocalMenu`
        @0042ef32 and `CGroupWnd::CreateLocalMenu` @0041f30d, "Window" over a separator and a checked
        "Pet Display" (3126, id 0x32); their WndNotification flips the flag,
        `GameValues::player_pets` for PetHP and `Group::show_pets` for the pet gauges, kept as
        `Petbars` in the UI ini by their LoadIniInfo and StoreIniInfo).
-     - **To do:** a window can have its own (`AddMenu`, `SetWindowMenu`, checked and disabled items,
-       `menu_opening` to fill it).
+     - **Notes:** `CContextMenuManager::AddMenu` (@00417ed4) has no other callers than
+       `CreateDefaultMenu`, `CChatManager::InitContextMenu` and those two `CreateLocalMenu`s.
    - **[TODO]** **Lock** for windows that can't be locked (CXWnd 0x13, always allowed here).
    - **[PARTLY]** **The keys' window** (`WindowManager::Focused`, `FocusedControl`, `HasKeys`,
      `SetFocus`).
@@ -48,14 +50,18 @@ rules of its own.
        (`WindowManager::SetFocusProxy`: only the social editor's twenty color swatches have one, its
        window), and `ProcessWindowTransitions`' key repeat (`FrontEnd::TrackKeyRepeat`,
        `RepeatKeys`: a key held goes again to whatever has the keys from 350 ms, every 50 ms; the
-       host's repeats dropped in the zone).
-     - **To do:** a press on another control in an edit box's window takes the keys from it in
-       eqgame (the control becomes Focused, CEditWnd::OnKillFocus; only the social editor's swatches
-       hand them back, its OnSetFocus @00432e61); ours keeps them until another edit box or window
-       takes them.
-     - **To do:** a held key repeats the character its press typed (WM_CHAR); eqgame's edit box
+       host's repeats dropped in the zone). A press on anything else in an edit box's window (another
+       control, its title bar or border, an empty part) takes the keys from the box (SetFocusWnd's
+       `CEditWnd::OnKillFocus`: `WindowManager::OnMouse` clears the window's `SidlWindow::Focus`),
+       but for the social editor's swatches (its OnSetFocus @00432e61 hands them back).
+     - **Left out:** a press on another window takes the keys from an edit box or the chat line in
+       eqgame too (HandleLButtonDown's SetFocusWnd of any window it finds); ours keeps them until
+       another edit box takes them, so Shift+click linking an item into the chat line (README's
+       Custom changes) works through the press on the slot.
+     - **Left out:** a held key repeats the character its press typed (WM_CHAR); eqgame's edit box
        looks the scan code up again each time (DIMapLookupChar), so a Shift pressed or let go
-       meanwhile changes it there.
+       meanwhile changes it there. No gameplay difference, and a lookup per repeat (README's Left
+       out).
    - **[PARTLY]** **Edit boxes** (`CEditWnd`, @005a1ed0 on): the keys go to one of them (a chat
      window's, the social editor's, the quantity window's, the color picker's, the friends window's
      and the text entry's: `FrontEnd`'s focus group).

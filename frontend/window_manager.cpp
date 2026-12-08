@@ -458,10 +458,19 @@ bool WindowManager::OnMouse(const InputEvent &event, uint64_t now_ms)
 		Box box = w.wnd.TitleBoxAt(event.x, event.y);
 		m_focused = w.screen;
 		m_focused_control.clear();
+		bool proxy = false;
 		if (const SidlWindow::Control *control = w.wnd.ControlAt(event.x, event.y);
-		    control && box == Box::None && control->def->type.rfind("Static", 0) != 0 &&
-		    !m_focus_proxies.count(w.screen + "\n" + control->def->screen_id))
-			m_focused_control = control->def->screen_id.empty() ? control->def->type : control->def->screen_id;
+		    control && box == Box::None && control->def->type.rfind("Static", 0) != 0) {
+			proxy = m_focus_proxies.count(w.screen + "\n" + control->def->screen_id) != 0;
+			if (!proxy)
+				m_focused_control = control->def->screen_id.empty() ? control->def->type : control->def->screen_id;
+		}
+		// SetFocusWnd's OnKillFocus: the window's edit box with the keys loses them to anything
+		// else in it the press found (another control, the title bar, the border, an empty part).
+		// A proxy's press leaves them: CSocialEditWnd::OnSetFocus (@00432e61) hands them back to
+		// the box that had them. The box pressed takes them again in its own HandleLButtonDown.
+		if (!proxy && !(!m_focused_control.empty() && w.wnd.Focused(m_focused_control)))
+			w.wnd.Focus("");
 		if (box != Box::None) {
 			m_press = top;
 			m_box_down = box;

@@ -777,7 +777,8 @@ additions of ours, or ones taken from TAKP's eqgame.dll or Zeal rather than stoc
 - **`/shownames` 5, 6 and 7:** Zeal's levels (title and first name; title, first and last; first
   name and guild) on top of eqgame's 0..4.
 - **Shift+click linking:** Shift+click on an inventory item while typing puts its link in the chat
-  line. eqgame links only from the item display's icon.
+  line. eqgame links only from the item display's icon. For it, a press on another window leaves
+  an edit box or the chat line the keys, where eqgame's `SetFocusWnd` takes them.
 - **SoundFont music** (`Music=sf2`): the XMI music through our own synth and a SoundFont the game
   ships, instead of Windows' MIDI synth where the real client's went.
 - **One Velious armor switch** (`VeliousTextures`): stands in for all of eqclient.ini's
@@ -813,6 +814,11 @@ eqgame features deliberately not ported: dead Windows plumbing, Miles settings o
 with nothing to do against EQMacEmu. Typed, each command answers with our "isn't supported yet."
 line, as every command without a handler does (`chat_commands.cpp`'s `Command::None`).
 
+- **A held key's character looked up again each repeat:** eqgame's edit box types from the scan
+  code (`DIMapLookupChar`) at every repeat, so Shift pressed or let go while a letter is held
+  changes the case of the letters still coming. Ours repeats the character the press typed
+  (`FrontEnd::RepeatKeys`, the press's WM_CHAR): the same text for anyone not changing Shift
+  mid-hold, with no keymap lookup per repeat.
 - **/mcicontrol** (@004ff739): passes the line to Windows' `mciSendStringA` (the Media Control
   Interface, e.g. `play cdaudio`) and prints "MCI Return: " with its answer and "MCI Error: " with
   `mciGetErrorStringA`'s text, both in color `0x111`. A CD player in the chat line; nothing of the
@@ -2348,8 +2354,10 @@ details and the nearest spawns at the top left and the radar at the top right.
   display's, the help window's, the note window's, the book's) work only while the window itself
   has the focus, after a press on its title bar or border or its own `SetFocus`. Ours:
   `WindowManager::Focused`, `FocusedControl`, `HasKeys`, `SetFocus`; the edit boxes keep their own
-  focus group, and a press on another control of theirs doesn't take the keys as it does in eqgame
-  (TODO 1). Key repeat: `HandleKeyboardMsg` keeps the last key down as `LastKey` (its code, the
+  focus group, and a press on anything else in an edit box's window takes the keys from it
+  (`CEditWnd::OnKillFocus`; `WindowManager::OnMouse` clears the window's `SidlWindow::Focus`), but
+  for the social editor's swatches, whose `OnSetFocus` (@00432e61) hands them back. A press on
+  another window leaves them (Custom changes, Shift+click linking). Key repeat: `HandleKeyboardMsg` keeps the last key down as `LastKey` (its code, the
   time, a count of 1), a modifier too (Shift, Ctrl, Alt, right Alt, Caps Lock), and any other key
   down sets the manager's state 0x14, which any key up clears. `ProcessWindowTransitions` then,
   each frame past 250 ms, sends `LastKey` to `Focused`'s `HandleKeyboardMsg` with the flags of the
@@ -2358,7 +2366,8 @@ details and the nearest spawns at the top left and the radar at the top right.
   (`DAT_00809dc0`, only for the Asian locales) it always runs. DirectInput has no repeats of its
   own, and the edit box types from the scan code, so letters repeat this way too. Ours:
   `FrontEnd::TrackKeyRepeat`, `RepeatKeys` (the press stamped at the next frame; the edit boxes
-  get the character the press typed again), the host's repeats dropped in the zone.
+  get the character the press typed again, not the scan code looked up again: see Left out), the
+  host's repeats dropped in the zone.
 - **ExecuteCmd's typed keys:** it does nothing, and says it took the command, when the key bound
   to it (`[0x7cd84c + cmd * 4]`'s low byte) is a character `isCharacterAllowed` passes and
   `UI_ChatInputCheck` says the chat line has the keys. A window's button that runs a command

@@ -3172,17 +3172,41 @@ namespace
 			h.Key(InputEvent::Key::Escape);
 		}
 		// The social editor's swatches send the focus to the window (CXWnd+0x18), its other buttons
-		// keep it.
+		// keep it. Its name box with the keys keeps them through a swatch's press (OnSetFocus hands
+		// them back) and loses them to Clear's (OnKillFocus).
 		windows.Show("SocialEditWnd", true);
 		windows.Raise("SocialEditWnd");
-		if (SidlWindow *social = windows.Find("SocialEditWnd"))
+		if (SidlWindow *social = windows.Find("SocialEditWnd")) {
+			social->Focus("SEW_NameInput");
 			for (const char *id : {"SEW_TC3Button", "SEW_Clear_Button"})
 				if (const SidlWindow::Control *c = social->Find(id)) {
 					h.Render();
 					Rect area = frontend.ScreenArea();
 					press(area.x + c->rect.x + c->rect.w / 2, area.y + c->rect.y + c->rect.h / 2, id);
+					printf("[preview]   name box typing %d\n", social->Typing());
 				}
+		}
 		windows.Show("SocialEditWnd", false);
+		// The chat line with the keys loses them to a press on its window's output (OnKillFocus),
+		// and takes them back from a press on itself.
+		{
+			ChatManager &chats = const_cast<ChatManager &>(frontend.Chats());
+			h.Key(InputEvent::Key::Enter);
+			h.Render();
+			ChatManager::Window *active = chats.Typing() ? chats.At(chats.TypingIndex()) : nullptr;
+			SidlWindow *chat = active ? windows.Find(active->screen) : nullptr;
+			const SidlWindow::Control *output = chat ? chat->Find("CWChatOutput") : nullptr;
+			const SidlWindow::Control *input = chat ? chat->Find("CWChatInput") : nullptr;
+			printf("[preview] chat line opened: typing %d\n", chats.Typing() != nullptr);
+			if (output && input) {
+				Rect area = frontend.ScreenArea();
+				press(area.x + output->rect.x + output->rect.w / 2, area.y + output->rect.y + output->rect.h / 2, "the chat output");
+				printf("[preview]   chat line typing %d\n", chats.Typing() != nullptr);
+				press(area.x + input->rect.x + input->rect.w / 2, area.y + input->rect.y + input->rect.h / 2, "the chat line");
+				printf("[preview]   chat line typing %d\n", chats.Typing() != nullptr);
+			}
+			h.Key(InputEvent::Key::Escape);
+		}
 		return 0;
 	}
 
