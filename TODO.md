@@ -483,9 +483,10 @@ rules of its own.
        list, then `HearBabel` by ours when OP_LogServer's Gibberish is set, for channels but 6 and
        14, not as a GM; /language @004fd44a; what we send in `CEverQuest_GetCurrentLanguage`'s
        language with our skill less Drunkness / 4.
-     - **To do:** the other two SpeakBabel callers in HandleWorldMessage (language 0, skill 100: the
-       bad word filter on other text) and `msg_npc_say_text`'s HearBabel (@004e07b9) on an NPC's
-       line.
+     - **Done:** OP_Emote's (0x4015) SpeakBabel in language 0 with skill 100: the bad word filter.
+     - **To do:** `msg_npc_say_text`'s HearBabel (@004e07b9) on an NPC's line.
+     - **Notes:** the third SpeakBabel caller, 0x4243's (the same language 0 and skill 100), is a
+       packet EQMacEmu never sends (37).
    - **[DONE]** **`CEverquest_InterpretCmd`** (@0054572f).
      - **Notes:** it looks a word up twice, first by each command's localized name (the table's
        second pointer, null in the exe as it ships) and then its own: nothing to do in English. A
@@ -778,9 +779,11 @@ rules of its own.
         outside our group, Viscid Roots and the rest of its prelude).
       - **To do:** a spawn's SwimmingWaterType is read from the region at its center when asked;
         MovePlayer keeps the last one when the center is outside every region (ours is Dry there).
-    - **[TODO]** **/filter's client side**: the chat channels and the bad word filter
-      (msg_new_text's `SpeakBabel`, see 3; `bad_word_class` @005054e4). (The old UI's hit windows
-      are 46's. /hitsmode and /clearhits are done as the new UI has them.)
+    - **[BLOCKED]** **/filter's client side**.
+      - **Done:** the bad word filter (`Babel::Speak`'s `BadWord`, `bad_word_class` @005054e4's
+        list) on channel text (msg_new_text) and emotes (3).
+      - **To do:** the chat channels' filters wait on a chat server (35). (The old UI's hit windows
+        are 46's. /hitsmode and /clearhits are done as the new UI has them.)
     - **[TODO]** **Fatigue's own changes** (`EQ_PC::ProcessFatigue` @004d0424, from
       `DoPassageOfTime`): up 1 out of food or drink, running and moving (DAT_0079856d), or swimming
       (water types 5..10); down 10 when it hasn't changed since the last call and we're fed and

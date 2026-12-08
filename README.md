@@ -5021,7 +5021,10 @@ A rejected world login gets no error packet. The server just drops the connectio
   it's -1), at our skill in it less `Drunkness >> 2` (no less than 0; a GM's 100).
 - **Languages** (`frontend/babel.*`): `msg_new_text` (@004e25a1), English only, for any channel
   but 6 and 14 and not as a GM, runs `SpeakBabel` (@00505cfd) by the speaker's skill and the bad
-  word filter (`DAT_00798b24`, /filter badword: 0 on), then `HearBabel` (@005063a9) by ours. With
+  word filter (`DAT_00798b24`, /filter badword: 0 on), then `HearBabel` (@005063a9) by ours.
+  `HandleWorldMessage`'s OP_Emote (0x4015) and 0x4243 (which EQMacEmu doesn't send) run
+  `SpeakBabel` in language 0 with skill 100: the bad word filter alone, with nothing else changed
+  (no roll beats 100), and the text untouched with the filter off. With
   the skill under 100 or the filter on, `SpeakBabel` first turns non-letters that would run into a
   word into spaces (an apostrophe, one before a space, a digit beside another and the 16th of a run
   are kept), then goes word by word (`CEverQuest_GrabFirstWord`, 15 characters at most, an item

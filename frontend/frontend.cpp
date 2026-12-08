@@ -7122,10 +7122,11 @@ void FrontEnd::HandleZoneEvents(const std::vector<ZoneSession::Event> &events)
 			m_trade.ZoneEvent(event);
 			break;
 		case Type::Emote: {
-			// HandleWorldMessage's 0x4015: not from anyone we ignore (its first word, CopyFirstWord).
+			// HandleWorldMessage's 0x4015: not from anyone we ignore (its first word, CopyFirstWord);
+			// SpeakBabel in language 0 with skill 100: only the bad word filter, when it's on.
 			std::string first = event.text.substr(0, event.text.find(' '));
 			if (!m_friends.BeingIgnored(first))
-				ChatOut(event.text, ChatType::Emote);
+				ChatOut(Babel::Speak(event.text, 100, m_filters.bad_words != 0, [this] { return Rand(); }), ChatType::Emote);
 			break;
 		}
 		case Type::Profile:
