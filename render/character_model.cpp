@@ -1094,8 +1094,15 @@ namespace render
 			}
 		}
 		if (model->m_positions.empty()) {
-			error = "model " + code + " has no meshes";
-			return nullptr;
+			// A skeleton with no meshes (IVM, race 127's invisible man): eqgfx makes the actor all the
+			// same, its dags there for what binds to them (SpurtBloodOnDag's <tag>_BLD_DAG). Its
+			// extents, which nothing in eqgame has, are its bones' in the idle pose.
+			for (const Transform &bone : bones) {
+				model->m_min_z = std::min(model->m_min_z, bone.translation.z);
+				model->m_max_z = std::max(model->m_max_z, bone.translation.z);
+			}
+			if (model->m_min_z > model->m_max_z)
+				model->m_min_z = model->m_max_z = 0;
 		}
 		model->m_skeleton = std::move(skeleton);
 		// EQPlayer::SetHeights: the actor's scale is the height / 5 (the race's default when it's not

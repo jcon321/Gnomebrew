@@ -2845,7 +2845,10 @@ details and the nearest spawns at the top left and the radar at the top right.
   sphere, 500 ms duration, -, -, normal {0, 0, 0}, radius 0, angle 128, 500 ms life, speed 5, every 5
   ms, size 0.25, white, I_BLOODSPRITE)`: gequip's BLOOD.BMP) bound to the victim's
   `ActorInfo+0x2a0`, `UpdateDAGPointers`' `"%s_BLD_DAG"`. Only IVM (race 127, chequip and
-  potorment_chr) has that bone among TAKP's 3524 skeletons, so no other model bleeds.
+  potorment_chr) has that bone among TAKP's 3524 skeletons, so no other model bleeds; global_chr's
+  IVM, the one eqgame keeps (the first loaded), hasn't it either. IVM has no meshes: eqgfx makes
+  its actor from the skeleton alone, and so does `CharacterModels` (its extents, for our culling
+  and name height, the idle pose's bones).
   `scene_preview --blood TARGET MS` makes one on an `--npc` spawn.
 - **Missiles** (`frontend/missiles.*`, `EQMissile` @00502540): `OP_Projectile` (`0x4045`,
   `Arrow_Struct`, the missile's own first 0x70 bytes) is an arrow, a thrown weapon or a bolt in
