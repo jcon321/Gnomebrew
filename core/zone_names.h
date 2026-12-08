@@ -31,3 +31,7 @@ bool NoAirZone(uint32_t zone_id);
 // EQWorldData::IsNoBindZone (@00523f23, IsSpecialZone's flag 0x20): AddZone gives it to The Grey
 // (171), the Plane of Nightmare (204), the Plane of Innovation (206) and Lair of Terris Thule (221).
 bool NoBindZone(uint32_t zone_id);
+
+// EQWorldData::GetMinLevel (@00523f42): AddZone's last argument for a zone with flag 0x100000 (the
+// planes, Plane of Tranquility and the Planes of Power: 46; the Plane of Time's two: 65), else 0.
+int ZoneMinLevel(uint32_t zone_id);

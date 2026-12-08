@@ -808,9 +808,13 @@ rules of its own.
       - **Not checked:** the dead group member's gauge isn't checked against a grouped recording.
       - **Left out:** the locale's (DAT_00799770 1) regen of 6, 10 sitting, under level 21 is left
         out (English is 0).
-    - **[TODO]** **MoveToZone_2's other refusals**: its test before the logout reads `StunnedState
-      == 4 || param_4 || strlen(@00546057)(Name)`, which can't be right for a zone line (every
-      refusal would log out); ours logs out only going home dead.
+    - **[UNCHECKED]** **MoveToZone_2's refusals** (`FrontEnd::MoveToZone`, `ZoneRefused`).
+      - **Done:** stance 102 asks nothing; Paineel without its file (12384); deity 20000 always
+        refused; dead or a name with an apostrophe (@00546057, mislabeled `strlen`) logs out; the
+        answer's message in color 13, or 12385 under the current zone's `GetMinLevel`
+        (`ZoneMinLevel`) or 12386 for a zone the table doesn't know; off the boat, to the safe
+        point, SavePC(0x20).
+      - **Not checked:** live against a zone that turns us down.
     - **[UNCHECKED]** **Being hit on a mount** (`FrontEnd::ApplyCombat`): ReportSuccessfulHit's
       ChangeStance(100) on a horse, after the book's closed and sitting or kneeling stood up.
       - **Not checked:** live, mounted.
@@ -1439,11 +1443,6 @@ rules of its own.
         (t3dCollideSphere) isn't known. Ours picks a ladder by its scaled bounding sphere, not its
         mesh (`t3dGetClickedActor`), and plays no climbing animation (`ProcessAnimation`'s 23 by
         MovementSpeedZ while climbing).
-    - **To do:** `MoveToZone_2`'s (@005460b5, see 24) other lines: under `EQWorldData::GetMinLevel`
-      (@00523f42) of the zone, eqstr 12385 "Your will is not strong enough to leave the material
-      plane."; a zone with no index 12386 "That zone is currently down, moving you to safe point
-      within your current zone."; -1 from its check 5051 "This zone is not ready to receive visitors
-      yet...". What each does to the move after saying so isn't traced.
 
 38. **[PARTLY]** **Mounts** (`frontend/mounts.*`, `ZoneView::SetMounts`,
     `PlayerMovement::SetMounted`, `SpawnActor::Ride` and `Drive`).

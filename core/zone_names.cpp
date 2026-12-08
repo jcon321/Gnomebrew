@@ -261,3 +261,17 @@ bool NoBindZone(uint32_t zone_id)
 {
 	return zone_id == 171 || zone_id == 204 || zone_id == 206 || zone_id == 221;
 }
+
+int ZoneMinLevel(uint32_t zone_id)
+{
+	switch (zone_id) {
+	case 71: case 72: case 76: case 127: // airplane, fearplane, hateplane, growthplane
+	case 203: case 200: case 201: case 204: case 221: case 205: case 207: case 208: case 209: case 210:
+	case 211: case 220: case 212: case 213: case 214: case 215: case 216: case 217: case 218: case 222:
+		return 46;
+	case 219: case 223: // potimea, potimeb
+		return 65;
+	default:
+		return 0;
+	}
+}

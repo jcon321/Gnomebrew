@@ -685,6 +685,11 @@ private:
 	// EQPlayer::DoAttack's refusals before anything else: stunned (StunnedState 1, "You can't attack
 	// while stunned!"), and silently frozen (2), knocked out (3), dead (4) or the profile's +0xd00.
 	bool AttackRefused();
+	// CEverQuest::MoveToZone_2's checks before asking the zone (OP_ZoneChange); false when it isn't
+	// asked.
+	bool MoveToZone(uint32_t zone, int32_t reason);
+	// MoveToZone_2 when the zone (or the Paineel check) turns it down: `why` is IsZoneAvailable's.
+	void ZoneRefused(int32_t why);
 	void ProcessFatigue();
 	bool AttackHeld() const { return m_frozen || m_knocked_out || m_dead || m_zone.Profile().attack_block != 0; }
 	bool AutoEat(bool food);

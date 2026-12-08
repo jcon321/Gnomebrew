@@ -1947,8 +1947,18 @@ the rejection).
   (`IsZoneAvailable`); on success "LOADING, PLEASE WAIT...", `OP_DeleteSpawn` with our id, and the zone
   answers `OP_LogoutReply` and drops us. Then world again with the zoning flag at 192 in
   `OP_SendLoginInfo`: it answers `OP_EnterWorld` with the character in the game, we enter as it, and it
-  sends the next zone's address. A refusal prints the client's `eqstr` message for it (not experienced
-  enough, not ready, expansion...) and moves us to the zone's safe point. The chat carries over.
+  sends the next zone's address. The chat carries over. `FrontEnd::MoveToZone` and `ZoneRefused`:
+  `MoveToZone_2` asks nothing in stance 102; `IsZoneAvailable` (@00545e59) turns down Paineel (75)
+  without `paineel.s3d` in the folder itself ("You may not zone there, you do not have the required
+  files.", 12384, color 13) before asking; a deity 20000 character is turned down whatever the
+  zone answers. Turned down, dead (StunnedState 4) or with an apostrophe in our name (the function
+  at @00546057, mislabeled `strlen`: 1 for a null name or one with a `'`) logs out (Combat, below);
+  else the answer's message in color 13: -7 252, -2 5049, -3 5050, -6 5052, -1 5051; any other,
+  the zone we're in decides: one the zone table doesn't know 12386 (color 13), one whose
+  `GetMinLevel` (@00523f42: `AddZone`'s last argument for a zone with flag 0x100000, 46 for the
+  planes and PoP, 65 for the Plane of Time; `ZoneMinLevel`) is over our level 12385 (in
+  `dsp_chat`'s color), else nothing. Then off any boat (+0xcb4), to the zone's safe point
+  (`CDisplay_MoveLocalPlayerToSafeCoords`, `ZoneEnter` there too) and `SavePC(0, 1, 0x20)`.
 - **Doors and switches** (`frontend/zone_doors.cpp`, the client's `EQSwitch`): levers, lifts, traps and
   the like are all "doors". `OP_SpawnDoor` is a u16 count and the 44-byte `Door_Struct`s deflated; each
   is the actor `<name>_ACTORDEF` from `<zone>_obj.s3d`, scaled to its size / 100, turned to its heading and
@@ -3617,8 +3627,8 @@ details and the nearest spawns at the top left and the radar at the top right.
   `OP_ZoneChange 1`. `PrepareForRepop` also drops our group invitation (in a group: `SetInvited(0)`,
   `DAT_007f6afa`), resets the raid (`SetTargetRaidPlayer(0)`, `CRaid::ResetFromDeath`) and sends
   OP_EndLootRequest (0x404f) for `pinstActiveCorpse`; `CDisplay_SwitchToDefaultCameraMode` follows
-  the `MoveToZone`. When the zone refuses it, `MoveToZone_2` (@005460b5, its third argument 1)
-  prints "Your Home Zone is unavailable, going back to Character Selection Screen!" (color 13, in
+  the `MoveToZone`. When the zone refuses it, `MoveToZone_2` (@005460b5; dead, its third argument
+  1, or a name with an apostrophe in it) prints "Your Home Zone is unavailable, going back to Character Selection Screen!" (color 13, in
   the exe), sends `OP_Logout` (0x4150, no body) with logout reason 8 and no camp, and
   `DAT_00799777`; EQMacEmu's `Handle_OP_Logout` takes one without a camp timer (it logs a possible
   hack). Ours shows the same line in place of "You have camped." on the way to character select.

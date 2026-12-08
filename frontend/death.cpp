@@ -363,7 +363,7 @@ void FrontEnd::ResurrectComplete(const std::vector<uint8_t> &packet)
 			m_zone_view->MoveToSafePoint(x, y, z);
 	}
 	else
-		m_zone.RequestZoneChange(zone, 9);
+		MoveToZone(zone, 9);
 }
 
 void FrontEnd::AskSacrifice(uint16_t caster, uint32_t target)
@@ -440,7 +440,7 @@ void FrontEnd::Translocated(const std::vector<uint8_t> &packet)
 			m_zone_view->MoveToSafePoint(x, y, z);
 		return;
 	}
-	m_zone.RequestZoneChange(zone, packet.size() > 12 && packet[12] != 0 ? 8 : 4);
+	MoveToZone(zone, packet.size() > 12 && packet[12] != 0 ? 8 : 4);
 }
 
 void FrontEnd::StruckDown(const std::string &name)

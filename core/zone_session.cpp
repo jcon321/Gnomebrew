@@ -4606,6 +4606,9 @@ void ZoneSession::HandlePacket(uint16_t opcode, std::vector<uint8_t> &data, std:
 		Log("[zone]    zone change to " + std::to_string(zone) + ": " + std::to_string(success));
 		if (m_state != State::ZoneRequested)
 			break;
+		// MoveToZone_2: a deity 20000 character is refused whatever the zone says.
+		if (m_profile.deity == 20000)
+			success = 0;
 		Event e(success == 1 ? Event::Type::ZoneApproved : Event::Type::ZoneDenied);
 		if (success == 1) {
 			// MoveToZone_2: SavePCForce (not going home dead, its third argument 1: then

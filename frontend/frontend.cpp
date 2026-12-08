@@ -4198,7 +4198,7 @@ void FrontEnd::SpellGate()
 	if (m_sound)
 		m_sound->PlayWave(0x89);
 	if (me.bind_zone != me.zone_id)
-		m_zone.RequestZoneChange(me.bind_zone, 6);
+		MoveToZone(me.bind_zone, 6);
 }
 
 void FrontEnd::SpellShadowStep(int value)
@@ -4265,7 +4265,7 @@ void FrontEnd::SpellTeleport(const SpellInfo &spell, int spa, uint16_t caster)
 		y = info.safe_y;
 		z = info.safe_z;
 		heading = 0;
-		m_zone.RequestZoneChange(zone, 7);
+		MoveToZone(zone, 7);
 	}
 	if (m_sound)
 		m_sound->PlayWave(0x89);
@@ -4274,7 +4274,7 @@ void FrontEnd::SpellTeleport(const SpellInfo &spell, int spa, uint16_t caster)
 		return;
 	}
 	m_zone_view->SpellMove(x, y, z, heading, false);
-	m_zone.RequestZoneChange(zone, 7);
+	MoveToZone(zone, 7);
 }
 
 void FrontEnd::SwitchTouched(uint64_t now_ms)
@@ -5326,6 +5326,58 @@ void FrontEnd::ProcessFatigue()
 	m_last_fatigue = me.fatigue;
 }
 
+bool FrontEnd::MoveToZone(uint32_t zone, int32_t reason)
+{
+	// CEverQuest::MoveToZone_2 (@005460b5): nothing without control of ourselves (stance 102).
+	// IsZoneAvailable (@00545e59): Paineel (75) without paineel.s3d in the folder says 12384 and is
+	// refused there and then; else the zone's asked (OP_ZoneChange) and its answer comes back as
+	// ZoneApproved or ZoneDenied.
+	if (m_zone.Self().stance == 102)
+		return false;
+	if (zone == 75 && !m_ui.eq_dir.empty() && !std::filesystem::exists(m_ui.eq_dir + "/paineel.s3d")) {
+		ChatOut(EqString(12384, "You may not zone there, you do not have the required files."), ChatType::Red);
+		ZoneRefused(0);
+		return false;
+	}
+	return m_zone.RequestZoneChange(zone, reason);
+}
+
+void FrontEnd::ZoneRefused(int32_t why)
+{
+	// MoveToZone_2, IsZoneAvailable not 1 (ZoneSession gives a deity 20000 one 0): dead (StunnedState
+	// 4: going home), or with a name with an apostrophe in it (@00546057), "Your Home Zone is
+	// unavailable, going back to Character Selection Screen!" and OP_Logout, no camp.
+	const std::string &name = m_zone.Profile().name;
+	if (m_dead || name.find('\'') != std::string::npos) {
+		m_logout_text = "Your Home Zone is unavailable, going back to Character Selection Screen!";
+		ChatOut(m_logout_text, ChatType::Red);
+		m_zone.LogoutNow();
+		return;
+	}
+	// Why, in red; for any other answer the zone we're in: under its GetMinLevel 12385 (dsp_chat's
+	// own color), not one the table knows 12386, else nothing.
+	uint32_t id = why == -7 ? 252 : why == -2 ? 5049 : why == -3 ? 5050 : why == -6 ? 5052 : why == -1 ? 5051 : 0;
+	if (id != 0)
+		ChatOut(EqString(id, "You can't enter that zone right now."), ChatType::Red);
+	else {
+		uint32_t here = m_zone.Profile().zone_id;
+		if (ShortZoneName(here).empty())
+			ChatOut(EqString(12386, "That zone is currently down, moving you to safe point within your current zone."),
+				ChatType::Red);
+		else if (m_zone.Profile().level < ZoneMinLevel(here))
+			ChatOut(EqString(12385, "Your will is not strong enough to leave the material plane."), ChatType::Default);
+	}
+	// Off any boat (+0xcb4), back to the zone's safe point (ZoneEnter there too,
+	// CDisplay_MoveLocalPlayerToSafeCoords), and SavePC(0x20) from there.
+	m_zone.EditProfile().boat.clear();
+	if (m_zone_view) {
+		const ZoneInfo &info = m_zone.Info();
+		m_zone_view->SetPlayerPosition(info.safe_x, info.safe_y, info.safe_z, m_zone_view->Movement().heading);
+		m_zone.SetMovement(m_zone_view->Movement()); // ZoneEnter, as SavePC takes it
+	}
+	SavePC(0x20);
+}
+
 bool FrontEnd::AttackRefused()
 {
 	// StunnedState 7 refuses too, but nothing in eqgame sets it.
@@ -5598,7 +5650,7 @@ void FrontEnd::UpdateDeath(uint64_t now_ms)
 		const_cast<ZoneProfile &>(m_zone.Profile()).drunk = 0;
 		if (m_sound)
 			m_sound->SetGenericEnvironment();
-		if (m_zone.RequestZoneChange(m_zone.Profile().bind_zone, 10))
+		if (MoveToZone(m_zone.Profile().bind_zone, 10))
 			m_death_ms = UINT64_MAX;
 		if (m_zone_view) {
 			m_zone_view->ResetViewAngle(); // EQ_PC::PrepareForRepop: the overhead view's lens
@@ -7017,29 +7069,9 @@ void FrontEnd::HandleZoneEvents(const std::vector<ZoneSession::Event> &events)
 			m_bazaar_search.Deactivate();
 			AddZoneLog(EqString(12387, "LOADING, PLEASE WAIT..."), ZoneGrey);
 			break;
-		case Type::ZoneDenied: {
-			if (m_dead && m_death_ms == UINT64_MAX) {
-				// MoveToZone_2 going home dead (its third argument 1): "Your Home Zone is unavailable,
-				// going back to Character Selection Screen!" and OP_Logout, no camp.
-				m_logout_text = "Your Home Zone is unavailable, going back to Character Selection Screen!";
-				ChatOut(m_logout_text, ChatType::Red);
-				m_zone.LogoutNow();
-				break;
-			}
-			// MoveToZone_2: why, then back to the zone's safe point.
-			uint32_t id = event.value == -7 ? 252 : event.value == -2 ? 5049 : event.value == -3 ? 5050 : event.value == -6 ? 5052
-			            : event.value == -1                    ? 5051
-			                                                   : 12386;
-			AddZoneLog(EqString(id, "You can't enter that zone right now."), ZoneYellow);
-			if (m_zone_view) {
-				const ZoneInfo &info = m_zone.Info();
-				m_zone_view->SetPlayerPosition(info.safe_x, info.safe_y, info.safe_z, m_zone_view->Movement().heading);
-				m_zone.SetMovement(m_zone_view->Movement()); // ZoneEnter, as SavePC takes it
-			}
-			// MoveToZone_2: SavePC(0x20) from there.
-			SavePC(0x20);
+		case Type::ZoneDenied:
+			ZoneRefused(event.value);
 			break;
-		}
 		case Type::SaveAsked:
 			// msg_stat_change's GM flag or anonymous state on us.
 			SavePC(static_cast<uint8_t>(event.value));
@@ -7500,7 +7532,7 @@ void FrontEnd::HandleZoneLine(const std::string &type)
 			heading < 513 ? heading : here.heading);
 		return;
 	}
-	m_zone.RequestZoneChange(zone);
+	MoveToZone(zone, 0);
 }
 
 void FrontEnd::ChangeForm(uint16_t id, const std::vector<uint8_t> &packet)
@@ -7544,7 +7576,7 @@ void FrontEnd::DoTeleportB(const ZoneTeleport &to)
 			to.z < 999999 ? to.z : here.z, to.heading < 513 ? to.heading : here.heading);
 		return;
 	}
-	m_zone.RequestZoneChange(to.zone, static_cast<int32_t>(to.type));
+	MoveToZone(to.zone, static_cast<int32_t>(to.type));
 }
 
 uint32_t FrontEnd::KeyWithModifiers(const InputEvent &event) const
