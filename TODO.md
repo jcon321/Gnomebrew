@@ -784,11 +784,11 @@ rules of its own.
         list) on channel text (msg_new_text) and emotes (3).
       - **To do:** the chat channels' filters wait on a chat server (35). (The old UI's hit windows
         are 46's. /hitsmode and /clearhits are done as the new UI has them.)
-    - **[TODO]** **Fatigue's own changes** (`EQ_PC::ProcessFatigue` @004d0424, from
-      `DoPassageOfTime`): up 1 out of food or drink, running and moving (DAT_0079856d), or swimming
-      (water types 5..10); down 10 when it hasn't changed since the last call and we're fed and
-      watered; 0 under DAT_00798560 or DAT_00798620. Ours only goes up by swings and comes down by
-      the zone's OP_Stamina.
+    - **[UNCHECKED]** **Fatigue's own changes** (`FrontEnd::ProcessFatigue`, `EQ_PC::ProcessFatigue`
+      @004d0424, from DoPassageOfTime's 6 s tick).
+      - **Done:** up 1 out of food or drink, running and moving, or swimming (5..10); down 10 when
+        it hasn't changed since the last tick and we're fed and watered.
+      - **Not checked:** live, against the zone's OP_Stamina.
     - **[PARTLY]** **Berserking.**
       - **Done:** OP_BerserkStart and OP_BerserkEnd (0x41a9, 0x41aa; ActorInfo+0x42c) set
         `ZoneSession::Berserk`, which STR (`EQ_Character::Str`: level / 10 + 9 under 56 drunk) and

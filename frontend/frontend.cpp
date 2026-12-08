@@ -1375,6 +1375,7 @@ void FrontEnd::Update(uint64_t now_ms)
 				m_save_tick_ms = now_ms;
 				if (++m_save_ticks > 180)
 					SavePC(0xf, true);
+				ProcessFatigue();
 			}
 			// DoMainLoop: [Defaults] TargetGroupBuff, if it's set, as we come in.
 			if (!m_tgb_sent) {
@@ -5299,6 +5300,30 @@ void FrontEnd::DrunkPassageOfTime(uint64_t now_ms)
 	}
 	if (me.drunk > 99)
 		m_zone_view->DrunkNudge();
+}
+
+void FrontEnd::ProcessFatigue()
+{
+	// EQ_PC::ProcessFatigue (@004d0424), DoPassageOfTime's every 6 s: up 1 starving or parched (the
+	// profile's hunger or thirst 0), up 1 running (DAT_0079856d) and moving, up 1 in water
+	// (SwimmingWaterType 5..10); then, fed and watered with it where the last tick left it, down 10
+	// (to 0 under 11). DAT_0063dea4, the last, starts 0 and lasts the run. (Under DAT_00798560 or
+	// DAT_00798620 it's 0; nothing sets them.)
+	ZoneProfile &me = m_zone.EditProfile();
+	auto set = [&](int value) { me.fatigue = static_cast<int8_t>(std::clamp(value, 0, 100)); }; // SetFatigue
+	bool swimming = m_zone_view && render::Swimming(m_zone_view->BodyEnvironment());
+	bool fed = me.hunger != 0 && me.thirst != 0;
+	if (!fed || m_run || swimming) {
+		if (!fed)
+			set(me.fatigue + 1);
+		if (m_run && m_zone_view && m_zone_view->Movement().speed != 0)
+			set(me.fatigue + 1);
+		if (swimming)
+			set(me.fatigue + 1);
+	}
+	if (me.fatigue == m_last_fatigue && me.hunger > 0 && me.thirst > 0)
+		set(me.fatigue < 11 ? 0 : me.fatigue - 10);
+	m_last_fatigue = me.fatigue;
 }
 
 bool FrontEnd::AttackRefused()

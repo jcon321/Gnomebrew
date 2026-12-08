@@ -2911,7 +2911,11 @@ details and the nearest spawns at the top left and the radar at the top right.
   then standing (12368 at 102, else 12369, in red), `CanIHitTarget` (its messages, so a target out
   of reach says 124 each hand's swing), and the fatigue: hand to hand or a weapon under 2.6 lb one
   point a third of the time, under 5.1 half the time, under 10.1 always, heavier 2
-  (`EQ_PC::SetFatigue`, 0..100; shooting too). What follows (`DoMissileHit`'s to-hit and damage,
+  (`EQ_PC::SetFatigue`, 0..100; shooting too). `EQ_PC::ProcessFatigue` (@004d0424,
+  `FrontEnd::ProcessFatigue`) on `DoPassageOfTime`'s 6 s tick adds 1 starving or parched (hunger or
+  thirst 0), 1 running (`DAT_0079856d`) while moving, 1 with `SwimmingWaterType` 5..10, then with
+  hunger and thirst over 0 and the fatigue what the last tick left (`DAT_0063dea4`, 0 at start,
+  never reset) takes 10 off (to 0 under 11); the zone's OP_Stamina sets it too. What follows (`DoMissileHit`'s to-hit and damage,
   `CheckArcherySuccess` and `CheckThrowingSkill`, which are the double attack and dual wield rolls
   despite their names) sends nothing for 13 and 14. EQMacEmu says 124 itself too, for its primary
   swing out of range.

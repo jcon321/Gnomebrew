@@ -685,6 +685,7 @@ private:
 	// EQPlayer::DoAttack's refusals before anything else: stunned (StunnedState 1, "You can't attack
 	// while stunned!"), and silently frozen (2), knocked out (3), dead (4) or the profile's +0xd00.
 	bool AttackRefused();
+	void ProcessFatigue();
 	bool AttackHeld() const { return m_frozen || m_knocked_out || m_dead || m_zone.Profile().attack_block != 0; }
 	bool AutoEat(bool food);
 	// EQ_Note::SendTextRequestMsg (@004ce45d): the right button on a book or note closes its window,
@@ -1068,6 +1069,7 @@ private:
 	Abilities m_abilities;          // the ability and combat skill buttons, and using skills
 	bool m_attack = false;          // auto attack (__Attack)
 	bool m_dead = false;            // we died in this zone (EQPlayer::IDied's stance 120): nothing moves us
+	int m_last_fatigue = 0;         // ProcessFatigue's DAT_0063dea4: the fatigue the last tick left
 	bool m_knocked_out = false;     // EQ_Character's StunnedState 3 (KnockedOut, until GetConscious)
 	int m_camp_seconds = 0;         // DAT_0063d8c4: the camp's seconds left at the last tick
 	uint64_t m_poison_ms = 0;       // DAT_00798604: when applying a poison began, 0 none
