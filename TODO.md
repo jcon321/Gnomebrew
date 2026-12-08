@@ -766,7 +766,18 @@ rules of its own.
         level range, 12412, 12413), fishing's splash particles (DoParticleEffect 2) and the pole
         shown in hand as the cast starts (UpdateItemSlot), and someone picking our pockets
         (msg_steal 0xff: 12897 and the answer).
-    - **[TODO]** **AllowedToAttack's** server PvP types and the water.
+    - **[PARTLY]** **AllowedToAttack** (`FrontEnd::AllowedToAttack`, `SpellAllowedToAttack`).
+      - **Done:** for a spell landing on us (HitBySpell, `Buffs::allowed`; not our own self-only
+        spells, target types 13 and 20): the races 72, 141, 73 either side (114 the caster), and a
+        player caster whose SwimmingWaterType isn't ours (`ZoneView::SpawnBodyEnvironment`) unless
+        it's spell 1771. Melee asks with spell -1, which skips the water.
+      - **To do:** the server PvP types (DAT_006ec740 2 and 4), the arena regions (a region name's
+        third letter P: ActorInfo `SwimmingUnknown2`, eqstr 12009 on entering, both in one lets a
+        spell through) and the rest of the spell branch for two players (IsPlayerKill, duels,
+        group-only beneficial spells), and HitBySpell's checks before it (a group spell from
+        outside our group, Viscid Roots and the rest of its prelude).
+      - **To do:** a spawn's SwimmingWaterType is read from the region at its center when asked;
+        MovePlayer keeps the last one when the center is outside every region (ours is Dry there).
     - **[TODO]** **/filter's client side**: the chat channels and the bad word filter
       (msg_new_text's `SpeakBabel`, see 3; `bad_word_class` @005054e4). (The old UI's hit windows
       are 46's. /hitsmode and /clearhits are done as the new UI has them.)

@@ -1671,6 +1671,20 @@ bool ZoneView::PickGroundItem(int x, int y, uint16_t me, uint32_t &drop_id) cons
 	return picked.ground;
 }
 
+render::Environment ZoneView::SpawnBodyEnvironment(uint16_t id) const
+{
+	if (id != 0 && id == m_my_id)
+		return BodyEnvironment();
+	auto it = m_actors.find(id);
+	if (it == m_actors.end())
+		return render::Environment::Dry;
+	render::Vec3 center = it->second.Feet() + render::Vec3{0, 0, it->second.center_height};
+	const render::ZoneRegions &regions = m_zone.Regions();
+	if (regions.Empty() || regions.RegionAt(center) < 0)
+		return render::Environment::Dry;
+	return regions.EnvironmentAt(center);
+}
+
 float ZoneView::CenterHeight(uint16_t id) const
 {
 	if (id != 0 && id == m_my_id)

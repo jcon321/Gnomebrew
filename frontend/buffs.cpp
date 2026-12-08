@@ -198,6 +198,9 @@ void Buffs::Land(const ZoneCast &cast)
 	int level = caster.level;
 	if (cast.spell >= 1252 && cast.spell <= 1266 && cast.level > 0 && cast.level < 61)
 		level = cast.level;
+	bool self_only = spell->target_type == 13 || spell->target_type == 20;
+	if ((!self_only || caster.id != m_zone->MySpawnId()) && allowed && !allowed(caster.id, cast.spell))
+		return;
 	m_landing_caster = caster.id;
 	if (spell->duration_formula == 0) {
 		if (effects)

@@ -3033,6 +3033,7 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 	m_buffs.effects = [this](const SpellInfo &spell, int slot, int level, bool landed) {
 		BuffEffect(spell, slot, level, landed);
 	};
+	m_buffs.allowed = [this](uint16_t caster, int spell) { return SpellAllowedToAttack(caster, spell); };
 	Mounts::Host mounts_host;
 	mounts_host.say = [this](uint32_t id, const std::string &fallback, int type) { ChatOut(EqString(id, fallback), type); };
 	mounts_host.has_affect = [this](int spa) { return m_buffs.HasAffect(spa); };
@@ -6459,8 +6460,8 @@ bool FrontEnd::AllowedToAttack(const ZoneSpawn &target) const
 {
 	// Never at (or as) these races; an NPC, or a pet of one; a player (or a player's pet) only in PvP:
 	// both PvP, within 4 levels, both level 6 and up; or in our duel (DAT_00798678 with
-	// DAT_00798674 either side). (The server's PvP types 2 and 4, and being in different water
-	// aren't ours yet.)
+	// DAT_00798674 either side). (The server's PvP types 2 and 4 aren't ours yet. CanIHit asks with
+	// spell -1, which skips the water check.)
 	const ZoneSpawn &me = m_zone.Self();
 	auto never = [](uint16_t race) { return race == 72 || race == 141 || race == 73; };
 	if (never(target.race) || never(me.race) || me.race == 114)
@@ -6479,6 +6480,29 @@ bool FrontEnd::AllowedToAttack(const ZoneSpawn &target) const
 		return true;
 	int my_level = m_zone.Profile().level, level = other->level;
 	return other->pvp != 0 && me.pvp != 0 && std::abs(my_level - level) <= 4 && my_level >= 6 && level >= 6;
+}
+
+bool FrontEnd::SpellAllowedToAttack(uint16_t caster_id, int spell) const
+{
+	// AllowedToAttack(caster, us, spell): never with these races either side (the caster 114 too);
+	// nor from a player (not an NPC: Type 1) whose SwimmingWaterType isn't ours, unless the spell is
+	// 1771. (A melee swing asks with -1, which skips the water.) The PvP rules after that aren't
+	// ours.
+	const ZoneSpawn &me = m_zone.Self();
+	const ZoneSpawn *caster = &me;
+	if (caster_id != m_zone.MySpawnId()) {
+		auto it = m_zone.Spawns().find(caster_id);
+		if (it == m_zone.Spawns().end())
+			return false;
+		caster = &it->second;
+	}
+	auto never = [](uint16_t race) { return race == 72 || race == 141 || race == 73; };
+	if (never(me.race) || never(caster->race) || caster->race == 114)
+		return false;
+	if (caster->npc != 1 && spell != 1771 && m_zone_view &&
+		m_zone_view->SpawnBodyEnvironment(caster_id) != m_zone_view->BodyEnvironment())
+		return false;
+	return true;
 }
 
 float FrontEnd::MeleeRange(uint16_t id) const

@@ -63,6 +63,9 @@ public:
 	// slot, or at once for one with no duration: slot -1) and as a buff fades (RemovePCAffectex's,
 	// after its slot's empty), for the game to do.
 	std::function<void(const SpellInfo &spell, int slot, int level, bool landed)> effects;
+	// HitBySpell's EQPlayer::AllowedToAttack(caster, us, spell), but for a self-only spell of ours
+	// (target types 13 and 20): false and the spell doesn't land.
+	std::function<bool(uint16_t caster, int spell)> allowed;
 	// A slot emptied with no fading text and the zone not told (HitBySpell's Bind Sight with no
 	// target: the buff it was given cleared).
 	void Erase(int slot);

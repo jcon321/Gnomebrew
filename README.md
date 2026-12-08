@@ -3802,7 +3802,12 @@ details and the nearest spawns at the top left and the radar at the top right.
 - **CanIHitTarget** (`EQPlayer::CanIHitTarget` @00509e09): not with divine aura (SPA 40: 12695), at
   ourselves (12696) or nobody (12697), `AllowedToAttack` (@0050996a: never at or as races 72, 141,
   73, nor as 114; an NPC or an NPC's pet yes; a player or a player's pet only both PvP, within 4
-  levels, both 6 and up, or our duel's opponent), in sight (`CastRay`: else eqstr 123), from foot to foot (3D) within
+  levels, both 6 and up, or our duel's opponent; its water check, a player caster's
+  `SwimmingWaterType` against the target's, is skipped for spell -1, which `CanIHit` passes, and
+  for spell 1771; `HitBySpell` asks it of a spell landing on us, caster first, but for a self-only
+  spell (target types 13 and 20) of our own: `Buffs::allowed`, `FrontEnd::SpellAllowedToAttack`;
+  `ActorInfo::SwimmingUnknown2` is `MovePlayer`'s arena flag, a region name whose third letter is P,
+  "You have entered an Arena (PvP) area." (12009)), in sight (`CastRay`: else eqstr 123), from foot to foot (3D) within
   `get_melee_range` plus the weapon's extra (else 124 in color `0x12f`), and the bearing to it
   within 80 of our heading (256 between players, with eqgame's wrap at north; else 108).
   `get_melee_range` (@004f3898): both models' `t3dGetScaledActorBoundingRadius` (the skeleton's
