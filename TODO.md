@@ -823,9 +823,13 @@ rules of its own.
         secondary or range item to a free slot or a bag it fits, 0x41b2 with our name when the
         cursor's full, `UpdateItemSlot`, `UpdateLight`, eqstr 12889, and the answer sent back):
         EQMacEmu disarms on its own side and never sends that.
-    - **[TODO]** **`EQ_Character::GetSkillBaseDamage`** (@004bdc9c, with `CheckRaceFactionBonus` and
-      `ElementResistDmg`) fills the fist's damage for DoAttack's bare-handed swings: the damage is
-      the zone's, so nothing of ours reads it.
+    - **[OUT]** **`EQ_Character::GetSkillBaseDamage`** (@004bdc9c, with `CheckRaceFactionBonus` and
+      `ElementResistDmg`).
+      - **Notes:** DoAttack writes it to the fist item's damage (+0xfa of DAT_0079129c) for a
+        bare-handed swing or a combat skill; the only readers are DoMissileHit (which sends nothing
+        for 13 and 14, and for 100 only {target, 100, skill}) and EQMissile's constructor (a shot
+        with no target, which CanIHit turns down online). DoPassageOfTime reads only the fist's type
+        and skill. Nothing a player sees depends on it; the damage is the zone's.
     - **[TODO]** **Worn effects in TotalSpellAffects**: it adds the worn items' effects only for
       attack speed; the other SPAs (`Buffs::Total`) leave them out.
 
