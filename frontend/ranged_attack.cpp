@@ -249,26 +249,13 @@ int FrontEnd::HandleAmmo()
 
 void FrontEnd::DoMissileHit(uint16_t target_id, const ZoneItem &item)
 {
-	// DoMissileHit(us, target, item, 11): we turn to face them (AimAtTarget: within 64 of our
-	// heading, square on; the pitch isn't ours), and OP_CombatAbility {target, 11, the skill: the
-	// item's (SkillUsed), a type 22's own, 231 for type 9}. The zone does the rest.
+	// DoMissileHit(us, target, item, 11): AimAtTarget, then OP_CombatAbility {target, 11, the skill:
+	// the item's (SkillUsed), a type 22's own, 231 for type 9}. The zone does the rest.
 	auto it = m_zone.Spawns().find(target_id);
 	if (it == m_zone.Spawns().end() || it->second.npc > 1)
 		return;
-	if (m_zone_view) {
-		ZoneMovement me = m_zone_view->Movement();
-		const ZoneSpawn &them = it->second;
-		float dx = them.x + them.dx * 2 - me.x, dy = them.y + them.dy * 2 - me.y;
-		float bearing = std::atan2(dx, dy) * 180.0f / 3.14159265f;
-		if (bearing < 0)
-			bearing += 360;
-		bearing = bearing * 511.5f / 360.0f;
-		float diff = std::fabs(bearing - me.heading);
-		if (diff > 256)
-			diff = 512 - diff;
-		if (diff < 64)
-			m_zone_view->Turn(bearing - me.heading);
-	}
+	if (m_zone_view)
+		AimAtTarget(it->second);
 	uint32_t skill = item.item_type == 9 ? 231 : item.item_type == 22 ? item.delay : static_cast<uint32_t>(GameValues::SkillUsed(item.item_type));
 	uint8_t body[12] = {};
 	uint32_t attack = 11;
@@ -276,4 +263,36 @@ void FrontEnd::DoMissileHit(uint16_t target_id, const ZoneItem &item)
 	std::memcpy(body + 4, &attack, 4);
 	std::memcpy(body + 8, &skill, 4);
 	m_zone.SendSkill(ZoneOp::CombatAbility, body, sizeof(body));
+}
+
+void FrontEnd::AimAtTarget(const ZoneSpawn &them)
+{
+	// EQPlayer::AimAtTarget (@00507f3f): the bearing to where they'll be two steps on (get_bearing)
+	// counts within 64 of our heading; the pitch to them, t3dAngleArcTangentFloat(flat distance,
+	// the height between the centers (Position.z + half ModelHeightOffset)) off 128, down when
+	// they're lower, counts within 64 of ours. Only with both are we turned and pitched at them.
+	if (them.id == m_zone.MySpawnId())
+		return;
+	ZoneMovement me = m_zone_view->Movement();
+	float dx = them.x + them.dx * 2 - me.x, dy = them.y + them.dy * 2 - me.y;
+	float bearing = std::atan2(dx, dy) * 180.0f / 3.14159265f;
+	if (bearing < 0)
+		bearing += 360;
+	bearing = bearing * 511.5f / 360.0f;
+	float diff = std::fabs(bearing - me.heading);
+	if (diff > 256)
+		diff = 512 - diff;
+	int count = diff < 64 ? 1 : 0;
+	float mine = me.z + m_zone_view->CenterHeight(m_zone.MySpawnId()) * 0.5f;
+	float theirs = them.z + m_zone_view->CenterHeight(them.id) * 0.5f;
+	float distance = std::max(std::hypot(them.x - me.x, them.y - me.y), 1e-05f);
+	float pitch = std::fabs(128 - std::atan2(distance, std::fabs(mine - theirs)) * 256 / 3.14159265f);
+	if (theirs < mine)
+		pitch = -pitch;
+	if (std::fabs(pitch - m_zone_view->PlayerPitch()) < 64)
+		++count;
+	if (count != 2)
+		return;
+	m_zone_view->Turn(bearing - me.heading);
+	m_zone_view->SetPlayerPitch(pitch);
 }

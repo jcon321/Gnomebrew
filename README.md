@@ -4231,8 +4231,12 @@ details and the nearest spawns at the top left and the radar at the top right.
   (@0050b0fe): not a bow (5), type 6 or throwing (19), the item itself if it has a range; with no
   ammo a stack of throwing weapons moves all but one to the ammo slot (`OP_MoveItem` 11 to 21);
   arrows (27) for a bow, 28 for type 6, the same or other throwing for throwing; else 12875. The
-  ammo (or the item) goes to `DoMissileHit` (@004f3228): AimAtTarget (face them if within 64 of our
-  heading), `OP_CombatAbility` {target, 11, skill (SkillUsed of the item type; 231 for type 9)}. Then
+  ammo (or the item) goes to `DoMissileHit` (@004f3228): `EQPlayer::AimAtTarget` (@00507f3f:
+  the bearing to where they'll be two steps on within 64 of our heading counts one; the pitch,
+  `t3dAngleArcTangentFloat(flat distance, |the centers' heights apart|)` off 128 (a center
+  `Position.z` + half `ModelHeightOffset`), negative when they're lower, within 64 of our `Pitch`
+  counts another; with both, our heading and pitch are set to them, else neither),
+  `OP_CombatAbility` {target, 11, skill (SkillUsed of the item type; 231 for type 9)}. Then
   `OP_DeleteCharge` {slot, -1, -1} for the ammo (a lone one from the same item in the general slots
   or bags instead, the last found, as bag slot (slot * 5 + 15) * 2 + n) or a droppable thrown item
   with charges, or `OP_MoveItem` {11, -1, 0} for the item gone.

@@ -466,6 +466,17 @@ void ZoneView::Pitch(float degrees)
 	m_pitch = std::clamp(m_pitch + degrees, -80.0f, 60.0f);
 }
 
+float ZoneView::PlayerPitch() const
+{
+	return (m_pitch - (m_cam->view == CameraView::Chase ? -12.0f : 0.0f)) * 512 / 360;
+}
+
+void ZoneView::SetPlayerPitch(float pitch)
+{
+	float base = m_cam->view == CameraView::Chase ? -12.0f : 0.0f;
+	m_pitch = std::clamp(base + pitch * 360 / 512, -80.0f, 60.0f);
+}
+
 void ZoneView::Zoom(int notches)
 {
 	if (m_distance <= 0 || (m_cam->view != CameraView::FirstPerson && m_cam->view != CameraView::Chase))
@@ -993,7 +1004,7 @@ bool ZoneView::Move(const MoveControls &controls, uint64_t now_ms, bool looking)
 	// We swim where we look: the view's pitch from where each camera starts out.
 	MoveControls swim = own;
 	swim.jump = std::exchange(m_jump_pressed, false) && !m_driven;
-	swim.pitch = (m_pitch - (m_cam->view == CameraView::Chase ? -12.0f : 0.0f)) * 512 / 360;
+	swim.pitch = PlayerPitch();
 	bool jumped = m_movement.Step(swim, ms, m_zone);
 	m_feet = m_movement.Feet();
 	m_heading = m_movement.Heading();

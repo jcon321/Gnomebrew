@@ -425,6 +425,10 @@ public:
 	void Turn(float delta);
 	void FaceCamera();
 	void Pitch(float degrees);
+	// EQPlayer::Pitch, in 512ths (+ up): the view's pitch from where its camera starts out, as we
+	// swim. Set held to our view's -80..60 degrees.
+	float PlayerPitch() const;
+	void SetPlayerPitch(float pitch);
 	// The wheel, Zeal's camera zoom (its camera_mods): each notch moves where the chase camera is
 	// headed 5, 5 to 100 out, and the camera glides there (GlideZoom); out of first person it starts
 	// where it last was; in under 5, first person. Ours, not eqgame's (HandleMouseWheelZoom's

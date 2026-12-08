@@ -637,6 +637,7 @@ private:
 	void RangedAttack(uint16_t target);
 	int HandleAmmo();
 	void DoMissileHit(uint16_t target, const ZoneItem &item);
+	void AimAtTarget(const ZoneSpawn &them);
 	// Melee (melee_attack.cpp): ProcessControls' swings of each hand while auto attack's on,
 	// DoAttack(13 / 14), what DoAttack does first for any attack (invisibility and hiding end) and
 	// the fatigue of a swing or shot, and DoPassageOfTime's readying of the secondary hand (by the

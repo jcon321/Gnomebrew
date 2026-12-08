@@ -728,7 +728,7 @@ rules of its own.
       sound, moving calls it off) and tracking's OP_Track (`frontend/abilities.*`). Checked live:
       the swings' messages, sneak, and bind wound's, begging's and fishing's refusals.
     - **Not checked:** hide, feign death and pick pockets not (the test rogue is level 1).
-    - **[PARTLY]** **Range attacks** (`frontend/ranged_attack.cpp`).
+    - **[UNCHECKED]** **Range attacks** (`frontend/ranged_attack.cpp`).
       - **Done:** the Range button and a hot button holding it when `__RangeAttackReady`
         (DoPassageOfTime: the primary's delay, or the range item's after a shot, hastened, a bow's
         by a quiver too), DoAttack 11's checks (standing, too close 12698, too far above or below
@@ -736,8 +736,10 @@ rules of its own.
         throwing weapons split to the ammo slot), DoMissileHit's turn to face them and
         OP_CombatAbility {target, 11, skill}, the ammo used (OP_DeleteCharge, the last of a stack
         taken from the general slots or bags) or the weapon thrown (OP_MoveItem to -1), and the bow
-        held while shooting.
-      - **To do:** AimAtTarget's pitch and our own missile drawn (EQMissile).
+        held while shooting. `EQPlayer::AimAtTarget` (`FrontEnd::AimAtTarget`): turned and pitched
+        at them only when both the bearing and the pitch are within 64 of ours. Our arrow is the
+        zone's OP_Projectile back to us, as eqgame's (DoAttack makes its own EQMissile only with no
+        target).
       - **Not checked:** live: none of the test characters has a bow or anything to throw.
     - **[TODO]** **DoAttack's other StunnedStates** (2..4 and 7 say nothing; 1, stunned, is done),
       the ActorInfo +0xc8c+0x74 and DAT_007985f0 refusals, and DAT_00798560 (CanIHitTarget always
