@@ -6081,11 +6081,14 @@ void FrontEnd::ApplyCombat(const Combat::Report &report)
 	if (report.close_book && m_spell_book.Activated())
 		m_spell_book.Deactivate();
 	if (report.hurt_me) {
-		// Hit: the book closes, and sitting or kneeling we stand up.
+		// Hit: the book closes, and sitting or kneeling we stand up; on a horse (ActorInfo's Mount)
+		// whatever our stance (ChangeStance does nothing standing).
 		if (m_spell_book.Activated())
 			m_spell_book.Deactivate();
 		uint8_t stance = m_zone.Self().stance;
 		if (stance == 110 || stance == 105)
+			ChangeStance(100);
+		if (m_mounts.Mounted())
 			ChangeStance(100);
 	}
 	if (report.blood && m_zone_view)

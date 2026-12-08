@@ -3521,7 +3521,9 @@ details and the nearest spawns at the top left and the radar at the top right.
   under ten times the damage, else `FlshHit1`. A block, parry or riposte plays
   `CEverQuest_GetSoundEffectForRiposte`: `SwordBlk` when both primaries are blades, `ShldBlk` half
   the time from a shield in the victim's secondary, else `StaffBlk`; magical skin `StaffBlk`. A hit
-  on us closes the book and stands us up from sitting or kneeling, and someone else's melee takes
+  on us closes the book and stands us up from sitting or kneeling, and on a horse (ActorInfo's
+  `Mount`) `ChangeStance(100)` whatever the stance (it returns at once for one already 100; a
+  rider can't sit, 110), and someone else's melee takes
   its damage off our hit points at once (`ModifyCurHP`) until the zone's `OP_HPUpdate`.
 - **Deaths** (`CEverQuest::ReportDeath` @00528e16, `OP_Death`: `Death_Struct` {spawn, killer,
   corpse, level, spell @8, attack skill @10, damage @12}): the trade, merchant or bank of the one who

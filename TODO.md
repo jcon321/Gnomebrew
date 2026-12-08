@@ -811,7 +811,9 @@ rules of its own.
     - **[TODO]** **MoveToZone_2's other refusals**: its test before the logout reads `StunnedState
       == 4 || param_4 || strlen(@00546057)(Name)`, which can't be right for a zone line (every
       refusal would log out); ours logs out only going home dead.
-    - **[TODO]** **Being hit on a mount** (DeacSpellScreen, ChangeStance).
+    - **[UNCHECKED]** **Being hit on a mount** (`FrontEnd::ApplyCombat`): ReportSuccessfulHit's
+      ChangeStance(100) on a horse, after the book's closed and sitting or kneeling stood up.
+      - **Not checked:** live, mounted.
     - **[PARTLY]** **Disarm's answer** (`msg_disarm` @004dfc2a, `Abilities::ZoneEvent`'s
       `DisarmAnswered`).
       - **Done:** says 12890 and 12891.
@@ -1456,8 +1458,7 @@ rules of its own.
       levitation yet), onto something not a horse (its `DagRightPoint`), and a boat's
       `AttachedEntity` branch.
     - **Not checked:** a rider's visibility and height carried to its horse, live.
-    - **To do:** being hit on a horse (`ReportSuccessfulHit`'s `DeacSpellScreen` and `ChangeStance`)
-      and the right button on one (24, 2), `PlayAnimationTrack2`'s horse pitch (64) and its
+    - **To do:** the right button on a horse (24, 2), `PlayAnimationTrack2`'s horse pitch (64) and its
       riding-skill `EQ_PC_CheckSkillImprove` while the horse moves, and the horse's swim jump (the
       swim skill's speed counts for it as for us).
     - **To do:** `IsCharacterMeditating` for the client's own regen display (the zone's is what
