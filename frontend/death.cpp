@@ -141,6 +141,15 @@ void FrontEnd::AddHp(int32_t delta)
 		m_zone.ModifyHp(-over);
 }
 
+void FrontEnd::StunRelated()
+{
+	if (m_sound)
+		m_sound->SetGenericEnvironment();
+	m_stun_until_ms = 0;
+	m_stunned = false;
+	ChatOut(EqString(12480, "You are no longer stunned."), 0x111);
+}
+
 void FrontEnd::GetConscious()
 {
 	// EQPlayer::GetConscious: StunnedState 0, the default camera, "You are conscious again!"
@@ -175,11 +184,11 @@ uint16_t FrontEnd::HitPointsTick()
 			if (total >= 0)
 				total = -1;
 		}
-		// The damage breaks a mez (GetPCSpellAffect 0x1f, RemovePCAffect, the stun's room gone).
+		// The damage breaks a mez (GetPCSpellAffect 0x1f, RemovePCAffect: its StunRelated), then
+		// SetGenericEnvironment_StunRelated again.
 		if (m_buffs.HasAffect(31)) {
 			m_buffs.RemoveAffect(31);
-			if (m_sound && !m_stunned)
-				m_sound->SetGenericEnvironment();
+			StunRelated();
 		}
 	}
 	AddHp(total);

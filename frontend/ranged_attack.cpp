@@ -95,8 +95,9 @@ void FrontEnd::RangedAttack(uint16_t target_id)
 	auto &items = m_zone.EditItems();
 	auto range_it = items.find(Inventory::Range);
 	// The bow (or what's thrown) in the hand while shooting (UpdateItemSlot 7 and 8).
-	if (m_last_attack != 11) {
+	if (m_last_attack != 11 || m_held_slot != 0) {
 		m_last_attack = 11;
+		m_held_slot = 0;
 		m_ranged_look = true;
 	}
 	if (range_it == items.end())

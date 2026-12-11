@@ -1235,9 +1235,20 @@ void FrontEnd::Update(uint64_t now_ms)
 		BreathPassageOfTime(now_ms);
 		KnockoutPassageOfTime();
 		if (me.look_serial != m_my_look_serial || m_ranged_look) {
+			if (me.look_serial != m_my_look_serial)
+				m_held_slot = 0; // the wear change puts that hand's own item back
 			m_my_look_serial = me.look_serial;
 			m_ranged_look = false;
-			m_zone_view->SetPlayer(PlayerAppearance(m_zone, m_last_attack == 11), me.walk_speed, me.run_speed);
+			render::CharacterAppearance look = PlayerAppearance(m_zone, m_last_attack == 11);
+			// A hand's item put back on its own (the fishing pole's UpdateItemSlot).
+			if (m_held_slot == Inventory::Primary || m_held_slot == Inventory::Secondary) {
+				auto it = m_zone.Items().find(m_held_slot);
+				look.equip[m_held_slot == Inventory::Primary ? 7 : 8] =
+					it != m_zone.Items().end() && it->second.idfile.size() > 2
+						? static_cast<uint16_t>(std::atoi(it->second.idfile.c_str() + 2))
+						: 0;
+			}
+			m_zone_view->SetPlayer(look, me.walk_speed, me.run_speed);
 		}
 		// DoMainLoop's UpdateLight: with our body in water a flame goes out.
 		m_zone.SetBodyInWater(m_zone_view->Placed() && m_zone_view->BodyEnvironment() != render::Environment::Dry);
@@ -2968,6 +2979,17 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 	abilities_host.sense_heading = [this] { m_compass.SenseHeading(); };
 	abilities_host.remove_affect = [this](int spa) { m_buffs.RemoveAffect(spa); };
 	abilities_host.total = [this](int spa) { return m_buffs.Total(spa, true); };
+	abilities_host.skill = [this](int skill) { return m_game_values.Skill(skill); };
+	abilities_host.mounted = [this] { return m_mounts.Mounted(); };
+	abilities_host.has_affect = [this](int spa) { return m_buffs.HasAffect(spa); };
+	abilities_host.hold_item = [this](int16_t slot) {
+		m_held_slot = slot;
+		m_ranged_look = true;
+	};
+	abilities_host.splash = [this](float x, float y, float z) {
+		if (m_zone_view)
+			m_zone_view->FishingSplash({x, y, z});
+	};
 	abilities_host.change_stance = [this](uint8_t stance) { ChangeStance(stance); };
 	abilities_host.swimming = [this] { return m_zone_view && m_zone_view->Swimming(); };
 	abilities_host.velocity = [this](float &x, float &y, float &z) {
@@ -4250,6 +4272,9 @@ void FrontEnd::BuffEffect(const SpellInfo &spell, int slot, int level, bool land
 		case 12: case 28: case 29:
 			m_abilities.UpdateMyVisibleStatus();
 			break;
+		case 31: // a mez gone
+			StunRelated();
+			break;
 		case 20: // blindness gone (34's stays until the next zone, as in RemovePCAffectex)
 			SetBlind(false);
 			break;
@@ -5258,18 +5283,10 @@ void FrontEnd::ApplyDamage(uint8_t type, int damage)
 	if (type == 0xf4 || type == 0xf6 || (type > 0xf9 && type < 0xfe))
 		m_zone.ReportEnvDamage(type, damage);
 	ChatOut(FormatEqString(m_ui.eqstr, 12481, "You were hit by non-melee for %1 damage.", {std::to_string(damage)}), 0x11b);
-	// Mesmerized (SPA 31): it breaks, and SetGenericEnvironment_StunRelated (StunnedState 0, the stun
-	// timer gone, "You are no longer stunned.").
-	auto stun_related = [this] {
-		if (m_sound)
-			m_sound->SetGenericEnvironment();
-		m_stun_until_ms = 0;
-		m_stunned = false;
-		ChatOut(EqString(12480, "You are no longer stunned."), 0x111);
-	};
+	// Mesmerized (SPA 31): it breaks (RemovePCAffectex's StunRelated), and StunRelated again.
 	if (int slot = m_buffs.AffectSlot(31); slot >= 0) {
 		m_buffs.RemoveSlot(slot);
-		stun_related();
+		StunRelated();
 	}
 	// Spinning (SPA 64): one chance in 10 to break it; Whirl till you hurl (303) by our level (1 in
 	// 1 from 40, 2 from 31, 12 from 25), Dyn's Dizzying Draught (619) 1 in 20.
@@ -5282,7 +5299,7 @@ void FrontEnd::ApplyDamage(uint8_t type, int damage)
 			chance = 20;
 		if (chance - 1 < 1 || Rand() % chance == 0) { // EQ_Character_generateRandomNumberInRange
 			m_buffs.RemoveSlot(slot);
-			stun_related();
+			StunRelated();
 		}
 	}
 	// A rune (SPA 55; a spell's damage, 0xe7, magic runes too, SPA 78) takes it but for a fall,

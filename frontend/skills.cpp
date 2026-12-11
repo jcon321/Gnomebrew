@@ -274,6 +274,63 @@ namespace Skills
 		return (me.expansions & 0x1f) != 0 ? ExpansionCaps[skill][cls - 1] : Get(skill).cap[cls - 1];
 	}
 
+	int LevelLimit(const ZoneProfile &me, int skill, int level)
+	{
+		int cls = me.class_id;
+		if (skill < 0 || skill >= Count)
+			return 0;
+		if (!Capped(skill))
+			return SkillLimit(me, skill);
+		auto weapon = [&] { // 0..3 and 36: the one-handed and two-handed weapons and piercing
+			if (cls == 2 || cls == 6 || cls == 10)
+				return level * 4 + 4;
+			if (cls >= 11 && cls <= 14)
+				return (level + 1) * 3;
+			return (level + 1) * 5;
+		};
+		auto monk = [&] { return (level < 15 ? level : level < 30 ? level + 1 : level + 2) * 5; };
+		int limit;
+		switch (skill) {
+		case 0: case 1: case 2: case 3: case 36:
+			limit = weapon();
+			break;
+		case 15:
+			if (cls == 1)
+				limit = (level + 1) * 5;
+			else if (cls >= 11 && cls <= 14)
+				limit = level < 6 ? level * 5 : level < 11 ? level * 4 + 5 : (level + 5) * 3;
+			else
+				limit = level * 5;
+			break;
+		case 22:
+			limit = cls == 7 ? level * 7 + 5 : cls == 9 ? level * 6 + 5 : (level + 1) * 5;
+			break;
+		case 28:
+			limit = cls == 7 || cls == 15 ? (level + 1) * 5 : (level + 1) * 3;
+			break;
+		case 33:
+			if (cls == 1)
+				limit = (level + 1) * 5;
+			else if (cls == 7 || cls == 15)
+				limit = monk();
+			else if (cls >= 11 && cls <= 14)
+				limit = level * 4;
+			else
+				limit = level * 5;
+			break;
+		case 57: case 58: case 59: {
+			int class_level = cls >= 1 && cls <= Classes ? Get(skill).level[cls - 1] : 0;
+			limit = level < class_level ? 0 : (level + 1) * 5 - class_level * 4;
+			break;
+		}
+		default:
+			limit = (level + 1) * 5;
+			break;
+		}
+		// Always with a character: EQ_PC_GetKunarkThreshold (the class's cap without an expansion).
+		return KunarkThreshold(me, skill, limit, me.expansions);
+	}
+
 	bool AtLevelCap(const ZoneProfile &me, int skill)
 	{
 		if (skill < 0 || skill >= Count)

@@ -383,8 +383,8 @@ void Abilities::Use(int skill, uint64_t now_ms)
 		Say(12368, "You do not have control of yourself right now.", RedColor);
 		return;
 	}
-	// On a horse (ActorInfo's Mount, or the SPA 113 buff, which a Mount always has): only these.
-	if (m_host.total && m_host.total(113) != 0) {
+	// On a horse (ActorInfo's Mount, or a buff with SPA 113): only these.
+	if ((m_host.mounted && m_host.mounted()) || (m_host.has_affect && m_host.has_affect(113))) {
 		static const int allowed[] = {Tracking, Bash, Disarm, 30, Mend, SenseHeading, Fishing, Intimidation, Taunt, 105, 107};
 		if (std::find(std::begin(allowed), std::end(allowed), skill) == std::end(allowed)) {
 			Say(12393, "You can not use this skill on horse back.", RedColor);
@@ -537,7 +537,7 @@ void Abilities::Use(int skill, uint64_t now_ms)
 		int roll = Rand() % 100 + 1;
 		if (roll < 8)
 			roll = 0;
-		if (Skills::HasSkill(me, SenseHeading) < roll || roll > 95) {
+		if (Skill(SenseHeading) < roll || roll > 95) {
 			Say(12426, "You have no idea what direction you are facing.", SkillsColor);
 			return;
 		}
@@ -666,7 +666,7 @@ void Abilities::Hide()
 	// point, half at most). Moving, Nimble Evasion (AA 0xcd) hides us anyway 20% of the time a rank
 	// (CheckHidingSkillBonus: RandNbr % 100 + 1 under it).
 	double still = 0.001;
-	int skill = Skills::HasSkill(m_zone->Profile(), HideSkill);
+	int skill = Skill(HideSkill);
 	if (skill > 50)
 		still = std::min(static_cast<double>(skill - 50) * 0.001 * 0.5, 0.5);
 	float vx = 0, vy = 0, vz = 0;
@@ -691,6 +691,11 @@ void Abilities::Hide()
 	m_zone->SendSkill(ZoneOp::Hide);
 	Say(12425, "You begin to hide...", SkillsColor);
 	UpdateMyVisibleStatus();
+}
+
+int Abilities::Skill(int skill) const
+{
+	return m_host.skill ? m_host.skill(skill) : Skills::HasSkill(m_zone->Profile(), skill);
 }
 
 bool Abilities::FindItemByType(int type, int16_t &slot, int &bag_slot) const
@@ -865,7 +870,7 @@ void Abilities::Fish()
 		Say(159, "You can't start fishing while attacking!", SkillsColor);
 		return;
 	}
-	int16_t slot;
+	int16_t slot, pole;
 	int bag;
 	if (!FindItemByType(FishingPole, slot, bag)) {
 		Say(160, "You can't fish without a fishing pole, go buy one.", SkillsColor);
@@ -875,10 +880,14 @@ void Abilities::Fish()
 		Say(161, "You need to put your fishing pole in your primary hand.", SkillsColor);
 		return;
 	}
+	pole = slot;
 	if (!FindItemByType(Bait, slot, bag)) {
 		Say(162, "You can't fish without fishing bait, go buy some.", SkillsColor);
 		return;
 	}
+	// The pole in its hand on our model (UpdateItemSlot of GetTextureSlot's 7 or 8).
+	if (m_host.hold_item)
+		m_host.hold_item(pole);
 	Say(163, "You cast your line.", SkillsColor);
 	const ZoneProfile &me = m_zone->Profile();
 	m_activity = Fishing;
@@ -913,6 +922,8 @@ void Abilities::DoFishingEvent(uint64_t now_ms)
 		float distance = static_cast<float>(Rand() % 17 + 16);
 		float x = 0, y = 0, z = 0;
 		if (m_host.hook_point && m_host.hook_point(distance, x, y, z)) {
+			if (m_host.splash)
+				m_host.splash(x, y, z);
 			if (m_host.sound_at)
 				m_host.sound_at(x, y, z, 99);
 			m_fishing = 6;

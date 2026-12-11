@@ -1188,12 +1188,37 @@ void ZoneView::SetStance(uint8_t stance)
 
 bool ZoneView::FishingHook(float distance, render::Vec3 &surface) const
 {
-	if (!m_placed)
-		return false;
-	// Ahead along our heading (WLD x is the server's y), the floor below, 3 up.
-	float a = render::HeadingToRadians(m_heading);
-	render::Vec3 at = {m_server_position.y + std::cos(a) * distance, m_server_position.x + std::sin(a) * distance,
-		m_server_position.z};
+	return m_placed && HookFrom(m_server_position, m_heading, distance, surface);
+}
+
+bool ZoneView::FindShoreForTests(float radius, render::Vec3 &stand, float &heading) const
+{
+	// Our ground around us, every 8 units out to `radius`, each way: the nearest spot a cast lands in
+	// water from, 16 ahead and 32.
+	for (float r = 0; r <= radius; r += 8)
+		for (float step = 0; step < 360; step += r > 0 ? std::max(2.0f, 8 / r * 57.3f) : 360) {
+			float x = m_server_position.x + r * std::sin(step / 57.3f), y = m_server_position.y + r * std::cos(step / 57.3f);
+			float floor = 0;
+			if (!m_zone.FloorBelow({y, x, m_server_position.z + 40}, 200.0f, floor) ||
+				render::Swimming(m_zone.Regions().EnvironmentAt({y, x, floor + 3})))
+				continue;
+			render::Vec3 at = {x, y, floor + 5}, surface;
+			for (float h = 0; h < 512; h += 32)
+				if (HookFrom(at, h, 16, surface) && HookFrom(at, h, 32, surface)) {
+					stand = at;
+					heading = h;
+					return true;
+				}
+		}
+	return false;
+}
+
+bool ZoneView::HookFrom(const render::Vec3 &from, float heading, float distance, render::Vec3 &surface) const
+{
+	// Ahead along the heading (WLD x is the server's y), the floor below, 3 up.
+	float a = render::HeadingToRadians(heading);
+	render::Vec3 at = {from.y + std::cos(a) * distance, from.x + std::sin(a) * distance,
+		from.z};
 	float floor = 0;
 	if (!m_zone.FloorBelow(at, 1000.0f, floor))
 		return false;
@@ -1205,7 +1230,7 @@ bool ZoneView::FishingHook(float distance, render::Vec3 &surface) const
 	render::Vec3 top = at;
 	for (int i = 0; i < 400 && render::Swimming(m_zone.Regions().EnvironmentAt(top)); ++i)
 		top.z += 0.5f;
-	if (std::fabs(m_server_position.z - top.z) > 30.0f)
+	if (std::fabs(from.z - top.z) > 30.0f)
 		return false;
 	surface = top;
 	return true;
@@ -1690,14 +1715,22 @@ render::Environment ZoneView::SpawnBodyEnvironment(uint16_t id) const
 {
 	if (id != 0 && id == m_my_id)
 		return BodyEnvironment();
+	// MovePlayer's, as the spawn moved: the last region its body was in, kept outside them all.
 	auto it = m_actors.find(id);
-	if (it == m_actors.end())
-		return render::Environment::Dry;
-	render::Vec3 center = it->second.Feet() + render::Vec3{0, 0, it->second.center_height};
-	const render::ZoneRegions &regions = m_zone.Regions();
-	if (regions.Empty() || regions.RegionAt(center) < 0)
-		return render::Environment::Dry;
-	return regions.EnvironmentAt(center);
+	return it != m_actors.end() ? it->second.actor.BodyEnvironment() : render::Environment::Dry;
+}
+
+void ZoneView::FishingSplash(const render::Vec3 &at)
+{
+	SpellEffects::Request request;
+	request.stage = 2;
+	request.old_effect = 61; // &DAT_0063dec8 + 61 * 0xae8: DAT_00667810
+	request.caster = m_my_id;
+	request.at_point = true;
+	request.point = at;
+	request.emitters_only = true;
+	request.cloud_ms = 500;
+	m_spell_effects.Start(request, [this](uint16_t id, SpellEffects::Actor &actor) { return FindActor(id, actor); });
 }
 
 float ZoneView::CenterHeight(uint16_t id) const

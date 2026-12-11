@@ -42,6 +42,11 @@ namespace Skills
 	// GetSkillLimit2 (@004ef9e6): our class's cap, the expansion one with any of the profile's
 	// expansion bits (0x1f) set.
 	int SkillLimit(const ZoneProfile &me, int skill);
+	// GetSkillLimit (@004efa1a): the most a skill can be at `level`. A trade skill (+0xb clear) is
+	// SkillLimit; the rest a level formula by skill and class (the weapons and piercing, defense, 22,
+	// hand to hand, offense, 57..59 from the level the class gets them; else (level + 1) * 5), then
+	// EQ_PC_GetKunarkThreshold's cap. Not setskill's formulas, which differ for 43..47, 50 and 57..59.
+	int LevelLimit(const ZoneProfile &me, int skill, int level);
 	// setskill (@004d0808): our value of a skill is at the most our level lets it be. The trade
 	// skills (+0xb clear) stop at 250, or 200 with more of the others over 200 than Trade Skill
 	// Mastery allows; the rest by a level formula each, capped as EQ_PC_GetKunarkThreshold does

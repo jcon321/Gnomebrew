@@ -1112,6 +1112,7 @@ public:
 
 	State GetState() const { return m_state; }
 	const ZoneProfile &Profile() const { return m_profile; }
+	int StaminaFatigue() const { return m_stamina_fatigue; } // the last OP_Stamina's fatigue (-1 none yet), for the preview
 	// Our coins, to change as eqgame does before it tells the zone (CEverQuest_MoveMoney).
 	ZoneProfile &EditProfile() { return m_profile; }
 	const ZoneInfo &Info() const { return m_info; }
@@ -1241,6 +1242,7 @@ private:
 	State m_state = State::Idle;
 	std::string m_character;
 	ZoneProfile m_profile;
+	int m_stamina_fatigue = -1;
 	std::vector<uint8_t> m_profile_bytes; // as the zone sent it (decrypted), for OP_Save
 	uint32_t m_spawns_made = 0;           // ZoneSpawn::created's count
 	ZoneInfo m_info;

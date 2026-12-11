@@ -767,10 +767,14 @@ rules of its own.
       feign death (stance 115, OP_FeignDeath), bind wound (kneeling, OP_Bind_Wound and its answers
       1432..1436), begging and pick pockets (one timer, msg_beg and msg_steal's coins and stolen
       item), fishing (pole and bait checks, the cast's animation, DoFishingEvent's hook and splash
-      sound, moving calls it off) and tracking's OP_Track (`frontend/abilities.*`). Checked live:
-      the swings' messages, sneak, and bind wound's, begging's and fishing's refusals.
-    - **Not checked:** hide, feign death and pick pockets not (the test rogue is level 1).
-    - **[UNCHECKED]** **Range attacks** (`frontend/ranged_attack.cpp`).
+      sound, moving calls it off) and tracking's OP_Track (`frontend/abilities.*`). Sense heading
+      and hide read `EQ_Character::Skill` (`GameValues::Skill`, see 37). Checked live: the swings'
+      messages, sneak, hide (a step ends it, using it again stops it), feign death, pick pockets'
+      answers (the zone's level range and empty pockets), fishing (the cast, a catch), and bind
+      wound's, begging's and fishing's refusals (`frontend_preview ... verify`).
+    - **Not checked:** a pick pocket that takes coins or an item (the NPCs in reach of the test
+      rogue had none).
+    - **[DONE]** **Range attacks** (`frontend/ranged_attack.cpp`).
       - **Done:** the Range button and a hot button holding it when `__RangeAttackReady`
         (DoPassageOfTime: the primary's delay, or the range item's after a shot, hastened, a bow's
         by a quiver too), DoAttack 11's checks (standing, too close 12698, too far above or below
@@ -781,8 +785,9 @@ rules of its own.
         held while shooting. `EQPlayer::AimAtTarget` (`FrontEnd::AimAtTarget`): turned and pitched
         at them only when both the bearing and the pitch are within 64 of ours. Our arrow is the
         zone's OP_Projectile back to us, as eqgame's (DoAttack makes its own EQMissile only with no
-        target).
-      - **Not checked:** live: none of the test characters has a bow or anything to throw.
+        target). Checked live with a Short Bow and arrows: too close (12698), out of sight, a shot
+        (OP_CombatAbility, OP_DeleteCharge of the ammo, the zone's OP_Projectile and miss) and the
+        bow in hand.
     - **[BLOCKED]** **DoAttack's other refusals** (`FrontEnd::AttackRefused`, `AttackHeld`).
       - **Done:** stunned (1) says 125; frozen (2), knocked out (3), dead (4) and the profile's
         +0xd00 (`ZoneProfile::attack_block`, int 3332) refuse silently, for swings, shots and
@@ -791,9 +796,9 @@ rules of its own.
         (0x4078, 0x40c9, naming us), which EQMacEmu doesn't send (37).
       - **Notes:** StunnedState 7 refuses too, but nothing in eqgame sets it. DAT_00798560 (CanIHit
         always passing, no missiles sent) is set by nothing online.
-    - **[UNCHECKED]** **The tracking window** (`frontend/tracking.*`, `CTrackingWnd`).
+    - **[DONE]** **The tracking window** (`frontend/tracking.*`, `CTrackingWnd`).
       - **Done:** /trackplayers, /tracksort, /trackfilter, DoPassageOfTime's direction lines.
-      - **Not checked:** live (no ranger to test with).
+        Checked live: a ranger's Track opens it with the zone's list.
       - **Notes:** a selection isn't kept across a refresh (UpdateTrackingList's callers all pass 0,
         so neither is eqgame's).
     - **[PARTLY]** **The AA and innate abilities' leftovers.**
@@ -801,65 +806,78 @@ rules of its own.
         their names (`CEverQuest_GetInnateDesc`'s 6605, 6606, as `SkillName`). Slam (111,
         `Abilities::Slam`): InitInnates' +0xc86 by our spawn's race (2, 9, 10, 90, 92, 93; an
         illusion's too), listed first in the skill picker, its button down with the combat timer,
-        and UseSkill's 'o' as DoAttack(100, Bash) without the shield check.
-      - **Not checked:** Slam live (no barbarian, troll or ogre test character).
-      - **To do:** UseSkill's horse check by ActorInfo's Mount (ours is the SPA 113 buff, which a
-        Mount always has), stealing under the PvP deity rules (DAT_006ec740 4: NotOnSameDeity, the
-        level range, 12412, 12413), fishing's splash particles (DoParticleEffect 2) and the pole
-        shown in hand as the cast starts (UpdateItemSlot), and someone picking our pockets
-        (msg_steal 0xff: 12897 and the answer).
+        and UseSkill's 'o' as DoAttack(100, Bash) without the shield check (checked live: the
+        zone's bash). UseSkill's horse check: ActorInfo's Mount or a buff of SPA 113 (12393).
+        Fishing's pole in its hand as the cast starts (`UpdateItemSlot` of GetTextureSlot's 7 or 8,
+        `FrontEnd::m_held_slot`, over a bow shooting left there) and the hook's splash
+        (`DoParticleEffect(2, spells.eff record 61, us, the surface, 0, 500)`: DAT_00667810,
+        `ZoneView::FishingSplash`), checked live.
+      - **To do:** stealing under the PvP deity rules (DAT_006ec740 4: NotOnSameDeity, the level
+        range, 12412, 12413).
+      - **Notes:** someone picking our pockets (msg_steal 0xff: 12897 and the answer) never comes:
+        EQMacEmu's `Handle_OP_PickPocket` turns a player victim down (STEAL_PLAYERS) and tells only
+        the thief. Another player's fishing splash (`CEverQuest_StartCasting` of spell 0xffff)
+        neither: EQMacEmu sends no OP_BeginCast for fishing.
     - **[PARTLY]** **AllowedToAttack** (`FrontEnd::AllowedToAttack`, `SpellAllowedToAttack`).
       - **Done:** for a spell landing on us (HitBySpell, `Buffs::allowed`; not our own self-only
         spells, target types 13 and 20): the races 72, 141, 73 either side (114 the caster), and a
-        player caster whose SwimmingWaterType isn't ours (`ZoneView::SpawnBodyEnvironment`) unless
-        it's spell 1771. Melee asks with spell -1, which skips the water.
+        player caster whose SwimmingWaterType isn't ours (`ZoneView::SpawnBodyEnvironment`: its
+        body's region as MovePlayer last found it, kept outside them all) unless it's spell 1771. Melee asks with spell -1, which skips the water.
       - **To do:** the server PvP types (DAT_006ec740 2 and 4), the arena regions (a region name's
         third letter P: ActorInfo `SwimmingUnknown2`, eqstr 12009 on entering, both in one lets a
         spell through) and the rest of the spell branch for two players (IsPlayerKill, duels,
         group-only beneficial spells), and HitBySpell's checks before it (a group spell from
         outside our group, Viscid Roots and the rest of its prelude).
-      - **To do:** a spawn's SwimmingWaterType is read from the region at its center when asked;
-        MovePlayer keeps the last one when the center is outside every region (ours is Dry there).
     - **[BLOCKED]** **/filter's client side**.
       - **Done:** the bad word filter (`Babel::Speak`'s `BadWord`, `bad_word_class` @005054e4's
         list) on channel text (msg_new_text) and emotes (3).
       - **To do:** the chat channels' filters wait on a chat server (35). (The old UI's hit windows
         are 46's. /hitsmode and /clearhits are done as the new UI has them.)
-    - **[UNCHECKED]** **Fatigue's own changes** (`FrontEnd::ProcessFatigue`, `EQ_PC::ProcessFatigue`
+    - **[DONE]** **Fatigue's own changes** (`FrontEnd::ProcessFatigue`, `EQ_PC::ProcessFatigue`
       @004d0424, from DoPassageOfTime's 6 s tick).
       - **Done:** up 1 out of food or drink, running and moving, or swimming (5..10); down 10 when
-        it hasn't changed since the last tick and we're fed and watered.
-      - **Not checked:** live, against the zone's OP_Stamina.
-    - **[PARTLY]** **Berserking.**
+        it hasn't changed since the last tick and we're fed and watered. Checked live against the
+        zone's OP_Stamina, which runs the same rules (`Client::DoStaminaUpdate`).
+      - **Notes:** a swing's fatigue (DoAttack's roll by the weapon's weight) is rolled by the zone
+        too, apart from ours, so the two differ by a point until its next OP_Stamina, as in
+        eqgame.
+    - **[DONE]** **Berserking.**
       - **Done:** OP_BerserkStart and OP_BerserkEnd (0x41a9, 0x41aa; ActorInfo+0x42c) set
         `ZoneSession::Berserk`, which STR (`EQ_Character::Str`: level / 10 + 9 under 56 drunk) and
-        ATK (`compute_tohit`: level * 2 / 5 while Drunkness / 2 is 20 or under) count.
-      - **To do:** past that, compute_tohit takes a value of the drunkenness the decompile loses (an
-        `__ftol`), not ours.
-    - **[UNCHECKED]** **The blood** of our crushing, slashing, piercing, backstab and bash hits
+        ATK (`compute_tohit`: level * 2 / 5 while Drunkness / 2 is 20 or under) count. Past that
+        the `__ftol` the decompile loses is the to-hit times (110 - Drunkness / 2) hundredths, 1 at
+        most (from the disassembly, 0x4b9c04..0x4b9c3d), with no berserk part:
+        `GameValues::DrunkFactor`.
+    - **[PARTLY]** **The blood** of our crushing, slashing, piercing, backstab and bash hits
       (`SpellEffects::SpurtBlood`, `CDisplay::SpurtBloodOnDag`).
       - **Done:** BSPURT_PCD bound to the victim's `<tag>_BLD_DAG` (`Combat::Report::blood`); a
-        mesh-less model (IVM, race 127) gets its actor, its bones there to bind to.
-      - **Not checked:** live. Only chequip's and potorment_chr's IVM have the bone, global_chr's
-        doesn't; with the zone's `_chr` first (21) ours bleeds in potorment, eqgame's (the globals
-        first) nowhere.
-    - **[PARTLY]** **DoPassageOfTime's HP tick** (`FrontEnd::HitPointsTick`).
-      - **To do:** a monk's 2 past level 50 reads ActorInfo+0x18e, which nothing in eqgame sets but
-        to 0; the mez broken by a DoT turns the stun's sound room off with `SetGenericEnvironment`
-        (eqgame's `_StunRelated` isn't read).
-      - **Not checked:** the dead group member's gauge isn't checked against a grouped recording.
+        mesh-less model (IVM, race 127) gets its actor, its bones there to bind to. Checked live:
+        a sword's hits on a gnoll and a klicnik make none (no bone), as in eqgame.
+      - **To do:** only chequip's and potorment_chr's IVM have the bone, global_chr's doesn't; with
+        the zone's `_chr` first (21) ours bleeds in potorment, eqgame's (the globals first)
+        nowhere.
+    - **[DONE]** **DoPassageOfTime's HP tick** (`FrontEnd::HitPointsTick`).
+      - **Done:** a mez broken by a DoT runs `SetGenericEnvironment_StunRelated` (@004c0102, on the
+        character: the listener's room, StunnedState 0 and the stun timer, 12480) through
+        RemovePCAffectex and again after, as ApplyDamage does (`FrontEnd::StunRelated`); a mez
+        fading or clicked off runs it once. A dead group member's gauge checked live (their corpse
+        at -11, the gauge empty under their name).
       - **Left out:** the locale's (DAT_00799770 1) regen of 6, 10 sitting, under level 21 is left
         out (English is 0).
-    - **[UNCHECKED]** **MoveToZone_2's refusals** (`FrontEnd::MoveToZone`, `ZoneRefused`).
+      - **Notes:** a monk's 2 past level 50 reads ActorInfo+0x18e, which every write in eqgame sets
+        to 0 (MakeMeVisible, DoPassageOfTime, HitBySpell, IWasHit, ChangeStance, EQPMInfo's
+        constructor): it never applies, nor in ours.
+    - **[DONE]** **MoveToZone_2's refusals** (`FrontEnd::MoveToZone`, `ZoneRefused`).
       - **Done:** stance 102 asks nothing; Paineel without its file (12384); deity 20000 always
         refused; dead or a name with an apostrophe (@00546057, mislabeled `strlen`) logs out; the
         answer's message in color 13, or 12385 under the current zone's `GetMinLevel`
         (`ZoneMinLevel`) or 12386 for a zone the table doesn't know; off the boat, to the safe
-        point, SavePC(0x20).
-      - **Not checked:** live against a zone that turns us down.
-    - **[UNCHECKED]** **Being hit on a mount** (`FrontEnd::ApplyCombat`): ReportSuccessfulHit's
+        point, SavePC(0x20). Checked live: a zone with no zone point near (the zone's ZoneDown, 0)
+        says nothing and puts us at the safe point.
+    - **[DONE]** **Being hit on a mount** (`FrontEnd::ApplyCombat`): ReportSuccessfulHit's
       ChangeStance(100) on a horse, after the book's closed and sitting or kneeling stood up.
-      - **Not checked:** live, mounted.
+      Checked live riding (the Luclin models): no sitting on the horse, so standing it changes
+      nothing, as in eqgame.
     - **[PARTLY]** **Disarm's answer** (`msg_disarm` @004dfc2a, `Abilities::ZoneEvent`'s
       `DisarmAnswered`).
       - **Done:** says 12890 and 12891.
@@ -1207,17 +1225,19 @@ rules of its own.
       times, another skill's last use) and the charm's `OP_FreezeClientControl`,
       `OP_UnfreezeClientControl` and `OP_ReturnClientControl` (stance 102 and back, 1394).
     - **Not checked:** all six checked on replay (`frontend_preview ... packets`), none live.
-    - **[PARTLY]** **Left over from those:**
+    - **[UNCHECKED]** **Left over from those:**
       - **Done:** `OP_LevelUpdate`'s highest level reached (PCData+0x1360, the profile's `level2`
-        @4964: `ZoneProfile::highest_level`, counted in `Skills::HasSkill`) and
-        `CSkillsSelectWnd::Refresh` (`Abilities::RefreshSelect`). The control packets:
+        @4964: `ZoneProfile::highest_level`, counted in `Skills::HasSkill` and `EQ_Character::Skill`)
+        and `CSkillsSelectWnd::Refresh` (`Abilities::RefreshSelect`). `EQ_Character::Skill`
+        (@004b8efd) as `GameValues::Skill`: not for a GM, held to `GetSkillLimit` (@004efa1a,
+        `Skills::LevelLimit`) at our level or up to two past it to the highest reached, and to the
+        race's own level at the least; a buff's SPA 122 on that skill takes its percent off; under
+        252 the worn items' and the cursor's lockpicks' mods, to 252. The control packets:
         `OP_ReturnClientControl` lets the waits go (`FrontEnd::ReleaseZoneWaits`: each window's
         count of `DAT_007d0254` and `DAT_007d0258`), 0x40be's freeze with `DAT_007cf1e4`
         (`ClientControl` 3, `m_frozen_silent`), and `DoMainLoop`'s position without control of
         ourselves (`ZoneSession::UpdateMode`: frozen, every 300 ms on the second's flag; knocked
         out, dead or 0x40be's freeze, none).
-      - **To do:** `EQ_Character::Skill` (@004b8efd)'s cap by `GetSkillLimit` at our level (or up to
-        two past it, to the highest reached): `GameValues::Skill` has none.
       - **Not checked:** the stance our model shows frozen, a charm live, the waits let go, and the
         position updates while frozen or knocked out.
       - **Notes:** StunnedState 2 is read only as under 3 (`ApplyDamage` and `DoPassageOfTime` knock

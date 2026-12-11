@@ -930,7 +930,7 @@ build/eqclient -u USER -p PASS [options]
 ## Preview tool (Linux)
 
 ```
-build/frontend_preview EQDIR OUTDIR [HOST:PORT USER PASSWORD [charselect|create|createluclin|explore|shop|train|ground|commands|group|duel|bazaar|raid|guild|skills|aa]]
+build/frontend_preview EQDIR OUTDIR [HOST:PORT USER PASSWORD [charselect|create|createluclin|explore|shop|train|ground|commands|group|duel|bazaar|raid|guild|skills|aa|verify]]
 build/frontend_preview EQDIR OUTDIR --replay FILE [SECONDS [options|settings|mounts|mountsluclin|mountshorse|pet|boats|death|rez|cameras|packets|spells|switches|itemdisplay|slash|mouse|friends|chatwindows|multiline|inspect|tracking|breath|ladder|videomodes|music|gems|timeleft|reload]]
 build/frontend_preview EQDIR OUTDIR --singleplayer BUNDLE_DIR|PINS.ini ROOT
 ```
@@ -996,7 +996,17 @@ inventory's Alt. Adv. button and print its pages, labels and buttons, then "-" a
 archetype and general tabs, the general page's second row, Train, `/alternateadv buy 3` and an
 untrainable `buy 200`, then (with `#set aa_points 10`) buy Rampage, select it, Hotkey it onto the
 tenth hot button, press that with no target (its timer and the button's state after), right-click it,
-and Done. `create` instead makes an Erudite wizard from the first empty slot,
+and Done; or `verify`, as `$GB_CHAR` (Replaytest by default; `$GB_LUCLIN` set turns on the human and
+horse Luclin models, for riding), to run `$GB_STEPS`, steps between `|`: `say TEXT` (the chat line: a
+slash command or a GM's `#level 30`, `#set skill_all_max`, `#summonitem 8009`, `#summon`, `#zone
+qeynos2`), `wait MS`, `skill N` (`UseSkill`), `item SLOT` (the right button on it), `move FROM TO`
+(`Inventory::Move`), `items`, `range` (the Range button), `target npc|self|PREFIX` (the nearest, not a
+corpse, the zone told too), `goto D [n|s|e|w]` (that far from the target, facing it), `chase MS`
+(kept beside the target), `fwd MS` (W held), `attack`, `shore R` (the nearest spot within R a cast
+lands in water from), `hook` (FishingHook 16..32 ahead), `zoneto ID` (`MoveToZone`), `group` (the
+members and their gauges), `state` and `snap NAME`; each wait prints the chat and every change of
+our stance, fatigue (ours and the last `OP_Stamina`'s), HP, hiding, horse, held hand, auto attack
+and old spell effects, then it sits and camps. `create` instead makes an Erudite wizard from the first empty slot,
 snapshots every creation screen and the face picker, submits it, and deletes it again (Yes in the
 confirmation dialog). `createluclin` does the same with every Luclin model on, as a dwarf warrior
 whose face picker steps through each feature, printing the rows shown and what the model takes,
@@ -3537,7 +3547,9 @@ details and the nearest spawns at the top left and the radar at the top right.
   **OP_BerserkEnd** (0x41a9, 0x41aa, no body) set and clear the local player's ActorInfo+0x42c:
   `EQ_Character::Str` (@004bafcb) adds level / 10 + 9 for it under 56 Drunkness, or
   (Drunkness - 40) / 16 from 56; `compute_tohit` (@004b9b96) adds level * 2 / 5 while Drunkness / 2
-  is 20 or under. **OP_GMLastName** (0x416e, {name[64], gm[64], surname[64] @128, u16, i16 @194})
+  is 20 or under. Past that the `__ftol` Ghidra drops is the to-hit times `(110.0 - Drunkness / 2)
+  * 0.01`, 1.0 at most, truncated to a short (0x4b9c04..0x4b9c3d; constants at 0x5e5fb8, 0x5e8658,
+  0x5e7950, 0x5e8638), with no berserk part: `GameValues::DrunkFactor`. **OP_GMLastName** (0x416e, {name[64], gm[64], surname[64] @128, u16, i16 @194})
   and **OP_GMNameChange** (0x40cb, {old[64], gm[64], new[64] @128, u8, u8[3]}): with the u16 at 194
   not 0, `EQPlayer_get_player` (stricmp, us included) of the first name takes the string at 128
   as its LastName (`CDisplay_UpdateNameSprite` @004e4651) or Name, ours (`pinstPCData`) too, then
@@ -3602,8 +3614,11 @@ details and the nearest spawns at the top left and the radar at the top right.
     isn't melee prints "You were hit by non-melee for %1 damage." (12481, color 0x11b). A
     mesmerize (SPA 31) breaks, and a spin (SPA 64) one time in 10 (spell 303 by level: always
     from 40, 1 in 2 from 31, 1 in 12 from 25; spell 619 1 in 20); either way
-    `SetGenericEnvironment_StunRelated` (StunnedState 0, the stun timer gone, 12480 "You are no
-    longer stunned."). A rune (SPA 55; for type 0xe7 SPA 78 too) takes it but for falls, drowning
+    `SetGenericEnvironment_StunRelated` (@004c0102, its `this` the character, not CDisplay: the
+    listener's generic room, StunnedState 0, the stun timer gone, 12480 "You are no longer
+    stunned." in 0x111; `FrontEnd::StunRelated`). The mez's own RemovePCAffect runs it first:
+    `RemovePCAffectex` calls it for any buff with SPA 31 that goes, faded or clicked off too, so a
+    mez broken by damage says 12480 twice. A rune (SPA 55; for type 0xe7 SPA 78 too) takes it but for falls, drowning
     and lava (0xfc, 0xfb, 0xfa): its counters less the damage, the rest going on and the rune
     fading, else -6. Then `ModifyCurHP`, `KnockedOut` under 1 HP, and past -10 (1 for deity
     20000) `SendDeathMessage` in place of `OP_Damage` and `ReportSuccessfulHit`. Its stun (types
@@ -3685,10 +3700,11 @@ details and the nearest spawns at the top left and the radar at the top right.
   (SPA 100) with the worn items' (`TotalSpellAffects(100, 1)`), damage over time (SPA 0) plus the
   worn items' (`CalculateSpellEffectModifier`, capped at 30, level - 30 past 60), a player's DoT
   at 70% (75% our own) with that player (`WhoPutThisEffectOnMe`) the killer if it takes us under
-  -10 in that frame, a mez (SPA 31) broken; then, under our maximum, the regen (GetAbility 225, 29
+  -10 in that frame, a mez (SPA 31) broken (`StunRelated` twice, as in `ApplyDamage`); then, under our maximum, the regen (GetAbility 225, 29
   and 119 are Innate Regeneration, Natural Healing and Body and Mind Rejuvenation; `InitInnates`
   sets +0xc84 for trolls, Iksar and Froglok; `UnknownTimer5` is when `ChangeStance(110)` sat us
-  down), "You are bleeding to death!" (12685) knocked out, and `GetConscious`. The zone's
+  down), "You are bleeding to death!" (12685) knocked out, and `GetConscious`. Its monk branch (2
+  past level 50 with ActorInfo+0x18e set) never runs: every write of that byte in eqgame is a 0. The zone's
   `OP_HPUpdate` sets our HP over it.
 - **The mana tick** (`EQ_Character::DoMeditation` @004c3def, after the HP's and before
   `ProcessAffects`, `FrontEnd::DoMeditation`): nothing at full mana; 1 fed and watered (0 with
@@ -3857,8 +3873,8 @@ details and the nearest spawns at the top left and the radar at the top right.
   `OP_Disarm {us, target, skill, 0xff}`; 12416..12419; the zone's answer, `msg_disarm` @004dfc2a,
   is the same struct with the ids swapped and a status at 6: over 0 says 12890 "You disarmed %1!"
   for a spawn we have and calls `EQ_PC_CheckSkillImprove` 16, 0 says 12891, both in 0x10e; 0xff
-  is us being disarmed, rolled by the client, which EQMacEmu never sends). On a horse (ActorInfo's Mount, or the
-  SPA 113 buff) only tracking, bash, disarm, 30, mend, sense heading, fishing, intimidation, taunt
+  is us being disarmed, rolled by the client, which EQMacEmu never sends). On a horse (ActorInfo's Mount, or any
+  buff with SPA 113: `GetPCSpellAffect`, even with the old models, where no Mount is set) only tracking, bash, disarm, 30, mend, sense heading, fishing, intimidation, taunt
   and the AA abilities 105 and 107 go (else 12393). Sneak and hide skip the timer to stop; begging
   and pick pockets start each other's timer; hide's runs to `DAT_007cd6c4` (its reuse; Hastened
   Stealth takes 1..3 s off) and isn't ready while hidden; sneak isn't ready while sneaking. The messages
@@ -3903,8 +3919,14 @@ details and the nearest spawns at the top left and the radar at the top right.
     `{us, 5, 0.5}`, then 2 s on the cast, `OP_Fishing`. `EQ_Character::DoFishingEvent` (@004bf8a7):
     moving (MovementSpeed over 0.01) calls it off (165); after the 2 s the hook lands 16..32 ahead,
     and if the floor there plus 3 is in water (GetEnvironment not 0, 3 or 7) and the surface
-    (FindZoneTopZ) within 30 of our height, splash particles and sound 99 there and 9 s more;
-    then it's over. EQMacEmu does the catch.
+    (FindZoneTopZ) within 30 of our height, sound 99 there and 9 s more, and with a surface found
+    the splash: `DoParticleEffect(2, &DAT_00667810, us, 0, 0, the surface, 0, 500)`, stage 2 of
+    spells.eff record 61 (`DAT_0063dec8 + 61 * 0xae8`), emitters only, its clouds made for
+    500 ms (`ZoneView::FishingSplash`); then it's over. As the cast starts `UpdateItemSlot` puts
+    the pole back in its hand (`GetTextureSlot` 7 or 8), which matters after shooting, when the bow
+    is there (ours: `FrontEnd::m_held_slot`, until a swing, a shot or a wear change). EQMacEmu
+    does the catch, and sends no `OP_BeginCast` of spell 0xffff, so another player's cast
+    (`CEverQuest_StartCasting`'s own hook and splash for it) never shows.
   - **Tracking** (53): `CTrackingWnd::Activate` (the old UI's list instead) and `OP_Track`; EQMacEmu
     kicks a class without it. The window, its list, sorts and filters, /trackplayers, /tracksort,
     /trackfilter and the direction lines are in `frontend/tracking.h`, from `CTrackingWnd`
@@ -3930,7 +3952,8 @@ details and the nearest spawns at the top left and the radar at the top right.
   ourselves (12696) or nobody (12697), `AllowedToAttack` (@0050996a: never at or as races 72, 141,
   73, nor as 114; an NPC or an NPC's pet yes; a player or a player's pet only both PvP, within 4
   levels, both 6 and up, or our duel's opponent; its water check, a player caster's
-  `SwimmingWaterType` against the target's, is skipped for spell -1, which `CanIHit` passes, and
+  `SwimmingWaterType` against the target's (each spawn's as `MovePlayer` last set it, kept while
+  its body is outside every region: `ZoneView::SpawnBodyEnvironment`), is skipped for spell -1, which `CanIHit` passes, and
   for spell 1771; `HitBySpell` asks it of a spell landing on us, caster first, but for a self-only
   spell (target types 13 and 20) of our own: `Buffs::allowed`, `FrontEnd::SpellAllowedToAttack`;
   `ActorInfo::SwimmingUnknown2` is `MovePlayer`'s arena flag, a region name whose third letter is P,
@@ -4284,7 +4307,7 @@ details and the nearest spawns at the top left and the radar at the top right.
   sends the same packet both ways) until the next profile. `ZoneSession` does the same and raises
   `LevelGained` for the wave and `Abilities::RefreshSelect`. The highest level reached counts in
   `EQ_Character::HasSkill` (@004b9f08) and `Skill` (@004b8efd): a level under it is taken as up to
-  two more, to it (ours in `Skills::HasSkill`; `GameValues::Skill` has no level cap at all).
+  two more, to it (ours in `Skills::HasSkill` and `GameValues::Skill`).
 - **Skill limits** (`frontend/skills.*`): `__SkillDict` +0x98 holds a second cap per class, used
   with any of the profile's expansion bits (+3392 in the packet, `+0xd3c`, `& 0x1f`):
   `GetSkillLimit2` picks it. `setskill` (@004d0808) is whether a skill is at the most our level
@@ -4296,6 +4319,23 @@ details and the nearest spawns at the top left and the radar at the top right.
   `EQ_PC_GetKunarkThreshold`: past level 50 the classic cap rises `ceil((expansion - classic) /
   10)` (2 at least) a level, up to the expansion cap. Both tables were taken by compiling
   `InitializeSkillData`'s decompile and checked against the first cap table.
+  `EQ_Character::Skill` (@004b8efd, `GameValues::Skill`) is a skill as everything that uses it
+  reads it (to-hit, offense, defense, AC, `AntiTwinkAdj`, meditation, sense heading, hide): for a
+  player who isn't a GM (the spawn's `IsGameMaster`), the profile's value (254 and 255 too) held
+  to `GetSkillLimit` (@004efa1a, `Skills::LevelLimit`) at our level, or up to two past it to the
+  highest reached, then raised to the race's own level; then the first buff with SPA 122, if its
+  base is this skill, takes its formula byte (1..100) in percent off; under 252, the most a worn
+  item's skill mod (slots 1..21, common items) adds in percent, and for pick lock (35) the
+  lockpicks' (type 12) on the cursor, to 252. `GetSkillLimit` is not `setskill`'s formula: the
+  trade skills are `GetSkillLimit2`'s cap; the weapons (0..3) and piercing (36) `level * 4 + 4`
+  for classes 2, 6, 10, `(level + 1) * 3` for 11..14, else `(level + 1) * 5`; defense `(level + 1) *
+  5` for a warrior, for 11..14 `level * 5` under 6, `level * 4 + 5` under 11, `(level + 5) * 3`,
+  else `level * 5`; 22 `level * 7 + 5` for a monk, `level * 6 + 5` for a rogue; hand to hand `(level
+  + 1) * 3` but for monks and beastlords; offense `(level + 1) * 5` for a warrior, for a monk or a
+  beastlord `level * 5` under 15, `(level + 1) * 5` under 30, `(level + 2) * 5`, `level * 4` for
+  11..14, else `level * 5`; 57..59 0 under the class's level, else `(level + 1) * 5 - its level *
+  4`; the rest `(level + 1) * 5`; always then `EQ_PC_GetKunarkThreshold`. Checked against the
+  disassembly.
 - **`OP_DeleteCharge` from the zone** (0x4147; the function at @004dd106, which Ghidra starts five
   bytes late as `decreaseSkillPoints`): `MoveItem_Struct` {i32 slot, i32 -1, i32 -count}. The
   second must be -1 and the third -1 or less; the count's low byte comes off the item's charges

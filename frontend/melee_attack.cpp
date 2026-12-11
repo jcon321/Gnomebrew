@@ -84,6 +84,7 @@ void FrontEnd::MeleeAttack(int16_t hand, uint16_t target_id)
 	if (m_last_attack == 11)
 		m_ranged_look = true;
 	m_last_attack = hand;
+	m_held_slot = 0;
 	// The hand's weapon, or hand to hand (the dummy item: type 22, skill 28) with it empty. Anything
 	// but a weapon (a shield, a lantern) doesn't swing.
 	const auto &items = m_zone.Items();

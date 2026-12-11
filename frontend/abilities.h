@@ -35,8 +35,8 @@
 //     DoFishingEvent).
 // UseSkill's answers keep a count of requests the zone hasn't answered (DAT_007d0254, bind wound's
 // DAT_007d0258 too): Busy() while there are. Lay on Hands (107) and Harm Touch (105) cast their
-// spells as gem 9 (SpellCast::CastAbility). Not yet: Slam (111) and the timers' AA reductions, PvP stealing's rules
-// (DAT_006ec740), fishing's splash particles.
+// spells as gem 9 (SpellCast::CastAbility); Slam (111) is DoAttack(100, Bash). Not yet: the
+// timers' AA reductions, PvP stealing's rules (DAT_006ec740).
 
 #include "zone_session.h"
 
@@ -73,6 +73,7 @@ public:
 		std::function<void()> sense_heading;                // CCompassWnd::SenseHeading
 		std::function<void(int)> remove_affect;             // GetPCSpellAffect + RemovePCAffect of an SPA
 		std::function<int(int)> total;                      // TotalSpellAffects of an SPA
+		std::function<int(int)> skill;                      // EQ_Character::Skill (GameValues::Skill)
 		std::function<void(uint8_t)> change_stance;         // EQPlayer::ChangeStance for us
 		std::function<bool()> swimming;                     // ActorInfo's SwimmingWaterType
 		std::function<void(float &, float &, float &)> velocity; // MovementSpeedY, X and Z
@@ -86,6 +87,11 @@ public:
 		std::function<bool()> waiting;                      // DAT_007d0254, DAT_007d0258: the zone's answer waited on
 		std::function<bool()> ability_ready;                // RecastTimeout[9] past (SpellCast::AbilityReady)
 		std::function<void(int)> cast_ability;              // CastSpell(9, spell) (SpellCast::CastAbility)
+		std::function<bool()> mounted;                      // our ActorInfo's Mount
+		std::function<bool(int)> has_affect;                // EQ_Character::GetPCSpellAffect of an SPA
+		std::function<void(int16_t)> hold_item;             // CDisplay::UpdateItemSlot of a hand's item (13, 14)
+		// DoParticleEffect(2, spells.eff 61, us, at the point, 500): the hook's splash on the water.
+		std::function<void(float, float, float)> splash;
 	};
 	static constexpr int HarmTouch = 105, LayOnHands = 107, Slam = 111; // UseSkill's 'i', 'k' and 'o'
 
@@ -157,6 +163,8 @@ private:
 	// FindItemBySkillId: the first item of a type in slots 0..29 or their bags; false none.
 	bool FindItemByType(int type, int16_t &slot, int &bag_slot) const;
 	void Busy(int add) { m_busy = std::max(m_busy + add, 0); }
+	// EQ_Character::Skill through the host (HasSkill without one).
+	int Skill(int skill) const;
 	bool CanBash() const;                            // UseSkill's shield (or two-hander) check
 	void Say(uint32_t id, const std::string &fallback, int type, const std::vector<std::string> &args = {});
 	void UpdateButtons();

@@ -3,6 +3,7 @@
 #include "eqstr.h"
 #include "group.h"
 #include "inventory.h"
+#include "skills.h"
 #include "spell_book.h"
 #include "spell_cast.h"
 #include "spell_file.h"
@@ -152,16 +153,37 @@ int GameValues::Skill(int skill) const
 {
 	if (!zone || skill < 0 || skill >= static_cast<int>(std::size(zone->Profile().skills)))
 		return 0;
-	int value = zone->Profile().skills[skill];
-	if (value < 0 || value >= 254)
-		return 0;
+	const ZoneProfile &me = zone->Profile();
+	int value = me.skills[skill];
+	if (!zone->Self().gm && skill < Skills::Count) {
+		// Under the highest level we've reached (+0x1360), up to two levels more, to it.
+		int level = me.level;
+		if (level < me.highest_level)
+			level = std::min(level + 2, static_cast<int>(me.highest_level));
+		value = std::min(value, Skills::LevelLimit(me, skill, level));
+		value = std::max(value, Skills::RacialLevel(me.race, skill));
+	}
+	// GetPCSpellAffect(0x7a): the first buff reducing a skill, if it's this one, by its percent.
+	if (int slot = buffs ? buffs->AffectSlot(122) : -1; slot >= 0) {
+		if (const SpellInfo *spell = buffs->SlotSpell(slot)) {
+			int percent = static_cast<int8_t>(spell->formula[0]);
+			if (spell->base[0] == skill && percent > 0 && percent < 101)
+				value = (100 - percent) * value / 100;
+		}
+	}
 	if (value < 252) {
-		// the ammo slot's counts too
-		int mod = 0;
+		int mod = 0; // the ammo slot's counts too
 		for (const auto &[slot, item] : zone->Items())
 			if (slot >= FirstWornSlot && slot <= Inventory::Ammo && item.item_class == 0 && item.skill_mod_type == skill)
 				mod = std::max<int>(mod, item.skill_mod_value);
-		value = std::min(value + mod * value / 100, 252);
+		if (mod != 0)
+			value += mod * value / 100;
+		// Pick lock: the lockpicks (ItemType 12) on the cursor, by their own skill mod.
+		if (skill == 35)
+			if (auto it = zone->Items().find(Inventory::Cursor); it != zone->Items().end() && it->second.item_type == 12 &&
+				it->second.skill_mod_type == 35 && it->second.skill_mod_value != 0)
+				value += it->second.skill_mod_value * value / 100;
+		value = std::min(value, 252);
 	}
 	return value;
 }

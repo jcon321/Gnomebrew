@@ -297,6 +297,16 @@ public:
 		else if (spa == 72) SpellPreserveCorpse();
 	}
 	void SetTargetForTests(uint16_t id) { m_game_values.target = id; }
+	// The right button on an inventory item (DoDrinkEatPoison: eating, drinking, a click effect).
+	void UseItemForTests(int16_t slot)
+	{
+		if (auto it = m_zone.Items().find(slot); it != m_zone.Items().end())
+			DoDrinkEatPoison(ZoneItem(it->second), slot);
+	}
+	void RangedAttackForTests() { RangedAttack(m_game_values.target); } // the Range button
+	int16_t HeldSlotForTests() const { return m_held_slot; }
+	bool MoveToZoneForTests(uint32_t zone) { return MoveToZone(zone, 0); } // CEverQuest::MoveToZone_2
+	bool AttackingForTests() const { return m_attack; }
 	const Group &GroupState() const { return m_group; }
 	const Mounts &MountState() const { return m_mounts; }
 	const Raid &RaidState() const { return m_raid; }
@@ -779,6 +789,11 @@ private:
 	void DoMeditation();
 	bool IsCharacterMeditating() const; // EQ_Character::IsCharacterMeditating: still on a horse, not attacking
 	void GetConscious();       // EQPlayer::GetConscious
+	// CDisplay::SetGenericEnvironment_StunRelated (@004c0102, on the character): the listener's own
+	// room again, StunnedState 0 and the stun timer gone, "You are no longer stunned." (12480). A
+	// mez (SPA 31) going runs it (RemovePCAffectex), and ApplyDamage and the HP tick that break one
+	// run it again after.
+	void StunRelated();
 	// msg_resurrect (@004e1f5f): the zone's question, ours only, in the confirmation dialog
 	// (category 2) for an hour unless it's already up; the answer goes back as OP_RezzAnswer.
 	void AskResurrect(const std::vector<uint8_t> &request);
@@ -1079,6 +1094,7 @@ private:
 	uint32_t m_random = 0x5eed1234u;
 	int m_last_attack = 0;          // ActorInfo's LastAttack: 11 shooting, 13 the primary's swing
 	bool m_ranged_look = false;     // the held items changed for shooting or back: our model again
+	int16_t m_held_slot = 0;        // a hand (13, 14) whose own item UpdateItemSlot put back since; 0 none
 	bool m_lfg = false;           // DAT_007cf1fc: we're looking for a group
 	uint16_t m_following = 0;     // ActorInfo's Following: whom /follow has us after (0 nobody)
 	KeyBindings m_key_bindings; // the keymap, from Gnomebrew.ini's [KeyMaps]

@@ -3178,6 +3178,7 @@ void ZoneSession::HandlePacket(uint16_t opcode, std::vector<uint8_t> &data, std:
 			m_profile.hunger = Read<int16_t>(data, 0);
 			m_profile.thirst = Read<int16_t>(data, 2);
 			m_profile.fatigue = Read<int8_t>(data, 4);
+			m_stamina_fatigue = m_profile.fatigue;
 		}
 		break;
 	case ZoneOp::ExpUpdate:

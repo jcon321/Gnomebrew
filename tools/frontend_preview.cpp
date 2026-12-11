@@ -889,6 +889,251 @@ namespace
 		return 0;
 	}
 
+	// Live, as $GB_CHAR, the steps in $GB_STEPS ('|' between them), each printing the chat it brings:
+	//   say TEXT       typed into the chat line (a slash command, or a GM's #command)
+	//   wait MS        the front end run that long, printing changes: our stance, fatigue (ours and
+	//                  the last OP_Stamina's), HP, hidden, our mount, the held hand, the old spell
+	//                  effects drawn (blood, splashes)
+	//   skill N        UseSkill(N)
+	//   item SLOT      the right button on the inventory item there
+	//   range          the Range button (on our target)
+	//   target WHO     "npc" the nearest NPC, "self", or the nearest spawn whose name starts with WHO
+	//   goto           to just south of our target, facing north
+	//   fwd MS         W held that long
+	//   attack         auto attack toggled
+	//   state          the state printed
+	//   snap NAME      a snapshot
+	int VerifyTest(FrontEnd &frontend, Harness &h, const std::string &steps)
+	{
+		ZoneSession &zone = frontend.ZoneForTests();
+		frontend.ToggleDebugMenu();
+		size_t chat_seen = 0;
+		auto chat = [&] {
+			for (; chat_seen < frontend.Chat().Lines().size(); ++chat_seen)
+				printf("[preview] chat: %s\n", frontend.Chat().Lines()[chat_seen].text.c_str());
+		};
+		struct Seen
+		{
+			int stance = -1, fatigue = -1, stamina = -2, hp = -100000, hidden = -1, mounted = -1, held = -1, attack = -1;
+			size_t effects = 0;
+		} seen;
+		auto state = [&](bool always) {
+			const ZoneProfile &me = zone.Profile();
+			const ZoneView *view = frontend.ZoneScene();
+			Seen now;
+			now.stance = zone.Self().stance;
+			now.fatigue = me.fatigue;
+			now.stamina = zone.StaminaFatigue();
+			now.hp = frontend.CurHp();
+			now.hidden = frontend.Skills().Hidden() ? 1 : 0;
+			now.mounted = frontend.MountState().Mounted() ? 1 : 0;
+			now.held = frontend.HeldSlotForTests();
+			now.attack = frontend.AttackingForTests() ? 1 : 0;
+			now.effects = view ? view->OldSpellEffectCount() : 0;
+			if (always)
+				printf("[preview] skills: hide %d sneak %d pick pockets %d feign %d tracking %d archery %d slam %d; level %d class %d race %d\n",
+					me.skills[29], me.skills[42], me.skills[48], me.skills[25], me.skills[53], me.skills[7], frontend.Skills().ClassAbility(111) ? 1 : 0,
+					me.level, me.class_id, me.race);
+			if (always || now.stance != seen.stance || now.fatigue != seen.fatigue || now.stamina != seen.stamina ||
+			    now.hp != seen.hp || now.hidden != seen.hidden || now.mounted != seen.mounted || now.held != seen.held ||
+			    now.attack != seen.attack || (now.effects != 0) != (seen.effects != 0))
+				printf("[preview] state: stance %d fatigue %d (OP_Stamina %d) hp %d hidden %d invis %d mounted %d held %d "
+				       "attack %d effects %zu target %u\n",
+					now.stance, now.fatigue, now.stamina, now.hp, now.hidden, zone.Self().invis, now.mounted, now.held,
+					now.attack, now.effects, frontend.Target());
+			seen = now;
+		};
+		auto run = [&](int ms) {
+			h.RunUntil([&] {
+				chat();
+				state(false);
+				return false;
+			}, ms);
+		};
+		auto find = [&](const std::string &who) -> const ZoneSpawn * {
+			const ZoneProfile &me = zone.Profile();
+			const ZoneSpawn *best = nullptr;
+			float best_d = 0;
+			for (const auto &[id, spawn] : zone.Spawns()) {
+				if (id == zone.MySpawnId())
+					continue;
+				bool match = who == "npc" ? spawn.npc == 1 : spawn.name.rfind(who, 0) == 0 && spawn.npc < 2; // no corpses
+				if (!match)
+					continue;
+				float d = std::hypot(spawn.x - me.x, spawn.y - me.y);
+				if (!best || d < best_d) {
+					best = &spawn;
+					best_d = d;
+				}
+			}
+			return best;
+		};
+		run(1500);
+		state(true);
+		size_t start = 0;
+		while (start <= steps.size()) {
+			size_t bar = steps.find('|', start);
+			std::string step = steps.substr(start, bar == std::string::npos ? std::string::npos : bar - start);
+			start = bar == std::string::npos ? steps.size() + 1 : bar + 1;
+			if (step.empty())
+				continue;
+			std::string verb = step.substr(0, step.find(' '));
+			std::string arg = step.find(' ') == std::string::npos ? "" : step.substr(step.find(' ') + 1);
+			printf("[preview] > %s\n", step.c_str());
+			if (verb == "say") {
+				h.Key(InputEvent::Key::Enter);
+				h.Type(arg);
+				h.Key(InputEvent::Key::Enter);
+				run(700);
+			}
+			else if (verb == "wait")
+				run(std::atoi(arg.c_str()));
+			else if (verb == "skill") {
+				frontend.Skills().Use(std::atoi(arg.c_str()), NowMs());
+				run(300);
+			}
+			else if (verb == "item") {
+				frontend.UseItemForTests(static_cast<int16_t>(std::atoi(arg.c_str())));
+				run(300);
+			}
+			else if (verb == "move") {
+				// Inventory::Move, as the inventory window does: "FROM TO" (0 the cursor).
+				int from = std::atoi(arg.c_str()), to = std::atoi(arg.substr(arg.find(' ') + 1).c_str());
+				uint32_t message = 0;
+				bool moved = Inventory::Move(zone, static_cast<int16_t>(from), static_cast<int16_t>(to), message);
+				printf("[preview] move %d -> %d: %s (message %u)\n", from, to, moved ? "moved" : "refused", message);
+				run(500);
+			}
+			else if (verb == "items") {
+				for (const auto &[slot, item] : zone.Items())
+					if (slot < 30)
+						printf("[preview] slot %d: %s (type %d, charges %d)\n", slot, item.name.c_str(), item.item_type, item.charges);
+			}
+			else if (verb == "shore") {
+				// To the nearest spot within ARG a cast from lands in water, facing it.
+				render::Vec3 stand;
+				float heading = 0;
+				if (frontend.ZoneScene() && frontend.ZoneScene()->FindShoreForTests(static_cast<float>(std::atof(arg.c_str())), stand, heading)) {
+					printf("[preview] shore at %.1f, %.1f, %.1f heading %.0f\n", stand.y, stand.x, stand.z, heading);
+					frontend.ZoneScene()->SetPlayerPosition(stand.x, stand.y, stand.z, heading);
+				}
+				else
+					printf("[preview] no shore within %s\n", arg.c_str());
+				run(2000);
+			}
+			else if (verb == "hook") {
+				// FishingHook from where we stand, 16..32 ahead.
+				for (int d = 16; d <= 32; d += 4) {
+					render::Vec3 surface;
+					bool in = frontend.ZoneScene() && frontend.ZoneScene()->FishingHook(static_cast<float>(d), surface);
+					printf("[preview] hook %d ahead: %s %.1f, %.1f, %.1f\n", d, in ? "water" : "no", surface.x, surface.y, surface.z);
+				}
+			}
+			else if (verb == "group") {
+				// The group window's members: their names, spawns, HP and gauges (EQTypes 11..15).
+				const Group &group = frontend.GroupState();
+				printf("[preview] group: in %d, leader '%s'\n", group.InGroup() ? 1 : 0, group.Leader().c_str());
+				for (int i = 0; i < Group::Members; ++i) {
+					if (group.Member(i).empty())
+						continue;
+					const ZoneSpawn *spawn = group.MemberSpawn(i);
+					std::string text;
+					int gauge = frontend.Values().Gauge(11 + i, text);
+					printf("[preview]   member %d '%s': spawn %u '%s' hp %d, gauge %d '%s'\n", i, group.Member(i).c_str(),
+						spawn ? spawn->id : 0, spawn ? spawn->name.c_str() : "", spawn ? spawn->hp : 0, gauge, text.c_str());
+				}
+			}
+			else if (verb == "zoneto") {
+				printf("[preview] MoveToZone %d: %s\n", std::atoi(arg.c_str()),
+					frontend.MoveToZoneForTests(static_cast<uint32_t>(std::atoi(arg.c_str()))) ? "asked" : "not asked");
+				run(3000);
+				const ZoneProfile &me = zone.Profile();
+				printf("[preview] after: zone state %d, at %.1f, %.1f, %.1f (safe %.1f, %.1f, %.1f)\n", static_cast<int>(zone.GetState()),
+					me.y, me.x, me.z, zone.Info().safe_y, zone.Info().safe_x, zone.Info().safe_z);
+			}
+			else if (verb == "range") {
+				frontend.RangedAttackForTests();
+				run(300);
+			}
+			else if (verb == "target") {
+				if (arg == "self")
+					frontend.SetTargetForTests(zone.MySpawnId());
+				else if (const ZoneSpawn *s = find(arg)) {
+					frontend.SetTargetForTests(s->id);
+					zone.SetTarget(s->id); // the zone's too (OP_TargetMouse), for a GM's #summon
+					printf("[preview] target %u %s at %.0f, %.0f, %.0f\n", s->id, s->name.c_str(), s->y, s->x, s->z);
+				}
+				else {
+					printf("[preview] nobody like %s among %zu:", arg.c_str(), zone.Spawns().size());
+					int n = 0;
+					for (const auto &[id, spawn] : zone.Spawns())
+						if (n++ < 12)
+							printf(" '%s'(npc %d)", spawn.name.c_str(), spawn.npc);
+					printf("\n");
+				}
+				run(200);
+			}
+			else if (verb == "goto") {
+				// "D" that far south of our target facing north; "D DIR" with DIR n, s, e or w of it,
+				// facing it.
+				double d = std::max(std::atof(arg.c_str()), 6.0);
+				char dir = arg.find(' ') != std::string::npos ? arg[arg.find(' ') + 1] : 's';
+				float ox = dir == 'e' ? -d : dir == 'w' ? d : 0, oy = dir == 's' ? -d : dir == 'n' ? d : 0;
+				float heading = dir == 's' ? 0 : dir == 'n' ? 256 : dir == 'e' ? 128 : 384;
+				if (auto it = zone.Spawns().find(frontend.Target()); it != zone.Spawns().end() && frontend.ZoneScene())
+					frontend.ZoneScene()->SetPlayerPosition(it->second.x + ox, it->second.y + oy, it->second.z, heading);
+				run(1500);
+			}
+			else if (verb == "chase") {
+				// Kept just south of our target, facing it, every 400 ms.
+				uint64_t end = NowMs() + std::atoi(arg.c_str());
+				while (NowMs() < end) {
+					if (auto it = zone.Spawns().find(frontend.Target()); it != zone.Spawns().end() && frontend.ZoneScene())
+						frontend.ZoneScene()->SetPlayerPosition(it->second.x, it->second.y - 5, it->second.z, 0);
+					run(400);
+				}
+			}
+			else if (verb == "fwd") {
+				InputEvent key;
+				key.type = InputEvent::Type::Key;
+				key.key = InputEvent::Key::W;
+				key.scan = 0x11;
+				frontend.OnEvent(key);
+				run(std::atoi(arg.c_str()));
+				key.type = InputEvent::Type::KeyUp;
+				frontend.OnEvent(key);
+				run(300);
+			}
+			else if (verb == "attack") {
+				h.Key(InputEvent::Key::Enter);
+				h.Type("/attack");
+				h.Key(InputEvent::Key::Enter);
+				run(300);
+			}
+			else if (verb == "state")
+				state(true);
+			else if (verb == "snap")
+				h.Snapshot(arg);
+			else
+				printf("[preview] unknown step %s\n", verb.c_str());
+		}
+		state(true);
+		h.Key(InputEvent::Key::Enter);
+		h.Type("/sit");
+		h.Key(InputEvent::Key::Enter);
+		run(500);
+		h.Key(InputEvent::Key::Enter);
+		h.Type("/camp");
+		h.Key(InputEvent::Key::Enter);
+		h.RunUntil([&] {
+			chat();
+			return zone.GetState() == ZoneSession::State::LoggedOut;
+		}, 45000);
+		chat();
+		printf("[preview] camped\n");
+		return 0;
+	}
+
 	// Against a live server, as a guild's leader: the guild commands and their messages, the MOTD,
 	// and last /guilddelete's question answered yes (the guild goes, and our spawn leaves it).
 	int GuildTest(FrontEnd &frontend, Harness &h)
@@ -5956,6 +6201,12 @@ int main(int argc, char **argv)
 		config.luclin_models.use[render::LuclinModels::Index(1)][1] = true;
 		config.luclin_models.elementals = std::string(argv[6]) == "mountshorse";
 	}
+	// verify with $GB_LUCLIN set: the human Luclin models and the horses' (riding a horse).
+	if (argc == 7 && std::string(argv[6]) == "verify" && std::getenv("GB_LUCLIN")) {
+		config.luclin_models.use[render::LuclinModels::Index(1)][0] = true;
+		config.luclin_models.use[render::LuclinModels::Index(1)][1] = true;
+		config.luclin_models.elementals = true;
+	}
 	bool raid_test = argc == 7 && std::string(argv[6]) == "raid";
 	bool pet_test = argc == 7 && std::string(argv[6]) == "pet";
 	bool death_test = argc == 7 && (std::string(argv[6]) == "death" || std::string(argv[6]) == "rez");
@@ -5978,6 +6229,9 @@ int main(int argc, char **argv)
 	bool aa_test = argc == 7 && std::string(argv[6]) == "aa";
 	bool guild_test = argc == 7 && std::string(argv[6]) == "guild";
 	bool skills_test = argc == 7 && std::string(argv[6]) == "skills";
+	bool verify_test = argc == 7 && std::string(argv[6]) == "verify";
+	const char *verify_char = std::getenv("GB_CHAR");
+	const char *verify_steps = std::getenv("GB_STEPS");
 	bool train_test = argc == 7 && std::string(argv[6]) == "train";
 	bool cameras_test = argc == 7 && std::string(argv[6]) == "cameras";
 	bool packets_test = argc == 7 && std::string(argv[6]) == "packets";
@@ -8311,10 +8565,11 @@ int main(int argc, char **argv)
 		}
 		// skills: the account's rogue (Replayrogue), picked with Down; train and guild: its warrior
 		// (Replaytest).
-		for (int i = 0; (skills_test || train_test || guild_test || aa_test) && i < 10; ++i) {
+		for (int i = 0; (skills_test || train_test || guild_test || aa_test || verify_test) && i < 10; ++i) {
 			int sel = frontend.SelectedCharacter();
-			if (sel >= 0 && sel < static_cast<int>(frontend.Characters().size()) &&
-				frontend.Characters()[sel].name == (train_test || guild_test || aa_test ? "Replaytest" : "Replayrogue"))
+			std::string wanted = verify_test ? (verify_char ? verify_char : "Replaytest")
+			                     : train_test || guild_test || aa_test ? "Replaytest" : "Replayrogue";
+			if (sel >= 0 && sel < static_cast<int>(frontend.Characters().size()) && frontend.Characters()[sel].name == wanted)
 				break;
 			h.Key(InputEvent::Key::Down);
 			h.RunUntil([] { return false; }, 300);
@@ -8374,6 +8629,8 @@ int main(int argc, char **argv)
 				return GuildTest(frontend, h);
 			if (skills_test)
 				return SkillsTest(frontend, h);
+			if (verify_test)
+				return VerifyTest(frontend, h, verify_steps ? verify_steps : "");
 			h.Key(InputEvent::Key::F9);
 			h.Snapshot("8-zone-first-person");
 			h.Key(InputEvent::Key::F9);

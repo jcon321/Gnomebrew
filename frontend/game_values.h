@@ -16,7 +16,7 @@
 // the resists, their caps, max HP and max mana. Being berserk (OP_BerserkStart) counts in STR and
 // ATK; being drunk in STR, STA, DEX, WIS, INT, to-hit and defense; the Resistant Discipline in the
 // resists. What none of these count yet: the skill caps (GetSkillLimit: the zone keeps our skills
-// to them).
+// to them, and Skill holds them as EQ_Character::Skill does).
 
 #include "../core/alt_adv.h"
 #include "sidl.h"
@@ -97,9 +97,11 @@ public:
 	static bool IsWeapon(const ZoneItem &item);
 
 	// The rest are ours, from the zone session (0 without one).
-	// EQ_Character::Skill (@004b8efd): ours (0 for one we don't have, 254 or 255), and the most a
-	// worn item's skill mod adds to it, in percent, to 252. Not the racial innates (forage, hide,
-	// sneak, safe fall, sense heading, swimming, tinkering at 50; an iksar's swimming at 100).
+	// EQ_Character::Skill (@004b8efd): ours, held (but for a GM) to GetSkillLimit at our level, or up
+	// to two past it to the highest reached (Skills::LevelLimit; a 254 or 255 is held to it too), and
+	// to our race's own level at the least; a buff's SPA 122 on that skill takes its percent off; then,
+	// under 252, the most a worn item's skill mod adds, in percent, and for pick lock the lockpicks on
+	// the cursor's, to 252.
 	int Skill(int skill) const;
 	// EQ_Character::AntiTwinkAdj (@004bdbab): an item's value, scaled down by our level below its
 	// recommended level, or else by our skill (its SkillUsed) below its recommended skill; never
