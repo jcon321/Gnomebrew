@@ -488,7 +488,17 @@ void CharacterSelectView::Turn(float delta)
 void CharacterSelectView::Pitch(float degrees)
 {
 	if (m_exploring)
-		m_pitch = std::clamp(m_pitch + degrees, -80.0f, 60.0f);
+		m_pitch = std::clamp(m_pitch + degrees, -90.0f, 90.0f);
+}
+
+void CharacterSelectView::ZoomBy(float delta)
+{
+	constexpr float MinDistance = 3, MaxDistance = 200; // Zoom's
+	if (!m_exploring || m_first_person || delta == 0)
+		return;
+	float height = m_model ? m_model->MaxZ() - m_model->MinZ() : 6;
+	float distance = (m_explore_distance > 0 ? m_explore_distance : height * 2 + 6) + delta;
+	m_explore_distance = std::clamp(distance, MinDistance, MaxDistance);
 }
 
 void CharacterSelectView::ToggleCamera()
@@ -554,9 +564,11 @@ render::Camera CharacterSelectView::ExploreCamera(float aspect) const
 	float height = m_model ? m_model->MaxZ() - m_model->MinZ() : 6;
 	float eye = m_model ? (m_model->HeadZ() - m_model->MinZ()) * 1.05f : height * 0.9f;
 	float yaw = render::HeadingToRadians(m_explore_heading);
-	float pitch = (m_pitch + (m_first_person ? 0.0f : -12.0f)) * render::Pi / 180;
+	// The chase camera starts 12 under level; no further than straight up or down.
+	float pitch = std::clamp(m_pitch + (m_first_person ? 0.0f : -12.0f), -90.0f, 90.0f) * render::Pi / 180;
 	render::Vec3 look{std::cos(yaw) * std::cos(pitch), std::sin(yaw) * std::cos(pitch), std::sin(pitch)};
 	render::Camera camera;
+	camera.up = render::Cross(render::Vec3{std::sin(yaw), -std::cos(yaw), 0}, look); // square to look
 	camera.horizontal_fov = LensFov(aspect);
 	camera.near_plane = 0.3f;
 	render::Vec3 target = m_position + render::Vec3{0, 0, eye};

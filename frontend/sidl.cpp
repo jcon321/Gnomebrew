@@ -1851,20 +1851,55 @@ std::string SidlWindow::Press(const InputEvent &event)
 	// list away (CListWnd's notification to CComboWnd, HandleComboWindowClick).
 	if (int open = OpenCombo(); open >= 0) {
 		Control &combo = m_controls[open];
-		if (event.type != InputEvent::Type::MouseDown && event.type != InputEvent::Type::DoubleClick)
+		bool press = event.type == InputEvent::Type::MouseDown || event.type == InputEvent::Type::DoubleClick;
+		// Its scrollbar is the list's own (CXWnd's): pressed, held and dragged as any other's, the
+		// list staying down.
+		if (ComboScrolls(combo)) {
+			const int id = ComboScrollId(open);
+			Control view = ComboListView(combo);
+			ScrollPart part = ScrollPartAt(view, event.x, event.y);
+			m_scroll_hover = part != ScrollPart::None ? id : -1;
+			m_scroll_hover_part = part;
+			if (m_scroll_control == id) {
+				if (event.type == InputEvent::Type::MouseMove && m_scroll_part == ScrollPart::Thumb) {
+					ScrollLayout layout = LayoutScrollbar(view);
+					int travel = layout.track.h - layout.thumb.h;
+					if (travel > 0)
+						combo.list_scroll = std::clamp(m_scroll_grab_pos + (event.y - m_scroll_grab_y) * view.scroll_max / travel,
+							0, view.scroll_max);
+				}
+				if (event.type == InputEvent::Type::MouseUp) {
+					m_scroll_control = -1;
+					m_scroll_part = ScrollPart::None;
+				}
+				return "";
+			}
+			if (press && part != ScrollPart::None) {
+				m_scroll_control = id;
+				m_scroll_part = part;
+				int page = std::max(view.scroll_page, 1);
+				switch (part) {
+				case ScrollPart::Up: ScrollComboList(combo, -ScrollStep); break;
+				case ScrollPart::Down: ScrollComboList(combo, ScrollStep); break;
+				case ScrollPart::PageUp: ScrollComboList(combo, -page); break;
+				case ScrollPart::PageDown: ScrollComboList(combo, page); break;
+				default:
+					m_scroll_grab_y = event.y;
+					m_scroll_grab_pos = view.scroll_pos;
+					break;
+				}
+				return "";
+			}
+		}
+		if (!press)
 			return "";
 		combo.list_open = false;
-		Rect list = ComboListRect(combo);
-		if (!list.Contains(event.x, event.y))
+		Control view = ComboListView(combo);
+		if (!view.rect.Contains(event.x, event.y))
 			return "";
-		Rect inside = list;
-		if (combo.frame) {
-			int left = 0, top = 0, right = 0, bottom = 0;
-			ComboListInsets(combo, left, top, right, bottom);
-			inside = {list.x + left, list.y + top, list.w - left - right, list.h - top - bottom};
-		}
-		int row = (event.y - inside.y) / std::max(SidlFontHeight(combo.def->font), 1);
-		if (event.y < inside.y || row < 0 || row >= static_cast<int>(combo.choices.size()))
+		const Rect &inside = view.client;
+		int row = (event.y - inside.y + view.scroll_pos) / std::max(SidlFontHeight(combo.def->font), 1);
+		if (event.y < inside.y || event.y >= inside.Bottom() || row < 0 || row >= static_cast<int>(combo.choices.size()))
 			return "";
 		combo.choice = row;
 		return combo.def->screen_id;
@@ -2117,6 +2152,12 @@ bool SidlWindow::OnKey(const InputEvent &event)
 
 bool SidlWindow::OnWheel(int x, int y, int notches)
 {
+	// Over a combo box's list that's down and scrolls: the list's (its own CXWnd).
+	if (int open = OpenCombo(); open >= 0 && ComboListRect(m_controls[open]).Contains(x, y)) {
+		if (ComboScrolls(m_controls[open]))
+			ScrollComboList(m_controls[open], -12 * ScrollStep * notches);
+		return true;
+	}
 	for (int i = static_cast<int>(m_controls.size()) - 1; i >= 0; --i) {
 		Control &control = m_controls[i];
 		// CXWnd::HandleWheelMove (@00574ec0): a notch is OnVScroll 0 or 2 twelve times, 24 pixels.
@@ -2133,6 +2174,24 @@ void SidlWindow::ScrollHeld(int mouse_x, int mouse_y)
 	// CXWndManager::ProcessWindowTransitions (@005a07d0): an arrow or the gutter still held goes on
 	// a step every frame while the mouse is still on that part (OnVScroll 1, 3, 5, 6); the gutter
 	// stops once the thumb comes under the mouse.
+	if (m_scroll_control <= ComboScrollId(0) && m_scroll_part != ScrollPart::Thumb) {
+		int open = ComboScrollId(0) - m_scroll_control;
+		if (open >= static_cast<int>(m_controls.size()) || !m_controls[open].list_open)
+			return;
+		Control &combo = m_controls[open];
+		Control view = ComboListView(combo);
+		if (ScrollPartAt(view, mouse_x, mouse_y) != m_scroll_part)
+			return;
+		int page = std::max(view.scroll_page, 1);
+		switch (m_scroll_part) {
+		case ScrollPart::Up: ScrollComboList(combo, -ScrollStep); break;
+		case ScrollPart::Down: ScrollComboList(combo, ScrollStep); break;
+		case ScrollPart::PageUp: ScrollComboList(combo, -page); break;
+		case ScrollPart::PageDown: ScrollComboList(combo, page); break;
+		default: break;
+		}
+		return;
+	}
 	if (m_scroll_control < 0 || m_scroll_control >= static_cast<int>(m_controls.size()) || m_scroll_part == ScrollPart::Thumb)
 		return;
 	Control &control = m_controls[m_scroll_control];
@@ -2340,13 +2399,13 @@ void SidlWindow::UpdateListHover(int mouse_x, int mouse_y)
 			control.hover_row = -1;
 			if (!control.list_open || m_minimized)
 				continue;
-			Rect list = ComboListRect(control);
-			int left = 0, top = 0, right = 0, bottom = 0;
-			ComboListInsets(control, left, top, right, bottom);
-			Rect inside{list.x + left, list.y + top, list.w - left - right, list.h - top - bottom};
+			Control view = ComboListView(control);
+			Rect inside = view.client;
+			if (ComboScrolls(control))
+				inside.w -= LayoutScrollbar(view).bar.w;
 			if (!inside.Contains(mouse_x, mouse_y))
 				continue;
-			int row = (mouse_y - inside.y) / std::max(SidlFontHeight(control.def->font), 1);
+			int row = (mouse_y - inside.y + view.scroll_pos) / std::max(SidlFontHeight(control.def->font), 1);
 			if (row < static_cast<int>(control.choices.size()))
 				control.hover_row = row;
 			continue;
@@ -2466,6 +2525,10 @@ void SidlWindow::CloseCombos()
 {
 	for (auto &control : m_controls)
 		control.list_open = false;
+	if (m_scroll_control <= ComboScrollId(0))
+		m_scroll_control = -1, m_scroll_part = ScrollPart::None;
+	if (m_scroll_hover <= ComboScrollId(0))
+		m_scroll_hover = -1, m_scroll_hover_part = ScrollPart::None;
 }
 
 Rect SidlWindow::ComboButtonRect(const Control &combo) const
@@ -2505,6 +2568,34 @@ void SidlWindow::ComboListInsets(const Control &combo, int &left, int &top, int 
 	bottom = size_of(Bottom, false);
 }
 
+bool SidlWindow::ComboScrolls(const Control &combo) const
+{
+	int line = SidlFontHeight(combo.def->font);
+	return combo.def->list_height > 0 && line / 2 + line * static_cast<int>(combo.choices.size()) > combo.def->list_height &&
+	       combo.frame && !combo.frame->vscroll.up.normal.empty();
+}
+
+SidlWindow::Control SidlWindow::ComboListView(const Control &combo) const
+{
+	Control list = combo;
+	list.rect = ComboListRect(combo);
+	int left, top, right, bottom;
+	ComboListInsets(combo, left, top, right, bottom);
+	list.client = {list.rect.x + left, list.rect.y + top, list.rect.w - left - right, list.rect.h - top - bottom};
+	int line = SidlFontHeight(combo.def->font);
+	list.scroll_page = std::max(list.client.h, 1);
+	list.scroll_unit = std::max(line, 1);
+	list.scroll_max = ComboScrolls(combo) ? std::max(line * static_cast<int>(combo.choices.size()) - list.client.h, 0) : 0;
+	list.scroll_pos = std::clamp(combo.list_scroll, 0, list.scroll_max);
+	return list;
+}
+
+void SidlWindow::ScrollComboList(Control &combo, int amount)
+{
+	Control view = ComboListView(combo);
+	combo.list_scroll = std::clamp(view.scroll_pos + amount, 0, view.scroll_max);
+}
+
 void SidlWindow::DrawCombo(const Control &combo, Canvas &canvas, TextRenderer &text, SidlTextures &textures,
 	uint64_t now_ms) const
 {
@@ -2535,23 +2626,30 @@ void SidlWindow::DrawComboList(const Control &combo, Canvas &canvas, TextRendere
 	// (CComboWnd::CComboWnd), the choice (its current selection) on the select color, 2 pixels
 	// wider each side within the list (DrawLine), and the row under the mouse in the hover color
 	// (DrawItem). CListWnd's white, yellow and red unless SetColors changed them.
-	Control list = combo;
-	list.rect = ComboListRect(combo);
-	int left, top, right, bottom;
-	ComboListInsets(combo, left, top, right, bottom);
-	list.client = {list.rect.x + left, list.rect.y + top, list.rect.w - left - right, list.rect.h - top - bottom};
-	canvas.SetClip(Intersect(list.rect, canvas.Clip()));
+	// With a scrollbar (ComboScrolls), the rows from its position, left of it.
+	Control list = ComboListView(combo);
+	Rect outer = Intersect(list.rect, canvas.Clip());
+	canvas.SetClip(outer);
 	DrawFrame(list, canvas, textures, now_ms);
 	const SidlPiece &def = *combo.def;
-	int height = SidlFontHeight(def.font), weight = SidlFontWeight(def.font);
-	canvas.SetClip(Intersect(list.client, canvas.Clip()));
-	int y = list.client.y;
-	for (int i = 0; i < static_cast<int>(combo.choices.size()) && y < list.client.Bottom(); ++i, y += height) {
+	int height = std::max(SidlFontHeight(def.font), 1), weight = SidlFontWeight(def.font);
+	bool scrolls = ComboScrolls(combo);
+	Rect rows = list.client;
+	if (scrolls)
+		rows.w -= LayoutScrollbar(list).bar.w;
+	canvas.SetClip(Intersect(rows, outer));
+	int first = list.scroll_pos / height;
+	int y = rows.y - list.scroll_pos % height;
+	for (int i = first; i < static_cast<int>(combo.choices.size()) && y < rows.Bottom(); ++i, y += height) {
 		if (i == combo.choice)
-			canvas.Fill(Intersect({list.client.x - 2, y, list.client.w + 4, height}, list.client), combo.select_color);
+			canvas.Fill(Intersect({rows.x - 2, y, rows.w + 4, height}, rows), combo.select_color);
 		TextSize size = text.Measure(combo.choices[i], height, weight);
 		uint32_t color = i == combo.hover_row ? combo.hover_color : combo.row_color;
-		text.Draw(canvas, list.client.x + 2, y + (height - size.h) / 2, combo.choices[i], height, color, weight);
+		text.Draw(canvas, rows.x + 2, y + (height - size.h) / 2, combo.choices[i], height, color, weight);
+	}
+	if (scrolls) {
+		canvas.SetClip(outer);
+		DrawScrollbar(list, canvas, textures, now_ms, ComboScrollId(static_cast<int>(&combo - m_controls.data())));
 	}
 }
 
@@ -2605,11 +2703,12 @@ SidlWindow::ScrollPart SidlWindow::ScrollPartAt(const Control &control, int x, i
 	return ScrollPart::Thumb;
 }
 
-void SidlWindow::DrawScrollbar(const Control &control, Canvas &canvas, SidlTextures &textures, uint64_t now_ms) const
+void SidlWindow::DrawScrollbar(const Control &control, Canvas &canvas, SidlTextures &textures, uint64_t now_ms, int index) const
 {
 	const SidlScrollbarTemplate &t = control.frame->vscroll;
 	ScrollLayout l = LayoutScrollbar(control);
-	int index = static_cast<int>(&control - m_controls.data());
+	if (index == -1)
+		index = static_cast<int>(&control - m_controls.data());
 
 	// The gutter: its texture repeated down the track, tinted.
 	if (const Image *gutter = textures.Get(t.gutter)) {

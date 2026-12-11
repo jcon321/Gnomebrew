@@ -66,6 +66,7 @@ namespace render
 		Blend blend = Blend::Opaque;
 		uint8_t opacity = 255;
 		bool unlit = false; // full bright: no vertex light, no ambient (fire, the sky)
+		bool textured = true; // false: drawn in its vertices' colors, whatever textures it names
 	};
 
 	MaterialInfo DescribeRenderMethod(uint32_t render_method);

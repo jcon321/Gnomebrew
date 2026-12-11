@@ -743,8 +743,7 @@ additions of ours, or ones taken from TAKP's eqgame.dll or Zeal rather than stoc
   eqgame's. Because ExecuteCmd runs nothing whose own key types a character while the chat line is
   open (see Keymap), the arrows don't move you while you type with these defaults; with the arrows
   as the keys and W A S D as the alternates, they would.
-- **Options window's not-implemented rows:** for now the Keyboard page lists a command Gnomebrew
-  doesn't do yet in red. The window keeps its EQUI size.
+- **Options window size:** the window keeps its EQUI size.
 - **Far Clip Plane** starts at its maximum (`[Defaults] ClipPlane=20` in Gnomebrew.ini, 4.0, the view
   out to the zone's max clip) where eqgame starts at 5 (1.0, the zone's own fog).
 - **Sky** starts at Double Layer (`[Defaults] Sky=2`, the cloud layer drawn) where eqgame starts at
@@ -776,9 +775,10 @@ additions of ours, or ones taken from TAKP's eqgame.dll or Zeal rather than stoc
   `/fov` in their place.
 - **Loading screen on every zone:** eqgame's (`EQ_LoadingS`: the picture, its bar, its lines and
   jokes) whenever a zone loads, entering the world and through a zone line, the bar following our
-  loader (see In the zone). eqgame shows it with the bar only as the game starts (`InitWorld`'s
-  global files), the picture alone entering the world from character select, and on a zone line
-  keeps the old zone's last frame, "LOADING, PLEASE WAIT..." in the chat.
+  zone loader (see In the zone). eqgame shows it with the bar only after server select
+  (`InitWorld`'s global files, as ours does), the picture alone entering the world from character
+  select, and on a zone line keeps the old zone's last frame, "LOADING, PLEASE WAIT..." in the
+  chat.
 - **Extended nameplate distance** (`EnableExtendedNameplateDistance=1`): names show as far as the zone
   is drawn, as TAKP's eqgame.dll and Zeal do, not eqgame's 70 units.
 - **Hitch log and memory rows:** a frame in the world that takes 50 ms or more writes a `hitch:` line
@@ -1001,7 +1001,10 @@ snapshots every creation screen and the face picker, submits it, and deletes it 
 confirmation dialog). `createluclin` does the same with every Luclin model on, as a dwarf warrior
 whose face picker steps through each feature, printing the rows shown and what the model takes,
 then what's sent and what the server lists. `explore` goes into explore mode, turns to the chase
-camera, prints the name tags, clicks the other character, walks forward, and leaves with Escape. It's for
+camera, prints the name tags, clicks the other character, walks forward, works the wheel, then
+Autorun, Look up held, Center view and Zoom out held by their keys, and leaves with Escape. Logging
+in, each run snapshots the startup loading screen (`6b-loading`) with its bar's percent and line,
+and entering a zone prints the zone's bar as it goes. It's for
 checking layout and flow without Windows. `--replay` plays a packet log back instead (no server;
 `settings` after SECONDS reads `OUTDIR/Gnomebrew.ini` first, such as its `[Filters]`;
 `help` opens the help window as we entered, prints its page, history and links, scrolls to the
@@ -1315,8 +1318,12 @@ do:
   characters round ours (`SetRoomLocationByIndex`: our class's room spot 4 up, then by index 20 out
   in y and x, 15 for a magician, 12 for a necromancer's first, facing us), each playing
   `DoClassRandomAnimation`'s picks; ours doesn't (`Render_MinWorld`) and walks under
-  `ProcessControls`. Keys go to `ProcessNewUICharacterSelectKeys`: Escape leaves
-  (`LeaveExplorationMode`), Enter enters the world, the rest are `ProcessMovementKeys`. A left click
+  `ProcessControls`. Keys go to `ProcessNewUICharacterSelectKeys` (@00525a91): Escape leaves
+  (`LeaveExplorationMode`), Enter (or the keypad's) enters the world, any other goes to
+  `ProcessMovementKeys` and so `ExecuteCmd` for every command bound to it. Before `InitGameUI`
+  there's no window, target or chat line for most of them; what works is the moves, Autorun,
+  Jump, Run/walk, Look up and down (to 128), Center view, the zoom keys, F9's view, Toggle mouse
+  look, the clip plane and a screenshot (`FrontEnd::ExploreCommand`). A left click
   on another character selects it (`CEverQuest::LeftClickedOnPlayer` by name), which leaves and comes
   back into explore mode with it (`SelectCharacter`). Every character has its name sprite.
 - **The character buttons** select (`SelectCharacter`), or on an empty slot open character creation;
@@ -1353,7 +1360,9 @@ does the same, from these decompiled functions:
   female plays the wood elf female's). Face and armor materials from the character list swap the
   body textures (`HUMCH0201.BMP` is the chest in material 2, chain), and tints multiply them. A robe
   (chest 10 to 16, `CDisplay_SwapMaterial`) swaps in the robed body mesh (`HUM01_DMSPRITEDEF`) and its
-  cloth (`CLK04` to `CLK10`). An NPC of a player race wears its body texture from the chest to the feet
+  cloth (`CLK04` to `CLK10`, `ReplaceCloakMaterials`), an Erudite's hood (`CLKERM06` on `ERMHE00`)
+  too: a CLK material whose fifth letter isn't a digit becomes `CLK<robe - 6>` and what follows its
+  tag (`CLK0406`). An NPC of a player race wears its body texture from the chest to the feet
   (`EQPlayer::EQPlayer`), which is how a priest in texture 11 gets his robe. The primary and secondary
   are IT model numbers (`gequip*.s3d`): the primary hangs from the right hand's `R_POINT` bone, and the
   secondary from `L_POINT`, or from `SHIELD_POINT` on the forearm when it's a shield
@@ -1440,6 +1449,25 @@ Things learned about the files:
   stored that way already.
 - A bitmap (0x03) can carry two names. A second `<file>_LAYER` one (`t3dDefineBMInfoMIPMapped`) is
   drawn over the first by its alpha (see Luclin player models); `WldMaterial::layer` keeps it.
+- **Render methods** (a material's (0x30) second word, `render::DescribeRenderMethod`): eqgfx reads
+  them in `renderStaticMesh` and `renderPrimitive` as bits. 0 isn't drawn; the low two bits are 3 in
+  every one drawn (`t3dRenderPartialScene` turns the scene to wireframe when user method 0's are
+  2); 0x80 masked; 0x1000000 translucent at the 16ths in bits 16..19
+  (`(n * 255) >> 4`: 4, 8 and 12 are 25, 50 and 75%), additive with 0x100000 (one to one, so the
+  alpha doesn't count); 0x1c the lighting (4 a constant full intensity, 8 the material's constant,
+  0x10 and 0x14 the lights); bits 8..15 0 untextured; 0x40000000 the vertices' colors, which
+  `renderStaticMesh` and `renderMeshTriangles` set for any mesh that has them, whatever its
+  lighting. A user-defined one (0x80000000 | n) goes through the render context's table of 0x2a,
+  which `CDisplay::SetUserRender(0)` (@004afb6e) fills from `InitDDraw` and `StartWorldDisplay`
+  (`t3dSetRenderContextUserDefinedRenderMethod`): 0x01 0x200557 (lit), 0x05 50%, 0x07 masked, 0x09
+  25%, 0x0a 75%, 0x0b additive (fire, glass), 0x0d the sky dome, 0x0f the 50% cloud layers, 0x10
+  the additive sun and moons, 0x12 full bright, 0x13 masked, 0x14 0x200473 (most of the models'),
+  0x17 additive and full bright, 0x18 50% full bright (Justice's water, the blood sprite), 0x19
+  masked full bright; 0x03 and 0x04 untextured; 0x1a..0x1e nothing; 0x1f..0x29 the 0x01..0x0b
+  with the vertices' colors. `s3dSetMaterialDefRenderMethod` refuses one past the table, but the
+  WLD loader (`createMaterialDefinitionFromFileContext`) sets it as it is (gequip's PIPE-MOUTH,
+  0x80000031). The non-user methods are ours: the files only use 0x553 and 0x54b textured, and 0,
+  0x4b and 0x53 untextured (0 and 0x53 not drawn).
 - A masked texel is drawn at alpha 192 and over (`initializeRenderDeviceState`'s alpha reference), but
   16 and over for the textures of a file whose name has `_chr` or `equip` in it (`t3dLoadWorldFile`
   flags its bitmaps 0x80, and `flushSpecialEffects` uses 0x10 for them): the Luclin skirts' DXT5
@@ -2044,7 +2072,12 @@ the rejection).
   at most every 150 ms and stops repeating an unchanged update after 6.
 - **Other spawns:** each race's model is `EQPlayer::GetActorTag`'s (`render/actor_tags.cpp`, the client's
   race table): `<tag>_ACTORDEF` from `<zone>_chr.s3d`, `<zone>_chr2.s3d` or `global*_chr.s3d`, else race 75's
-  (`CreatePlayerActor`). Every model, player races included, is sized by `EQPlayer::SetHeights`: size / 5,
+  (`CreatePlayerActor`). In Grieg's End (zone 163) a race 20 spawn is given a race at random as its
+  model's made (`EQPlayer::SetToRandomRace` @005200da, as it arrives or an illusion makes it 20):
+  `RandNbr % 46`, 0..11 the player race one more, 12 Iksar and 13 Vah Shir (those three at their
+  race's height, a gender of `RandNbr % 2`), the rest from a table of 32 creature races (mostly
+  neuter, keeping their size); it changes the spawn's race, not only its look
+  (`core/zone_session.cpp`). Every model, player races included, is sized by `EQPlayer::SetHeights`: size / 5,
   with the model's origin `ModelHeightOffset` (3.125 x size / 5) over the feet. The models are built for
   that, ~6.5 units tall with their feet ~3.125 under the origin, once their bones' scales are applied:
   a halfling (3.5) is 4.7 tall, a human (6) 8. Races 63, and 42 and 120 neuter, are shrunk to 0.45 of
@@ -2165,14 +2198,23 @@ the rejection).
   none), "Loading Global NPC Models" +2 (the Luclin elementals), "Loading Armor and Equipment" +5
   (+2, +2 with the Luclin armor), +3 (global6 and the low-poly Vah Shir), +3 (global4), +3
   (global_chr), "Loading Velious Textures" +5 and +5 an armor file, "Loading Global Items and
-  Equipment" +5, +2, +3, and "Finished Loading World" at 100. Ours (`render::CharacterModels::Open`
-  with its progress, `ZoneView::LoadProgress`) runs those across the bar's first quarter, then the
-  zone's own files ("Loading <zone>", `ZoneScene::Load`'s meshes and objects) to the end, and
-  takes no input meanwhile (`DoMainLoop`'s `FlushMouse` and `FlushKey`); see Custom changes.
-  InitWorld runs as the world's entered, not at a zone line, and so do ours: the global models
-  (`FrontEnd`'s `m_world_models`, `ZoneView::SetWorldModels`) load with the first zone and stay
-  for the next ones, which swap only their own `<zone>_chr` files (`CharacterModels::AddZone`);
-  back at character select they go.
+  Equipment" +5, +2, +3, and "Finished Loading World" at 100. `CEverQuest::DoLogin` runs
+  `CDisplay::InitDDraw` (its `DoLoadScreen(0)`: a new `EQ_LoadingS`, no bar yet) and then InitWorld
+  right after server select, before character select, once a session: camping back to character
+  select and zoning keep the files. Ours the same (`FrontEnd::EnterWorldLoading`,
+  `Screen::Loading`): `render::CharacterModels::Open` on a thread of its own with its progress on
+  the bar, then character select; the global models (`FrontEnd`'s `m_world_models`,
+  `ZoneView::SetWorldModels`) stay until the start screen, and each zone swaps only its own
+  `<zone>_chr` files (`CharacterModels::AddZone`). A zone's bar is then its own files ("Loading
+  <zone>", `ZoneScene::Load`'s meshes and objects) from the start to the end (ours, see Custom
+  changes); a replay, which skips server select, loads the global files across the first quarter
+  first. Nothing takes input meanwhile (`DoMainLoop`'s `FlushMouse` and `FlushKey`). Entering the
+  world, `CEverQuest::DoCharacterSelection` sends the name (0x8001, GameState 3) and
+  `StartNetworkGame` waits for the zone's address with character select as last drawn (0x8005
+  takes it back to GameState 1); once it's in, `ProcessGame` runs `DoLoadScreen(1)` (the picture,
+  then the object goes, the picture staying on the screen) and connects to the zone. Ours puts the
+  loading screen up as the address arrives (`WorldSession`'s `ZoneServer` event). A joke's 3 s
+  hold is global (`DAT_0063b334`, `DAT_0063b338`), so it carries over to the next loading screen.
 - **When models and textures are made:** eqgame makes a spawn's actor as the spawn arrives
   (`CDisplay::CreatePlayerActor` from `EQPlayer::EQPlayer`, and `CEverQuest_CreateInitialActors` for
   everyone there as the zone's entered), wherever it is, not as it comes into view. EQMac sends the
@@ -2260,7 +2302,17 @@ details and the nearest spawns at the top left and the radar at the top right.
   and emote, the hot buttons and pages, the gems, Take a screenshot,
   the cursor keys (below), Page up and down, Toggle mouse look, Use centerscreen, Center view, Toggle netstat, Clip plane in and out,
   History up and down, the spellbook, inventory, Actions pages and the window toggles it has
-  windows for (`implemented` in `frontend/key_map.cpp`).
+  windows for: every command on the Keyboard page but Toggle voice input (77, left out).
+- **The numbers no key reaches:** `__BindList` stops at 126 and `default_key_bindings` binds none
+  past 0x82, so 198 and 199 (the strafe keys' state, `DAT_007ce364` and `DAT_007ce368`, which
+  `ProcessControls` strafes by), 205 (Backspace held in the old UI's chat line) and 209 (the
+  target's name, `"%s %s"`, onto the old UI's chat buffer) are reached only from
+  `handleKeyCommand`, the voice commands. 117..126 (`TOGGLE_FPS`, `TOGGLE_AVATAR`,
+  `TOGGLE_PETITION`, `FLY_UP`...) have new-UI defaults (F, Z, G, Alt+X, the keypad's /, + and 0)
+  but no `ExecuteCmd` case except 119, Toggle petition: for a GM, `CPetitionQWnd` up
+  (`Activate`: the queue, then `OP_PetitionRefresh` 0x4011) or down (`UndoCheckout`, 0x419f, and
+  eqstr 0x428a). `InitGameUI` makes that window only for a GM, and TAKP's UI files have no
+  `PetitionQWindow`, so neither it nor Send tell's petitioner branch is ours.
 - **Take a screenshot** (`ExecuteCmd` 78, NPAD -): in control of ourselves, eqstr 12374 (color 15)
   and `DAT_00798ac4`, for which `RealRender_World` calls `CaptureScreenshot` (@004aa6d1) after
   the scene and before `ShowDisplay`: the first `EQ%06d.bmp` from 0 that doesn't open (`rb`, in
@@ -2338,7 +2390,8 @@ details and the nearest spawns at the top left and the radar at the top right.
   `AddNameToTellList` (@004f847d) puts a tell's sender first, once, and sets the cycle back to
   it; `/reply` goes to the first.
 - **Send tell, Reply, Send tell to target, Command mode say and emote** (`ExecuteCmd` 13, 59, 100,
-  87, 88, the new UI's branches; 0x81 and 0x82 are `;` and `/` the same way): only while the chat
+  87, 88, the new UI's branches; 0x81 and 0x82, bound by default to the ; and / keys and on no
+  page or ini name, are `;` and `/` the same way): only while the chat
   line doesn't have the keys (`__InChatMode`), the active chat window's input box gets `"%s "`
   of eqstr 13974 (`/tell `; a GM with a petitioner checked out gets `/tell <petitioner> `), `'`,
   `:`, or for Reply and Send tell to target the name at Cycle reply's place in `__LastTell`
@@ -2391,6 +2444,13 @@ details and the nearest spawns at the top left and the radar at the top right.
   `DAT_007d0258` or `DAT_007d0254` waits. Targeting anyone else, ourselves; already ourselves,
   the first spawn in `pinstSpawnList` with our `PetOwnerSpawnId` and EQPlayer+0x15c clear (set by
   `UnPackNetPlayer` from Spawn_Struct's `temporaryPet` byte at 126 being 1), else unchanged.
+  `EQPlayer::EQPlayer` puts each new spawn at the list's head, so that's our newest pet (ours by
+  `ZoneSpawn::created`).
+- **Look up and down** (`ExecuteCmd` 15 and 16) held: `ProcessControls` pitches the player
+  (`DAT_0079974c`, `DAT_0079974e`, a speed up by one a frame to 12, times the frame units) and holds
+  its Pitch to 128 either way, a quarter turn; `procMouse` holds mouse look to the same. Ours
+  (`ZoneView::ClampPitch`) keeps the camera's own look no further than straight up or down, the
+  chase view starting 12 degrees under level.
 - **The Keyboard page** (`COptionsWnd`): `initkeyboardassignments` (@0042a9d7) names each command
   (eqstr 6500..6697, 3144, 3150, 3153, 5107) and gives its categories (1 Movement, 2 Commands, 4
   Spell casting, 8 Target, 0x10 Camera, 0x20 Chat, 0x40 UI, 0x80 Macros). The combo box picks
@@ -2530,7 +2590,19 @@ details and the nearest spawns at the top left and the radar at the top right.
   `CListWnd` of style 0x110000 (`CComboWnd::CComboWnd`), so it draws the choice on its select
   color (`DrawLine`) and the row under the mouse in its hover color (`DrawItem`): `CListWnd`'s red
   and yellow on white text, unless `CComboWnd::SetColors` (@005a1720, `CListWnd::SetColors` on the
-  list) changes them.
+  list) changes them. `InsertChoice` (@005a1750) adds a line's height to the list's
+  (`CComboWnd+0x104`, half a line to start) and past `ListHeight` (+0x100) holds it there and gives
+  the list style 1, a
+  scrollbar from the box's `DrawTemplate` (`SidlWindow::ComboScrolls`, `ComboListView`): arrows,
+  gutter, thumb, held and wheel as any scrollbar's, the list staying down, its range the choices'
+  lines past its client's height. `HandleLButtonDown` only shows and hides the same `CListWnd`, so
+  it keeps its scroll position while it's put away (`Control::list_scroll`).
+- **List rows** (`CListWnd`): only `CContextMenu::AddMenuItem` and `EnableMenuItem` call
+  `EnableLine`, so only a context menu has disabled lines (`IsLineEnabled`); no list is given style
+  0x20000, so `HandleListItemClick`'s multiselect (`ToggleSel`, `ExtendSel`, `ClearAllSel`) never
+  runs; and `DrawItem`'s mouse-over notification to the parent (0x14, the row, sent drawing column
+  0 under the cursor) is acted on only by `CContextMenuManager::WndNotification`, which opens the
+  submenu of the item under the mouse.
 
 ## Spells
 

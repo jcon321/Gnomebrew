@@ -66,12 +66,18 @@ public:
 	// ProcessControls: the keys move the character this frame.
 	void Explore(const MoveControls &controls, uint64_t now_ms);
 	void Turn(float delta);      // mouse look: 512ths of a turn
-	void Pitch(float degrees);   // the view up (+) or down
+	void Pitch(float degrees);   // the view up (+) or down, the player's Pitch to 128 either way
+	void CenterView() { if (m_exploring) m_pitch = 0; } // ExecuteCmd 17
 	void ToggleCamera();         // CDisplay_ToggleView between first person and the chase camera
+	// Zoom in and out held (ProcessControls): the chase camera `delta` nearer (-) or farther, no
+	// nearer than first person's 3 nor farther than 200.
+	void ZoomBy(float delta);
 	// The mouse wheel (ours, as in a zone): out of first person into the chase camera, then 0.85 of
 	// the distance a notch in, out to 200; in past 3 back to first person.
 	void Zoom(int notches);
 	bool FirstPerson() const { return m_first_person; }
+	float ExplorePitch() const { return m_pitch; }              // the view's, in degrees
+	float ExploreDistance() const { return m_explore_distance; } // the chase camera's (0: not set yet)
 	// LeftClickedOnPlayer in explore mode: the slot of the other character under (x, y), or -1.
 	int PickCharacter(int x, int y) const;
 	// The names over heads after Render (UpdatePlayerVisibility): the selected character's (slot

@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <iterator>
 
 namespace render
 {
@@ -245,8 +246,30 @@ namespace render
 		return false;
 	}
 
-	// User-defined render methods (bit 31) are the engine's fixed material table;
-	// the rest are t3d bit fields, which the files only use for solid textured surfaces.
+	namespace
+	{
+		// CDisplay::SetUserRender(0) (@004afb6e), from InitDDraw and StartWorldDisplay: what each
+		// user-defined render method (0x80000000 | n) stands for, given to
+		// t3dSetRenderContextUserDefinedRenderMethod for the render context's 0x2a of them. 0x1b..0x1d
+		// aren't set (0). SetUserRender's 1 and 2 (everything flat or untextured) nothing calls.
+		constexpr uint32_t UserRenderMethods[0x2a] = {
+			0,          0x200557,   0x20054b,   0x57,       0x4b,       0x1280557,  0x124054b,
+			0x2005d7,   0x5cb,      0x1240557,  0x12c0557,  0x13b0557,  0x507,      0x40000407,
+			0x40000473, 0x41080407, 0x411b0407, 0x507,      0x507,      0x5d7,      0x200473,
+			0x200473,   0x2004f3,   0x11b0507,  0x1080507,  0x587,      0,          0,
+			0,          0,          0,          0x40000557, 0x4000054b, 0x40000057, 0x4000004b,
+			0x41080557, 0x4104054b, 0x400005d7, 0x400005cb, 0x41040557, 0x410c0557, 0x411b0557,
+		};
+	}
+
+	// A material's render method as eqgfx reads it (renderStaticMesh, renderPrimitive): a
+	// user-defined one (bit 31) through SetUserRender's table first. 0 is never drawn; the low
+	// byte's 0x80 is masked; 0x1000000 blends at the 16ths in bits 16..19 (renderPrimitive's
+	// (n * 255) >> 4), with 0x100000 additive (one to one, so the alpha doesn't count); the lighting
+	// in 0x1c, 4 a constant full intensity; no texture when bits 8..15 are 0. A method that names
+	// a user-defined one past the table's 0x2a (gequip's PIPE-MOUTH, 0x80000031) eqgfx reads from
+	// past the table's end; it's drawn as a plain lit textured one here.
+	// The rest are t3d bit fields, which the files only use for solid textured surfaces.
 	MaterialInfo DescribeRenderMethod(uint32_t method)
 	{
 		MaterialInfo info;
@@ -259,42 +282,28 @@ namespace render
 				info.visible = false;
 			return info;
 		}
-		switch (method & 0x7fffffff) {
-		case 0x00:
-		case 0x03:
-		case 0x4b:
+		uint32_t index = method & 0x7fffffff;
+		if (index >= std::size(UserRenderMethods))
+			return info;
+		uint32_t bits = UserRenderMethods[index];
+		if (bits == 0) {
 			info.visible = false;
-			break;
-		case 0x05: // 50% transparent
-			info.blend = Blend::Translucent;
-			info.opacity = 128;
-			break;
-		case 0x09: // 25%
-			info.blend = Blend::Translucent;
-			info.opacity = 64;
-			break;
-		case 0x0a: // 75%
-			info.blend = Blend::Translucent;
-			info.opacity = 192;
-			break;
-		case 0x07: // masked, passable (foliage)
-		case 0x13: // masked
-			info.blend = Blend::Masked;
-			info.masked = true;
-			break;
-		case 0x0b: // additive, unlit (fire)
-		case 0x17: // additive, unlit (sky)
-			info.blend = Blend::Additive;
-			info.masked = true;
-			info.unlit = true;
-			break;
-		case 0x10: // additive
-			info.blend = Blend::Additive;
-			info.masked = true;
-			break;
-		default: // 0x01, 0x02, 0x12, 0x14, 0x15, 0x19, 0x31, 0x553 ... diffuse
-			break;
+			return info;
 		}
+		info.textured = (bits & 0xff00) != 0;
+		info.masked = (bits & 0x80) != 0;
+		info.unlit = (bits & 0x1c) == 4;
+		if (bits & 0x1000000) {
+			if (bits & 0x100000) {
+				// Black adds nothing, so its key color is left out as a masked texture's is.
+				info.blend = Blend::Additive;
+				info.masked = true;
+			} else {
+				info.blend = Blend::Translucent;
+				info.opacity = static_cast<uint8_t>(((bits >> 16) & 0xf) * 255 >> 4);
+			}
+		} else if (info.masked)
+			info.blend = Blend::Masked;
 		return info;
 	}
 }

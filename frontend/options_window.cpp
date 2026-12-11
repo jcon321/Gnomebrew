@@ -118,9 +118,6 @@ namespace
 	constexpr int UserColorButtons = 72; // ColorPageWndNotification's 0x48
 	const char *const Dialog = "ConfirmationDialogBox";
 	constexpr uint64_t ConfirmMs = 20000; // CConfirmationDialog::Activate(0x1c, 20000)
-
-	// Ours, for now: a command my-client doesn't do yet is listed in red.
-	constexpr uint32_t NotImplementedColor = 0xff0000;
 }
 
 namespace
@@ -500,7 +497,6 @@ void OptionsWindow::Fill()
 			continue;
 		list->rows.push_back({m_host.eqstr && command.eqstr ? m_host.eqstr(command.eqstr, command.name) : command.name,
 			KeyMap::Describe(m_keys->Get(command.id, false)), KeyMap::Describe(m_keys->Get(command.id, true))});
-		list->row_colors.push_back(command.implemented ? 0 : NotImplementedColor);
 		m_row_ids.push_back(command.id);
 	}
 	list->selected_row = list->selected_column = -1;

@@ -767,7 +767,8 @@ namespace render
 
 		// A robe (chest 10 to 16) as CDisplay_SwapMaterial puts it on: the robed body
 		// (<tag>01_DMSPRITEDEF, CDisplay_SwapBody) with the bare chest (material 00) under it, and its
-		// cloth (CLK04nn..CLK10nn, ReplaceCloakMaterials: the robe - 6) in the chest's tint. Not on a Vah Shir.
+		// cloth (CLK04nn..CLK10nn, ReplaceCloakMaterials: the robe - 6, an Erudite's hood too) in the
+		// chest's tint. Not on a Vah Shir.
 		unsigned chest = appearance.equip[1];
 		bool robe = !npc_texture && !luclin && appearance.race != 130 && chest >= 10 && chest <= 16;
 		// CDisplay::HandleMaterialEx: on a Luclin model a robe is its own chest material (and a tunic,
@@ -808,10 +809,16 @@ namespace render
 			slot = -1;
 			textures_from = source;
 			std::string upper = Upper(material.name);
-			if (robe && upper.size() > 9 && upper.compare(0, 3, "CLK") == 0 && Digits(upper, 3, 2)) {
+			// CDisplay::ReplaceCloakMaterials: every CLK material over 9 letters becomes CLK, the robe
+			// - 6 and what follows its number, or, when its fifth letter isn't a digit, what follows
+			// its three letter tag: an Erudite's hood (CLKERM06 on <tag>HE00) wears the robe's
+			// CLK<nn>06. (Taking the robe off, ReplaceSpecialCloakMaterials puts CLK<tag>06..09 back;
+			// ours is built from the race's own materials each time.)
+			if (robe && upper.size() > 9 && upper.compare(0, 3, "CLK") == 0) {
 				slot = 1;
 				char name[64];
-				snprintf(name, sizeof(name), "CLK%02u%s", chest - 6, upper.c_str() + 5);
+				bool numbered = upper[4] >= '0' && upper[4] <= '9';
+				snprintf(name, sizeof(name), "CLK%02u%s", chest - 6, upper.c_str() + (numbered ? 5 : 6));
 				WldMaterial found;
 				return source->wld.FindMaterial(name, found) ? found : material;
 			}
@@ -966,7 +973,7 @@ namespace render
 					batch.material.blend = info.blend;
 					batch.material.opacity = info.opacity;
 					batch.material.two_sided = info.blend != Blend::Opaque;
-					if (!material.textures.empty())
+					if (info.textured && !material.textures.empty())
 						batch.material.texture = textures_from->textures.GetLayered(material.textures[0], material.layer, info.masked);
 					batch.tint = body ? tint_for(material, slot) : 0xffffffu;
 					found = batch_of.emplace(t.material, model->m_batches.size()).first;
@@ -1209,7 +1216,7 @@ namespace render
 				batch.material.blend = info.blend;
 				batch.material.opacity = info.opacity;
 				batch.material.two_sided = info.blend != Blend::Opaque;
-				if (!material.textures.empty())
+				if (info.textured && !material.textures.empty())
 					batch.material.texture = from.textures.GetLayered(material.textures[0], material.layer, info.masked);
 				batch.tint = tint;
 				found = batch_of.emplace(t.material, model.m_batches.size()).first;

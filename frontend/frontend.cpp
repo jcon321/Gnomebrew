@@ -279,6 +279,7 @@ void FrontEnd::EnterStart()
 	m_world.Close();
 	m_zone.Close();
 	m_zone_view.reset();
+	JoinWorldLoader();
 	m_world_models.reset();
 	m_weather.Kill(m_sound.get()); // StopWorldDisplay; then eqgame is gone, and its weather
 	m_weather = Weather();
@@ -635,6 +636,8 @@ void FrontEnd::OnEvent(const InputEvent &given)
 	case Screen::ServerSelect:
 		ServerSelectEvent(local);
 		break;
+	case Screen::Loading:
+		break; // InitWorld runs before the messages are read again
 	case Screen::CharacterSelect:
 		CharacterSelectEvent(local);
 		break;
@@ -1167,6 +1170,7 @@ void FrontEnd::Update(uint64_t now_ms)
 		HandleZoneEvents(zone_events);
 	if (m_lost.shown)
 		return;
+	WorldLoadingFrame(now_ms);
 	LoadingFrame(now_ms);
 	// /safelock's lock let go: the buttons let go of meanwhile. Locked with a button down, eqgame's
 	// ProcessMouseEvent says so every time it runs (the button's state isn't read again).
@@ -1544,7 +1548,8 @@ Rect FrontEnd::DialogArea() const
 
 Rect FrontEnd::ScreenArea() const
 {
-	if (m_screen == Screen::CharacterSelect || m_screen == Screen::CharacterCreate || m_screen == Screen::Zone)
+	if (m_screen == Screen::Loading || m_screen == Screen::CharacterSelect || m_screen == Screen::CharacterCreate ||
+	    m_screen == Screen::Zone)
 		return {0, 0, m_game_width, m_game_height};
 	return DialogArea();
 }
@@ -1594,6 +1599,9 @@ void FrontEnd::Render(Canvas &canvas, uint64_t now_ms)
 		break;
 	case Screen::ServerSelect:
 		RenderServerSelect(screen);
+		break;
+	case Screen::Loading:
+		m_loading.Draw(screen, m_text); // EQ_LoadingS_draw
 		break;
 	case Screen::CharacterSelect:
 		RenderCharacterSelect(screen, now_ms);
@@ -1690,10 +1698,16 @@ void FrontEnd::HandleWorldEvents(const std::vector<WorldSession::Event> &events)
 		case Type::Approved:
 			break;
 		case Type::Characters:
-			if (m_screen != Screen::CharacterSelect)
-				EnterCharacterSelect();
-			else
+			// From server select, DoLogin's InitWorld first (the global files, once a session); from
+			// the world or character creation, character select at once.
+			if (m_screen == Screen::Loading)
+				break; // character select follows the files
+			if (m_screen == Screen::CharacterSelect)
 				RefreshCharacterButtons();
+			else if (!m_world_models && !m_ui.eq_dir.empty())
+				EnterWorldLoading();
+			else
+				EnterCharacterSelect();
 			break;
 		case Type::ZoneServer:
 			m_entering_world = false;
@@ -1755,6 +1769,83 @@ void FrontEnd::HandleWorldEvents(const std::vector<WorldSession::Event> &events)
 	}
 }
 
+FrontEnd::~FrontEnd()
+{
+	JoinWorldLoader();
+}
+
+void FrontEnd::EnterWorldLoading()
+{
+	// CEverQuest::DoLogin: InitDDraw's DoLoadScreen(0) (a new EQ_LoadingS, no bar yet), then
+	// InitWorld's global files (GlobalFroglok_chr, the global<race>_chr files, Global5..7_chr, the
+	// equipment...), DoLoadScreenProgressBar at its steps. Zones after use them (SetWorldModels)
+	// until we're back at the start screen.
+	m_screen = Screen::Loading;
+	m_loading.Reset();
+	auto models = std::make_shared<render::CharacterModels>();
+	m_world_models = models;
+	{
+		std::lock_guard<std::mutex> lock(m_world_load_mutex);
+		m_world_load_percent = 0;
+		m_world_load_what.clear();
+		m_world_load_error.clear();
+		m_world_load_done = false;
+	}
+	m_loading_percent = -1;
+	std::string eq_dir = m_ui.eq_dir;
+	bool velious = m_config.velious_textures;
+	render::LuclinModels luclin = m_config.luclin_models;
+	m_world_loader = std::thread([this, models, eq_dir, velious, luclin] {
+		std::string error;
+		bool ok = models->Open(eq_dir, error, true, velious, luclin, [this](int percent, const char *what) {
+			std::lock_guard<std::mutex> lock(m_world_load_mutex);
+			m_world_load_percent = std::max(1, percent);
+			m_world_load_what = std::string("Loading ") + what;
+		});
+		std::lock_guard<std::mutex> lock(m_world_load_mutex);
+		if (!ok)
+			m_world_load_error = error.empty() ? "the global files didn't load" : error;
+		m_world_load_done = true;
+	});
+}
+
+void FrontEnd::WorldLoadingFrame(uint64_t now_ms)
+{
+	if (m_screen != Screen::Loading)
+		return;
+	int percent;
+	std::string what, error;
+	bool done;
+	{
+		std::lock_guard<std::mutex> lock(m_world_load_mutex);
+		percent = m_world_load_percent;
+		what = m_world_load_what;
+		error = m_world_load_error;
+		done = m_world_load_done;
+	}
+	if (percent != m_loading_percent || what != m_loading_what) {
+		m_loading_percent = percent;
+		m_loading_what = what;
+		m_loading.SetProgress(percent, what, now_ms);
+	}
+	if (!done)
+		return;
+	JoinWorldLoader();
+	if (!error.empty()) {
+		// The zone tries them again, and says what went wrong there.
+		Log("world models: " + error);
+		m_world_models.reset();
+	}
+	m_loading_percent = -1;
+	EnterCharacterSelect();
+}
+
+void FrontEnd::JoinWorldLoader()
+{
+	if (m_world_loader.joinable())
+		m_world_loader.join();
+}
+
 void FrontEnd::EnterCharacterSelect()
 {
 	std::string error;
@@ -1766,7 +1857,6 @@ void FrontEnd::EnterCharacterSelect()
 	m_screen = Screen::CharacterSelect;
 	m_submitting = false;
 	m_entering_world = false;
-	m_world_models.reset(); // the world is left: InitWorld again when it's entered
 	if (m_config.char_select_anim_window && m_charselect_view && !m_anim_window) {
 		auto window = std::make_unique<CharSelectAnimWindow>();
 		window->SetAllAnimations(m_config.char_select_emotes);
@@ -1972,6 +2062,7 @@ void FrontEnd::EnterExplorationMode()
 	if (!m_charselect_view || !m_charselect_view->Loaded())
 		return;
 	m_exploring = true;
+	m_controls_ms = 0;
 	std::vector<CharacterSelectView::ExploreCharacter> others;
 	const auto &slots = m_world.Characters();
 	for (int i = 0; i < CharacterButtons && i < static_cast<int>(slots.size()); ++i) {
@@ -2020,17 +2111,92 @@ void FrontEnd::LeaveExplorationMode()
 	// the window back.
 	m_exploring = false;
 	m_keys = HeldKeys{};
+	m_autorun = false;
 	m_mouse_turn = m_mouse_grabbed = false;
 	if (m_charselect_view)
 		m_charselect_view->LeaveExplore();
 }
 
+void FrontEnd::ExploreCommand(int cmd, bool down)
+{
+	// ExecuteCmd from ProcessNewUICharacterSelectKeys: the keys held (let go here too), and while
+	// exploring what needs no zone: the moves and Autorun, Jump, Run/walk, the look and zoom keys,
+	// Center view, F9's view, Toggle mouse look, the clip plane and a screenshot. The rest find no
+	// window, target or chat line to act on (InitGameUI and the chat manager come with the zone),
+	// so they do nothing; mouse look's line (12372, 12373) has no chat window to go to.
+	switch (cmd) {
+	case KeyMap::Forward:
+	case KeyMap::Back:
+		(cmd == KeyMap::Forward ? m_keys.forward : m_keys.back) = down;
+		if (down)
+			m_autorun = false;
+		return;
+	case KeyMap::Right: m_keys.right = down; return;
+	case KeyMap::Left: m_keys.left = down; return;
+	case KeyMap::ZoomIn: m_keys.zoom_in = down; return;
+	case KeyMap::ZoomOut: m_keys.zoom_out = down; return;
+	case KeyMap::PitchUp:
+		m_keys.pitch_up = down;
+		if (down)
+			m_keys.pitch_down = false, m_keys.pitch_down_speed = 0;
+		else
+			m_keys.pitch_up_speed = 0;
+		return;
+	case KeyMap::PitchDown:
+		m_keys.pitch_down = down;
+		if (down)
+			m_keys.pitch_up = false, m_keys.pitch_up_speed = 0;
+		else
+			m_keys.pitch_down_speed = 0;
+		return;
+	default:
+		break;
+	}
+	if (!down || !m_exploring || !m_charselect_view)
+		return;
+	switch (cmd) {
+	case KeyMap::Autorun:
+		m_autorun = !m_autorun;
+		if (m_autorun)
+			m_keys.back = false;
+		break;
+	case KeyMap::Jump:
+		m_jump_requested = true;
+		break;
+	case KeyMap::RunWalk:
+		m_run = !m_run;
+		break;
+	case KeyMap::CenterView:
+		m_charselect_view->CenterView();
+		m_keys.pitch_up = m_keys.pitch_down = false;
+		m_keys.pitch_up_speed = m_keys.pitch_down_speed = 0;
+		break;
+	case KeyMap::ToggleCam:
+		m_charselect_view->ToggleCamera();
+		break;
+	case KeyMap::MouseLook:
+		SetMouseOption(OptionsWindow::Host::Mouse::MouseLook, !m_mouse_look);
+		break;
+	case KeyMap::ClipIn:
+	case KeyMap::ClipOut:
+		SetDisplayOption(OptionsWindow::Host::Display::ClipPlane,
+			static_cast<float>(std::clamp(m_clip_slider + (cmd == KeyMap::ClipOut ? 1 : -1), 0, 20)));
+		break;
+	case KeyMap::ScreenCap:
+		m_screenshot = true;
+		break;
+	default:
+		break;
+	}
+}
+
 void FrontEnd::ExploreEvent(const InputEvent &event)
 {
-	// ProcessNewUICharacterSelectKeys exploring: Escape leaves, Enter enters the world, the rest
-	// are ProcessMovementKeys' (the movement keys, F9's view). The right button looks around
-	// (ProcessControls' mouse look), a left click on another character selects it (LeftClickedOnPlayer),
-	// and the wheel zooms the camera (ours, as in a zone).
+	// ProcessNewUICharacterSelectKeys exploring: Escape leaves, Enter (or the keypad's) enters the
+	// world, any other key goes through ProcessMovementKeys to ExecuteCmd, every command it's bound
+	// to (ExploreCommand). The right button looks around (ProcessControls' mouse look), a left click
+	// on another character selects it (LeftClickedOnPlayer), and the wheel zooms the camera (ours,
+	// as in a zone).
 	switch (event.type) {
 	case InputEvent::Type::Key:
 		if (event.key == InputEvent::Key::Escape)
@@ -2039,9 +2205,7 @@ void FrontEnd::ExploreEvent(const InputEvent &event)
 			EnterWorldSelected();
 		else if (event.scan != 0 && !event.repeat)
 			for (int cmd : m_key_bindings.Down(KeyWithModifiers(event)))
-				if (cmd == KeyMap::Forward || cmd == KeyMap::Back || cmd == KeyMap::Left || cmd == KeyMap::Right ||
-				    cmd == KeyMap::Jump || cmd == KeyMap::ToggleCam)
-					ExecuteCmd(cmd, true, 0);
+				ExecuteCmd(cmd, true, 0);
 		return;
 	case InputEvent::Type::RightDown:
 		m_look_x = event.x;
@@ -2192,7 +2356,7 @@ void FrontEnd::RenderCharacterSelect(Canvas &canvas, uint64_t now_ms)
 	if (m_exploring && m_charselect_view) {
 		// ProcessControls, before the frame.
 		MoveControls controls;
-		controls.forward = m_keys.forward;
+		controls.forward = m_keys.forward || m_autorun;
 		controls.back = m_keys.back;
 		controls.left = m_keys.left;
 		controls.right = m_keys.right;
@@ -2200,6 +2364,22 @@ void FrontEnd::RenderCharacterSelect(Canvas &canvas, uint64_t now_ms)
 		controls.jump = m_jump_requested;
 		controls.run = m_run;
 		m_jump_requested = false;
+		// The look and zoom keys held, as CameraControls in a zone: frame units of 50 ms, 12 at most.
+		float units = m_controls_ms ? std::min((now_ms - m_controls_ms) * 0.02f, 12.0f) : 0;
+		m_controls_ms = now_ms;
+		constexpr float Degrees = 360.0f / 512;
+		if (m_keys.pitch_up) {
+			m_keys.pitch_up_speed = std::min(m_keys.pitch_up_speed + 1, 12);
+			m_charselect_view->Pitch(m_keys.pitch_up_speed * units * Degrees);
+		}
+		if (m_keys.pitch_down) {
+			m_keys.pitch_down_speed = std::min(m_keys.pitch_down_speed + 1, 12);
+			m_charselect_view->Pitch(-m_keys.pitch_down_speed * units * Degrees);
+		}
+		if (m_keys.zoom_in)
+			m_charselect_view->ZoomBy(-2 * units);
+		if (m_keys.zoom_out)
+			m_charselect_view->ZoomBy(2 * units);
 		m_charselect_view->Explore(controls, now_ms);
 	}
 	RenderScene(canvas, now_ms);
@@ -4732,6 +4912,12 @@ void FrontEnd::CycleNearestTarget()
 		// and a line to it from our head or feet.
 		if (spawn.npc != 1 || spawn.level == 0 || seen.from_me_2d > 250 || !seen.me_clear || InvisibleToMe(spawn))
 			continue;
+		// is_a_mount: not a horse a player rides (ActorInfo's Rider of Type 0).
+		if (uint16_t rider = m_mounts.RiderOf(seen.id)) {
+			auto ridden_by = m_zone.Spawns().find(rider);
+			if (ridden_by != m_zone.Spawns().end() && ridden_by->second.npc == 0)
+				continue;
+		}
 		// A pet only of an NPC or an NPC's corpse (or of no one we know): Zeal's EntityTypes NPC (1)
 		// and NPCCorpse (2), what EQMacEmu sends and IDied makes.
 		if (spawn.pet_owner) {
@@ -7760,6 +7946,10 @@ void FrontEnd::FacePickFrame()
 void FrontEnd::ExecuteCmd(int cmd, bool down, int typed)
 {
 	(void)typed;
+	if (m_screen == Screen::CharacterSelect) {
+		ExploreCommand(cmd, down);
+		return;
+	}
 	// While the chat has the keys, nothing runs whose own key types a character
 	// (isCharacterAllowed of ConvertScanCodeToChar of the command's key).
 	if (m_chats.Typing() && KeyMap::TypedChar(static_cast<int>(m_key_bindings.Get(cmd, false) & 0xff)))
@@ -7871,8 +8061,6 @@ void FrontEnd::ExecuteCmd(int cmd, bool down, int typed)
 		// CDisplay_ToggleView: the next of the five views (CEverQuest_saveOptions leaving a user camera).
 		if (down && in_zone && m_zone_view && m_zone_view->ToggleView(m_zone.Profile().drunk, m_buffs.Total(87, true)))
 			SaveCameras();
-		else if (down && m_exploring && m_charselect_view)
-			m_charselect_view->ToggleCamera();
 		break;
 	default:
 		break;
@@ -7918,11 +8106,13 @@ void FrontEnd::ExecuteCmd(int cmd, bool down, int typed)
 			m_group.Unselect();
 			break;
 		}
+		// pinstSpawnList from its head: the newest spawn first (ZoneSpawn::created).
+		const ZoneSpawn *pet = nullptr;
 		for (const auto &[id, spawn] : m_zone.Spawns())
-			if (id != me && spawn.pet_owner == me && !spawn.temporary_pet) {
-				SetTarget(id);
-				break;
-			}
+			if (id != me && spawn.pet_owner == me && !spawn.temporary_pet && (!pet || spawn.created > pet->created))
+				pet = &spawn;
+		if (pet)
+			SetTarget(pet->id);
 		break;
 	}
 	case KeyMap::TargetPc:
@@ -7971,20 +8161,26 @@ void FrontEnd::ExecuteCmd(int cmd, bool down, int typed)
 	case KeyMap::Reply:
 	case KeyMap::RTarget:
 	case KeyMap::CmdModeSay:
-	case KeyMap::CmdModeEmote: {
-		// ExecuteCmd 13, 59, 100, 87 and 88 (the new UI's branches), only while the chat line
-		// isn't open (__InChatMode): "/tell " (eqstr 13974 and a space), "'", ":", or the tell list's
-		// name Cycle reply is on: "/tell <name> " (";tell <name> " for another server's, with a
-		// dot), "/rtarget <name> " (eqstr 14202); with no tells, eqstr 12364 (12365 for
-		// /rtarget). (A GM's Send tell to the petitioner being helped, CPetitionQWnd, isn't ours.)
+	case KeyMap::CmdModeEmote:
+	case KeyMap::CmdModeSemicolon:
+	case KeyMap::CmdModeSlash: {
+		// ExecuteCmd 13, 59, 100, 87, 88, 0x81 and 0x82 (the new UI's branches), only while the chat
+		// line isn't open (__InChatMode): "/tell " (eqstr 13974 and a space), "'", ":", ";", "/", or
+		// the tell list's name Cycle reply is on: "/tell <name> " (";tell <name> " for another
+		// server's, with a dot), "/rtarget <name> " (eqstr 14202); with no tells, eqstr 12364
+		// (12365 for /rtarget). (Send tell's "<eqstr 13974> <petitioner> " for a GM with a petition
+		// checked out needs CPetitionQWnd, which TAKP's UI files don't have: TODO 6.)
 		if (m_chats.Typing())
 			break;
 		if (cmd == KeyMap::Tell) {
 			OpenChatLine(EqString(13974, "/tell") + " ");
 			break;
 		}
-		if (cmd == KeyMap::CmdModeSay || cmd == KeyMap::CmdModeEmote) {
-			OpenChatLine(cmd == KeyMap::CmdModeSay ? "'" : ":");
+		if (cmd == KeyMap::CmdModeSay || cmd == KeyMap::CmdModeEmote || cmd == KeyMap::CmdModeSemicolon ||
+		    cmd == KeyMap::CmdModeSlash) {
+			OpenChatLine(cmd == KeyMap::CmdModeSay ? "'" : cmd == KeyMap::CmdModeEmote ? ":"
+			             : cmd == KeyMap::CmdModeSemicolon                              ? ";"
+			                                                                            : "/");
 			break;
 		}
 		if (m_tell_index < 0 || m_tell_index >= static_cast<int>(m_tell_list.size())) {
@@ -8632,9 +8828,9 @@ void FrontEnd::ZoneEvent(const InputEvent &event)
 	default:
 		break;
 	}
-	// The chat window's input line: Enter (or a /) opens it, Enter sends it, Escape closes it.
-	// While it's open, letters go into it and Up and Down go back through what was sent; the other
-	// arrows still move.
+	// The chat window's input line: Enter opens it (a / or ; through the keymap, ExecuteCmd 0x81
+	// and 0x82), Enter sends it, Escape closes it. While it's open, letters go into it and Up and
+	// Down go back through what was sent; the other arrows still move.
 	if (event.type == InputEvent::Type::Char) {
 		if (event.repeat) // the host's: RepeatKeys has ours
 			return;
@@ -8642,8 +8838,6 @@ void FrontEnd::ZoneEvent(const InputEvent &event)
 			editor->OnKey(event);
 		else if (ChatWindow *chat = m_chats.Typing())
 			chat->OnChar(event.ch);
-		else if (event.ch == '/' && ActiveChat().Attached() && !m_repeating)
-			OpenChat("/");
 		return;
 	}
 	if (event.type != InputEvent::Type::Key || event.repeat)

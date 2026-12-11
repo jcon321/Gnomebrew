@@ -5667,9 +5667,7 @@ namespace
 				combo->choice >= 0 ? combo->choices[combo->choice].c_str() : "", list->rows.size());
 			for (size_t i = 0; i < list->rows.size(); ++i) {
 				const auto &row = list->rows[i];
-				bool red = i < list->row_colors.size() && list->row_colors[i] != 0;
-				printf("[preview]   %-28s | %-12s | %-12s | %s\n", row[0].c_str(), row[1].c_str(), row[2].c_str(),
-					red ? "not implemented (red)" : "");
+				printf("[preview]   %-28s | %-12s | %-12s\n", row[0].c_str(), row[1].c_str(), row[2].c_str());
 			}
 		};
 		dump("keyboard page");
@@ -5683,6 +5681,37 @@ namespace
 		click(r.x + 20, r.Bottom() + 4 + line * 8 + line / 2 - 2); // the ninth choice, All (inside the border)
 		printf("[preview] combo after pick: open %d, choice %d (%s), %zu rows\n", combo->list_open, combo->choice,
 			combo->choice >= 0 ? combo->choices[combo->choice].c_str() : "", list->rows.size());
+		// A list ListHeight (300) cuts short: 30 more choices give it a scrollbar (InsertChoice's
+		// style 1). The wheel, the down arrow, then a pick under the scrolled rows.
+		{
+			std::vector<std::string> saved = combo->choices;
+			int saved_choice = combo->choice;
+			for (int i = 0; i < 30; ++i)
+				combo->choices.push_back("Extra " + std::to_string(i));
+			click(combo->rect.x + combo->rect.w / 2, combo->rect.y + combo->rect.h / 2);
+			int lx = r.x + 20, ly = r.Bottom() + 40;
+			InputEvent wheel{InputEvent::Type::Wheel, lx, ly};
+			wheel.wheel = -2;
+			frontend.OnEvent(wheel);
+			frontend.Update(NowMs());
+			printf("[preview] long combo: open %d, scrolled %d after two notches down\n", combo->list_open, combo->list_scroll);
+			h.Snapshot("o2b-combo-scroll");
+			// The down arrow: bottom right of the list, inside its border.
+			int list_bottom = r.Bottom() + 300;
+			int arrow_x = r.x + (r.w - 20) - 12, arrow_y = list_bottom - 10;
+			frontend.OnEvent({InputEvent::Type::MouseMove, arrow_x, arrow_y});
+			frontend.OnEvent({InputEvent::Type::MouseDown, arrow_x, arrow_y});
+			frontend.OnEvent({InputEvent::Type::MouseUp, arrow_x, arrow_y});
+			frontend.Update(NowMs());
+			printf("[preview] long combo: after the down arrow at %d,%d: open %d, scrolled %d\n", arrow_x, arrow_y,
+				combo->list_open, combo->list_scroll);
+			click(lx, ly);
+			printf("[preview] long combo: picked %d (%s), open %d\n", combo->choice,
+				combo->choice >= 0 ? combo->choices[combo->choice].c_str() : "", combo->list_open);
+			combo->choices = saved;
+			combo->choice = saved_choice;
+			combo->list_scroll = 0;
+		}
 		// Down again, then a press off the options window: it goes away, and nothing else hears of it.
 		click(combo->rect.x + combo->rect.w / 2, combo->rect.y + combo->rect.h / 2);
 		{
@@ -6317,12 +6346,23 @@ int main(int argc, char **argv)
 				frontend.ZoneForTests().InjectReplayPacket(static_cast<uint16_t>(ZoneOp::ChannelMessage), body.data(), body.size());
 				h.RunUntil([] { return false; }, 300);
 			};
+			// The / key opens the chat line with a / (ExecuteCmd 0x82); its character isn't typed again.
+			auto slash = [&] {
+				InputEvent key;
+				key.type = InputEvent::Type::Key;
+				key.scan = 0x35;
+				frontend.OnEvent(key);
+				key.type = InputEvent::Type::KeyUp;
+				frontend.OnEvent(key);
+			};
+			slash();
 			h.Type("/afk gone fishing");
 			h.Key(InputEvent::Key::Enter);
 			h.RunUntil([] { return false; }, 200);
 			printf("[preview] afk: %d\n", frontend.Zone().Self().afk);
 			tell("are you there?");
 			tell("Sorry, I am A.F.K. (Away From Keyboard) right now.");
+			slash();
 			h.Type("/afk off");
 			h.Key(InputEvent::Key::Enter);
 			h.RunUntil([] { return false; }, 200);
@@ -7970,7 +8010,19 @@ int main(int argc, char **argv)
 		h.Snapshot("6-server-select");
 
 		h.Key(InputEvent::Key::Enter); // PLAY the selected server
-		h.RunUntil([&] { return frontend.DialogOpen() || frontend.CurrentScreen() == Screen::CharacterSelect; });
+		h.RunUntil([&] {
+			return frontend.DialogOpen() || frontend.CurrentScreen() == Screen::Loading ||
+			       frontend.CurrentScreen() == Screen::CharacterSelect;
+		});
+		// DoLogin's InitWorld: the loading screen with the global files' bar, then character select.
+		if (frontend.CurrentScreen() == Screen::Loading) {
+			uint64_t started = NowMs();
+			h.RunUntil([&] { return frontend.Loading().Percent() >= 30 || frontend.CurrentScreen() != Screen::Loading; }, 60000);
+			printf("[preview] startup loading: %d%% '%s'\n", frontend.Loading().Percent(), frontend.Loading().Text().c_str());
+			h.Snapshot("6b-loading");
+			h.RunUntil([&] { return frontend.DialogOpen() || frontend.CurrentScreen() != Screen::Loading; }, 120000);
+			printf("[preview] startup loading took %llu ms\n", static_cast<unsigned long long>(NowMs() - started));
+		}
 		if (frontend.DialogOpen()) {
 			printf("[preview] dialog: %s\n", frontend.DialogText().c_str());
 			h.Snapshot("7-play-result");
@@ -8170,6 +8222,38 @@ int main(int argc, char **argv)
 			frontend.OnEvent({InputEvent::Type::Wheel, 400, 300, 30});
 			frames(100);
 			printf("[preview] wheel in 30: first person %d\n", view->FirstPerson());
+			// Every bound key goes through ExecuteCmd (ProcessMovementKeys): Autorun (Num Lock) on,
+			// Look up (Page Up) held past the old 60 degrees, Center view (keypad 5), F9 to the chase
+			// camera and Zoom out (keypad 1) held, then Autorun off.
+			auto scan = [&](int code, bool down) {
+				InputEvent event;
+				event.type = down ? InputEvent::Type::Key : InputEvent::Type::KeyUp;
+				event.scan = code;
+				frontend.OnEvent(event);
+			};
+			before = view->Position();
+			scan(0x45, true), scan(0x45, false);
+			frames(1000);
+			after = view->Position();
+			printf("[preview] autorun: moved %.1f\n", render::Length(after - before));
+			scan(0x49, true);
+			frames(1500);
+			printf("[preview] look up held: pitch %.1f\n", view->ExplorePitch());
+			scan(0x49, false);
+			scan(0x4c, true), scan(0x4c, false);
+			printf("[preview] center view: pitch %.1f\n", view->ExplorePitch());
+			h.Key(InputEvent::Key::F9);
+			frames(100);
+			float near = view->ExploreDistance();
+			scan(0x4f, true);
+			frames(500);
+			scan(0x4f, false);
+			printf("[preview] zoom out held: first person %d, distance %.1f -> %.1f\n", view->FirstPerson(), near,
+				view->ExploreDistance());
+			scan(0x45, true), scan(0x45, false);
+			before = view->Position();
+			frames(500);
+			printf("[preview] autorun off: moved %.1f\n", render::Length(view->Position() - before));
 			h.Key(InputEvent::Key::Escape);
 			printf("[preview] after Escape exploring: %d\n", frontend.Exploring());
 			frames(300);
@@ -8245,7 +8329,16 @@ int main(int argc, char **argv)
 				h.Snapshot("8-enter-world");
 				return 1;
 			}
-			h.RunUntil([&] { return frontend.ZoneScene() && frontend.ZoneScene()->Loaded(); }, 15000);
+			// The zone's bar, the global files in since server select: the zone's own steps only.
+			std::vector<std::string> bar;
+			h.RunUntil([&] {
+				std::string step = std::to_string(frontend.Loading().Percent()) + "% " + frontend.Loading().Text();
+				if (frontend.ZoneLoadingShown() && (bar.empty() || bar.back() != step))
+					bar.push_back(step);
+				return frontend.ZoneScene() && frontend.ZoneScene()->Loaded();
+			}, 15000);
+			for (const std::string &step : bar)
+				printf("[preview] zone loading: %s\n", step.c_str());
 			h.RunUntil([] { return false; }, 1500); // let spawn updates and messages arrive
 			h.Snapshot("8-zone");
 			if (const ZoneView *view = frontend.ZoneScene()) {

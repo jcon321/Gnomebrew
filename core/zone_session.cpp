@@ -310,6 +310,39 @@ namespace
 		s.hp = 100;
 		return s;
 	}
+
+	// EQPlayer::SetToRandomRace (@005200da), which CDisplay::CreatePlayerActor runs for a race 20
+	// spawn in zone 163 (Grieg's End) as its model's made: as the spawn arrives and when an illusion
+	// changes it (do_change_form). RandNbr % 46 picks the race: 0..11 the player race one more, 12
+	// Iksar, 13 Vah Shir, those with their race's height (Height -1) and a gender of RandNbr % 2;
+	// the rest keep their size and take this table's gender, 3 meaning RandNbr % 3 and 4 % 2. It
+	// changes the spawn's race itself, not only its look.
+	void SetToRandomRace(ZoneSpawn &spawn)
+	{
+		struct Pick
+		{
+			uint16_t race;
+			uint8_t gender;
+		};
+		static constexpr Pick Others[] = {
+			{85, 2}, {75, 2}, {42, 2}, {43, 2}, {91, 2}, {89, 2}, {60, 2}, {230, 0}, {218, 2}, {228, 2},
+			{202, 3}, {205, 2}, {223, 2}, {229, 2}, {206, 2}, {237, 0}, {207, 2}, {200, 2}, {221, 2},
+			{224, 4}, {199, 2}, {217, 2}, {227, 2}, {232, 2}, {235, 2}, {220, 2}, {225, 2}, {215, 2},
+			{214, 2}, {201, 2}, {208, 0}, {222, 2},
+		};
+		int pick = std::rand() % 46;
+		if (pick < 14) {
+			spawn.race = pick < 12 ? static_cast<uint16_t>(pick + 1) : pick == 12 ? 128 : 130;
+			spawn.size = 0;
+			spawn.gender = static_cast<uint8_t>(std::rand() % 2);
+		} else {
+			const Pick &other = Others[pick - 14];
+			spawn.race = other.race;
+			spawn.gender = other.gender == 3 ? static_cast<uint8_t>(std::rand() % 3)
+			             : other.gender == 4 ? static_cast<uint8_t>(std::rand() % 2)
+			                                 : other.gender;
+		}
+	}
 }
 
 void ZoneSession::PlayAnimation(uint16_t spawn, int animation, float speed)
@@ -2601,6 +2634,8 @@ bool ZoneSession::ApplyIllusion(const std::vector<uint8_t> &data)
 			spawn.size = 0;
 		else if (size != 0)
 			spawn.size = static_cast<float>(size);
+		if (spawn.race == 20 && m_profile.zone_id == 163)
+			SetToRandomRace(spawn);
 		++spawn.look_serial;
 	};
 	auto it = m_spawns.find(id);
@@ -2809,6 +2844,8 @@ void ZoneSession::HandlePacket(uint16_t opcode, std::vector<uint8_t> &data, std:
 			ZoneSpawn spawn = ParseSpawn(data, i * SpawnSize);
 			spawn.updated_ms = NowMs();
 			spawn.created = ++m_spawns_made;
+			if (spawn.race == 20 && m_profile.zone_id == 163)
+				SetToRandomRace(spawn);
 			if (MissingGuild(spawn)) // msg_eq_netplayer
 				RequestGuild(spawn.guild_id);
 			m_spawns[spawn.id] = spawn;

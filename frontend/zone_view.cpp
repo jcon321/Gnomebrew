@@ -132,12 +132,14 @@ void ZoneView::Load()
 	// The loading screen's bar (ours, see README Custom changes): InitWorld's global files with its
 	// own steps and words across the first part, then StartWorldDisplay's zone, "Loading <zone>",
 	// up to the end and "Finished Loading World".
-	constexpr int GlobalShare = 25; // about the time they take next to a zone's
-	auto global = [this](int percent, const char *what) {
+	// With them in already (DoLogin's InitWorld, FrontEnd's startup loading screen), the zone has
+	// the whole bar.
+	const int GlobalShare = m_models->Opened() ? 1 : 25; // about the time they take next to a zone's
+	auto global = [this, GlobalShare](int percent, const char *what) {
 		SetLoadProgress(std::max(1, percent * GlobalShare / 100), std::string("Loading ") + what);
 	};
 	std::string zone_text = "Loading " + (m_info.long_name.empty() ? m_info.short_name : m_info.long_name);
-	m_zone.SetLoadProgress([this, &zone_text](float fraction) {
+	m_zone.SetLoadProgress([this, &zone_text, GlobalShare](float fraction) {
 		SetLoadProgress(GlobalShare + static_cast<int>(fraction * (98 - GlobalShare)), zone_text);
 	});
 	// InitWorld's global files, once for the world (FrontEnd's, SetWorldModels): a zone after the
@@ -461,9 +463,17 @@ void ZoneView::FaceCamera()
 	m_orbit = 0;
 }
 
+float ZoneView::ClampPitch(float pitch) const
+{
+	// ProcessControls and procMouse: the player's Pitch no further than 128 either way (a
+	// quarter turn), counted from where the view starts out.
+	float base = m_cam->view == CameraView::Chase ? -12.0f : 0.0f;
+	return std::clamp(pitch, base - 90.0f, base + 90.0f);
+}
+
 void ZoneView::Pitch(float degrees)
 {
-	m_pitch = std::clamp(m_pitch + degrees, -80.0f, 60.0f);
+	m_pitch = ClampPitch(m_pitch + degrees);
 }
 
 float ZoneView::PlayerPitch() const
@@ -474,7 +484,7 @@ float ZoneView::PlayerPitch() const
 void ZoneView::SetPlayerPitch(float pitch)
 {
 	float base = m_cam->view == CameraView::Chase ? -12.0f : 0.0f;
-	m_pitch = std::clamp(base + pitch * 360 / 512, -80.0f, 60.0f);
+	m_pitch = ClampPitch(base + pitch * 360 / 512);
 }
 
 void ZoneView::Zoom(int notches)
@@ -1784,7 +1794,7 @@ int ZoneView::GetOnLadder(const render::ZoneObject &ladder)
 		m_server_position = {m_feet.y, m_feet.x, m_feet.z + MyCenter()};
 	}
 	if (result == 0) // Pitch -75: a 512th's units, from where the camera starts out
-		m_pitch = std::clamp((m_cam->view == CameraView::Chase ? -12.0f : 0.0f) - 75.0f * 360 / 512, -80.0f, 60.0f);
+		m_pitch = ClampPitch((m_cam->view == CameraView::Chase ? -12.0f : 0.0f) - 75.0f * 360 / 512);
 	return result;
 }
 
@@ -1831,8 +1841,13 @@ render::Camera ZoneView::MakeCamera(float &distance) const
 			body = height;
 		}
 	float yaw = render::HeadingToRadians(heading + m_orbit);
-	float pitch = m_pitch * render::Pi / 180;
+	// No further than straight up or down (the chase view starts 12 under level, so the player's
+	// whole 128 would tip it over).
+	float pitch = std::clamp(m_pitch, -90.0f, 90.0f) * render::Pi / 180;
 	render::Vec3 look{std::cos(yaw) * std::cos(pitch), std::sin(yaw) * std::cos(pitch), std::sin(pitch)};
+	// The view's right and up, square to `look` and still there looking straight up or down.
+	render::Vec3 look_right{std::sin(yaw), -std::cos(yaw), 0};
+	render::Vec3 look_up = render::Cross(look_right, look);
 
 	render::Camera camera;
 	// The lens SetViewAngle last set (F9's, the drunk's), widened for the screen (render::LensFov).
@@ -1858,6 +1873,7 @@ render::Camera ZoneView::MakeCamera(float &distance) const
 	if (m_cam->view == CameraView::FirstPerson) {
 		camera.position = feet + render::Vec3{0, 0, eye - eye_drop * 1.05f};
 		camera.forward = look;
+		camera.up = look_up;
 	}
 	else if (m_cam->view != CameraView::Chase) {
 		// CDisplay::DoCamAi's views 1, 3 and 4: the view's distance out from us along its heading
@@ -1895,10 +1911,7 @@ render::Camera ZoneView::MakeCamera(float &distance) const
 		// test covers a box around the camera, not just its center, so a slope or wall it
 		// backs into at a shallow angle stays clear of the near plane.
 		render::Vec3 target = feet + render::Vec3{0, 0, eye};
-		render::Vec3 right = render::Normalize(render::Cross(look, {0, 0, 1}));
-		if (render::Length(right) == 0)
-			right = {0, 1, 0};
-		render::Vec3 up = render::Cross(right, look);
+		const render::Vec3 &right = look_right, &up = look_up;
 		const float margin = 1, half_width = 0.8f, half_height = 0.6f;
 		float reach = m_distance + margin;
 		const render::Vec3 corners[5] = {{0, 0, 0}, right * half_width + up * half_height, right * half_width - up * half_height,
@@ -1912,6 +1925,7 @@ render::Camera ZoneView::MakeCamera(float &distance) const
 		distance = std::min(m_distance, std::max(0.5f, nearest * reach - margin));
 		camera.position = target - look * distance;
 		camera.forward = look;
+		camera.up = look_up;
 	}
 	return camera;
 }

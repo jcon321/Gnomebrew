@@ -430,8 +430,9 @@ public:
 	void Turn(float delta);
 	void FaceCamera();
 	void Pitch(float degrees);
+	float ClampPitch(float pitch) const; // m_pitch kept to the player's Pitch of -128..128
 	// EQPlayer::Pitch, in 512ths (+ up): the view's pitch from where its camera starts out, as we
-	// swim. Set held to our view's -80..60 degrees.
+	// swim. Set held to -128..128 (ClampPitch).
 	float PlayerPitch() const;
 	void SetPlayerPitch(float pitch);
 	// The wheel, Zeal's camera zoom (its camera_mods): each notch moves where the chase camera is

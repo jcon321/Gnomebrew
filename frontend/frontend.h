@@ -85,7 +85,9 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -165,9 +167,12 @@ public:
 	static constexpr int Width = 640;
 	static constexpr int Height = 480;
 
-	enum class Screen { Start, Login, ServerSelect, CharacterSelect, CharacterCreate, Zone };
+	// Loading: CEverQuest::DoLogin after server select, the loading screen while InitWorld loads
+	// the global files (once a session), then character select.
+	enum class Screen { Start, Login, ServerSelect, Loading, CharacterSelect, CharacterCreate, Zone };
 
 	FrontEnd(FrontEndArt &art, const EqText &strings, TextRenderer &text, const FrontEndConfig &config, GameData ui = {});
+	~FrontEnd();
 
 	void OnEvent(const InputEvent &event);
 	void Update(uint64_t now_ms);
@@ -279,6 +284,7 @@ public:
 	// RightClickedOnPlayer, as the right button on a spawn in the world does.
 	void RightClickForTests(uint16_t spawn) { RightClickedOnPlayer(spawn); }
 	const LoadingScreen &Loading() const { return m_loading; }
+	bool ZoneLoadingShown() const { return ZoneLoading(); } // the zone's loading screen is up
 	bool LostConnectionShown() const { return m_lost.shown; }
 	void LoseConnectionForTests(bool not_responding) { ShowLostConnection(not_responding); }
 	const Buffs &BuffsForTests() const { return m_buffs; }
@@ -441,6 +447,8 @@ private:
 	void EnterExplorationMode();
 	void LeaveExplorationMode();
 	void ExploreEvent(const InputEvent &event); // explore mode's keys and mouse
+	// ExecuteCmd at character select: what works without a zone (InitGameUI hasn't run).
+	void ExploreCommand(int cmd, bool down);
 	std::string CharacterNameTag(int slot) const; // SetNameSpriteState's "%s [%d %s]\n%s"
 	void LeaveWorld(); // close the world session and go back to the start screen
 	// zoning: arriving through a zone line, which keeps the chat.
@@ -1008,6 +1016,17 @@ private:
 	int m_loading_percent = -1;
 	std::string m_loading_what;
 	bool ZoneLoading() const; // the zone's loading screen is up (no world drawn yet)
+	// DoLogin's InitDDraw (DoLoadScreen(0)) and InitWorld: the global files into m_world_models on
+	// a thread of their own, the bar following their steps (DoLoadScreenProgressBar); character
+	// select once they're in.
+	void EnterWorldLoading();
+	void WorldLoadingFrame(uint64_t now_ms);
+	void JoinWorldLoader();
+	std::thread m_world_loader;
+	std::mutex m_world_load_mutex;
+	int m_world_load_percent = 0; // under m_world_load_mutex, as the loader goes
+	std::string m_world_load_what, m_world_load_error;
+	bool m_world_load_done = false;
 	void LoadingFrame(uint64_t now_ms); // its bar from the zone view's loader
 	// CEverQuest_DisplayScreen("Discon.bmp" or "Respond.bmp"): the screen blanked with eqstr 12353
 	// "YOU HAVE BEEN DISCONNECTED." or 12354 "THE SERVER IS NOT RESPONDING.", held (Sleep) 3 s or 2 s,

@@ -510,8 +510,10 @@ namespace render
 		for (const auto &v : out.vertices)
 			out.radius = std::max(out.radius, Length(v.position - out.center));
 
-		// Unlit materials (fire) are full bright: their triangles get copies of the vertices,
-		// white and out of the ambient light's reach.
+		// Full bright materials (a constant intensity: the cigars' and the blood's) get copies of the
+		// vertices, white and out of the ambient light's reach. Not on a mesh with vertex colors:
+		// renderStaticMesh and renderMeshTriangles draw one in its colors (0x40000000) whatever its
+		// material's lighting.
 		StaticMesh unlit;
 		unlit.center = out.center;
 		unlit.radius = out.radius;
@@ -539,10 +541,11 @@ namespace render
 			MaterialInfo info = DescribeRenderMethod(source.render_method);
 			if (!info.visible)
 				continue;
+			bool full_bright = info.unlit && mesh.colors.empty();
 			if (solid && !(t.flags & 0x10) && info.blend == Blend::Opaque && !info.masked)
 				for (int k = 0; k < 3; ++k)
 					out.occluders.push_back(out.vertices[t.v[k]].position);
-			StaticMesh &target = info.unlit ? unlit : out;
+			StaticMesh &target = full_bright ? unlit : out;
 			auto found = batch_of.find(t.material);
 			if (found == batch_of.end()) {
 				StaticMesh::Batch batch;
@@ -550,17 +553,18 @@ namespace render
 				batch.material.opacity = info.opacity;
 				batch.material.two_sided = info.blend != Blend::Opaque;
 				batch.frame_ms = source.frame_ms;
-				for (const auto &name : source.textures)
-					if (const Texture *texture = m_textures.Get(name, info.masked))
-						batch.frames.push_back(texture);
+				if (info.textured)
+					for (const auto &name : source.textures)
+						if (const Texture *texture = m_textures.Get(name, info.masked))
+							batch.frames.push_back(texture);
 				found = batch_of.emplace(t.material, target.batches.size()).first;
 				target.batches.push_back(std::move(batch));
 			}
-			if (!info.unlit && (!source.detail.empty() || !source.palette.empty()))
+			if (!full_bright && info.textured && (!source.detail.empty() || !source.palette.empty()))
 				AddDetails(source, t.v, out);
 			auto &indices = target.batches[found->second].indices;
 			for (int k = 0; k < 3; ++k) {
-				if (!info.unlit) {
+				if (!full_bright) {
 					indices.push_back(t.v[k]);
 					continue;
 				}

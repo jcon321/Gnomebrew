@@ -38,6 +38,8 @@ namespace KeyMap
 		TogglePetInfoWin, ToggleOptionsWin, ToggleHelpWin, ToggleSelectorWin, ToggleVideoModeWin,
 		ToggleBazaarSearchWin, ToggleCompassWin, ToggleRaidWin, ToggleMusicPlayerWin, ForwardCam, BackCam, RightCam,
 		LeftCam, PitchUpCam, PitchDownCam,
+		// Not on the keyboard page nor in __BindList: default_key_bindings' ; and / alone.
+		CmdModeSemicolon = 0x81, CmdModeSlash = 0x82,
 		// Ours from here, commands eqgame doesn't have (Zeal's numbers where it has them).
 		OwnFirst = 200,
 		CycleNearestTarget = 213, // Zeal's "Cycle through nearest NPCs" (CycleTarget::handle_next_target)
@@ -57,7 +59,6 @@ namespace KeyMap
 		int eqstr;           // its name on the keyboard page (0: ours, `name` it is)
 		const char *name;    // that name in English
 		uint32_t categories; // Category bits
-		bool implemented;    // ours: my-client does what it does (the page's temporary 4th column)
 	};
 	// The keyboard page's commands, in ExecuteCmd's order (how the page lists them).
 	const std::vector<Command> &List();

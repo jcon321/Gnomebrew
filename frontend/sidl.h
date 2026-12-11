@@ -441,6 +441,9 @@ public:
 		std::vector<std::string> choices;
 		int choice = 0;
 		bool list_open = false;
+		// Combobox: its list's scroll position in pixels, kept while it's put away (the list is a
+		// CListWnd of its own, given a scrollbar, style 1, once InsertChoice's height passes ListHeight).
+		int list_scroll = 0;
 		// Style_VScroll: the content's scroll position, how far it goes, and a page of it, all in
 		// pixels (CXWnd's VScrollPos and VScrollMax). Whoever fills the control sets max and page
 		// (an STML box or list its own as it's drawn); the scrollbar, the wheel and the owner move
@@ -627,6 +630,15 @@ private:
 	int OpenCombo() const; // the combo box whose list is down, or -1
 	std::string Press(const InputEvent &event); // OnMouse, but for the press's pick
 	void ComboListInsets(const Control &combo, int &left, int &top, int &right, int &bottom) const; // its border
+	// InsertChoice's style 1: half a line and a line a choice come to more than ListHeight, so the
+	// list has a scrollbar (when the combo box's DrawTemplate has one).
+	bool ComboScrolls(const Control &combo) const;
+	// The list as a control of its own: its rect, its client inside the border, and its scroll range
+	// (CalculateVerticalScrollBarRange: a line a choice past the client's height) and position.
+	Control ComboListView(const Control &combo) const;
+	void ScrollComboList(Control &combo, int amount); // pixels, kept in its range
+	// m_scroll_control and m_scroll_hover for the scrollbar of combo box `index`'s list.
+	static int ComboScrollId(int index) { return -2 - index; }
 	void DrawStml(const Control &control, Canvas &canvas, TextRenderer &text) const;
 	int ListHeaderHeight(const Control &control) const;
 	// CListWnd::GetSeparatorRect (@0057c7d0): column `n`'s right edge in the header, 3 each side.
@@ -652,7 +664,8 @@ private:
 	bool HasScrollbar(const Control &control) const;
 	ScrollLayout LayoutScrollbar(const Control &control) const;
 	ScrollPart ScrollPartAt(const Control &control, int x, int y) const;
-	void DrawScrollbar(const Control &control, Canvas &canvas, SidlTextures &textures, uint64_t now_ms) const;
+	// `index` is whose hover and press it shows (ComboScrollId for a combo box's list), -1 the control's own.
+	void DrawScrollbar(const Control &control, Canvas &canvas, SidlTextures &textures, uint64_t now_ms, int index = -1) const;
 	void ScrollBy(Control &control, int amount); // pixels, kept in 0..scroll_max
 	void Scrolled(Control &control); // its scroll position changed
 

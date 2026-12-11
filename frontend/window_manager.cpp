@@ -534,6 +534,10 @@ bool WindowManager::OnMouse(const InputEvent &event, uint64_t now_ms)
 		return false; // the press wasn't ours: whoever had it gets the release
 	}
 	case Type::Wheel: {
+		// A combo box's list that's down, which may hang below its window, takes it first.
+		for (auto &w : m_windows)
+			if (w->shown && w->wnd.ComboListAt(event.x, event.y))
+				return w->wnd.OnWheel(event.x, event.y, event.wheel);
 		int top = TopAt(event.x, event.y);
 		if (top < 0)
 			return false;

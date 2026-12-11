@@ -570,7 +570,7 @@ rules of its own.
        as every bag window's do.
      - **Not checked:** the close and minimize boxes' help texts on a replay or on Windows.
 5. **[PARTLY]** **Options window** (`frontend/options_window.*`).
-   - **[PARTLY]** **The pages.**
+   - **[DONE]** **The pages.**
      - **Done:** the Keyboard page (COptionsWnd's keyboard page; see 6), with a combo box
        (CComboWnd) in `frontend/sidl.*`, and the Colors page (ColorPageWndNotification, SaveColors,
        RestoreDefaultColors, into Gnomebrew.ini's `[TextColors]`; /usercolor (@004fe3a2) sets,
@@ -583,17 +583,22 @@ rules of its own.
        particles, clip plane, the windows' global fades, Video Modes and Level of Detail, 14); Gamma
        does nothing, as in eqgame windowed. The Mouse page (SyncMousePage, MousePageWndNotification:
        Invert Y Axis, Look Spring, Mouse Look and the sensitivity; `frontend_preview ... mouse`).
-       The reverb's drugged room (23) while drunk at 40 and over (2).
-     - **To do:** the Keyboard page's temporary red rows (commands not yet done) go once every
-       command is done.
+       The reverb's drugged room (23) while drunk at 40 and over (2). The Keyboard page lists
+       every command plainly, as eqgame's: its only command not done, Toggle voice input (77), is
+       left out (6).
    - **[PARTLY]** **Combo boxes.**
      - **Done:** a combo box's list that's down takes any press (CXWndManager's 0x34): off it, the
        list goes and the press goes no further. Its list draws the choice on the select color and
        the row under the mouse in the hover color (style 0x10000), CListWnd's or
-       CComboWnd::SetColors' (white, yellow and gray on every options page's combo box).
-     - **To do:** its scrollbar when ListHeight cuts it short (InsertChoice sets CListWnd style 1;
-       no combo box in the default options window gets there), and SetColors' text color for the box
-       itself (CComboWnd+0x68; white either way here).
+       CComboWnd::SetColors' (white, yellow and gray on every options page's combo box). A list
+       ListHeight cuts short (InsertChoice's CListWnd style 1: half a line and a line a choice past
+       it) has the DrawTemplate's scrollbar (`SidlWindow::ComboScrolls`, `ComboListView`,
+       `Control::list_scroll`): arrows, gutter, thumb, held and wheel as other scrollbars, the
+       list staying down, the rows from its position; it keeps its place while put away (the
+       CListWnd isn't remade; HandleLButtonDown only shows it). `frontend_preview ... options`
+       gives the keyboard page's combo box 30 more choices.
+     - **To do:** SetColors' text color for the box itself (CComboWnd+0x68; white either way
+       here).
    - **[DONE]** **Scrollbars**, as eqgame's, all in pixels (`SidlWindow::ScrollBy`, `ScrollHeld`,
      `OnWheel`; `scroll_pos` is VScrollPos).
      - **Done:** an arrow steps 2 (adjustScrollPosition @005744d0, OnVScroll 0 and 2), the gutter a
@@ -603,13 +608,17 @@ rules of its own.
        STML boxes and the chat (UpdateVerticalScrollPosition @005869c0), lists
        (CalculateVerticalScrollBarRange @0057b8f0, GetItemRect, the rows from the first one not
        wholly scrolled off, cut under the header), multi-line edit boxes and scrolling pages.
-   - **[PARTLY]** **List rows.**
+   - **[DONE]** **List rows.**
      - **Done:** lists draw the row under the cursor yellow and the selected one on their selection
        color (CListWnd::DrawItem, DrawLine; red, or SetColors' gray in the train, skills and skills
-       select windows).
-     - **To do:** IsLineEnabled for lists other than the context menus', a multiselect list's own
-       selected rows, and the mouse-over notification (0x14) DrawItem sends the list's parent.
-6. **[PARTLY]** **A configurable keymap** (`frontend/key_map.*`).
+       select windows). The context menus' disabled lines and their submenus opening under the
+       mouse (`WindowManager::MenuMouse`).
+     - **Notes:** the rest of CListWnd's row handling never comes up in eqgame: only
+       CContextMenu::AddMenuItem and EnableMenuItem call EnableLine, so every other list's lines
+       are enabled (IsLineEnabled); no list gets style 0x20000, so HandleListItemClick's
+       multiselect (ToggleSel, ExtendSel) never runs; and of the windows DrawItem sends its
+       mouse-over notification (0x14) to, only CContextMenuManager::WndNotification acts on it.
+6. **[DONE]** **A configurable keymap** (`frontend/key_map.*`).
    - **Done:** eqgame's two maps, `default_key_bindings` with W A S D, `ProcessMovementKeys`,
      `ProcessKeyUp`, ExecuteCmd's typed-character rule, `[KeyMaps]` in Gnomebrew.ini as
      `_writeKeyMapToIni` writes eqclient.ini's; `InputEvent::scan` carries the DirectInput code.
@@ -618,54 +627,65 @@ rules of its own.
      (Zeal's CycleTarget, command 213), Toggle last two targets (ExecuteCmd 63) on no key, Cycle
      reply forward and back (ExecuteCmd 60, 61, CycleNamesInTellList, AddNameToTellList's 50 names).
      Target myself a second time takes our pet (ExecuteCmd 22: the first spawn of ours not a
-     temporary pet, Spawn_Struct's temporaryPet). Send tell, Reply, Send tell to target and Command
-     mode say and emote (ExecuteCmd 13, 59, 100, 87, 88; `FrontEnd::OpenChatLine`) open the chat
-     line with `/tell `, `/tell <name> ` (`;tell` for a name with a dot), `/rtarget <name> ` (Cycle
-     reply's name; eqstr 12364 and 12365 with no tells), `'` and `:`, without the key's own
-     character after it. Toggle mouse look, Use centerscreen (`FrontEnd::UseCenterScreen`,
-     `LeftClickedOnPlayer`, `ClickedSwitch`) and Center view (`ZoneView::CenterView`) (ExecuteCmd 7,
-     14, 17), and Toggle netstat (30; `frontend/net_status.*`) and Clip plane in and out (75, 76).
-     Zoom in and out held move the chase camera 2 units a frame unit (ProcessControls; no nearer
-     than our ModelHeightOffset, DoCamAi's 2..200), and Look up and down held pitch faster each
-     frame, to 12 EQ units a frame unit. Toggle UI Display (0x15, __ScreenMode 2 and 3) hides the
-     windows and the cursor (DoMainLoop's DrawWindows and DrawCursor), the hidden windows still
-     taking the mouse and the world only in mouse look, until it's pressed again or a zone is
-     entered; the mouse look check is our right button held. (106, the video modes window, and 110,
-     the music player window, are done: 34.)
-   - **To do:** ExecuteCmd's numbers past the page: 119 the petition queue window (36), 209 a line
-     to our target (not traced), and 198, 199 and 205, which only store the key's state. (200
-     Escape, 202 quit and 206 the chat line's Enter are ours by other roads.)
-   - **To do:** the netstat lies over the debug menu's card (ours), both at the top left.
-   - **To do:** Send tell for a GM helping a petitioner (`/tell <petitioner> `, CPetitionQWnd), and
-     ExecuteCmd 0x81 and 0x82 (`;` and `/` command modes; not on the keyboard page).
-   - **To do:** Target myself's pet: eqgame takes the first in pinstSpawnList's order; ours the
-     lowest id.
-   - **To do:** Cycle nearest target (Zeal's) doesn't look at riders (Target nearest NPC passes over
-     a horse with a Rider and hands a horse's target to it). Both don't know whether we see
-     invisible (EQ_Character::CanISeeInvis: SPA 13 and the races'), so an invisible spawn is never
-     picked, nor a GM's VisibilityState.
-   - **To do:** Look up and down held (ProcessControls, DAT_0079974c and DAT_0079974e) pitch to EQ's
-     128 either way, but our view stops at -80 and 60 degrees (ZoneView::Pitch).
-   - **To do:** CDisplay_KeyMapUpdated: the buttons' key tooltips (CXWnd::SetKeyTooltip,
-     CActionsWnd::KeyMapUpdated_UpdateActionWindowKeyTooltips, CSelectorWnd::KeyMapUpdated).
-   - **To do:** character select's explore mode takes only the movement, Jump and Toggle camera view
-     commands from the keymap (ProcessNewUICharacterSelectKeys runs ProcessMovementKeys).
+     temporary pet, Spawn_Struct's temporaryPet, in pinstSpawnList's order: the newest by
+     `ZoneSpawn::created`, as EQPlayer::EQPlayer puts each at its head). Cycle nearest target passes
+     over a horse a player rides (Zeal's is_a_mount); it and Target nearest PC and NPC go by
+     CDisplay_IsInvisible (`FrontEnd::InvisibleToMe`: CanISeeInvis' SPA 13 with the worn items', a
+     GM's VisibilityState). Send tell, Reply, Send tell to target and Command mode say and emote
+     (ExecuteCmd 13, 59, 100, 87, 88; `FrontEnd::OpenChatLine`) open the chat line with `/tell `,
+     `/tell <name> ` (`;tell` for a name with a dot), `/rtarget <name> ` (Cycle reply's name; eqstr
+     12364 and 12365 with no tells), `'` and `:`, without the key's own character after it; so do
+     ExecuteCmd 0x81 and 0x82, `;` and `/` (default_key_bindings' ; and / keys; not on the keyboard
+     page nor in __BindList, so not in the ini). Toggle mouse look, Use centerscreen
+     (`FrontEnd::UseCenterScreen`, `LeftClickedOnPlayer`, `ClickedSwitch`) and Center view
+     (`ZoneView::CenterView`) (ExecuteCmd 7, 14, 17), and Toggle netstat (30;
+     `frontend/net_status.*`) and Clip plane in and out (75, 76). Zoom in and out held move the
+     chase camera 2 units a frame unit (ProcessControls; no nearer than our ModelHeightOffset,
+     DoCamAi's 2..200), and Look up and down held pitch faster each frame, to 12 EQ units a frame
+     unit, the player's Pitch to 128 either way (ProcessControls, procMouse; `ZoneView::ClampPitch`,
+     the camera itself no further than straight up or down). Toggle UI Display (0x15, __ScreenMode 2
+     and 3) hides the windows and the cursor (DoMainLoop's DrawWindows and DrawCursor), the hidden
+     windows still taking the mouse and the world only in mouse look, until it's pressed again or a
+     zone is entered; the mouse look check is our right button held. (106, the video modes window,
+     and 110, the music player window, are done: 34.) The buttons' key tooltips
+     (CDisplay_KeyMapUpdated: `FrontEnd::KeyMapUpdated`, `SetKeyTooltip`). Character select's
+     explore mode runs every key bound through ExecuteCmd (ProcessNewUICharacterSelectKeys'
+     ProcessMovementKeys; `FrontEnd::ExploreCommand`): the moves, Autorun, Jump, Run/walk, Look up
+     and down (to 90 degrees), Center view, the zoom keys held, F9's view, Toggle mouse look, the
+     clip plane and a screenshot; the rest find no window, target or chat line before InitGameUI and
+     do nothing.
    - **Left out:** ExecuteCmd's (@0054050c) commands not done (the page's "No"): 77, voice input
      (`InitializeVoiceRecognition` @0055785c; with /voice, /microphone and /vrdelay): left out
-     (README's Custom changes, Left out). Old UI only: 81..84, 62, 89 and 96 (46).
+     (README's Custom changes, Left out). Old UI only: 81..84, 62, 89 and 96 (46). ExecuteCmd's
+     numbers no key reaches (none in __BindList or default_key_bindings), only the voice commands
+     (handleKeyCommand): 198 and 199, the strafe keys' state (DAT_007ce364, DAT_007ce368;
+     strafing by key is Zeal's), and 209, the target's name onto the old UI's chat buffer
+     (`"%s %s"`); 205 is Backspace held in the old UI's chat line (ProcessControls deletes from
+     that buffer). (200 Escape, 202 quit and 206 the chat line's Enter are ours by other roads.)
+   - **Left out:** ExecuteCmd 119, Toggle petition (G for a GM, default_key_bindings' new UI
+     ones), and Send tell's `"<eqstr 13974> <petitioner> "` for a GM with a petition checked out
+     (CPetitionQWnd::GetCurrentPetitionersName): both need CPetitionQWnd, and TAKP's UI files have
+     no PetitionQWindow (only its place in defaults.ini), so eqgame can't make it either (36).
+   - **Notes:** the netstat card and the debug menu's (ours) both sit at the top left; that's
+     fine as it is.
 7. **[OUT]** **Map window.**
    - **Left out:** not eqgame's: the in-game map is Zeal's, so it stays out of the base client for
      now.
-8. **[PARTLY]** **Loading screen** (`frontend/loading_screen.*`, eqgame's `EQ_LoadingS`,
+8. **[DONE]** **Loading screen** (`frontend/loading_screen.*`, eqgame's `EQ_LoadingS`,
    `CEverQuest_DoLoadScreenProgressBar`).
    - **Done:** the newest expansion's picture (`eqpload.bmp`), the bar, its lines ("Loading
      Character Equipment Files...") and the jokes, up whenever a zone loads (ours: entering the
-     world and every zone line), the bar following `InitWorld`'s steps for the global files
-     (`render::CharacterModels::Open`) and then the zone's (`ZoneScene::Load`), no input meanwhile.
-   - **To do:** eqgame shows it from the moment character select ends (`DoLoadScreen(1)` before
-     `WorldAuthenticate`), ours once the world gives the zone's address.
-   - **To do:** the startup one after server select (`CDisplay::InitDDraw`'s `DoLoadScreen(0)` with
-     `InitWorld`'s global files, which we load with each zone instead).
+     world and every zone line), the bar following the zone's load (`ZoneScene::Load`), no input
+     meanwhile. The startup one after server select (CEverQuest::DoLogin: `CDisplay::InitDDraw`'s
+     `DoLoadScreen(0)`, then `CDisplay::InitWorld`'s global files with its bar;
+     `FrontEnd::EnterWorldLoading`, `Screen::Loading`): `render::CharacterModels::Open` on a
+     thread, once a session (camping and character creation keep them; the start screen lets
+     them go), then character select. Entering the world it comes up as the world gives the
+     zone's address, as eqgame's `DoLoadScreen(1)` does once StartNetworkGame returns.
+   - **Notes:** eqgame's character select stays as last drawn while it waits for the zone's
+     address (StartNetworkGame's GameState 3 loop). A joke holds its 3 seconds across loading
+     screens (DAT_0063b334, DAT_0063b338 aren't EQ_LoadingS's), so a zone entered soon after the
+     startup screen's joke shows no line until it runs out.
 23. **[PARTLY]** **Character select** (`frontend/frontend.cpp`, `frontend/charselect_view.*`,
     eqgame's CCharacterSelect and CEverQuest::DoCharacterSelection @0053b9cf).
     - **Done:** explore mode (`EnterExplorationMode`, `LeaveExplorationMode`, `ExploreModeWindow`,
@@ -1148,9 +1168,13 @@ rules of its own.
     - **To do:** /private (@004f9062, GM level 1: the text through `send_private` @005368d9) and
       /broadcast (@004f416c, level 4: `send_broadcast` @005384f1); /toggletell (@004fa597, level 3:
       0x41de, eqstr 13172..13174).
-    - **To do:** the petition queue (`CPetitionQWnd` @0042d1ca, `msg_pq_update` @004dce71,
-      `handlePetitionRequest` @004e42cf for `OP_PetitionCheckout`, /viewpetition, /deletepetition,
-      ExecuteCmd 119).
+    - **To do:** /viewpetition and /deletepetition.
+    - **Left out:** the petition queue window (`CPetitionQWnd` @0042d1ca, `msg_pq_update`
+      @004dce71 for `OP_PetitionRefresh` 0x4011, `msg_pq_checkout` @004e42cf for
+      `OP_PetitionCheckout` 0x418e, ExecuteCmd 119): TAKP's UI files have no PetitionQWindow, and
+      InitGameUI only makes it for a GM.
+    - **Notes:** EQMacEmu sends `PetitionUpdate_Struct` and `Petition_Struct` with a 64-bit
+      `time_t`, so on a 64-bit server they don't match eqgame's 0xb8 and 0x8ac byte layouts.
     - **To do:** soulmarks (`CSoulmarkWnd` @00433258, /inquire, /praise, /warn, `OP_SoulMarkAdd`,
       `OP_SoulMarkList`, `OP_SoulMarkUpdate`).
     - **To do:** what the zone tells a GM or does to us for one (`OP_GMFind` 0x4069: eqstr 2134 with
@@ -1545,15 +1569,38 @@ rules of its own.
       `EQSwitch::InitializeSwitchColors` (@005214f2, from the door loading code).
     - **Not checked:** the plate checked on replay (`frontend_preview ... switches`), none live.
     - **Left out:** type 56's 0x410f (MSG_REQ_HOUSELOCK) is Sony's housing: nothing to do.
-42. **[TODO]** **Scenery and model odds and ends**, found in the decompile and not ours:
-    - **[TODO]** **`CDisplay::ReplaceSpecialCloakMaterials`** (@004a0d05, from
-      `CDisplay_SwapMaterial`): a model's materials named `CLK??06`..`CLK??09` swapped for the one
-      named `CLK` + the actor's tag + the rest. `ReplaceCloakMaterials` is ours (robes); check this
-      one against a robed Luclin model before porting.
-    - **[TODO]** **`EQPlayer::SetToRandomRace`** (@005200da, from `CreatePlayerActor`): a race 20
-      spawn in zone 163 (Grieg's End) is given a race at random.
-    - **[TODO]** **`CDisplay::SetUserRender`** (@004afb6e, from `InitDDraw` and `StartWorldDisplay`)
-      and `SetCameraFogMode` (@004aca90): not read yet.
+42. **[PARTLY]** **Scenery and model odds and ends**, found in the decompile and not ours:
+    - **[DONE]** **`CDisplay::ReplaceSpecialCloakMaterials`** (@004a0d05, from
+      `CDisplay_SwapMaterial` as a robe comes off): `CLK??06`..`CLK??09` back to `CLK` + the
+      actor's tag + the rest, the Erudite hoods' `CLKERM06`/`CLKERF06` (`<tag>HE00`). Ours builds
+      each look from the race's own materials, so there's nothing to put back. What it turned up:
+      `ReplaceCloakMaterials`' other branch, a name whose fifth letter isn't a digit, puts the
+      hood in the robe's `CLK<nn>06` (`render/character_model.cpp`'s `material_for`).
+    - **[UNCHECKED]** **`EQPlayer::SetToRandomRace`** (@005200da, from `CreatePlayerActor`): a
+      race 20 spawn in zone 163 (Grieg's End) is given one of 46 races at random as it arrives or
+      an illusion makes it race 20 (`core/zone_session.cpp`'s `SetToRandomRace`, `std::rand` for
+      `RandNbr`).
+      - **Not checked:** live, with a race 20 spawn in Grieg's End.
+    - **[DONE]** **`CDisplay::SetUserRender`** (@004afb6e, from `InitDDraw` and
+      `StartWorldDisplay`, always 0): `t3dSetRenderContextUserDefinedRenderMethod`'s table of the
+      0x2a user-defined render methods, decoded as `renderPrimitive` reads the bits
+      (`render::DescribeRenderMethod`).
+      - **To do:** the untextured methods' color: eqgfx lights them by the material's lighting bits
+        (0x1c) and constant intensity, ours draws them in their vertices' colors (white lit without
+        them): `soldungb`'s M0009/M0010 (0x80000003), `poinnovation`'s POITMMCHN05 (0x80000004,
+        which names a texture eqgfx doesn't draw).
+      - **To do:** the non-user methods are still ours: 0 and `(m & 3) == 0` hidden, 0x53 (85
+        untextured materials: `pojustice`, `powater_chr`, `sleeper_chr2`...) hidden, though eqgfx
+        draws a 0x53 untextured; the rest drawn as a lit textured one.
+      - **To do:** a full bright (lighting 4) material on a character or item model (the cigars'
+        0x80000012) is lit as the rest of the model; `CharacterModel` has no full bright batch.
+      - **Notes:** gequip's PIPE-MOUTH (0x80000031) names a method past the table's end, which
+        eqgfx reads from past the table; ours draws it as a lit textured one.
+    - **[OUT]** **`CDisplay::SetCameraFogMode`** (@004aca90) is `s3dSetCameraActorYon`: 200 in
+      `sharvahl`, 300 in `shadowhaven`, 600 elsewhere, 250 at character select. Only eqgfx's
+      region-list path in `t3dRenderPartialScene` reads it (the regions whose bounding sphere is
+      past it don't draw their actors); with `UseUmbra` on (eqclient.ini's default, and ours,
+      README's Occlusion culling) the dPVS path draws them whatever it is.
     - **[OUT]** **`CDisplay::renderDoll`** is the old UI's (46).
 47. **[PARTLY]** **Spawn visibility** (`CDisplay::UpdatePlayerVisibility` @004af894, each frame
     from `RealRender_World`).
