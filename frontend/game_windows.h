@@ -160,6 +160,10 @@ struct GameWindowState
 	// A spell from the book on the cursor (CCursorAttachment type 1): its book slot (-1: none) and
 	// its icon, a cell of A_SpellIcons. A button and a spell are never on it together.
 	int cursor_spell = -1, cursor_spell_icon = -1;
+	// An item hot button's stack count as it went on the cursor (CCursorAttachment+0x140, drawn by
+	// DrawCursorAttachmentText when over 0), from `items`: the zone's items, set once by the front end.
+	int cursor_count = -1;
+	const std::map<int16_t, ZoneItem> *items = nullptr;
 	bool hot_buttons_changed = false; // since they were last saved
 
 	Social socials[SocialPages * SocialsPerPage];
@@ -174,7 +178,7 @@ struct GameWindowState
 	// or the spell bar waiting on the zone (DAT_007d0254).
 	bool hot_buttons_refused = false;
 
-	void ClearCursor() { cursor = {}; cursor_text.clear(); cursor_spell = cursor_spell_icon = -1; } // RemoveAttachment
+	void ClearCursor() { cursor = {}; cursor_text.clear(); cursor_spell = cursor_spell_icon = cursor_count = -1; } // RemoveAttachment
 	bool Attached() const { return cursor.type != HotButton::Empty || cursor_spell >= 0; } // a button or a spell
 
 	// The quantity window's: the slot it takes from (-1: it isn't up), the stack's count, and
@@ -201,6 +205,7 @@ struct GameWindowState
 	bool bank_open = false;
 	// A trade (or the give window) is up, and with an NPC: our empty trade slots take items.
 	bool trading = false, trade_npc = false;
+	const ZoneItem *world_container = nullptr; // CContainerMgr's pWorldItems: the one open, or none
 	bool fv_rules = false; // OP_LogServer's: anything can be dropped (CanDrop)
 	const EqStr *eqstr = nullptr; // an AA hot button's words; null: none
 };

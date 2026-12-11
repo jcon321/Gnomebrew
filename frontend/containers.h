@@ -74,6 +74,7 @@ public:
 	// forge) opened for us, as BagWorld1 with its slots at 4000, named by its type.
 	void OpenWorld(const ZoneWorldContainer &world, uint64_t now_ms);
 	bool WorldOpen() const { return m_world_open; } // pWorldItems
+	const ZoneItem *World() const { return m_world_open ? &m_world : nullptr; } // pWorldItems, or null
 	// A click on Done or Combine in one of them; false if it isn't one of theirs.
 	bool Click(const std::string &window, const std::string &control);
 	// The zone answered a combine (an empty OP_TradeSkillCombine).

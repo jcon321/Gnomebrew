@@ -766,13 +766,18 @@ void FrontEnd::Who(const std::string &given)
 		ChatOut(line, 0x119);
 		++count;
 	};
-	// pinstSpawnList, ourselves among them.
+	// pinstSpawnList from its head: EQPlayer::EQPlayer puts each new spawn first, so the newest
+	// (ZoneSpawn::created) come first and we, made from OP_ZoneEntry before the zone's spawns, last.
 	ZoneSpawn self = m_zone.Self();
 	self.id = m_zone.MySpawnId();
-	list(self);
+	std::vector<const ZoneSpawn *> spawns;
 	for (const auto &[id, spawn] : m_zone.Spawns())
 		if (id != self.id)
-			list(spawn);
+			spawns.push_back(&spawn);
+	std::sort(spawns.begin(), spawns.end(), [](const ZoneSpawn *a, const ZoneSpawn *b) { return a->created > b->created; });
+	for (const ZoneSpawn *spawn : spawns)
+		list(*spawn);
+	list(self);
 	std::string zone = FullZoneName(me.zone_id, m_ui.eqstr);
 	if (count == 0)
 		ChatOut(text(12317, "There are no players in %1 that match those who filters.", {zone}), 0x119);

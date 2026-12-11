@@ -67,7 +67,8 @@ namespace Inventory
 	void Remove(std::map<int16_t, ZoneItem> &items, int16_t slot);
 
 	// CInvSlotMgr_MoveItem: what's in `from` to `to`; false if it can't go (message: why, or 0).
-	bool Move(ZoneSession &zone, int16_t from, int16_t to, uint32_t &message);
+	// `world`: the open world container (pWorldItems), the bag of slots 4000..4009.
+	bool Move(ZoneSession &zone, int16_t from, int16_t to, uint32_t &message, const ZoneItem *world = nullptr);
 	// SliderComplete: `count` of the stack in `from` onto the (empty) cursor; all of it moves it.
 	void TakeFromStack(ZoneSession &zone, int16_t from, int count);
 	// Coins (CEverQuest_MoveMoney @00530fd3): where they are, and which (0 platinum .. 3 copper).

@@ -421,8 +421,11 @@ does what its button does. Holding a spell gem or the gems' book button, or an i
 general or the cursor's), puts that on the cursor too: a spell hot button shows the gem and casts
 it, a book one opens the book, and an item one shows the slot's item and does what the right
 button on it does (`CHotButtonWnd::DoHotButton` @004209bd: types 5 item, 6 action, 7 gem; the
-cursor's 8 item, 5 action, 9 gem). They're kept in eqgame's format in `<character>_<server>.ini`
-next to the exe, under `[HotButtons]` (`Page<p>Button<b>=<type letter><number>`).
+cursor's 8 item, 5 action, 9 gem). An item one on the cursor shows its stack's count as it was
+when it went on, (charges - 1) / stack size + 1 (`CInvSlot::HandleLButtonHeld`,
+`CHotButtonWnd::WndNotification`; `CCursorAttachment`+0x140), drawn as a held item's. They're
+kept in eqgame's format in `<character>_<server>.ini` next to the exe, under `[HotButtons]`
+(`Page<p>Button<b>=<type letter><number>`).
 
 Items move as they do in eqgame (`core/inventory.*`, mirroring its `CInvSlot`, `SwapCombine` and
 `AutoInventory`): click an item in the inventory window to pick it up, and click a slot to put it
@@ -538,12 +541,20 @@ eqgame's `OP_MoveItem`.
   anyone else.
 - `/consider` sends `OP_Consider` (`OP_ConsiderCorpse` on a corpse) and prints the answer as
   `PrintConsiderAssessment` does: the faction, the assessment by our level in the con color, and
-  the PvP and deity-team rules. `/time` is `CEverQuest_WhatTimeIsIt`: Norrath's date carried on
+  the PvP and deity-team rules. `EQPlayer::NotOnSameDeity(this, other, flag)` (@005097d2) is 0
+  when `this` has no team (`EQPlayer_WhatDeityAlliance`), when `other` is a GM (EQPlayer+0x109,
+  `IsGameMaster`: `CEverQuest::Who`'s GM filter reads the same byte, @0052fd05) and `flag` is 0,
+  or when their teams match; /consider calls it with the target as `this` and us as `other`, so
+  our GM flag lets anyone off, and /invite, the guild and raid invites with us as `this`.
+  `/time` is `CEverQuest_WhatTimeIsIt`: Norrath's date carried on
   from `OP_TimeOfDay` (nothing in the Plane of Time or on Luclin), then Earth's. `/afk` and
   `/anonymous` are SpawnAppearance 24 and 21. While we're AFK, `msg_new_text` answers a tell
   (channel 7 or 14) with a tell back: "AFK Message: " (eqstr 1418) and /afk's message, or eqstr
   1419 without one, but not a tell starting with eqstr 1417 ("Sorry, I am A.F.K.") or 1418, so two
-  AFK players don't answer each other for ever. It isn't echoed in our chat. `/assist` sends
+  AFK players don't answer each other for ever. It isn't echoed in our chat. The answer goes in
+  `CEverQuest_GetCurrentLanguage`'s language with our skill in it whole (a GM's 100), where
+  `SendNewText`'s lines take Drunkness / 4 off it (`ZoneSession::SendChannel`'s `drunk`).
+  `/assist` sends
   `OP_Assist`, and the zone's answer becomes the target.
 - `/random` (@004f62aa) takes `high` or `low high` either way round, each under 7 characters, not
   below 0 (eqstr 13061) nor over 32000 (13062), and sends `OP_RandomReq {u32 low, u32 high}`. The
@@ -635,7 +646,11 @@ eqgame's `OP_MoveItem`.
   once the mouse has rested 500 ms, the control under it shows its tooltip, white on a
   `0xc8000080` box 16 pixels right of the mouse (left of it at the screen's edge). `DrawWindows`
   uses the system font (2), but the TAKP client shows an item's or a gem's in font 3. Controls
-  start with their `TooltipReference`; an inventory slot shows its item's name or the empty worn
+  start with their `TooltipReference`. `FindWnd`'s other hit codes have help texts instead, in the
+  system font: the close box (5) eqstr 6612 "Close this window" (`GetHelpTextString`), the
+  minimize box (3) 6614 "Minimize this window" (`GetHelpTextFromStringTable`), or 6613 "Restore
+  this window" while it's minimized (`GetNoHelpTextString`). An inventory slot shows its item's
+  name or the empty worn
   slot's (eqstr 558-576), a gem `1) Spell`. Alt held shows every gem's at once
   (`DrawSpellButtonTooltips`). `CXWnd::SetKeyTooltip` (@005756f0) ends a button's with its
   command's key: the `TooltipReference`, a space when there is one, then `<` and
@@ -3238,8 +3253,10 @@ details and the nearest spawns at the top left and the radar at the top right.
   eqgame a second one empties /motd's text too; ours keeps the last text for /motd
   (`WorldSession::TakeEnteringMotd`, `Motd`). Between the two lines eqgame says 12358 "You are
   no longer in a PvP immunity zone." (color 13) on a server of type 4 under level 6 outside a
-  newbie zone (`EQWorldData::IsNewbieZone` @00523f15), which isn't ours. Checked live: the MOTD
-  after "You have entered South Qeynos.".
+  newbie zone (`EQWorldData::IsNewbieZone` @00523f15: `IsSpecialZone`'s flag 2, which AddZone
+  gives zones 1..4, 6, 8..10, 19, 22..25, 29, 30, 33, 38, 40..43, 46, 47, 49, 52, 54..56, 60..62,
+  67, 68, 75, 78, 79, 82, 83, 85, 106 and 150..152; `NewbieZone` in `core/zone_names.*`). Checked
+  live: the MOTD after "You have entered South Qeynos.".
 - **/surname** (@004f3ddb): with one already 12939, under level 20 12940, nothing typed 12941, 32
   characters or more 2239 (color 15); else the first word (`GrabFirstWord2` into 20 bytes: 19 of
   it) is asked back (`CEverQuest_Surname` @0053d8de: 10004 in the confirmation dialog, category 10,
@@ -4256,8 +4273,11 @@ details and the nearest spawns at the top left and the radar at the top right.
   out in pages of 12 lines, at most 100. A '`' ends a line (the zone's book texts break their lines
   with it); otherwise a character at a time is added until `CTextureFont::DrawFormattedText` with
   Page0's font in Page0's client width counts two lines, and the line ends at its last space, or
-  after that character if it had none. The '`' or space it ends at is skipped. We measure the line
-  in one piece against the width (`TextRenderer::Measure`), not by DrawFormattedText's wrapping.
+  after that character if it had none. The '`' or space it ends at is skipped. DrawFormattedText's
+  wrapping (eqgfx's `t3dDeferCachedTextW` -> `renderTextWithWordWrap` @10076fa0) adds the glyphs'
+  advances: a character starts a line when it ends past the right edge, a space when it reaches
+  it. Ours measures the line so far (`TextRenderer::Measure`, the same sum) with that rule for the
+  character just added (`BookWindow::Fits`).
   `DisplayText` puts the left page (+0x2e8) and the next in the multiline edit boxes Page0 and
   Page1, their numbers from 1 in Page0Number and Page1Number. `ShowButtons`: RightButton enabled
   while the page two on has text, LeftButton off the first page. `WndNotification` (@004086b2):
@@ -4295,7 +4315,9 @@ details and the nearest spawns at the top left and the radar at the top right.
   starts (CEverQuest::GetClassDesc 1..32, the first only), a race it starts (EQ_Character::Race
   0..330: the playable races and the Froglok, "Unknown" for the rest, so `/who u` asks for race 0),
   the first and second number (a level, or a range either way round), else a name (and the guild
-  it starts, FindGuildIndexName). Without `all` the zone's players are listed from the spawn list:
+  it starts, FindGuildIndexName). Without `all` the zone's players are listed from the spawn list
+  (`pinstSpawnList` from its head, newest first by `ZoneSpawn::created`, and us, made from
+  `OP_ZoneEntry` before the zone's spawns, last):
   `"%s%s%s%s[%d %s] %s (%s)%s%s"` (trader, AFK, linkdead, GM, level, class title, name, race,
   " <guild>", LFG) or `"[ANONYMOUS]"` for the anonymous, in color 0x119 between 12309/12310 and a
   count line (12316..12318). `all` sends `OP_WhoAllRequest` (0x40f4, Who_All_Struct: whom[64],
@@ -4587,9 +4609,14 @@ details and the nearest spawns at the top left and the radar at the top right.
   the first empty one (8 for a player, 4 for an NPC), as `OP_MoveItem` to 3000 + n; full is 12319
   in color 10. Coins on the cursor onto our money buttons go in (`OP_MoveCoin` to 3). Theirs come
   as `OP_TradeItemPacket` (0x40df: {u16 from, i16 slot (0..7, or 30 + bag * 10 + n), u8 type (0
-  common, 1 bag, 2 book, 0xff gone), the item, short for bags and books}) and `OP_TradeCoins`
+  common, 1 bag, 2 book, 0xff gone), the item, short for bags and books}; the zone sends a bag's
+  items after it, each in its bag slot) and `OP_TradeCoins`
   (0x40e4, `TradeMoney_Struct`: 0 copper .. 3 platinum, how many more). The names are red, green
-  once that side accepted; any change takes both back (`UpdateTradeDisplay(0)`). Trade sends
+  once that side accepted; any change takes both back (`UpdateTradeDisplay(0)`). The
+  `CTradeWnd::Add...ToHisTradeArray` functions (@00439933 on) take an item with no id (or a common
+  item of type 13) as eqstr 1366 "Got a bogus item, deleting it" (color 13); a bag only into 0..7,
+  empty; anything for a bag slot (under 400) only while that bag's in their slot as a container;
+  the same stack tops up to 20. `DeleteItemFromHisTradeArray` takes the same slots. Trade sends
   `OP_TradeAcceptClick` (0x40da: {the other side, u8 1}), theirs comes the same way, and
   `OP_FinishTrade` (0x40dc) closes it; what we get comes as `OP_MerchantItemPacket` items and
   `OP_TradeMoneyUpdate` coins. Cancel sends `OP_CancelTrade` (0x40db, {target, source}) and the
@@ -4634,7 +4661,10 @@ details and the nearest spawns at the top left and the radar at the top right.
   and tells everyone, us too). A tradeskill container answers a click with `OP_ClickObjectAction`
   (0x40d7: who @0, drop id @4, open @8, type @10, slots @12, icon @16; `msg_chest_lock`): not us,
   nothing; open 0 is 1406; one already open 1443; else `OpenWorldContainer` names it by its type
-  ("Forge"...) and opens it as `BagWorld1` at 4000. Its items come as `OP_ObjectItemPacket` (0x40fb,
+  ("Forge"...) and opens it as `BagWorld1` at 4000: an `EQ_Container` of its type, size 10, as
+  `CContainerMgr`'s `pWorldItems`, which `CInvSlotMgr_MoveItem` takes as the bag of slots 4000 on,
+  so what goes in passes `CanGoInBag` against it (no bags, 12933; a quiver's and a bandolier's
+  rules) and nothing moves there while none is open. Its items come as `OP_ObjectItemPacket` (0x40fb,
   slot 0..9), `OP_ClearObject` (0x4205) empties it, Combine sends slot 1000, and
   `CContainerMgr::Process` closes it past 20 (every 500 ms); `CheckCloseable` keeps it open (Done
   disabled, Escape passes it by) while a NO DROP item's in it. Closing sends `OP_ClickObjectAction`

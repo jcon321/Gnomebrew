@@ -783,7 +783,8 @@ public:
 	bool Say(const std::string &text) { return SendChannel(8, "", text); }
 	// CEverQuest::SendNewText: OP_ChannelMessage on a channel (0 guild, 2 group, 3 shout, 4 auction,
 	// 5 ooc, 7 tell, 8 say), to `target` (a tell's recipient; for a say, the NPC we're talking to).
-	bool SendChannel(uint16_t channel, const std::string &target, const std::string &text);
+	// `drunk` false: our skill in the language whole, as msg_new_text's /afk answer sends it.
+	bool SendChannel(uint16_t channel, const std::string &target, const std::string &text, bool drunk = true);
 	// The chat window's language (CChatWindow+0x188, /language): an index into the languages we
 	// know (skill not 0), which SendChannel speaks in (CEverQuest_GetCurrentLanguage).
 	void SetChatLanguage(int index) { m_chat_language = index; }

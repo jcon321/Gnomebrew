@@ -262,6 +262,19 @@ bool NoBindZone(uint32_t zone_id)
 	return zone_id == 171 || zone_id == 204 || zone_id == 206 || zone_id == 221;
 }
 
+bool NewbieZone(uint32_t zone_id)
+{
+	switch (zone_id) {
+	case 1: case 2: case 3: case 4: case 6: case 8: case 9: case 10: case 19: case 22: case 23:
+	case 24: case 25: case 29: case 30: case 33: case 38: case 40: case 41: case 42: case 43: case 46:
+	case 47: case 49: case 52: case 54: case 55: case 56: case 60: case 61: case 62: case 67: case 68:
+	case 75: case 78: case 79: case 82: case 83: case 85: case 106: case 150: case 151: case 152:
+		return true;
+	default:
+		return false;
+	}
+}
+
 int ZoneMinLevel(uint32_t zone_id)
 {
 	switch (zone_id) {

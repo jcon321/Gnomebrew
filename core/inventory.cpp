@@ -267,23 +267,27 @@ namespace Inventory
 				items.erase(inside);
 	}
 
-	bool Move(ZoneSession &zone, int16_t from, int16_t to, uint32_t &message)
+	bool Move(ZoneSession &zone, int16_t from, int16_t to, uint32_t &message, const ZoneItem *world)
 	{
 		message = 0;
 		auto &items = zone.EditItems();
 		const ZoneItem *a = Find(items, from), *b = Find(items, to);
-		// A slot in a bag needs the bag; one end in a bag, the other not (it's the cursor).
+		// A slot in a bag needs the bag; one end in a bag, the other not (it's the cursor). A world
+		// container's slots are in CContainerMgr's pWorldItems, which needs to be open.
+		auto bag_of = [&](int16_t slot, const ZoneItem *&bag) {
+			if (slot >= WorldContainer && slot < WorldContainer + BagSlots) {
+				bag = world;
+				return world != nullptr;
+			}
+			if (int16_t at = BagOf(slot); at >= 0) {
+				bag = Find(items, at);
+				return bag && bag->item_class == 1;
+			}
+			return true;
+		};
 		const ZoneItem *from_bag = nullptr, *to_bag = nullptr;
-		if (int16_t bag = BagOf(from); bag >= 0) {
-			from_bag = Find(items, bag);
-			if (!from_bag || from_bag->item_class != 1)
-				return false;
-		}
-		if (int16_t bag = BagOf(to); bag >= 0) {
-			to_bag = Find(items, bag);
-			if (!to_bag || to_bag->item_class != 1)
-				return false;
-		}
+		if (!bag_of(from, from_bag) || !bag_of(to, to_bag))
+			return false;
 		if (!a && !b)
 			return false;
 		if (from_bag && to_bag)

@@ -643,12 +643,19 @@ namespace
 		return state.hot_buttons[state.hot_button_page * HotButtonsPerPage + slot];
 	}
 
-	// CCursorAttachment::Activate: the button on the cursor, with its text as it is now.
+	// CCursorAttachment::Activate: the button on the cursor, with its text as it is now. An item's
+	// (type 8) count is its slot's stack's, (charges - 1) / stack size + 1, as CInvSlot's and
+	// CHotButtonWnd's HandleLButtonHeld work it out; -1 for anything else.
 	void Attach(WindowManager &windows, GameWindowState &state, const HotButton &button)
 	{
 		state.ClearCursor();
 		state.cursor = button;
 		state.cursor_text = HotButtonText(windows, state, button, true);
+		if (button.type == HotButton::Item && state.items) {
+			auto it = state.items->find(static_cast<int16_t>(button.value));
+			if (it != state.items->end() && it->second.item_class == 0 && Inventory::Stacks(it->second))
+				state.cursor_count = Inventory::Count(it->second);
+		}
 	}
 
 	void HotButtonWindow(SidlWindow &wnd, WindowManager &windows, const GameWindowState &state, const GameValues &values)
@@ -1076,7 +1083,7 @@ bool InventoryClick(WindowManager &windows, GameWindowState &state, ZoneSession 
 		}
 		if (bag_there)
 			result.close_bag = slot;
-		result.sound = Move(zone, slot, Cursor, result.message);
+		result.sound = Move(zone, slot, Cursor, result.message, state.world_container);
 		return true;
 	}
 	const ZoneProfile &me = zone.Profile();
@@ -1103,7 +1110,7 @@ bool InventoryClick(WindowManager &windows, GameWindowState &state, ZoneSession 
 		return true;
 	if (bag_there)
 		result.close_bag = slot;
-	result.sound = Move(zone, Cursor, slot, result.message);
+	result.sound = Move(zone, Cursor, slot, result.message, state.world_container);
 	return true;
 }
 
@@ -1262,20 +1269,24 @@ void DrawCursorAttachment(Canvas &canvas, TextRenderer &text, const WindowManage
 		text.Draw(canvas, left + (right - left - size.w) / 2, top, number, h, 0xffffff, SidlFontWeight(1));
 		return;
 	}
+	// An item's (2) and an item hot button's (8) count, when over 0: in font 1 over a dark box 12 by
+	// 10, 6 in from the screen's bottom right (DrawCursorAttachmentText), padded to two places.
+	auto draw_count = [&](int count) {
+		if (count <= 0)
+			return;
+		int r = x + 1 + screen.w, b = y + 1 + screen.h;
+		canvas.Fill({r - 18, b - 16, 12, 10}, 0x404040);
+		std::string number = std::to_string(count);
+		if (number.size() < 2)
+			number = " " + number;
+		text.Draw(canvas, r - 18, b - 16, number, SidlFontHeight(1), 0xffffff, SidlFontWeight(1));
+	};
 	if (held) {
-		// The item's icon, and a stack's count in font 1 over a dark box 12 by 10, 6 in from the
-		// screen's bottom right (DrawCursorAttachmentText), padded to two places.
+		// The item's icon and a stack's count.
 		if (held->icon < 500)
 			return;
 		windows.DrawCell(canvas, "A_DragItem", held->icon - 500, dest);
-		if (int count = Inventory::Count(*held); count > 0) {
-			int r = x + 1 + screen.w, b = y + 1 + screen.h;
-			canvas.Fill({r - 18, b - 16, 12, 10}, 0x404040);
-			std::string number = std::to_string(count);
-			if (number.size() < 2)
-				number = " " + number;
-			text.Draw(canvas, r - 18, b - 16, number, SidlFontHeight(1), 0xffffff, SidlFontWeight(1));
-		}
+		draw_count(Inventory::Count(*held));
 		return;
 	}
 	// A spell from the book: its icon (the book slot's decal, A_SpellIcons).
@@ -1290,6 +1301,7 @@ void DrawCursorAttachment(Canvas &canvas, TextRenderer &text, const WindowManage
 			if (it != values.zone->Items().end() && it->second.icon >= 500)
 				windows.DrawCell(canvas, "A_DragItem", it->second.icon - 500, dest);
 		}
+		draw_count(state.cursor_count); // as it went on the cursor
 		return;
 	}
 	// A spell gem (type 9): CA_SpellGem with the gem's spell, its ring and icon (the spell bar's).

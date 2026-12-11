@@ -645,7 +645,7 @@ bool ZoneSession::RequestZoneChange(uint32_t zone_id, int32_t reason)
 	return Send(ZoneOp::ZoneChange, body, sizeof(body), "OP_ZoneChange " + std::to_string(zone_id));
 }
 
-bool ZoneSession::SendChannel(uint16_t channel, const std::string &target, const std::string &text)
+bool ZoneSession::SendChannel(uint16_t channel, const std::string &target, const std::string &text, bool drunk)
 {
 	if (m_state != State::InZone || text.empty())
 		return false;
@@ -663,7 +663,7 @@ bool ZoneSession::SendChannel(uint16_t channel, const std::string &target, const
 			language = static_cast<int16_t>(i);
 			break;
 		}
-	int skill = language >= 0 ? m_profile.languages[language] - (m_profile.drunk >> 2) : 0;
+	int skill = language >= 0 ? m_profile.languages[language] - (drunk ? m_profile.drunk >> 2 : 0) : 0;
 	if (skill < 0)
 		skill = 0;
 	if (m_self.gm != 0)
@@ -3743,33 +3743,50 @@ void ZoneSession::HandlePacket(uint16_t opcode, std::vector<uint8_t> &data, std:
 			break;
 		int16_t slot = Read<int16_t>(data, 2);
 		uint8_t type = data[4];
-		if (slot < 0)
+		if (slot < 0 || (type > 2 && type != 0xff))
 			break;
+		// CTradeWnd's Add...ToHisTradeArray and DeleteItemFromHisTradeArray: a bag's slot (30 + bag *
+		// 10 + n, under 400) only while that bag's in their slot as a container; a bag only in 0..7.
 		int16_t at = -1;
 		if (slot < 8)
 			at = static_cast<int16_t>(Inventory::FirstHisTrade + slot);
-		else if (slot >= 30 && slot < 400 && (slot - 30) / 10 < 8)
-			at = Inventory::BagSlot(static_cast<int16_t>(Inventory::FirstHisTrade + (slot - 30) / 10), (slot - 30) % 10);
-		if (at < 0)
-			break;
-		if (type == 0xff)
-			Inventory::Remove(m_items, at);
+		else if (type != 1 && slot >= 30 && slot < 400 && (slot - 30) / 10 < 8) {
+			int16_t bag = static_cast<int16_t>(Inventory::FirstHisTrade + (slot - 30) / 10);
+			auto it = m_items.find(bag);
+			if (it != m_items.end() && it->second.item_class == 1)
+				at = Inventory::BagSlot(bag, (slot - 30) % 10);
+		}
+		if (type == 0xff) {
+			if (at >= 0)
+				Inventory::Remove(m_items, at);
+		}
 		else {
 			std::vector<uint8_t> body(data.begin() + 5, data.end());
 			body.resize(std::max(body.size(), ItemSize), 0);
 			ZoneItem item = ParseItem(body, 0);
-			if (item.id == 0 || (item.item_class == 0 && item.item_type == 13)) {
+			// eqstr 1366 for an item with no id (and, for an item not a bag or book, of type 13).
+			if (item.id == 0 || (type == 0 && item.item_type == 13)) {
+				Event e(Event::Type::Message);
+				e.value = 13;
+				e.text = m_eqstr ? m_eqstr->Format(1366, {}) : "Got a bogus item, deleting it";
+				events.push_back(e);
 				Log("[zone]    a bogus trade item");
 				break;
 			}
+			if (at < 0)
+				break;
 			item.slot = at;
 			auto there = m_items.find(at);
+			if (type == 1)
+				Inventory::Remove(m_items, at); // AddContainerToHisTradeArray: the bag comes empty
 			// AddEquipmentToHisTradeArray: more of the same stack tops it up, to 20.
-			if (there != m_items.end() && Inventory::Stacks(there->second) && there->second.id == item.id)
+			else if (there != m_items.end() && Inventory::Stacks(there->second) && there->second.id == item.id) {
 				there->second.charges = static_cast<int8_t>(std::min(
 					static_cast<int>(static_cast<uint8_t>(there->second.charges)) + static_cast<uint8_t>(item.charges), 20));
-			else
-				m_items[at] = item;
+				events.push_back({Event::Type::TradeItem});
+				break;
+			}
+			m_items[at] = item;
 		}
 		events.push_back({Event::Type::TradeItem});
 		break;

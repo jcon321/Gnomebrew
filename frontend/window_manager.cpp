@@ -835,6 +835,23 @@ void WindowManager::Pieces(TextRenderer &text, uint64_t now_ms, std::vector<Reta
 		if (m_drag != Drag::None || now_ms - m_moved_ms <= TooltipMs)
 			return;
 		int top = TopAt(m_mouse_x, m_mouse_y);
+		// FindWnd's other hit codes: the close box (5) says eqstr 6612 (GetHelpTextString), the
+		// minimize box (3) 6614, or 6613 while minimized (GetHelpTextFromStringTable,
+		// GetNoHelpTextString), in DrawWindows' own font (the system font, 2).
+		if (top >= 0) {
+			const SidlWindow &wnd = m_windows[top]->wnd;
+			SidlWindow::TitleBox box = wnd.TitleBoxAt(m_mouse_x, m_mouse_y);
+			if (box == SidlWindow::TitleBox::Close) {
+				DrawTooltip(canvas, text, MenuText(6612, "Close this window"), 2, m_mouse_x, m_mouse_y, true);
+				return;
+			}
+			if (box == SidlWindow::TitleBox::Minimize) {
+				DrawTooltip(canvas, text, wnd.Minimized() ? MenuText(6613, "Restore this window")
+				                                          : MenuText(6614, "Minimize this window"),
+					2, m_mouse_x, m_mouse_y, true);
+				return;
+			}
+		}
 		const SidlWindow::Control *control = top >= 0 ? m_windows[top]->wnd.ControlAt(m_mouse_x, m_mouse_y) : nullptr;
 		if (control && !control->tooltip.empty())
 			DrawTooltip(canvas, text, control->tooltip, control->def->font, m_mouse_x, m_mouse_y, true);

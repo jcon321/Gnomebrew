@@ -269,7 +269,7 @@ rules of its own.
        note paths (0x4053 `msg_send_corpse_con` @004df3ab / `CLootWnd::ProcessLootContainer`
        @00426a15, 0x4056 `msg_send_corpse_notes` @004df1f5 / `processLootNotes` @004268e3) never run
        under EQMacEmu.
-   - **[PARTLY]** **Trade and give windows** (`frontend/trade_window.*`, eqgame's CTradeWnd and
+   - **[UNCHECKED]** **Trade and give windows** (`frontend/trade_window.*`, eqgame's CTradeWnd and
      CGiveWnd).
      - **Done:** an item or coins on the cursor clicked onto a player or NPC in reach asks to trade
        (DropItemOrMoneyOnPlayer, OP_TradeRequest), the go-ahead opens the trade window with it in
@@ -280,10 +280,11 @@ rules of its own.
        (OP_TradeAcceptClick), OP_FinishTrade closing it, Cancel, Escape, the close box and walking
        off cancelling (OP_CancelTrade). The zone's cancel runs Deactivate, which cancels again and
        says "You have cancelled the trade." (1450) after the zone's line, as msg_cancel_trade does.
-     - **To do:** the bags in a trade window (BagTrade1..16 open, but their contents aren't
-       checked).
+     - **Done:** their bags' items (`ZoneSession`'s OP_TradeItemPacket, CTradeWnd's
+       Add...ToHisTradeArray and DeleteItemFromHisTradeArray): a bag only into 0..7, empty; an item
+       for a bag slot only while that bag's in their slot as a container; eqstr 1366 for a bogus one.
      - **Not checked:** the give window checked through the replay (an NPC's answers as the zone
-       gives them); a trade with another player not yet.
+       gives them); a trade with another player not yet, nor their bags' items in BagTrade9..16.
      - **Notes:** OP_TradeReset, which the zone sends as each trade ends, has no case in eqgame
        (37).
    - **[DONE]** **The right button on a spawn** (CEverQuest::RMouseUp within 500 ms,
@@ -303,7 +304,7 @@ rules of its own.
        New Tanaan Crafting Mastery, GetSkillLimit2, EQ_PC_GetKunarkThreshold, EQ_PC_checkLang) and
        OP_GMTrainSkill, OP_GMEndTraining on leaving, the coin pictures as list headings, and
        OP_LevelUpdate's 5 practices.
-   - **[PARTLY]** **Bag windows** (`frontend/containers.*`, eqgame's CContainerMgr and
+   - **[UNCHECKED]** **Bag windows** (`frontend/containers.*`, eqgame's CContainerMgr and
      CContainerWnd).
      - **Done:** the right button on a bag opens or closes its window, laid out for its slots with
        Combine and Done under them, kept in the layout as BagInv1..8 (BagBank, BagTrade), picking up
@@ -315,7 +316,10 @@ rules of its own.
        by Done, Escape or walking off 20 (CContainerMgr::Process) with OP_ClickObjectAction, and not
        closeable with a NO DROP item in (CheckCloseable). A bag's open flag (EQ_Container::Open) is
        its window's, which the item display reads.
-     - **To do:** CanGoInBag's checks for a world container's slots.
+     - **Done:** CanGoInBag for a world container's slots: CInvSlotMgr_MoveItem's bag for 4000 on is
+       pWorldItems (`Containers::World`, `GameWindowState::world_container`, `Inventory::Move`'s
+       `world`): no bags in it, a quiver's and a bandolier's rules, nothing while none is open.
+     - **Not checked:** CanGoInBag for a world container not checked live (a forge with a bag).
    - **[PARTLY]** **Equipping**.
      - **Done:** our model's armor, weapons and light follow what we have on
        (`ZoneSession::UpdateAppearance`), a flame out with our body in water (`UpdateLight`,
@@ -349,10 +353,12 @@ rules of its own.
        checked through the preview with a zone's book text; its keys are Shift with Left and Right
        while the window itself has the focus, which its Activate gives it, and they go on to their
        commands after it, and the note window's are its page keys, see below).
-     - **To do:** for books: check the lines' fit against the TAKP client on Windows (the preview
-       draws Liberation Sans, with Arial's widths, when it finds it), and DrawFormattedText's own
-       wrapping in place of measuring the line whole.
-     - **Not checked:** items' click effects not checked live, the test characters have none.
+     - **Done:** books' lines break as DrawFormattedText's wrapping (eqgfx's
+       `renderTextWithWordWrap`) does: the glyphs' advances, a space reaching the right edge
+       (`BookWindow::Fits`).
+     - **Not checked:** books' lines' fit against the TAKP client on Windows (the preview draws
+       Liberation Sans, with Arial's widths, when it finds it). Items' click effects not checked
+       live, the test characters have none.
        Poisons not checked live (no test character has a poison). The stagger is checked by driving
        `PlayerMovement` in a zone, not live.
      - **Notes:** Alcohol Tolerance's skill-up is the zone's (`EQ_PC_CheckSkillImprove` is empty in
@@ -432,7 +438,7 @@ rules of its own.
        spawn) are done, and a spawn first seen lying holds D05 (`SpawnActor::Animate`). The zone
        freezing us (a charm's `OP_FreezeClientControl`, `OP_UnfreezeClientControl` and
        `OP_ReturnClientControl`) is done (37).
-   - **[PARTLY]** **Hotbuttons** (`frontend/game_windows.*`).
+   - **[UNCHECKED]** **Hotbuttons** (`frontend/game_windows.*`).
      - **Done:** the Actions window's buttons and socials go on them and come off by holding them,
        and they're kept in `<char>_<server>.ini`. Clicked or by key (Hot1..10) they do what their
        button does: Attack, Range, the combat skills and the abilities (CHotButtonWnd::DoHotButton),
@@ -446,8 +452,10 @@ rules of its own.
        answer is waited on (12084). A combat skill's or ability's right click opens the skill select
        window for its button (SelectSkillForCombatBtn, SelectSkillForAbilityBtn), and a spell's gem
        held shows its spell (WndNotification's 0x17, 0x19).
-     - **To do:** the cursor's count for an item hot button (CCursorAttachment::Activate's fifth
-       argument).
+     - **Done:** an item hot button's count on the cursor (CCursorAttachment::Activate's fifth
+       argument, from CInvSlot::HandleLButtonHeld and CHotButtonWnd::WndNotification: the stack's
+       count as it went on, `GameWindowState::cursor_count`).
+     - **Not checked:** the count drawn for a stack's hot button (the replay's slot 22 has none).
    - **[DONE]** **Socials**.
      - **Done:** defaults, the editor with the edit boxes' caret and selection (1), running them
        with `/pause`, `[Socials]`; eqgame has no Tab between the boxes. (A social's lines, like a
@@ -484,13 +492,14 @@ rules of its own.
        ChatWindow<n>_FontStyle in the UI ini; the main window starts at 3), and Page up and down
        (ExecuteCmd 0x55, 0x56: `ScrollChatWindowUp` and `Down`, a page of the output's height less
        8), in pixels as the STML box keeps them (5).
-   - **[PARTLY]** **Languages** (`frontend/babel.*`).
+   - **[DONE]** **Languages** (`frontend/babel.*`).
      - **Done:** `SpeakBabel` by the speaker's skill at +0x86 and the bad word filter, `BadWord`'s
        list, then `HearBabel` by ours when OP_LogServer's Gibberish is set, for channels but 6 and
        14, not as a GM; /language @004fd44a; what we send in `CEverQuest_GetCurrentLanguage`'s
        language with our skill less Drunkness / 4.
      - **Done:** OP_Emote's (0x4015) SpeakBabel in language 0 with skill 100: the bad word filter.
-     - **To do:** `msg_npc_say_text`'s HearBabel (@004e07b9) on an NPC's line.
+     - **Notes:** `msg_npc_say_text`'s HearBabel (@004e07b9) is MSG_NPC_SAY_TEXT's (0x425e), which
+       EQMacEmu never sends (37): an NPC's lines come as OP_ChannelMessage, through HearBabel above.
      - **Notes:** the third SpeakBabel caller, 0x4243's (the same language 0 and skill 100), is a
        packet EQMacEmu never sends (37).
    - **[DONE]** **`CEverquest_InterpretCmd`** (@0054572f).
@@ -500,11 +509,12 @@ rules of its own.
    - **[PARTLY]** **The MOTD as we enter** (`WorldSession::TakeEnteringMotd`).
      - **Done:** `DoMainLoop`'s 12359 after "You have entered %1.", once after character select.
        "You have entered %1." itself through eqstr 12357 with the zone's long name, color 0x111.
-     - **To do:** before it, 12358 "You are no longer in a PvP immunity zone." (color 13) when
-       `DAT_00799758` is 4 (the server type), under level 6, outside a newbie zone
-       (`EQWorldData::IsNewbieZone` @00523f15, by `IsSpecialZone`'s zone flags, which aren't ours).
+     - **Done:** before it, 12358 "You are no longer in a PvP immunity zone." (color 13) on a server
+       of type 4 (`DAT_00799758`), under level 6, outside a newbie zone (`EQWorldData::IsNewbieZone`
+       @00523f15, `NewbieZone` in `core/zone_names.*`: AddZone's flag 2).
      - **To do:** a second `OP_MOTD` (EQMacEmu sends one with every zone) emptying /motd's text, as
        eqgame's 0x41dd does (ours keeps it).
+     - **Not checked:** the PvP line live (the local server's ruleset isn't 4).
    - **[TODO]** **`%R` in a string** (`orderedStringExpansion` @004f7ea2).
      - **To do:** the grammar rules of `GrammarRulesClass::Resolve` (@0054bf5c; English's
        `RuleEn1`..`RuleEn4` @0054c04c on, and the Korean, French and German ones), which
@@ -512,14 +522,15 @@ rules of its own.
    - **[PARTLY]** **The commands that still say they aren't supported** (35).
    - **[PARTLY]** **/who and /follow**.
      - **Done:** /who (CEverQuest::Who: this zone's players filtered by class, race, levels, GM,
-       LFG, guild or name, and our corpses; `all` through OP_WhoAllRequest and msg_who_response's
-       lines), /whotarget, the Who key and button, and /follow (FollowPlayerAI's turning, running,
-       walking and stopping, TurnOffAutoFollow on Move back and the turn keys), and /who all friends
-       (29).
-     - **To do:** the spawn list's order (pinstSpawnList; ours by id).
+       LFG, guild or name, and our corpses, in the spawn list's order: pinstSpawnList from its head,
+       newest first by `ZoneSpawn::created`, us last; `all` through OP_WhoAllRequest and
+       msg_who_response's lines), /whotarget, the Who key and button, and /follow (FollowPlayerAI's
+       turning, running, walking and stopping, TurnOffAutoFollow on Move back and the turn keys),
+       and /who all friends (29).
      - **To do:** /follow on a horse or of a rider (ProcessControls hands FollowPlayerAI's Following
        to pinstCharSpawn, the horse; not checked riding) and its line of sight from them to us
        (CastRay is ours, from us).
+     - **Not checked:** /who's order with other players in the zone.
    - **[PARTLY]** **DoPercentConvert** (@00538110, `FrontEnd::PercentConvert`).
      - **Done:** %t, %m, %s, %o, %p and %r at a line's start or after a space or apostrophe, eleven
        at most (then '@'), on every line printed (`ChatOut`, as print_chat_dsp_chat) and on what's
@@ -532,28 +543,32 @@ rules of its own.
        (Norrath's date as EQWorldData::AdvanceTime carries it on, and Earth's), /played (with the
        alarm's time left, 34), /motd, /afk, /anonymous, /assist (OP_Assist; the answer becomes our
        target), /random (OP_RandomReq and OP_RandomReply), /lootnodrop, /fastdrop, and the 88
-       socials (CEverQuest_send_social: OP_Emote, OP_Animation and our echo).
-     - **To do:** /afk: the chat server's "/afk on silent" (CEverQuest::ChatServerMessage), and the
-       language and skill of its answer to a tell (CEverQuest_GetCurrentLanguage; ours common at
-       100, as all our tells).
+       socials (CEverQuest_send_social: OP_Emote, OP_Animation and our echo). /afk's answer to a
+       tell goes in CEverQuest_GetCurrentLanguage's language with our skill in it whole, not less
+       Drunkness / 4 (`ZoneSession::SendChannel`'s `drunk`), and /consider's deity rule lets us off
+       as a GM (NotOnSameDeity's GM check is on its second spawn, us here, at EQPlayer+0x109,
+       IsGameMaster).
+     - **To do:** /afk: the chat server's "/afk on silent" (CEverQuest::ChatServerMessage), which
+       waits on a chat server (35).
      - **To do:** allowslashcommand's other checks (the windows that block commands: IsNoSlashWnd
        and eqstr 12084), for /assist, /attack and the other commands that call it.
-     - **To do:** /consider: under the deity PvP rules (pvpcon 4) NotOnSameDeity lets a GM off, read
-       here as our `gm` flag; EQPlayer+0x109 isn't checked to be IsGameMaster.
      - **To do:** socials: the 60 unit check is our 3D SpawnDistance (eqgame's
        CDisplay::PlayerDistance with its last argument 0, not checked to be the same), DAT_007985f1
        (a flag that stops them all) isn't known.
 4. **[PARTLY]** **Cursor and dragging.** EQ's own cursors. (An item on the cursor follows it:
    `DrawCursorAttachment`.)
-   - **[PARTLY]** **Tooltips** (`WindowManager::DrawTooltip`, eqgame's DrawWindows and
+   - **[UNCHECKED]** **Tooltips** (`WindowManager::DrawTooltip`, eqgame's DrawWindows and
      DrawTooltipAtPoint).
      - **Done:** after the mouse rests 500 ms, the control under it shows its tooltip, its
        TooltipReference or what its window sets: an inventory slot's item name (an empty worn slot's
        name), a spell gem's "1) Spell", and Alt held shows every gem's (DrawSpellButtonTooltips).
        The buff window's: the spell's name. The key bound to a button after its text
        (`CXWnd::SetKeyTooltip`, `FrontEnd::KeyMapUpdated`).
-     - **To do:** the help texts FindWnd's other hit codes ask for (GetHelpTextFromStringTable), and
-       the slots of windows we don't have yet (the world container's).
+     - **Done:** FindWnd's other hit codes' help texts: the close box's 6612 (GetHelpTextString),
+       the minimize box's 6614 or, minimized, 6613 (GetHelpTextFromStringTable,
+       GetNoHelpTextString), in the system font. The world container's slots show their items' names
+       as every bag window's do.
+     - **Not checked:** the close and minimize boxes' help texts on a replay or on Windows.
 5. **[PARTLY]** **Options window** (`frontend/options_window.*`).
    - **[PARTLY]** **The pages.**
      - **Done:** the Keyboard page (COptionsWnd's keyboard page; see 6), with a combo box

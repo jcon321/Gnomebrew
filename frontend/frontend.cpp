@@ -209,6 +209,7 @@ FrontEnd::FrontEnd(FrontEndArt &art, const EqText &strings, TextRenderer &text, 
 	}
 	m_zone.SetServerFilters(m_filters.Packet());
 	m_game_values.zone = &m_zone;
+	m_window_state.items = &m_zone.Items();
 	m_game_values.eqstr = m_ui.eqstr;
 	m_game_values.group = &m_group;
 	Group::Host group_host;
@@ -3736,6 +3737,7 @@ void FrontEnd::HandleWindowClicks()
 			continue;
 		// The inventory's slots and character view, the money buttons, and the quantity window's Accept.
 		InventoryClickResult moved;
+		m_window_state.world_container = m_containers.World();
 		if (MoneyClick(m_windows, m_window_state, m_zone, click.window, click.control, click.shift, click.ctrl, moved) ||
 		    InventoryClick(m_windows, m_window_state, m_zone, click.window, click.control, click.shift, click.ctrl, moved)) {
 			if (moved.sound && m_sound)
@@ -4773,13 +4775,16 @@ void FrontEnd::AnswerTellAfk(const std::string &sender, const std::string &text)
 	// msg_new_text's tells (channels 7 and 14) while we're AFK: a tell back (OP_ChannelMessage 7)
 	// with "AFK Message: " (eqstr 1418) and /afk's message, or eqstr 1419 without one; not to a
 	// tell that's someone's answer (starting with 1417 or 1418), so two AFK players don't loop.
+	// It goes in CEverQuest_GetCurrentLanguage's language with our skill in it, not less
+	// Drunkness / 4 as SendNewText's lines are (a GM's 100).
 	if (!m_zone.Self().afk)
 		return;
 	std::string sorry = EqString(1417, "Sorry, I am A.F.K."), label = EqString(1418, "AFK Message: ");
 	if (text.compare(0, sorry.size(), sorry) == 0 || text.compare(0, label.size(), label) == 0)
 		return;
 	m_zone.SendChannel(7, sender,
-		m_afk_message.empty() ? EqString(1419, "Sorry, I am A.F.K. (Away From Keyboard) right now.") : label + m_afk_message);
+		m_afk_message.empty() ? EqString(1419, "Sorry, I am A.F.K. (Away From Keyboard) right now.") : label + m_afk_message,
+		false);
 }
 
 void FrontEnd::AddNameToTellList(const std::string &name)
@@ -6788,6 +6793,10 @@ void FrontEnd::HandleZoneEvents(const std::vector<ZoneSession::Event> &events)
 			// DoMainLoop: eqstr 12357 with the zone's long name, through CEverQuest_dsp_chat (0x111).
 			ChatOut(FormatEqString(m_ui.eqstr, 12357, "You have entered %1.", {m_zone.Info().long_name}),
 				ChatType::Default);
+			// DoMainLoop: on a deity team server (DAT_00799758 4), under level 6 and outside a
+			// newbie zone (EQWorldData::IsNewbieZone), eqstr 12358 in color 13.
+			if (m_world.ServerType() == 4 && m_zone.Profile().level < 6 && !NewbieZone(m_zone.Profile().zone_id))
+				ChatOut(EqString(12358, "You are no longer in a PvP immunity zone."), ChatType::Red);
 			// DoMainLoop: the world's message of the day, the first time in after character select.
 			if (std::string motd = m_world.TakeEnteringMotd(); !motd.empty())
 				ChatOut(FormatEqString(m_ui.eqstr, 12359, "MESSAGE OF THE DAY: %1", {motd}), ChatType::Yellow);

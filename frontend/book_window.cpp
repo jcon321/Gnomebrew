@@ -68,14 +68,18 @@ const std::string &BookWindow::PageText(int page) const
 
 bool BookWindow::Fits(const std::string &line) const
 {
-	// DrawFormattedText's line count in Page0's client width: more than one is too long.
+	// DrawFormattedText's line count in Page0's client width: more than one is too long. Its
+	// wrapping (eqgfx's renderTextWithWordWrap, under t3dDeferCachedTextW) adds the glyphs'
+	// advances: a character goes to the next line when it ends past the right edge, a space when
+	// it reaches it. Only the character just added can have done it.
 	SidlWindow *wnd = m_windows ? m_windows->Find(Screen) : nullptr;
 	const SidlWindow::Control *page = wnd ? wnd->Find("Page0") : nullptr;
-	if (!page || !m_text)
+	if (!page || !m_text || line.empty())
 		return true;
 	int width = page->client.w > 0 ? page->client.w : page->def->rect.w;
 	int font = page->def->font;
-	return m_text->Measure(line, SidlFontHeight(font), SidlFontWeight(font)).w <= width;
+	int w = m_text->Measure(line, SidlFontHeight(font), SidlFontWeight(font)).w;
+	return line.back() == ' ' ? w < width : w <= width;
 }
 
 void BookWindow::Format()
