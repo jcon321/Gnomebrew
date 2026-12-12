@@ -1683,7 +1683,12 @@ it; the client puts the rider on it. Ported in `frontend/mounts.*` (who's on wha
   position plus its `ModelHeightOffset` + 1 without one) with the horse's heading and no motion.
   `CDisplay::PlayAnimationTrack2` plays P09 (74) in place of any standing animation, L10 (78)
   while the horse goes its run speed or faster (`MovementForwardSpeedMultiplier <= MovementSpeed`);
-  others (casting, attacks) still play. Another's horse goes where its rider's updates put it
+  others (casting, attacks) still play. On a horse itself it sets `StandingState` 100 and `Pitch`
+  64, and an actor pitched down past -25 (its `ViewActor` pitch 256..487) back to -25, the rider's
+  too (we never pitch a horse's actor). `process_physics` zeroes an NPC's `Pitch` each tick (not
+  race 108), so our horse swims level whatever we look at; `ProcessControls` sees the 64 left by
+  the last frame's animation, so swimming forward the horse `DoSwimJump`s as if looking up
+  (`PlayerMovement::Step`). Its riding skill's `EQ_PC_CheckSkillImprove` is the empty one. Another's horse goes where its rider's updates put it
   (`ProcessUpdateStats` @004dbcf5 moves a spawn's Mount, and a spawn with a Rider and no Mount takes
   no update of its own). Ours in `ZoneView::UpdateSpawns` and `SpawnActor::Ride` and `Drive`.
 - **Getting off** (`EQPlayer::Dismount` @0051ff5f): the horse stops, `pinstCharSpawn` is us,
@@ -1967,12 +1972,21 @@ the rejection).
   `CDisplay::CanIFitHere` (@0050453a) then checks where the move took us, or it's undone and
   `MovementSpeedX/Y/Z` go to 0: the floor (`GetPlayerFloorHeight` from 0.5 under `Position.z`,
   the body's center) and the ceiling (`GetCeilingHeight` @004b3b8a: a 0.5 sphere swept up from
-  the center to 32767, kept as `ZCeiling`) must leave the body room, twice the `MHO` (once
-  ducking) plus 0.5. No room sets `DAT_00798572` with `DAT_00798574` 2 s on; with it set and past
+  the center to 32767, kept as `ZCeiling`) must leave the body room plus 0.5: the `MHO` ducking
+  (`StandingState` 111), three times it for a horse with a `Rider`, EQPlayer+0xf8 when it's over 0
+  (`SetHeights` makes it 0.75 of the `MHO` for races 36 and 91, 0 for the rest), else twice the
+  `MHO`. It looks only at `pinstCharSpawn`; anything else always fits. No room sets `DAT_00798572` with `DAT_00798574` 2 s on; with it set and past
   then, room to stand stands a duck up (`ChangeStance(100)`). `EQPlayer::ChangeStance` from 111
   to 100 checks it standing and also wants `ZCeiling` an `MHO` over the center, else stays
-  ducking. On a horse ours checks only the floor (eqgame gives a ridden horse `MHO * 3` of room).
-  As the floor check is its first step, a move to where there's no floor at all is undone.
+  ducking. As the floor check is its first step, a move to where there's no floor at all is undone.
+  Before it, a move whose lifted center is outside every region (`s3dGetRegionNumberFromWorldAndXYZ`
+  0) is undone the same way. After the floor, a move that left our height as it was (within 0.001)
+  holds `MovementSpeedZ` to -1 if it was falling faster. A horse with a `Rider` takes
+  `LAB_004b3848` for its collision callback in place of `LAB_004b37d9`: both pass over a corpse
+  (Type over 1), an actor not drawn and a spawn quiet for 12 s, and the horse's also over its own
+  `Rider`; only the solid spawns (the boats) are in our collision, so nothing changes for us. A
+  rider itself (`ActorInfo`'s `Mount`), races 72, 73, 114 and 141, and body types over 0x40 take no
+  collision in `MovePlayer` at all.
 - **Under the world** (`CDisplay::CheckForUnderFloor` @004b479e, from `process_physics` after the
   landing; `FrontEnd::UnderTheWorld`): our feet (our horse's, riding) under the zone's underworld,
   `NewZone_Struct`'s `underworld` at 504 (`instEQZoneInfo`+0x1f8, `DAT_0079897c`; -40000 from
@@ -1989,8 +2003,8 @@ the rejection).
   (`ActorInfo`+0x189) and `AttachedEntity` and the touched switch cleared, the profile's boat
   (+0xcb4) and `ZoneEnter` there, and Z from `GetPlayerFloorHeight` 1 over it. Then
   `pinstCharSpawn` too when it's something else on a boat or with a Rider: our horse (ours is our
-  movement already) or the Eye of Zomm we walk (`m_drive_walker`). Ours drops the feet onto that
-  floor at once (eqgame leaves `Position.z` at the safe point's and lets the frame put it on).
+  movement already) or the Eye of Zomm we walk (`m_drive_walker`). `Position.z` stays at the safe
+  point's and the next frames fall to that floor (`PlayerMovement::PutAt`).
 - **Tilt** (`CDisplay_SetPlayerPitchType` @004a2cdd, from `CreatePlayerActor` and every
   `EQPlayer::ChangeStance`; `SurfacePitchType`, `SurfaceTilt` in `frontend/spawn_actor.cpp`): it
   sets the actor's `t3dSetActorSurfacePitchType` (actor +0x10c), which eqgfx's

@@ -154,6 +154,10 @@ public:
 	// what we have kept; true when there's a floor under it, which the feet are put on (and which is
 	// ActorInfo's Z); without one the last floor stays.
 	bool MoveTo(const render::Vec3 &feet, float heading, const render::ZoneScene &scene);
+	// CDisplay_MoveLocalPlayerToSafeCoords (@004b459c): put there with no motion, no AttachedEntity
+	// and no climb, the feet left where they are; ActorInfo's Z the floor GetPlayerFloorHeight finds
+	// from 1 over the center (else the last floor), which the next frames fall to.
+	void PutAt(const render::Vec3 &feet, float heading, const render::ZoneScene &scene);
 
 private:
 	void Tick(float ticks, const render::ZoneScene &scene);
@@ -162,7 +166,8 @@ private:
 	// CDisplay::CanIFitHere (@0050453a) for the body over `feet`: the floor under it
 	// (GetPlayerFloorHeight from half a unit under the body's center) and the ceiling over it
 	// (GetCeilingHeight: a 0.5 sphere swept up from the center to 32767, ZCeiling) leave the body
-	// room (twice the ModelHeightOffset; once ducking unless `standing`) and 0.5 more. No room
+	// room (twice the ModelHeightOffset; once ducking unless `standing`; three times on a horse;
+	// SetHeights' EQPlayer+0xf8 for races 36 and 91, 0.75 of it) and 0.5 more. No room
 	// latches a stand-up (DAT_00798572) for 2 s on (DAT_00798574); room standing with it latched
 	// and past then stands a duck up.
 	bool CanIFitHere(const render::Vec3 &feet, const render::ZoneScene &scene, bool standing);

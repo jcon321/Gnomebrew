@@ -86,6 +86,24 @@ bool PlayerMovement::MoveTo(const render::Vec3 &feet, float heading, const rende
 	return true;
 }
 
+void PlayerMovement::PutAt(const render::Vec3 &feet, float heading, const render::ZoneScene &scene)
+{
+	m_feet = feet;
+	m_heading = WrapHeading(heading);
+	m_speed = m_heading_speed = m_strafe = 0;
+	m_velocity = {};
+	m_climbing = false;
+	m_vehicle = 0;
+	float floor_z;
+	if (FloorUnder(m_feet + render::Vec3{0, 0, ModelHeightOffset() + 1}, scene, floor_z, &m_vehicle))
+		m_floor_z = floor_z;
+	else
+		m_vehicle = 0;
+	m_on_ground = m_feet.z <= m_floor_z + 0.001f;
+	if (m_feet.z < m_floor_z)
+		m_feet.z = m_floor_z;
+}
+
 std::string PlayerMovement::TakeZoneLine()
 {
 	return std::exchange(m_zone_line, {});
@@ -102,6 +120,14 @@ bool PlayerMovement::Step(const MoveControls &controls, float ms, const render::
 	// (or stays put in water); SetAccel takes effect at once.
 	m_clock_ms += ms;
 	m_pitch = controls.pitch;
+	// A horse (pinstCharSpawn, an NPC) has no look of its own: process_physics zeroes an NPC's Pitch
+	// each tick, so it swims level, and PlayAnimationTrack2 makes a horse's 64 as it plays, which
+	// is what ProcessControls sees the next frame: swimming forward, it swim-jumps as if looking up.
+	float jump_pitch = m_pitch;
+	if (m_mounted) {
+		jump_pitch = 64;
+		m_pitch = 0;
+	}
 	bool swimming = Swimming();
 	// What our buffs add (MovementSpeedModifier): a snare slows us to a crawl at most; rooted, nothing.
 	// A horse gets only the snares.
@@ -157,7 +183,7 @@ bool PlayerMovement::Step(const MoveControls &controls, float ms, const render::
 		m_turn_ramp = m_heading_speed = 0;
 
 	// DoSwimJump: swimming forward and looking up, every 1.5 s, climbs out where it isn't water ahead.
-	if (swimming && m_speed > 0 && m_pitch > 0 && m_clock_ms > m_swim_jump_ms) {
+	if (swimming && m_speed > 0 && jump_pitch > 0 && m_clock_ms > m_swim_jump_ms) {
 		m_swim_jump_ms = m_clock_ms + 1500;
 		if (CanSwimJump(scene)) {
 			m_velocity.z += 3 * 2.5f * JumpHeightModifier;
@@ -288,8 +314,10 @@ void PlayerMovement::Tick(float t, const render::ZoneScene &scene)
 	render::Vec3 before = m_feet;
 	render::Vec3 lift{0, 0, ModelHeightOffset() + StepHeight()};
 	render::Vec3 center = Sweep(m_feet + lift, move, scene);
-	// CanIFitHere where the move took us, or it's undone and the motion stopped.
-	if (!CanIFitHere(center - lift, scene, false)) {
+	// Where the move took us (the lifted center) outside every region, or CanIFitHere not there:
+	// the move's undone and the motion stopped.
+	bool outside = !scene.Regions().Empty() && scene.Regions().RegionAt(center) < 0;
+	if (outside || !CanIFitHere(center - lift, scene, false)) {
 		center = before + lift;
 		m_velocity = {0, 0, 0};
 	}
@@ -318,6 +346,10 @@ void PlayerMovement::Tick(float t, const render::ZoneScene &scene)
 	else
 		m_on_ground = false;
 	feet.z = z;
+	// Our height not changed (within a thousandth) by the move: falling faster than 1 a tick is
+	// held to 1, so we don't come off a ledge we were stuck on at what built up meanwhile.
+	if (std::fabs(before.z - feet.z) < 0.001f && m_velocity.z < -1)
+		m_velocity.z = -1;
 	m_feet = feet;
 	m_was_swimming = swimming;
 	UpdateEnvironment(scene);
@@ -446,14 +478,21 @@ bool PlayerMovement::CanIFitHere(const render::Vec3 &feet, const render::ZoneSce
 	float floor_z;
 	if (!FloorUnder(center - render::Vec3{0, 0, 0.5f}, scene, floor_z))
 		return false;
-	if (m_mounted)
-		return true; // a ridden horse's room (its ModelHeightOffset * 3) isn't ours yet
 	constexpr float Top = 32767.0f, Radius = 0.5f;
 	float fraction;
 	m_ceiling = scene.SphereHit(center, render::Vec3{center.x, center.y, Top}, Radius, fraction)
 	                ? center.z + (Top - center.z) * fraction + Radius
 	                : Top + Radius;
-	float needed = !standing && Crouching() ? body : body + body;
+	// The room it needs: ducking (StandingState 111) the ModelHeightOffset; a horse with a Rider
+	// three times it; an actor with its own height (EQPlayer+0xf8, SetHeights' races 36 and 91:
+	// three quarters of the ModelHeightOffset) that; anyone else twice it.
+	float needed = body + body;
+	if (!standing && Crouching())
+		needed = body;
+	else if (m_mounted)
+		needed = body * 3.0f;
+	else if (m_race == 36 || m_race == 91)
+		needed = body * 0.75f;
 	if (needed + floor_z + 0.5f < m_ceiling) {
 		if (m_stand_latched && m_stand_latch_ms < m_clock_ms && floor_z + body + body + 0.5f < m_ceiling) {
 			m_stand_latched = false;
@@ -491,6 +530,9 @@ bool PlayerMovement::FloorUnder(const render::Vec3 &center, const render::ZoneSc
 	// swings through us rather than lifting us onto it.
 	float radius = std::max(ModelHeightOffset() * 0.25f, 0.1f);
 	render::Vec3 from = center + render::Vec3{0, 0, 0.5f};
+	// Its start outside every region (s3dGetRegionNumberFromWorldAndXYZ 0) has no floor.
+	if (!scene.Regions().Empty() && scene.Regions().RegionAt(from) < 0)
+		return false;
 	render::Vec3 to = from - render::Vec3{0, 0, 1000};
 	float fraction;
 	render::Vec3 hit_normal{0, 0, 1};

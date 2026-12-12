@@ -621,6 +621,7 @@ void ZoneView::ConfigureHorse()
 	auto it = m_actors.find(m_horse);
 	float walk = it != m_actors.end() ? it->second.walk_speed : 0, run = it != m_actors.end() ? it->second.run_speed : 0;
 	m_movement.SetRace(216);
+	m_movement.SetModelHeightOffset(-1); // the horse's: SetHeights' 5/8 of its height (ours)
 	m_movement.Place(m_feet, m_heading, m_height, walk, run, m_info.gravity);
 	m_movement.SetEyeHeight(MyEyeHeight());
 	m_movement.SetMounted(true);
@@ -670,6 +671,7 @@ void ZoneView::StopRiding()
 	m_feet = feet;
 	m_movement.SetMounted(false);
 	m_movement.SetRace(m_appearance ? m_appearance->race : 1);
+	m_movement.SetModelHeightOffset(m_appearance && render::IsObjectRace(m_appearance->race) ? MyCenter() : -1);
 	m_movement.Place(m_feet, m_heading, m_height, m_walk_speed, m_run_speed, m_info.gravity);
 	m_movement.SetEyeHeight(MyEyeHeight());
 	m_server_position = {m_feet.y, m_feet.x, m_feet.z + MyCenter()};
@@ -777,19 +779,16 @@ void ZoneView::MoveToSafePoint(float x, float y, float z)
 		SetPlayerPosition(x, y, z, m_heading);
 		return;
 	}
-	// The safe point is our center; down onto the floor from 1 over it, with nothing attached and no
-	// longer climbing (ActorInfo+0x189).
+	// The safe point is our center (Position), with nothing attached and no longer climbing
+	// (ActorInfo+0x189); ActorInfo's Z the floor from 1 over it, which the next frames fall to.
 	float center = MyCenter();
-	m_movement.MoveTo({y, x, z - center + 1}, m_heading, m_zone);
-	m_movement.ClearVehicle();
-	m_movement.StopClimbing();
+	m_movement.PutAt({y, x, z - center}, m_heading, m_zone);
 	m_feet = m_movement.Feet();
 	m_server_position = {m_feet.y, m_feet.x, m_feet.z + center};
 	// pinstCharSpawn there too when it's something else on a boat (AttachedEntity): the Eye of Zomm
 	// we walk. A horse we ride is our movement already; a boat we steer has nothing under it.
 	if (m_driven && m_drive_walk && m_drive_walker.Vehicle()) {
-		m_drive_walker.MoveTo({y, x, z - m_drive_center + 1}, m_drive_heading, m_zone);
-		m_drive_walker.ClearVehicle();
+		m_drive_walker.PutAt({y, x, z - m_drive_center}, m_drive_heading, m_zone);
 		m_drive_feet = m_drive_walker.Feet();
 		m_drive_velocity = {};
 		m_drive_speed = m_drive_heading_speed = 0;

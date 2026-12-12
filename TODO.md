@@ -1496,7 +1496,7 @@ rules of its own.
     - **To do:** zone `_chr` files are searched before the global ones (ours); eqgame keeps the
       first loaded, the globals.
 
-22. **[PARTLY]** **Player collision**, as `CDisplay::MovePlayer` does it
+22. **[UNCHECKED]** **Player collision**, as `CDisplay::MovePlayer` does it
     (`frontend/player_movement.*`, `ZoneScene::SphereHit`).
     - **Done:** the actor's sphere (`CreatePlayerActor`'s radius) lifted by the step height sweeps
       the move and slides once more along the surface, then `GetPlayerFloorHeight`'s sphere drop and
@@ -1509,19 +1509,16 @@ rules of its own.
       `CDisplay_MoveLocalPlayerToSafeCoords` (@004b459c, `ZoneView::MoveToSafePoint`: still, off the
       boat and the ladder, the Eye of Zomm on a boat with us). Checked on a replay
       (`frontend_preview ... fall`).
-    - **To do:** `CanIFitHere` for a ridden horse: its room is three times its `ModelHeightOffset`
-      (ours checks only the floor mounted), and an actor's own height (EQPlayer+0xf8) when it has
-      one.
-    - **To do:** `GetPlayerFloorHeight`'s region check: a start outside every region
-      (`s3dGetRegionNumberFromWorldAndXYZ` 0) is no floor; ours sweeps from anywhere. And
-      MovePlayer's undoing a move that ends outside every region.
-    - **To do:** `MoveLocalPlayerToSafeCoords` leaves `Position.z` at the safe point's and the
-      frame puts the feet on the floor (falling from above it); ours drops them onto it at once.
-    - **To do:** MovePlayer's other branch for a horse we ride (no lift; our horse moves as we do,
-      lifted, its sphere twice ours; the boats' part is 39), and `MovementSpeedZ` held to -1 when
-      the move didn't change our height.
+    - **Done:** `CanIFitHere`'s room: three times the `ModelHeightOffset` for a ridden horse, and
+      SetHeights' EQPlayer+0xf8 (0.75 of it, races 36 and 91). `GetPlayerFloorHeight`'s start outside
+      every region is no floor, and MovePlayer undoes a move whose lifted center is outside them
+      all. `MoveLocalPlayerToSafeCoords` leaves `Position.z` at the safe point's and the frames fall
+      to the floor (`PlayerMovement::PutAt`). `MovementSpeedZ` held to -1 when a move didn't change
+      our height. A ridden horse's own collision callback (`LAB_004b3848`) only leaves out its
+      Rider, which isn't solid here anyway.
     - **Not checked:** live: falling under a zone's underworld (the replay check moved us there),
-      the Plane of Sky's index 11, and walking off where there's no floor.
+      the Plane of Sky's index 11, and walking off where there's no floor; a ridden horse under a
+      low ceiling, the region checks at a zone's edges, and the fall from a safe point.
     - **[UNCHECKED]** **Ladders** (`PlayerMovement::GetOnLadder`, `ZoneView::ClickLadder`,
       `CDisplay::GetOnActor` @00504202 and the climb's state 6 in process_physics and MovePlayer).
       - **Done:** the climb (ActorInfo+0x189 6) over as soon as process_physics moves us 0.001 on
@@ -1550,15 +1547,18 @@ rules of its own.
       model setting) and another player's. A ridden horse follows its rider's visibility
       (`UpdatePlayerVisibility`, see 47) and height (`EQPlayer::ChangeHeight`: its model built
       again at the rider's new size).
-    - **To do:** MountEQPlayer's levitation (`SetNoGrav` on the horse of a levitating rider; no
-      levitation yet), onto something not a horse (its `DagRightPoint`), and a boat's
+    - **Done:** MountEQPlayer's levitation (`SetNoGrav` on our horse: FrontEnd's
+      `m_horse_levitating`).
+    - **To do:** MountEQPlayer onto something not a horse (its `DagRightPoint`), and a boat's
       `AttachedEntity` branch.
     - **Not checked:** a rider's visibility and height carried to its horse, live.
-    - **To do:** the right button on a horse (24, 2), `PlayAnimationTrack2`'s horse pitch (64) and its
-      riding-skill `EQ_PC_CheckSkillImprove` while the horse moves, and the horse's swim jump (the
-      swim skill's speed counts for it as for us).
-    - **To do:** `IsCharacterMeditating` for the client's own regen display (the zone's is what
-      counts).
+    - **Done:** the horse's swim: level (`process_physics` zeroes an NPC's `Pitch`), swim-jumping
+      forward as with `PlayAnimationTrack2`'s `Pitch` 64; the swim skill's speed counts for it.
+      `IsCharacterMeditating` (`FrontEnd::IsCharacterMeditating`, for `DoMeditation`).
+    - **Not checked:** the horse's swim and swim jump live.
+    - **Notes:** the right button on a horse is any NPC's (`RMouseUp`, `RightClickedOnPlayer`: no
+      horse branch). `PlayAnimationTrack2`'s -25 pitch clamp is for a pitched horse actor, which ours
+      never is. The riding skill's `EQ_PC_CheckSkillImprove` is empty in this eqgame.
     - **Not checked:** against the real client: how high the rider sits (the rider's model root on
       the `RIDER_DAG`, scale 1) and the camera there (our eye 0.85 up from under the saddle).
 39. **[PARTLY]** **Boats** (`frontend/vehicle.h`, `ZoneView::UpdateSpawns`, `UpdateBoatShapes`,
