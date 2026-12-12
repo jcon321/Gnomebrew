@@ -576,6 +576,7 @@ void ZoneSession::Reset(const std::string &character)
 	m_have_profile = m_have_zone_entry = m_sent_req_new_zone = m_sent_exp_zonein = false;
 	m_movement = ZoneMovement{};
 	m_have_movement = m_movement_dirty = false;
+	m_locating_vehicle = false;
 	m_steered_id = 0;
 	m_steered_dirty = false;
 	m_identical_updates = 0;
@@ -1700,7 +1701,20 @@ std::vector<uint8_t> ZoneSession::CurrentProfile() const
 	// SavePC (its third argument, 1 from every caller) and SavePCForce: ZoneEnter and the heading
 	// from where we are (on a boat, vehicle_premove's frame; ours is the world's).
 	float y = p.y, x = p.x, z = p.z, heading = p.heading;
-	if (m_have_movement) {
+	if (m_locating_vehicle) {
+		// IFoundMyVehicle's wait: ZoneEnter and the heading as the zone sent them.
+		y = Read<float>(m_profile_bytes, 2904);
+		x = Read<float>(m_profile_bytes, 2908);
+		z = Read<float>(m_profile_bytes, 2912);
+		heading = Read<float>(m_profile_bytes, 2916);
+	}
+	else if (m_save_enter) {
+		y = m_save_enter->y;
+		x = m_save_enter->x;
+		z = m_save_enter->z;
+		heading = m_save_enter->heading;
+	}
+	else if (m_have_movement) {
 		y = m_movement.y;
 		x = m_movement.x;
 		z = m_movement.z;
@@ -1822,11 +1836,29 @@ std::vector<uint8_t> ZoneSession::CurrentProfile() const
 	return body;
 }
 
+void ZoneSession::PrepareSave()
+{
+	// SavePC and SavePCForce: ZoneEnter where we are; on a boat, vehicle_premove's frame of it, or
+	// the boat cleared when it isn't found.
+	m_save_enter.reset();
+	if (m_locating_vehicle || !m_have_movement || m_profile.boat.empty() || !vehicle_frame)
+		return;
+	ZoneMovement on_boat = m_movement;
+	if (vehicle_frame(m_profile.boat, on_boat))
+		m_save_enter = on_boat;
+	else {
+		Log("[zone]    Unable to find EQPlayer for vehicle " + m_profile.boat);
+		m_profile.boat.clear();
+	}
+}
+
 void ZoneSession::SavePC(uint8_t why)
 {
 	if (m_state != State::InZone || m_profile_bytes.size() < ProfileSize)
 		return;
+	PrepareSave();
 	std::vector<uint8_t> body = CurrentProfile();
+	m_save_enter.reset();
 	// The item numbers just written, any from 0 to 999: the last kind found goes as OP_ClientError.
 	int32_t error = 0;
 	auto check = [&](size_t at, int count, int32_t kind) {
@@ -2989,6 +3021,16 @@ void ZoneSession::HandlePacket(uint16_t opcode, std::vector<uint8_t> &data, std:
 	case ZoneOp::VehicleReset:
 		events.push_back({Event::Type::VehicleReset});
 		break;
+	case ZoneOp::VehicleFound: {
+		if (data.size() < 0x44)
+			break;
+		Event e(Event::Type::VehicleFound);
+		e.text.assign(reinterpret_cast<const char *>(data.data()), strnlen(reinterpret_cast<const char *>(data.data()), 64));
+		e.value = static_cast<int32_t>(Read<uint32_t>(data, 0x40));
+		Log("[zone]    vehicle " + e.text + " in zone " + std::to_string(e.value));
+		events.push_back(e);
+		break;
+	}
 	case ZoneOp::Illusion: {
 		// HandleWorldMessage's 0x4091 (@004e33c0): the spawn by its id (1..4999), and
 		// EQPlayer::do_change_form. Races 142 and 143 take the nearest zone object's model, which
@@ -4709,7 +4751,9 @@ void ZoneSession::HandlePacket(uint16_t opcode, std::vector<uint8_t> &data, std:
 			// MoveToZone_2: SavePCForce (not going home dead, its third argument 1: then
 			// RefitNewbieEQ in its place), OP_DeleteSpawn with our spawn id, then wait to be let go.
 			if (m_zone_reason != 10 && m_profile_bytes.size() >= ProfileSize) {
+				PrepareSave();
 				std::vector<uint8_t> profile = CurrentProfile();
+				m_save_enter.reset();
 				Send(ZoneOp::SaveOnZoneReq, profile.data() + 4, 0x2104, "OP_SaveOnZoneReq");
 			}
 			Send(ZoneOp::DeleteSpawn, &m_my_id, sizeof(m_my_id), "OP_DeleteSpawn (leaving)");
@@ -4887,7 +4931,9 @@ void ZoneSession::Pump(int timeout_ms, std::vector<Event> &events)
 		// DoMainLoop's next pass, DAT_00799777 set: alive (no DeathTimer), ZoneEnter where we are,
 		// SavePCForce and OP_DeleteSpawn; then wait_for_disconnect.
 		if (!m_logout_dead && m_profile_bytes.size() >= ProfileSize) {
+			PrepareSave();
 			std::vector<uint8_t> profile = CurrentProfile();
+			m_save_enter.reset();
 			Send(ZoneOp::SaveOnZoneReq, profile.data() + 4, 0x2104, "OP_SaveOnZoneReq");
 			Send(ZoneOp::DeleteSpawn, &m_my_id, sizeof(m_my_id), "OP_DeleteSpawn (leaving)");
 		}

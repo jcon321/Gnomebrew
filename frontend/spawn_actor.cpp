@@ -48,6 +48,8 @@ void SpawnActor::Update(const ZoneSpawn &spawn, float height, float gravity, uin
 	// a few races never fall.
 	m_fly_mode = spawn.fly_mode;
 	m_boat = IsBoatRace(spawn.race);
+	m_levitates = spawn.race == 141;
+	m_center = render::ModelHeightOffset(spawn.race, m_height);
 	// RealRender_World moves anyone heard from in the last 12 s, and always a spawn not a player
 	// (Type 0) standing still (MovementSpeed 0) and race 72.
 	m_always_moves = (spawn.npc != 0 && spawn.speed == 0) || spawn.race == 72;
@@ -79,7 +81,7 @@ void SpawnActor::Step(const ZoneScene &scene, float ms, bool physics, uint64_t n
 	// RealRender_World: process_physics and MovePlayer only for a spawn heard from in the last 12 s
 	// (`< 0x2ee1` ms since ActorInfo+0x19c+0xc; ours since we took its update) or m_always_moves;
 	// any other stays where it is, as it was, till its next update.
-	if (now_ms >= m_taken_ms + 12001 && !m_always_moves)
+	if (now_ms >= m_taken_ms + 12001 && !m_always_moves && !m_attached_to_us)
 		return;
 	Vec3 before = m_feet;
 	float heading = m_heading;
@@ -90,6 +92,10 @@ void SpawnActor::Step(const ZoneScene &scene, float ms, bool physics, uint64_t n
 			float step = std::min(ticks, FrameTicks);
 			Physics(step, scene, physics);
 			ticks -= step;
+		}
+		if (m_attached_to_us && !m_levitates && m_feet.z != before.z) {
+			m_feet.z = before.z;
+			m_velocity.z = 0;
 		}
 		if (physics && m_on_ground && m_speed == 0 && m_heading_speed == 0 && std::fabs(m_velocity.x) < 0.01f &&
 			std::fabs(m_velocity.y) < 0.01f && std::fabs(m_velocity.z) < 0.01f) {
@@ -175,10 +181,18 @@ void SpawnActor::Physics(float t, const ZoneScene &scene, bool floor)
 	Vec3 push = Along(m_heading, m_speed * control * (1 - keep) / (1 - friction));
 	m_velocity.x = m_velocity.x * keep + push.x;
 	m_velocity.y = m_velocity.y * keep + push.y;
+	// Race 141 sinks toward 0.4 over the top of the water under it (its MovementSpeedZ, before the
+	// damping), and bobs after the move.
+	if (m_levitates && floor && m_floor_z > -1e26f) {
+		float top = FindZoneTopZ(scene.Regions(), {m_feet.x, m_feet.y, m_floor_z});
+		m_velocity.z -= BoatLevitation::Sink(m_feet.z + m_center - top, m_speed != 0, t);
+	}
 	m_velocity.z *= std::pow(rise_friction, frames);
 
 	Vec3 start = m_feet;
 	m_feet += m_velocity * t;
+	if (m_levitates)
+		m_feet.z += m_levitation.Bob(t);
 	if (!floor)
 		return;
 	// MovePlayer keeps the feet on the floor; CheckForUnderFloor brings them back up onto it.
@@ -195,6 +209,7 @@ void SpawnActor::Physics(float t, const ZoneScene &scene, bool floor)
 	}
 	else if (!gravity) {
 		m_has_floor = true;
+		m_floor_z = floor_z;
 		if (m_feet.z < floor_z)
 			m_feet.z = floor_z;
 		m_on_ground = m_feet.z <= floor_z + 0.001f;

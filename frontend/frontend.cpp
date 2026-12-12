@@ -94,6 +94,10 @@ FrontEnd::FrontEnd(FrontEndArt &art, const EqText &strings, TextRenderer &text, 
 	m_session.SetLogger([this](const std::string &line) { Log(line); });
 	m_world.SetLogger([this](const std::string &line) { Log(line); });
 	m_zone.SetLogger([this](const std::string &line) { Log(line); });
+	m_zone.vehicle_frame = [this](const std::string &boat, ZoneMovement &movement) {
+		uint16_t id = VehicleSpawn(boat);
+		return id != 0 && m_zone_view && m_zone_view->ToVehicleFrame(id, movement);
+	};
 	m_combat.SetStrings(m_ui.eqstr);
 	m_combat.SetFilters(&m_filters);
 	m_zone.SetStringTable(m_ui.eqstr);
@@ -1194,6 +1198,8 @@ void FrontEnd::Update(uint64_t now_ms)
 			m_zone.SetUpdateMode(m_frozen_silent ? UpdateMode::None : UpdateMode::Frozen);
 		else
 			m_zone.SetUpdateMode(m_knocked_out || m_dead ? UpdateMode::None : UpdateMode::Normal);
+		if (m_locate_vehicle_until_ms) // IFoundMyVehicle's wait: no update goes
+			m_zone.SetUpdateMode(UpdateMode::None);
 		int hour;
 		float minute;
 		if (m_zone.GameTime(hour, minute))
@@ -1284,12 +1290,12 @@ void FrontEnd::Update(uint64_t now_ms)
 		// keys only standing or crouching). Forward stands us up from sitting (ZoneEvent), and we go
 		// at once.
 		uint8_t stance = m_zone.Self().stance;
-		if ((stance != 100 && stance != 111) || m_dead || m_stunned) {
+		if ((stance != 100 && stance != 111) || m_dead || m_stunned || m_locate_vehicle_until_ms) {
 			controls.forward = controls.back = controls.left = controls.right = false;
 			controls.strafe = controls.jump = false;
 		}
 		bool jumped = m_zone_view->Move(controls, now_ms, m_mouse_turn || m_mouse_pan);
-		if (m_zone_view->Placed())
+		if (m_zone_view->Placed() && !m_locate_vehicle_until_ms)
 			m_zone.SetMovement(m_zone_view->Movement());
 		// The boat we steer (pinstCharSpawn): its own updates, with its id.
 		m_zone.SetSteeredMovement(m_zone_view->Steered(), m_zone_view->SteeredMovement());
@@ -6227,11 +6233,13 @@ void FrontEnd::VehiclePassageOfTime(uint64_t now_ms)
 	// IFoundMyVehicle gives up after 60 s: "I can't find the %s. Sending player to safe point."
 	if (m_locate_vehicle_until_ms && now_ms >= m_locate_vehicle_until_ms) {
 		m_locate_vehicle_until_ms = 0;
+		m_zone.SetLocatingVehicle(false);
 		const ZoneInfo &info = m_zone.Info();
 		m_zone_view->MoveToSafePoint(info.safe_x, info.safe_y, info.safe_z);
 		m_zone.SetBoat("");
 	}
-	if (!m_zone_view->Placed() || now_ms - m_boat_tick_ms <= 1000)
+	// The wait holds DoPassageOfTime too.
+	if (m_locate_vehicle_until_ms || !m_zone_view->Placed() || now_ms - m_boat_tick_ms <= 1000)
 		return;
 	m_boat_tick_ms = now_ms;
 	// DoPassageOfTime: the boat's name is the profile's while we're on it; two seconds off, cleared.
@@ -6260,16 +6268,12 @@ void FrontEnd::VehiclePassageOfTime(uint64_t now_ms)
 	}
 }
 
-void FrontEnd::FindMyVehicle()
+uint16_t FrontEnd::VehicleSpawn(const std::string &boat) const
 {
-	// DoMainLoop: CEverQuest_StripShipName (digits and '#' out) and EQPlayer_get_player_partial_name
-	// (the shortest name starting so, trimName'd both ways, case aside).
-	const ZoneProfile &me = m_zone.Profile();
-	m_locate_vehicle_until_ms = 0;
-	if (me.boat.empty() || !m_zone_view)
-		return;
+	// CEverQuest_StripShipName (digits and '#' out) and EQPlayer_get_player_partial_name (the
+	// shortest name starting so, trimName'd both ways, case aside).
 	ZoneSpawn wanted_spawn;
-	wanted_spawn.name = me.boat;
+	wanted_spawn.name = boat;
 	std::string wanted = wanted_spawn.DisplayName();
 	auto starts = [&](const std::string &name) {
 		if (wanted.empty() || name.size() < wanted.size())
@@ -6289,12 +6293,26 @@ void FrontEnd::FindMyVehicle()
 			found_length = spawn.name.size();
 		}
 	}
-	if (found) {
+	return found;
+}
+
+void FrontEnd::FindMyVehicle()
+{
+	// DoMainLoop: the profile's boat (VehicleSpawn), ZoneEnter in its frame.
+	const ZoneProfile &me = m_zone.Profile();
+	m_locate_vehicle_until_ms = 0;
+	m_zone.SetLocatingVehicle(false);
+	if (me.boat.empty() || !m_zone_view)
+		return;
+	if (uint16_t found = VehicleSpawn(me.boat)) {
 		m_zone_view->PutOnVehicle(found, me.x, me.y, me.z, me.heading);
 		return;
 	}
-	// IFoundMyVehicle: "SENDING OUT A MSG_LOCATE_VEHICLE", and up to 60 s for the answer.
+	// IFoundMyVehicle: "SENDING OUT A MSG_LOCATE_VEHICLE", and up to 60 s for the answer (0x40a2),
+	// the game held meanwhile: the loading screen stays (ZoneLoading), we don't move or send our
+	// position, and a save keeps ZoneEnter as it came; the zone's messages go on (ProcessMBox).
 	m_zone.LocateVehicle(me.boat);
+	m_zone.SetLocatingVehicle(true);
 	m_locate_vehicle_until_ms = m_now_ms + 60000;
 }
 
@@ -7215,6 +7233,24 @@ void FrontEnd::HandleZoneEvents(const std::vector<ZoneSession::Event> &events)
 		case Type::Teleport:
 			DoTeleportB(event.teleport);
 			break;
+		case Type::VehicleFound: {
+			// HandleWorldMessage's 0x40a2: our boat (both names through CEverQuest_StripShipName, any
+			// case), and IHaveTicket's always yes: MoveToZone(its zone, "vehicle_xfr", 0, 2), which ends
+			// IFoundMyVehicle's wait.
+			auto strip = [](const std::string &name) {
+				std::string out;
+				for (char c : name)
+					if (!std::isdigit(static_cast<unsigned char>(c)) && c != '#')
+						out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+				return out;
+			};
+			if (strip(event.text) != strip(m_zone.Profile().boat))
+				break;
+			m_locate_vehicle_until_ms = 0;
+			m_zone.SetLocatingVehicle(false);
+			MoveToZone(static_cast<uint32_t>(event.value), 2);
+			break;
+		}
 		case Type::VehicleReset:
 			// msg_vehicle_reset: on a boat (us, or the Eye of Zomm we walk), to the zone's safe point.
 			if (m_zone_view) {
@@ -7682,7 +7718,9 @@ bool FrontEnd::ZoneLoading() const
 {
 	// Until the zone view's in; a zone that couldn't load leaves the black screen, the windows and
 	// the chat's word of it instead (and without an EQ folder there's never a view).
-	return m_screen == Screen::Zone && !m_ui.eq_dir.empty() && !(m_zone_view && m_zone_view->Loaded());
+	// IFoundMyVehicle's wait holds it too (DoMainLoop hasn't got to the world yet).
+	return m_screen == Screen::Zone && !m_ui.eq_dir.empty() &&
+	       (!(m_zone_view && m_zone_view->Loaded()) || m_locate_vehicle_until_ms != 0);
 }
 
 void FrontEnd::LoadingFrame(uint64_t now_ms)

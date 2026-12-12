@@ -306,6 +306,8 @@ public:
 	void RangedAttackForTests() { RangedAttack(m_game_values.target); } // the Range button
 	int16_t HeldSlotForTests() const { return m_held_slot; }
 	bool MoveToZoneForTests(uint32_t zone) { return MoveToZone(zone, 0); } // CEverQuest::MoveToZone_2
+	void FindMyVehicleForTests() { FindMyVehicle(); }
+	bool ZoneLoadingForTests() const { return ZoneLoading(); }
 	bool AttackingForTests() const { return m_attack; }
 	const Group &GroupState() const { return m_group; }
 	const Mounts &MountState() const { return m_mounts; }
@@ -694,6 +696,9 @@ private:
 	// CEverQuest::DoMainLoop zoning in with the profile's boat: onto it (ZoneView::PutOnVehicle), or
 	// if it isn't here, IFoundMyVehicle's MSG_LOCATE_VEHICLE and, unanswered after 60 s, the safe point.
 	void FindMyVehicle();
+	// CEverQuest_StripShipName and EQPlayer_get_player_partial_name: the spawn the profile's boat
+	// `boat` names; 0 none.
+	uint16_t VehicleSpawn(const std::string &boat) const;
 	// EQPlayer::do_change_form after an OP_Illusion: `packet` (an IllusionObject's) applied first.
 	void ChangeForm(uint16_t id, const std::vector<uint8_t> &packet);
 	// OP_RequestClientZoneChange: CDisplay::DoTeleportB (in this zone, or MoveToZone to another).

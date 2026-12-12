@@ -13,6 +13,7 @@
 // World space is the WLD frame (x = the server's y, y = the server's x).
 
 #include "math3d.h"
+#include "zone_regions.h"
 
 #include <cmath>
 #include <cstdint>
@@ -44,5 +45,55 @@ struct VehicleMove
 	{
 		heading = std::fmod(heading + Turn(), 512.0f); // CDisplay_FixHeading
 		return heading < 0 ? heading + 512 : heading;
+	}
+};
+
+// CDisplay::FindZoneTopZ (@004b3e35): from `floor` (ActorInfo's Z) up a tenth at a time while the
+// environment stays what it is there, the top of it (a lake's surface over its bed); none (-1e27:
+// dry there, outside every region, or 3000 up) gives the floor back, as process_physics takes it.
+inline float FindZoneTopZ(const render::ZoneRegions &regions, const render::Vec3 &floor)
+{
+	if (regions.Empty())
+		return floor.z;
+	render::Environment at = regions.EnvironmentAt(floor);
+	if (at == render::Environment::Dry)
+		return floor.z;
+	render::Vec3 p = floor;
+	do {
+		p.z += 0.1f;
+		if (regions.RegionAt(p) < 0 || p.z - floor.z > 3000)
+			return floor.z;
+	} while (regions.EnvironmentAt(p) == at);
+	return p.z - 0.1f;
+}
+
+// SetHeights' race 141 (a rowboat): SetNoGrav(2), LevitationSize 4 and LevitationMovementModifier
+// 0.005, as process_physics moves it (no gravity; across and up 0.625 kept a frame, 0.8 of the push).
+//   Sink: `over` is Position.z (its center) less FindZoneTopZ under it. Past 15 it comes down
+//     0.1 a tick (past 30 0.2, past 60 0.3, and 0.05 more either way while MovementSpeed isn't 0);
+//     from there to 0.4 over, 0.1 a tick. What it gives is taken off MovementSpeedZ before the damping.
+//   Bob: each frame Position.z goes sin(LevitationMovementCounter) * 0.005 a tick, the counter (1
+//     from SetNoGrav) 4 more, back to 0 past 0x200.
+struct BoatLevitation
+{
+	int counter = 1;
+
+	static float Sink(float over, bool moving, float ticks)
+	{
+		if (over > 15) {
+			if (over <= 30)
+				return 0.1f * ticks;
+			float extra = moving ? 0.05f : 0;
+			return (over > 60 ? extra + 0.3f : extra + 0.2f) * ticks;
+		}
+		return over > 0.4f ? 0.1f * ticks : 0;
+	}
+	float Bob(float ticks)
+	{
+		if (counter > 0x200)
+			counter = 0;
+		float z = std::sin(render::HeadingToRadians(static_cast<float>(counter))) * 0.005f * ticks;
+		counter += 4;
+		return z;
 	}
 };

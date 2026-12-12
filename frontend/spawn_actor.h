@@ -72,6 +72,10 @@ public:
 	// Its AttachedEntity: the boat its last floor check came down on (0 none); a boat never has one.
 	uint16_t Vehicle() const { return m_vehicle; }
 	// vehicle_premove and vehicle_postmove: its boat moved, and it goes along (before its own Step).
+	// RealRender_World on pinstCharSpawn's AttachedEntity, the boat we're on: moved every frame
+	// (not only within 12 s of an update) and before us, and but for race 141 its z held where the
+	// frame found it (MovementSpeedZ 0) through process_physics and MovePlayer.
+	void HoldAsOurBoat(bool on) { m_attached_to_us = on; }
 	void Carry(const VehicleMove &move);
 	bool Placed() const { return m_placed; }
 
@@ -148,6 +152,12 @@ private:
 	bool m_stationary = true, m_turning = false;
 	int m_riding = 0; // Ride's animation; 0 not riding
 	bool m_boat = false;     // a vehicle itself (IsBoatRace): no boat floors under it
+	// Race 141's levitation (SetHeights' SetNoGrav(2)): it sinks to 0.4 over the water's top and bobs.
+	bool m_levitates = false;
+	bool m_attached_to_us = false; // pinstCharSpawn's AttachedEntity (HoldAsOurBoat)
+	BoatLevitation m_levitation;
+	float m_center = 0;           // ModelHeightOffset: Position.z over the feet
+	float m_floor_z = -1e27f;     // ActorInfo's Z, the floor its last check found
 	uint16_t m_vehicle = 0;
 
 	// Animation.

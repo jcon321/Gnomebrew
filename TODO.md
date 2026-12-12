@@ -1574,22 +1574,25 @@ rules of its own.
       zone's yes and 1407, steering it with `MovePlayer`'s race 141 branch, its `OP_ClientUpdate`
       with its id). Checked on replay (`frontend_preview ... boats`): a Lake Rathetear rowboat stood
       on, steered and turned, and a Stormbreaker (`#npctypespawn 770`) zoned onto.
-    - **To do:** the chase camera goes through a boat (`SegmentHit` leaves the solid spawns out);
-      whether `DoCamAi`'s collision meets a boat's actor isn't known.
-    - **To do:** `SetHeights`' race 141 levitation (`SetNoGrav(2)`, `LevitationSize` 4,
-      `LevitationMovementModifier` 0.005: a bob) and `process_physics`' levitating branch for it
-      (sinking 0.1 a tick down to 0.4 over `FindZoneTopZ`); the carry leaves out a boat's pitch
-      (`ViewActorPitch`).
-    - **To do:** `SavePC` and `SavePCForce` keeping `ZoneEnter` in the boat's frame on one
-      (`vehicle_premove` around it) and the boat's name in the profile: our `OP_Save` sends the
-      profile's bytes as the zone sent them, position and boat included.
-    - **To do:** `IFoundMyVehicle`'s answer 0x40a2 (`CEverQuest_IHaveTicket`, `MoveToZone` with
-      `vehicle_xfr`), and its blocking wait (ours plays on for the 60 s).
+    - **Done:** `SetHeights`' race 141 levitation and `process_physics`' levitating branch for it
+      (`BoatLevitation`, `CDisplay::FindZoneTopZ`: sinking to 0.4 over the water's top, and the
+      bob), ours steered too. `SavePC` and `SavePCForce` keep `ZoneEnter` in the boat's frame on one
+      (`ZoneSession::PrepareSave`, `ZoneView::ToVehicleFrame`), the boat cleared when its spawn isn't
+      found. `IFoundMyVehicle`'s answer 0x40a2 (`MoveToZone` with `vehicle_xfr`, type 2) and its
+      wait (the loading screen held, no movement or updates, saves keep `ZoneEnter`). Checked on a
+      replay (`frontend_preview ... vehicle`) and with `scene_preview --npc 141` on Lake Rathetear.
+    - **To do:** the carry leaves out a boat's pitch (`ViewActorPitch`).
+    - **Not checked:** live: a save on a boat and coming in on it in the next zone, and a rowboat's
+      bob and sink.
+    - **Notes:** the chase camera goes through a boat as eqgame's does (`DoCamAi`'s collision,
+      `LAB_004b3926`, passes over every `EQPlayer` actor). EQMacEmu never answers
+      `MSG_LOCATE_VEHICLE`, so the wait always runs out to the safe point there.
     - **Done:** `msg_vehicle_reset` (@004de593, `ZoneView::VehicleReset`) and
       `MoveLocalPlayerToSafeCoords` move `pinstCharSpawn` too when it's on a boat (the Eye of Zomm we
       walk) or has a Rider (our horse, which is our movement); a boat we steer has nothing under it.
-    - **To do:** `RealRender_World` runs `pinstCharSpawn`'s `AttachedEntity` first and holds its z
-      (all but race 141); the spawns on a boat out of our reach (no shape there) aren't carried.
+    - **Done:** `RealRender_World` runs `pinstCharSpawn`'s `AttachedEntity` first, every frame, and
+      holds its z (all but race 141; `SpawnActor::HoldAsOurBoat`).
+    - **To do:** the spawns on a boat out of our reach (no shape there) aren't carried.
     - **To do:** `CreatePlayerActor` falls back to `HUM_ACTORDEF` (`HUF_ACTORDEF` for a woman) when
       the actor isn't there; ours to race 75's (a gender 0 launch, `LAUNCHM`, shows as an
       elemental). Check where the race 75 fallback came from before changing it.

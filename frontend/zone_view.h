@@ -275,6 +275,9 @@ public:
 	// (vehicle_postmove), and we drop onto the floor there; if that floor isn't the boat, from its
 	// center 25 up; if that isn't either, the zone's safe point (MoveLocalPlayerToSafeCoords).
 	void PutOnVehicle(uint16_t boat, float x, float y, float z, float heading);
+	// vehicle_premove, as SavePC puts ZoneEnter on a boat: `movement` (the world's, our center)
+	// from the boat's center, turned back by its heading; false when the boat isn't placed.
+	bool ToVehicleFrame(uint16_t boat, ZoneMovement &movement) const;
 	enum class VehicleResult
 	{
 		None,
@@ -838,6 +841,8 @@ private:
 	render::Vec3 m_drive_feet, m_drive_velocity;
 	float m_drive_heading = 0, m_drive_speed = 0, m_drive_heading_speed = 0, m_drive_turn_ramp = 0;
 	float m_drive_center = 0; // its ModelHeightOffset
+	float m_drive_floor_z = -1e27f; // the steered race 141's ActorInfo Z (its last floor)
+	BoatLevitation m_drive_levitation; // and its bob
 	bool m_drive_walk = false;     // not a boat: m_drive_walker moves it
 	// The eye's IsSwimmingUnderwater: MovePlayer runs on pinstCharSpawn, so its head, not ours,
 	// gives the underwater sound while we walk it (headEnvironmentChange).

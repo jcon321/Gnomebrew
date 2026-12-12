@@ -1642,6 +1642,49 @@ namespace
 		return 0;
 	}
 
+	int VehicleTest(FrontEnd &frontend, Harness &h)
+	{
+		// IFoundMyVehicle: our boat not in the zone, MSG_LOCATE_VEHICLE and the game held; 0x40a2 for
+		// it asks to zone ("vehicle_xfr"); for another boat, nothing.
+		ZoneSession &zone = frontend.ZoneForTests();
+		std::vector<std::string> sent;
+		zone.SetLogger([&](const std::string &line) {
+			if (line.find("[zone] -> ") == 0)
+				sent.push_back(line.substr(10));
+		});
+		h.RunUntil([] { return false; }, 1000);
+		auto report = [&](const char *what) {
+			printf("[preview] %s: loading %d, boat '%s', sent:", what, frontend.ZoneLoadingForTests() ? 1 : 0,
+				zone.Profile().boat.c_str());
+			for (const std::string &s : sent)
+				if (s.rfind("OP_ClientUpdate", 0) != 0)
+					printf(" [%s]", s.c_str());
+			printf("\n");
+			sent.clear();
+		};
+		report("before");
+		zone.SetBoat("Stormbreaker00");
+		frontend.FindMyVehicleForTests();
+		h.RunUntil([] { return false; }, 1000);
+		size_t updates = 0;
+		for (const std::string &s : sent)
+			updates += s.rfind("OP_ClientUpdate", 0) == 0;
+		printf("[preview] waiting: %zu position updates in a second\n", updates);
+		report("locating");
+		auto found = [&](const char *name, uint32_t to) {
+			uint8_t body[0x44] = {};
+			std::memcpy(body, name, std::min<size_t>(std::strlen(name), 63));
+			std::memcpy(body + 0x40, &to, 4);
+			zone.InjectReplayPacket(0x40a2, body, sizeof(body));
+			h.RunUntil([] { return false; }, 500);
+		};
+		found("Sirensbane00", 69);
+		report("another boat found");
+		found("#Stormbreaker01", 69);
+		report("ours found");
+		return 0;
+	}
+
 	int FallTest(FrontEnd &frontend, Harness &h)
 	{
 		// CheckForUnderFloor: put under the zone's underworld, back to the safe point with 1279.
@@ -6204,7 +6247,7 @@ int main(int argc, char **argv)
 	if (!replay && argc != 3 && argc != 6 && argc != 7) {
 		fprintf(stderr,
 			"usage: %s EQDIR OUTDIR [HOST:PORT USER PASSWORD [charselect|create]]\n"
-			"       %s EQDIR OUTDIR --replay FILE [SECONDS [options|settings|mounts|mountsluclin|mountshorse|packets|inspect|tracking|breath|ladder|fall]]\n"
+			"       %s EQDIR OUTDIR --replay FILE [SECONDS [options|settings|mounts|mountsluclin|mountshorse|packets|inspect|tracking|breath|ladder|fall|vehicle]]\n"
 			"       %s EQDIR OUTDIR --singleplayer BUNDLE_DIR ROOT   (SINGLE PLAYER to character select; sp_check's ROOT)\n",
 			argv[0], argv[0], argv[0]);
 		return 2;
@@ -6283,6 +6326,7 @@ int main(int argc, char **argv)
 	bool skin_test = argc == 7 && std::string(argv[6]) == "skin";
 	bool ladder_test = argc == 7 && std::string(argv[6]) == "ladder";
 	bool fall_test = argc == 7 && std::string(argv[6]) == "fall";
+	bool vehicle_test = argc == 7 && std::string(argv[6]) == "vehicle";
 	bool chat_windows_test = argc == 7 && std::string(argv[6]) == "chatwindows";
 	bool multiline_test = argc == 7 && std::string(argv[6]) == "multiline";
 	bool boats_test = argc == 7 && std::string(argv[6]) == "boats";
@@ -6498,6 +6542,8 @@ int main(int argc, char **argv)
 			return LadderTest(frontend, h);
 		if (fall_test)
 			return FallTest(frontend, h);
+		if (vehicle_test)
+			return VehicleTest(frontend, h);
 		if (chat_windows_test)
 			return ChatWindowsTest(frontend, h);
 		if (multiline_test)

@@ -385,6 +385,11 @@ namespace ZoneOp
 	// MSG_LOCATE_VEHICLE: our boat's name, NUL included (IFoundMyVehicle @0053dcc5: zoning in with a
 	// boat that isn't in the zone). EQMacEmu has no handler.
 	constexpr uint16_t LocateVehicle = 0x200e;
+	// The answer to it (HandleWorldMessage's 0x40a2): {char boat[64], u32 zone @0x40}. The boat's
+	// name stripped (CEverQuest_StripShipName) the same as ours: CEverQuest_IHaveTicket (always yes)
+	// and MoveToZone(zone, "vehicle_xfr", 0, 2), which ends IFoundMyVehicle's wait. EQMacEmu never
+	// sends it.
+	constexpr uint16_t VehicleFound = 0x40a2;
 	// Illusion_Struct {u16 spawn, i16 race @2, u8 gender @4, i8 texture @5, i8 helm @6, u8 @7,
 	// i16 face @8, u8 hair style @10, hair color @11, beard @12, beard color @13, i16 @14, i32 size
 	// @16}: a spawn's new form (HandleWorldMessage's 0x4091, EQPlayer::do_change_form @005074fa).
@@ -696,6 +701,7 @@ inline const OpcodeEntry ZoneOpcodes[] = {
 	{ZoneOp::VehicleReset, "MSG_VEHICLE_RESET"},
 	{ZoneOp::PreserveCorpse, "MSG_PRESERVE_CORPSE"},
 	{ZoneOp::LocateVehicle, "MSG_LOCATE_VEHICLE"},
+	{ZoneOp::VehicleFound, "0x40a2 (vehicle found)"},
 	{ZoneOp::Illusion, "OP_Illusion"},
 	{ZoneOp::RequestClientZoneChange, "OP_RequestClientZoneChange"},
 	{ZoneOp::Key, "OP_Key"},

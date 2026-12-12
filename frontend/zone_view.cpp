@@ -740,6 +740,22 @@ void ZoneView::PutOnVehicle(uint16_t boat, float x, float y, float z, float head
 	m_vehicle_heading = heading;
 }
 
+bool ZoneView::ToVehicleFrame(uint16_t boat, ZoneMovement &movement) const
+{
+	auto it = m_actors.find(boat);
+	if (it == m_actors.end() || !it->second.actor.Placed())
+		return false;
+	VehicleMove back;
+	back.from = it->second.Feet() + render::Vec3{0, 0, it->second.center_height};
+	back.from_heading = it->second.actor.Heading();
+	render::Vec3 local = back.Carry({movement.y, movement.x, movement.z}); // WLD x is the server's y
+	movement.y = local.x;
+	movement.x = local.y;
+	movement.z = local.z;
+	movement.heading = back.CarryHeading(movement.heading);
+	return true;
+}
+
 bool ZoneView::PlaceOnVehicle()
 {
 	auto it = m_actors.find(m_vehicle_pending);
@@ -839,6 +855,8 @@ void ZoneView::Steer(uint16_t id, bool levitating)
 	m_drive_speed = m_drive_heading_speed = m_drive_turn_ramp = 0;
 	m_drive_velocity = {};
 	m_drive_center = view.center_height;
+	m_drive_floor_z = -1e27f;
+	m_drive_levitation = {};
 	m_drive_walk = !IsBoatRace(view.race);
 	if (m_drive_walk) {
 		m_drive_walker.SetRace(view.race);
@@ -895,8 +913,19 @@ void ZoneView::SteerStep(const MoveControls &controls, float ms)
 	render::Vec3 before = m_drive_feet;
 	float before_heading = m_drive_heading;
 	// process_physics with no gravity: the push 0.8 of the speed along the heading, the velocity
-	// kept 0.625 a frame, halved for a moving NPC (no Rider). Played at 60 frames a second.
+	// kept 0.625 a frame, halved for a moving NPC (no Rider). Played at 60 frames a second. Race 141
+	// (SetNoGrav(2)) also sinks toward 0.4 over the top of the water under it, its rise kept 0.625 a
+	// frame, and bobs (BoatLevitation); the pitch's push up is 0, an NPC's Pitch being zeroed.
 	constexpr float FrameTicks = 1.0f / 3;
+	const bool levitates = view.race == 141;
+	float top = 0;
+	if (levitates) {
+		render::Vec3 center = m_drive_feet + render::Vec3{0, 0, m_drive_center};
+		float floor_z;
+		if (m_zone.FloorBelow(center, 1000, floor_z, nullptr, nullptr, false))
+			m_drive_floor_z = floor_z;
+		top = m_drive_floor_z > -1e26f ? FindZoneTopZ(m_zone.Regions(), {center.x, center.y, m_drive_floor_z}) : center.z;
+	}
 	for (float left = ticks; left > 0; left -= FrameTicks) {
 		float t = std::min(left, FrameTicks);
 		m_drive_heading = std::fmod(m_drive_heading + t * m_drive_heading_speed + 512.0f, 512.0f);
@@ -909,8 +938,15 @@ void ZoneView::SteerStep(const MoveControls &controls, float ms)
 		float push = m_drive_speed * 0.8f * (1 - keep) / (1 - friction);
 		m_drive_velocity.x = m_drive_velocity.x * keep + std::cos(a) * push;
 		m_drive_velocity.y = m_drive_velocity.y * keep + std::sin(a) * push;
-		m_drive_velocity.z = 0;
+		if (levitates) {
+			float over = m_drive_feet.z + m_drive_center - top;
+			m_drive_velocity.z = (m_drive_velocity.z - BoatLevitation::Sink(over, m_drive_speed != 0, t)) * std::pow(0.625f, frames);
+		}
+		else
+			m_drive_velocity.z = 0;
 		m_drive_feet += m_drive_velocity * t;
+		if (levitates)
+			m_drive_feet.z += m_drive_levitation.Bob(t);
 	}
 	// MovePlayer's race 141 branch: 6 ahead of where it's got to (11 behind backing up), the floor
 	// there (or its own height with none), nothing solid on the way from where it was (a sphere of
@@ -2677,6 +2713,9 @@ void ZoneView::UpdateSpawns(const std::map<uint16_t, ZoneSpawn> &spawns, uint16_
 			bool placed = view.actor.Placed() && view.last_ms != 0;
 			move.from = view.Feet();
 			move.from_heading = view.actor.Heading();
+			// pinstCharSpawn's AttachedEntity (ours, our horse's or the Eye of Zomm's we walk).
+			uint16_t attached = m_driven && m_drive_walk ? m_drive_walker.Vehicle() : m_movement.Vehicle();
+			view.actor.HoldAsOurBoat(attached == id && m_placed);
 			PoseSpawn(view, spawn, now_ms); // its model too, which a boat we're going onto needs
 			// The boat we steer goes where our steering has it (ProcessControls on pinstCharSpawn);
 			// the zone doesn't send us its updates.

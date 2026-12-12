@@ -936,7 +936,7 @@ build/eqclient -u USER -p PASS [options]
 
 ```
 build/frontend_preview EQDIR OUTDIR [HOST:PORT USER PASSWORD [charselect|create|createluclin|explore|shop|train|ground|commands|group|duel|bazaar|raid|guild|skills|aa|verify]]
-build/frontend_preview EQDIR OUTDIR --replay FILE [SECONDS [options|settings|mounts|mountsluclin|mountshorse|pet|boats|death|rez|cameras|packets|spells|switches|itemdisplay|slash|mouse|friends|chatwindows|multiline|inspect|tracking|breath|ladder|fall|videomodes|music|gems|timeleft|reload]]
+build/frontend_preview EQDIR OUTDIR --replay FILE [SECONDS [options|settings|mounts|mountsluclin|mountshorse|pet|boats|death|rez|cameras|packets|spells|switches|itemdisplay|slash|mouse|friends|chatwindows|multiline|inspect|tracking|breath|ladder|fall|vehicle|videomodes|music|gems|timeleft|reload]]
 build/frontend_preview EQDIR OUTDIR --singleplayer BUNDLE_DIR|PINS.ini ROOT
 ```
 
@@ -1068,7 +1068,9 @@ and its line); `ladder` takes the zone's first ladder, tries GetOnActor from afa
 then from beside its top, printing where we are and whether we're climbing for 1.5 s; `fall` puts
 us 50 under the zone's underworld (back at the safe point with eqstr 1279 and `OP_SafePoint`),
 then sets a Sentinel (spell 299) down on us and walks forward 5 s, printing where we are and the
-chat; `mounts`
+chat; `vehicle` gives us a boat that isn't in the zone and finds it (`IFoundMyVehicle`: the
+loading screen held, no position updates), then injects 0x40a2 for another boat and for ours,
+printing what's sent; `mounts`
 prints each horse (its speeds, Rider, whether it's drawn), who rides what and the chat for SECONDS,
 and each second where another's rider and horse are and what they play, with the old models,
 `mountsluclin` with the human Luclin models and `mountshorse` with them and the horse models; on
@@ -1736,7 +1738,18 @@ of a Lake Rathetear rowboat and a Stormbreaker spawned with `#npctypespawn 770`.
   whatever has it as `AttachedEntity` goes into the boat's frame (minus its position, turned back
   by its heading and pitch) and out again from where it is after: position, heading, pitch and
   `MovementSpeedX/Y/Z` all go along. We move the boats first each frame and carry us and the
-  spawns standing on them (pitch left out: boats don't pitch here).
+  spawns standing on them (pitch left out: boats don't pitch here). `CDisplay::RealRender_World`
+  moves `pinstCharSpawn`'s `AttachedEntity` (the boat we're on) first, every frame, and but for
+  race 141 holds its z where the frame found it through `process_physics` and `MovePlayer`
+  (`MovementSpeedZ` and `Pitch` 0), then leaves it out of the other spawns' pass
+  (`SpawnActor::HoldAsOurBoat`).
+- **`SavePC` and `SavePCForce` on a boat**: with the profile's boat set (and
+  `CEverQuest_IHaveTicket` @00535ec3, which always says 1), the spawn
+  `EQPlayer_get_player_partial_name` finds for its stripped name: `vehicle_premove` of it,
+  `ZoneEnter` and the heading from our `Position` (so the boat's frame), `vehicle_postmove`; no such
+  spawn clears the boat ("Unable to find EQPlayer for vehicle"). During `IFoundMyVehicle`'s wait
+  (`DAT_007ce44d`) neither touches `ZoneEnter` (`ZoneSession::PrepareSave`, `vehicle_frame`,
+  `ZoneView::ToVehicleFrame`).
 - **Boarding** (`EQ_Character::DoPassageOfTime`, each 1000 ms of ActorInfo's `LastTick`): on a
   boat, its name goes into `EQ_Character`+0xcb4 (the profile's `boat` @3256) and, the first time,
   `OP_BoardBoat` (0x41bb) with the name, `strlen + 4` bytes (the zone takes 8 to 32: it sets
@@ -1751,9 +1764,13 @@ of a Lake Rathetear rowboat and a Stormbreaker spawned with `#npctypespawn 770`.
   "Still can't set vehicle", `MoveLocalPlayerToSafeCoords` (@004b459c: the zone's safe point, the
   boat name cleared). EQMacEmu sends the world position `MovePC` gave, which misses, so the
   boat's center + 25 is where we come in. No such boat: `IFoundMyVehicle` sends
-  `MSG_LOCATE_VEHICLE` (0x200e) with the name and waits up to 60 s (eqgame blocks) for 0x40a2,
-  which moves us to that zone (`vehicle_xfr`); EQMacEmu answers neither (its `SendToBoat` already
-  sends us to the safe point when the boat isn't up), and after 60 s it's the safe point.
+  `MSG_LOCATE_VEHICLE` (0x200e) with the name and waits up to 60 s for 0x40a2, inside
+  `DoMainLoop` before it asks for the zone's spawns: nothing but `ProcessMBox` runs, so the
+  loading screen stays. 0x40a2 is {char boat[64], u32 zone @0x40}: the boat's stripped name the
+  same as ours (any case), `MoveToZone(zone, "vehicle_xfr", 0, 2)`. EQMacEmu answers neither (its
+  `SendToBoat` already sends us to the safe point when the boat isn't up), and after 60 s it's the
+  safe point. Ours waits in the zone with the loading screen up (`ZoneLoading`), no movement, no
+  position updates and no `DoPassageOfTime` boat check, the zone's messages handled.
 - **`msg_vehicle_reset`** (0x414a, `MSG_VEHICLE_RESET`, no body; @004de593,
   `ZoneView::VehicleReset`): us when we're on a boat (`AttachedEntity`), and `pinstCharSpawn` when
   it's something else on one (the Eye of Zomm we walk), each to the zone's safe point on the floor
@@ -1772,8 +1789,18 @@ of a Lake Rathetear rowboat and a Stormbreaker spawned with `#npctypespawn 770`.
   where it was (a sphere of 2), and `GetEnvironment` over that floor not dry; else the move and turn
   are undone and the boat stops. `DoMainLoop` sends its `OP_ClientUpdate` with its own id (300 ms
   apart, flagged by a turn of 2 or a speed change of 0.2 and every second); EQMacEmu moves the boat
-  when the id is the client's `BoatID`. `SetHeights` gives race 141 levitation (`SetNoGrav(2)`, a
-  bob of size 4, 0.005); the ships no gravity.
+  when the id is the client's `BoatID`. `SetHeights` gives race 141 levitation (`SetNoGrav(2)`,
+  `LevitationSize` 4, `LevitationMovementModifier` 0.005); the ships no gravity. `process_physics`'
+  levitating branch for it (`BoatLevitation`, in `SpawnActor::Physics` and `ZoneView::SteerStep`):
+  across and up kept 0.625 a frame with 0.8 of the push; `CDisplay::FindZoneTopZ` (@004b3e35:
+  from `ActorInfo`'s Z up a tenth at a time while the environment stays the same, the water's top;
+  dry or past 3000, the floor) under it, and `Position.z` past 15 over that sinks 0.1 a tick (past
+  30 0.2 and past 60 0.3, those two 0.05 more moving), down to 0.4 over it 0.1 a tick; then each frame
+  `Position.z` goes `sin(LevitationMovementCounter) * 0.005` a tick and the counter 4 more (from
+  1, back to 0 past 0x200). A Lake Rathetear rowboat's spawn (z -44) is 0.24 over the lake and
+  stays. The chase camera goes through boats as eqgame's does: `DoCamAi`'s
+  `s3dCollideSphereWithWorld` (mode 3, `LAB_004b3926`) passes over every actor whose user data is
+  an `EQPlayer` (3) or 1, and takes only meshes (definition 0x2e).
 
 ## Character creation
 

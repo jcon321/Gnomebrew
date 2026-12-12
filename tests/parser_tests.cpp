@@ -22,6 +22,7 @@
 #include "zone_regions.h"
 #include "zone_session.h"
 #include "pet_window.h"
+#include "vehicle.h"
 #include "window_manager.h"
 #include "animations.h"
 #include "setup_panel.h"
@@ -35,6 +36,7 @@
 #endif
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -903,6 +905,34 @@ TEST(PetCommandsTakeTheSpawnListsFirst)
 	zone.EditSpawnsForTests().erase(40);
 	pets.Command("target");
 	CHECK(target == 50 && chat.size() == 2);
+}
+
+TEST(BoatFrameRoundTrips)
+{
+	// SavePC's ZoneEnter on a boat (vehicle_premove: from its center, turned back by its heading)
+	// comes back out where it was through PlaceOnVehicle's vehicle_postmove.
+	render::Vec3 boat{100, -40, -44}, us{103, -38, -42};
+	float boat_heading = 96, heading = 200;
+	VehicleMove back;
+	back.from = boat;
+	back.from_heading = boat_heading;
+	render::Vec3 local = back.Carry(us);
+	float local_heading = back.CarryHeading(heading);
+	CHECK(std::fabs(render::Length(local) - render::Length(us - boat)) < 1e-3f);
+	CHECK(std::fabs(local_heading - (heading - boat_heading)) < 1e-3f);
+	VehicleMove out;
+	out.to = boat;
+	out.to_heading = boat_heading;
+	render::Vec3 again = out.Carry(local);
+	CHECK(render::Length(again - us) < 1e-3f);
+	CHECK(std::fabs(out.CarryHeading(local_heading) - heading) < 1e-3f);
+	// Race 141's sink: past 60 0.3 a tick (0.35 moving), past 30 0.2, past 15 and down to 0.4 0.1.
+	CHECK(std::fabs(BoatLevitation::Sink(70, false, 1) - 0.3f) < 1e-6f);
+	CHECK(std::fabs(BoatLevitation::Sink(70, true, 1) - 0.35f) < 1e-6f);
+	CHECK(std::fabs(BoatLevitation::Sink(40, false, 1) - 0.2f) < 1e-6f);
+	CHECK(std::fabs(BoatLevitation::Sink(20, true, 1) - 0.1f) < 1e-6f);
+	CHECK(std::fabs(BoatLevitation::Sink(5, true, 1) - 0.1f) < 1e-6f);
+	CHECK(BoatLevitation::Sink(0.3f, true, 1) == 0);
 }
 
 int main()

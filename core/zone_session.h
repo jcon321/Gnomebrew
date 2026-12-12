@@ -19,6 +19,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -578,6 +579,7 @@ public:
 			// OP_ControlBoat back from the zone: id the boat, value 1 when we have its helm (0 let go).
 			BoatControl,
 			VehicleReset, // MSG_VEHICLE_RESET
+			VehicleFound, // 0x40a2: text the boat's name, value the zone it's in
 			Illusion,     // OP_Illusion: id the spawn (us too), its look already changed in Spawns() / Self()
 			// OP_Illusion into race 142 or 143 (value): not applied yet; ApplyIllusion(data) once the
 			// zone object it takes is found.
@@ -818,6 +820,8 @@ public:
 	void ControlBoat(uint16_t boat, bool take);
 	void LocateVehicle(const std::string &name);
 	void SetBoat(const std::string &name) { m_profile.boat = name; } // EQ_Character+0xcb4
+	// IFoundMyVehicle's wait (DAT_007ce44d): SavePC and SavePCForce leave ZoneEnter as it came.
+	void SetLocatingVehicle(bool on) { m_locating_vehicle = on; }
 	// HitBySpell's Bind Affinity: ZoneBoundId and ZoneBoundX, Y and Z (the server's, our center).
 	void SetBind(uint32_t zone, float x, float y, float z)
 	{
@@ -855,6 +859,13 @@ public:
 	// its properties' bytes 0 and 2 cleared, then an item over 999 written, a common one's
 	// properties too).
 	std::vector<uint8_t> CurrentProfile() const;
+	// SavePC's and SavePCForce's ZoneEnter on a boat (the profile's boat, EQ_Character+0xcb4, not
+	// empty; CEverQuest_IHaveTicket always says yes): `movement` (where we are, the world's) put in
+	// the frame of the spawn EQPlayer_get_player_partial_name finds for the boat's name with
+	// CEverQuest_StripShipName's digits and '#' out (vehicle_premove: from its center, turned back by
+	// its heading). False when there's no such spawn, which clears the profile's boat
+	// ("Unable to find EQPlayer for vehicle"). Unset, ZoneEnter is the world's.
+	std::function<bool(const std::string &boat, ZoneMovement &movement)> vehicle_frame;
 	// The buffs as they are now (frontend/buffs.h keeps them past the profile): filled for
 	// CurrentProfile; unset, the profile's are used.
 	std::function<void(ZoneBuff *slots)> current_buffs;
@@ -1301,6 +1312,10 @@ private:
 	// OP_ClientUpdate pacing (DoMainLoop / ProcessControls)
 	ZoneMovement m_movement;
 	bool m_have_movement = false;
+	// SavePC's ZoneEnter for the CurrentProfile being written (PrepareSave), the boat's frame on one.
+	std::optional<ZoneMovement> m_save_enter;
+	bool m_locating_vehicle = false;
+	void PrepareSave();
 	UpdateMode m_update_mode = UpdateMode::Normal;
 	int32_t m_zone_reason = 0; // RequestZoneChange's reason: 10 going home dead (MoveToZone's 1)
 	bool m_movement_dirty = false;
