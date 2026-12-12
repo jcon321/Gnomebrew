@@ -1304,6 +1304,16 @@ void FrontEnd::Update(uint64_t now_ms)
 			m_buffs.RemoveAffect(113); // headEnvironmentChange with a Rider
 		if (jumped)
 			m_zone.Jump();
+		if (m_zone_view->TakeUnderWorld())
+			UnderTheWorld();
+		// EQMissile::HitActor of a set-down Sentinel: print_chat_dsp_chat(0x108).
+		for (uint16_t id : m_zone_view->TakeSentinelHits()) {
+			auto spawn = m_zone.Spawns().find(id);
+			if (id == m_zone.MySpawnId())
+				ChatOut("You have triggered your sentinel.", 0x108);
+			else if (spawn != m_zone.Spawns().end())
+				ChatOut(spawn->second.DisplayName() + " has triggered your sentinel.", 0x108);
+		}
 		SwitchTouched(now_ms);
 		if (m_zone_view->Crouching() != m_crouch_sent) {
 			m_crouch_sent = !m_crouch_sent;
@@ -7206,10 +7216,10 @@ void FrontEnd::HandleZoneEvents(const std::vector<ZoneSession::Event> &events)
 			DoTeleportB(event.teleport);
 			break;
 		case Type::VehicleReset:
-			// msg_vehicle_reset: on a boat, to the zone's safe point.
-			if (m_zone_view && m_zone_view->Vehicle()) {
+			// msg_vehicle_reset: on a boat (us, or the Eye of Zomm we walk), to the zone's safe point.
+			if (m_zone_view) {
 				const ZoneInfo &info = m_zone.Info();
-				m_zone_view->MoveToSafePoint(info.safe_x, info.safe_y, info.safe_z);
+				m_zone_view->VehicleReset(info.safe_x, info.safe_y, info.safe_z);
 			}
 			break;
 		case Type::MerchantEnded:
@@ -7726,8 +7736,7 @@ std::string FrontEnd::EqString(uint32_t id, const std::string &fallback) const
 void FrontEnd::HandleZoneLine(const std::string &type)
 {
 	// CDisplay_DoTeleport (@004b40aa): "DRNTP", the zone (5 digits), y, x and z (6 each) and the
-	// heading (3), each only if the type is long enough; zone 255 makes the y an index into the
-	// zone's teleport table (OP_SendZonepoints).
+	// heading (3), each only if the type is long enough.
 	if (!m_zone_view || m_zone.GetState() != ZoneSession::State::InZone)
 		return;
 	auto field = [&](size_t at, size_t length) { return type.size() > at + length - 1 ? type.substr(at, length) : std::string("0"); };
@@ -7736,6 +7745,15 @@ void FrontEnd::HandleZoneLine(const std::string &type)
 	float x = static_cast<float>(atof(field(16, 6).c_str()));
 	float z = static_cast<float>(atof(field(22, 6).c_str()));
 	float heading = static_cast<float>(atof(field(28, 3).c_str()));
+	DoTeleport(zone, y, x, z, heading, "zone line " + type);
+}
+
+bool FrontEnd::DoTeleport(uint32_t zone, float y, float x, float z, float heading, const std::string &what)
+{
+	// CDisplay_DoTeleport's own part: zone 255 makes the y an index into the zone's teleport table
+	// (OP_SendZonepoints, GetTPCoordsFromIndex); one not there, false.
+	if (!m_zone_view || m_zone.GetState() != ZoneSession::State::InZone)
+		return false;
 	if (zone == 255) {
 		int index = static_cast<int>(y);
 		const ZonePoint *point = nullptr;
@@ -7743,8 +7761,8 @@ void FrontEnd::HandleZoneLine(const std::string &type)
 			if (static_cast<int>(p.index) == index)
 				point = &p;
 		if (!point) {
-			Log("zone line " + type + ": index " + std::to_string(index) + " is not in the teleport table");
-			return;
+			Log(what + ": index " + std::to_string(index) + " is not in the teleport table");
+			return false;
 		}
 		zone = point->zone;
 		y = point->y;
@@ -7764,14 +7782,45 @@ void FrontEnd::HandleZoneLine(const std::string &type)
 		z = here.z + 2;
 	else if (current == 2 && zone == 4)
 		y += 10;
-	Log("zone line " + type + " -> zone " + std::to_string(zone));
+	Log(what + " -> zone " + std::to_string(zone));
 	if (zone == current) {
 		// DoTeleportB within the zone: move there; 999999 (a heading of 513) keeps what we have.
 		m_zone_view->SetPlayerPosition(x < 999999 ? x : here.x, y < 999999 ? y : here.y, z < 999999 ? z : here.z,
 			heading < 513 ? heading : here.heading);
-		return;
+		return true;
 	}
 	MoveToZone(zone, 0);
+	return true;
+}
+
+void FrontEnd::UnderTheWorld()
+{
+	// CDisplay::CheckForUnderFloor (@004b479e), our feet (our horse's: it's the one sent) under the
+	// zone's underworld. In the Plane of Sky (zone 71) DoTeleport(" ", 11) first: its teleport
+	// table's index 11 (DoTeleport turns a horse down). Else OP_SafePoint with where it is,
+	// "Player is beneath the world in %1 at %2, %3, %4, moving to safe point." (1279, the zone's full
+	// name, %.3f each; CEverQuest_dsp_chat) and CDisplay_MoveLocalPlayerToSafeCoords, which also
+	// takes us off the profile's boat.
+	if (!m_zone_view || m_zone.GetState() != ZoneSession::State::InZone)
+		return;
+	uint32_t zone = m_zone.Profile().zone_id;
+	if (zone == 71 && !m_zone_view->Riding() && DoTeleport(255, 11, 0, 0, 0, "beneath the world"))
+		return;
+	ZoneMovement here = m_zone_view->Movement();
+	uint16_t horse = m_mounts.MountOf(m_zone.MySpawnId());
+	m_zone.SafePoint(horse ? horse : m_zone.MySpawnId(), here.y, here.x, here.z);
+	char y[32], x[32], z[32];
+	snprintf(y, sizeof(y), "%.3f", here.y);
+	snprintf(x, sizeof(x), "%.3f", here.x);
+	snprintf(z, sizeof(z), "%.3f", here.z);
+	std::string line = FormatEqString(m_ui.eqstr, 1279, "Player is beneath the world in %1 at %2, %3, %4, moving to safe point.",
+		{FullZoneName(zone, m_ui.eqstr), y, x, z});
+	ChatOut(line, 0x111);
+	Log(line);
+	m_zone.SetBoat("");
+	const ZoneInfo &info = m_zone.Info();
+	m_zone_view->MoveToSafePoint(info.safe_x, info.safe_y, info.safe_z);
+	m_zone.SetMovement(m_zone_view->Movement()); // ZoneEnter there too
 }
 
 void FrontEnd::ChangeForm(uint16_t id, const std::vector<uint8_t> &packet)

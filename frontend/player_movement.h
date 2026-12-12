@@ -33,7 +33,8 @@
 // CDisplay::MovePlayer's collision: a sphere (half the ModelHeightOffset, wider for the short
 // races) lifted three quarters of the ModelHeightOffset over the body sweeps along the move and
 // slides on what it meets, so we walk onto anything under its bottom (about 3/4 of the height);
-// the feet then go onto the floor under it. Walls don't take the velocity away.
+// the feet then go onto the floor under it. Walls don't take the velocity away. With no floor under
+// it (DoFloorCheck finds none), the last floor stays: the feet are held up at it, or fall to it.
 // World space is the WLD frame (x = the server's y, y = the server's x).
 
 #include "math3d.h"
@@ -109,9 +110,10 @@ public:
 	// climbing (the heading snapped to it). On it: ActorInfo+0x189 = 6, Climbing().
 	int GetOnLadder(const render::ZoneObject &ladder, const render::ZoneScene &scene);
 	// ActorInfo+0x189 6: process_physics leaves gravity out and lets the pitch push us up or down
-	// (as on the ground, but with the rise kept); MovePlayer clears it once the collision moves us
-	// from where that took us (we bumped into something).
+	// (as on the ground, but with the rise kept); MovePlayer clears it, before its collision, once
+	// that moves us a thousandth or more (GetOnActor's own push does, the next frame).
 	bool Climbing() const { return m_climbing; }
+	void StopClimbing() { m_climbing = false; } // MoveLocalPlayerToSafeCoords' ActorInfo+0x189 0
 	void SetLevitating(bool on) { m_levitating = on; }
 	bool Levitating() const { return m_levitating; }
 	// DoPassageOfTime's drunken stagger, ActorInfo's DrunkMovementCounter (off at -1, the new
@@ -149,7 +151,8 @@ public:
 	// heading and motion too).
 	void Carry(const VehicleMove &move);
 	// Put somewhere at once with no motion (msg_vehicle_reset, IFoundMyVehicle's places), the rest of
-	// what we have kept; true when there's a floor under it, which the feet are put on.
+	// what we have kept; true when there's a floor under it, which the feet are put on (and which is
+	// ActorInfo's Z); without one the last floor stays.
 	bool MoveTo(const render::Vec3 &feet, float heading, const render::ZoneScene &scene);
 
 private:
@@ -202,6 +205,9 @@ private:
 	int m_drunk_size = 1;
 	bool m_climbing = false; // ActorInfo+0x189 == 6
 	render::Vec3 m_floor_normal{0, 0, 1};
+	// ActorInfo's Z: the floor DoFloorCheck last found, kept while it finds none (PutPlayerOnFloor
+	// holds the feet up at it).
+	float m_floor_z = 0;
 	float m_ceiling = 0;               // ActorInfo's ZCeiling, CanIFitHere's last
 	bool m_stand_latched = false;      // DAT_00798572
 	float m_stand_latch_ms = 0;        // DAT_00798574

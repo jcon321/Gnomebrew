@@ -1642,6 +1642,65 @@ namespace
 		return 0;
 	}
 
+	int FallTest(FrontEnd &frontend, Harness &h)
+	{
+		// CheckForUnderFloor: put under the zone's underworld, back to the safe point with 1279.
+		size_t chat_seen = frontend.Chat().Lines().size();
+		auto chat = [&] {
+			for (; chat_seen < frontend.Chat().Lines().size(); ++chat_seen)
+				printf("[preview] chat: %s\n", frontend.Chat().Lines()[chat_seen].text.c_str());
+		};
+		ZoneView *view = frontend.ZoneScene();
+		if (!view)
+			return 1;
+		const ZoneInfo &info = frontend.ZoneForTests().Info();
+		auto where = [&](const char *what) {
+			ZoneMovement m = view->Movement();
+			printf("[preview] %s: at %.1f %.1f %.1f (server x y z)\n", what, m.x, m.y, m.z);
+		};
+		h.RunUntil([] { return false; }, 1000);
+		printf("[preview] zone %s: underworld %.1f, safe point %.1f %.1f %.1f\n", info.short_name.c_str(), info.underworld,
+			info.safe_x, info.safe_y, info.safe_z);
+		where("start");
+		ZoneMovement m = view->Movement();
+		view->SetPlayerPosition(m.x, m.y, info.underworld - 50, m.heading);
+		h.RunUntil([] { return false; }, 50);
+		where("put under the world");
+		h.RunUntil([] { return false; }, 1000);
+		where("a second later");
+		chat();
+		// A Sentinel (spell 299, target type 8: set down on its target) on us, then walking: every 2 s
+		// HitActor names us while we move.
+		ZoneMissile sentinel;
+		ZoneMovement at = view->Movement();
+		sentinel.x = at.x;
+		sentinel.y = at.y;
+		sentinel.z = at.z;
+		sentinel.source = sentinel.target = frontend.ZoneForTests().MySpawnId();
+		sentinel.object = 299;
+		sentinel.kind = 9;
+		sentinel.model = "IT63";
+		view->LaunchMissile(sentinel);
+		// The missiles go on as the world's drawn (RealRender_World).
+		auto run = [&](int ms) {
+			for (int t = 0; t < ms; t += 250) {
+				h.RunUntil([] { return false; }, 250);
+				h.Snapshot("f-sentinel");
+			}
+		};
+		run(2500);
+		printf("[preview] standing by the sentinel: %zu missiles\n", view->Flying().All().size());
+		chat();
+		h.Key(InputEvent::Key::Up);
+		for (int i = 1; i <= 5; ++i) {
+			run(1000);
+			where(("walking " + std::to_string(i) + " s").c_str());
+			chat();
+		}
+		h.KeyUp(InputEvent::Key::Up);
+		return 0;
+	}
+
 	int BreathTest(FrontEnd &frontend, Harness &h)
 	{
 		WindowManager &windows = frontend.Windows();
@@ -6145,7 +6204,7 @@ int main(int argc, char **argv)
 	if (!replay && argc != 3 && argc != 6 && argc != 7) {
 		fprintf(stderr,
 			"usage: %s EQDIR OUTDIR [HOST:PORT USER PASSWORD [charselect|create]]\n"
-			"       %s EQDIR OUTDIR --replay FILE [SECONDS [options|settings|mounts|mountsluclin|mountshorse|packets|inspect|tracking|breath|ladder]]\n"
+			"       %s EQDIR OUTDIR --replay FILE [SECONDS [options|settings|mounts|mountsluclin|mountshorse|packets|inspect|tracking|breath|ladder|fall]]\n"
 			"       %s EQDIR OUTDIR --singleplayer BUNDLE_DIR ROOT   (SINGLE PLAYER to character select; sp_check's ROOT)\n",
 			argv[0], argv[0], argv[0]);
 		return 2;
@@ -6223,6 +6282,7 @@ int main(int argc, char **argv)
 	bool help_test = argc == 7 && std::string(argv[6]) == "help";
 	bool skin_test = argc == 7 && std::string(argv[6]) == "skin";
 	bool ladder_test = argc == 7 && std::string(argv[6]) == "ladder";
+	bool fall_test = argc == 7 && std::string(argv[6]) == "fall";
 	bool chat_windows_test = argc == 7 && std::string(argv[6]) == "chatwindows";
 	bool multiline_test = argc == 7 && std::string(argv[6]) == "multiline";
 	bool boats_test = argc == 7 && std::string(argv[6]) == "boats";
@@ -6436,6 +6496,8 @@ int main(int argc, char **argv)
 			return SkinTest(frontend, h, argv[1]);
 		if (ladder_test)
 			return LadderTest(frontend, h);
+		if (fall_test)
+			return FallTest(frontend, h);
 		if (chat_windows_test)
 			return ChatWindowsTest(frontend, h);
 		if (multiline_test)

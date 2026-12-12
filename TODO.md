@@ -922,6 +922,7 @@ rules of its own.
       broken and a spin by chance (12480), a rune's share, then `OP_Damage` or our death. A fall's
       `OP_SafeFallSuccess`, `ProcessEnvironment` (@004c0e32: lava, `VW` water, Lxanvom's rot) each
       second, drowning (`ProcessAirSupply`, 34), /targetgroupbuff and DoMainLoop's OP_TGB.
+      `CheckForUnderFloor`'s `OP_SafePoint` (22).
     - **Not checked:** live or on a replay (no server was running and no recording was at hand):
       OP_Save's and OP_SaveOnZoneReq's bodies, the lava, cold and rot damage, a rune taking
       environmental damage, a mez broken by it.
@@ -1394,8 +1395,15 @@ rules of its own.
       spells.eff one too: its sprite going with the missile and its emitters as `DoParticleEffect`
       places them for a missile), and a missile whose model is a gequip blit-sprite actor (`GENC00`,
       `GENW00`) drawn as that sprite (`SpellEffects::DrawActorSprite`).
-    - **To do:** the static kind 9 missiles' checks on who walks into them (MoveMissile's sentinel
-      and trap spells).
+    - **Done:** `MoveMissile`'s checks on a spell set down still (kind 9): a Sentinel's (SPA 76)
+      every 2 s, each moving spawn within 2.5 times its AE range that can see it named
+      (`EQMissile::HitActor` @00503057: "You have triggered your sentinel.", "%s has triggered your
+      sentinel.", 0x108; `Missiles::SetDown`, `SpellInfo::aoe_range`). Checked on a replay with an
+      injected Sentinel (`frontend_preview ... fall`).
+    - **Notes:** the other spells' check (us every 3 s within the AE range) ends in `HitActor`, which
+      does nothing for the zone's missiles (`EQPMInfo`+0x300 is set only on `DoAttack`'s own).
+      EQMacEmu never sends a spell missile: `SE_Sentinel` does nothing and no spell calls
+      `ProjectileAnimation`.
     - **Notes:** our own arrows and throws come back from the zone as OP_Projectile (EQMacEmu sends
       them to the shooter too); DoAttack's own EQMissile is only for a shot with no target, which
       `CanIHitTarget` stops online.
@@ -1485,31 +1493,39 @@ rules of its own.
     (`frontend/player_movement.*`, `ZoneScene::SphereHit`).
     - **Done:** the actor's sphere (`CreatePlayerActor`'s radius) lifted by the step height sweeps
       the move and slides once more along the surface, then `GetPlayerFloorHeight`'s sphere drop and
-      `PutPlayerOnFloor`. `CanIFitHere` (`PlayerMovement::CanIFitHere`).
+      `PutPlayerOnFloor`; `DoFloorCheck` finding no floor keeps the last one (ActorInfo's Z,
+      `PlayerMovement::m_floor_z`), the feet held up at it or falling to it. `CanIFitHere`
+      (`PlayerMovement::CanIFitHere`), its floor check on a horse too.
+    - **Done:** `CDisplay::CheckForUnderFloor`'s underworld (`NewZone_Struct`'s at 504,
+      `ZoneInfo::underworld`; `ZoneView::TakeUnderWorld`, `FrontEnd::UnderTheWorld`): the Plane of
+      Sky's teleport index 11 (`FrontEnd::DoTeleport`), else `OP_SafePoint`, eqstr 1279 and
+      `CDisplay_MoveLocalPlayerToSafeCoords` (@004b459c, `ZoneView::MoveToSafePoint`: still, off the
+      boat and the ladder, the Eye of Zomm on a boat with us). Checked on a replay
+      (`frontend_preview ... fall`).
     - **To do:** `CanIFitHere` for a ridden horse: its room is three times its `ModelHeightOffset`
-      (ours skips the check mounted), and an actor's own height (EQPlayer+0xf8) when it has one.
-    - **To do:** `DoFloorCheck` with no floor below keeps the last one and we fall; we stay put
-      instead.
+      (ours checks only the floor mounted), and an actor's own height (EQPlayer+0xf8) when it has
+      one.
+    - **To do:** `GetPlayerFloorHeight`'s region check: a start outside every region
+      (`s3dGetRegionNumberFromWorldAndXYZ` 0) is no floor; ours sweeps from anywhere. And
+      MovePlayer's undoing a move that ends outside every region.
+    - **To do:** `MoveLocalPlayerToSafeCoords` leaves `Position.z` at the safe point's and the
+      frame puts the feet on the floor (falling from above it); ours drops them onto it at once.
     - **To do:** MovePlayer's other branch for a horse we ride (no lift; our horse moves as we do,
       lifted, its sphere twice ours; the boats' part is 39), and `MovementSpeedZ` held to -1 when
       the move didn't change our height.
-    - **To do:** walking into a switch (`EQPlayer::TouchingSwitch` @0050b7ac, from MovePlayer; doors
-      are only clicked now): type 50 a pressure plate (a PC, once, until `GetSwitchStateChangeTime`
-      puts it back; `UseSwitch` with our id), 57 a teleporter (a PC, every 2 s, our cursor item, the
-      destination from `GetTeleportTableEntryByID` only if `DoesZoneFileExist`), 35 every 1 s on a
-      49% roll (`UseSwitch` with id 0), 115 and up hurting (`GetSwitchDamage` through `IWasHit`,
-      damage type 0xfd, every 1000 ms, 400 for a fast switch); a switch in state 4 does nothing.
-    - **To do:** `CDisplay::MoveLocalPlayerToSafeCoords` (@004b459c): `DoMainLoop`'s way out when
-      the vehicle still can't be set ("Still can't set vehicle"), a floor height found or the safe
-      point.
+    - **Not checked:** live: falling under a zone's underworld (the replay check moved us there),
+      the Plane of Sky's index 11, and walking off where there's no floor.
     - **[UNCHECKED]** **Ladders** (`PlayerMovement::GetOnLadder`, `ZoneView::ClickLadder`,
       `CDisplay::GetOnActor` @00504202 and the climb's state 6 in process_physics and MovePlayer).
-      - **To do:** check it against the TAKP client. As ported, the push GetOnActor gives us (along
-        the heading, at the ladder) runs into the ladder's own mesh, which ends the climb at once
-        and drops us down it, fall damage and all; whether eqgfx's collision takes the ladder actor
-        (t3dCollideSphere) isn't known. Ours picks a ladder by its scaled bounding sphere, not its
-        mesh (`t3dGetClickedActor`), and plays no climbing animation (`ProcessAnimation`'s 23 by
-        MovementSpeedZ while climbing).
+      - **Done:** the climb (ActorInfo+0x189 6) over as soon as process_physics moves us 0.001 on
+        any axis (MovePlayer, before its collision), so GetOnActor's push ends it the next frame and
+        we go down the ladder; a ladder clicked by its mesh (`t3dGetClickedActor`:
+        `ZoneObject::triangles`, `RayHit`), not its bounding sphere.
+      - **Not checked:** against the TAKP client: getting on from beside a ladder's top and the drop
+        down it (fall damage and all); checked with `PlayerMovement` on South Qeynos' LADDER14.
+      - **Notes:** `CDisplay_IsCollisionValid` takes a zone object (user data under 0x11) as solid,
+        so the ladder's own mesh stops the push. `ProcessAnimation`'s climb (23 by MovementSpeedZ
+        while 6) is never reached: still, the idle branch comes first; moving, the state is gone.
 
 38. **[PARTLY]** **Mounts** (`frontend/mounts.*`, `ZoneView::SetMounts`,
     `PlayerMovement::SetMounted`, `SpawnActor::Ride` and `Drive`).
@@ -1562,8 +1578,9 @@ rules of its own.
       profile's bytes as the zone sent them, position and boat included.
     - **To do:** `IFoundMyVehicle`'s answer 0x40a2 (`CEverQuest_IHaveTicket`, `MoveToZone` with
       `vehicle_xfr`), and its blocking wait (ours plays on for the 60 s).
-    - **To do:** `msg_vehicle_reset` and `MoveLocalPlayerToSafeCoords` also move `pinstCharSpawn`
-      when it's attached or has a Rider (the boat we steer, our horse); ours move only us.
+    - **Done:** `msg_vehicle_reset` (@004de593, `ZoneView::VehicleReset`) and
+      `MoveLocalPlayerToSafeCoords` move `pinstCharSpawn` too when it's on a boat (the Eye of Zomm we
+      walk) or has a Rider (our horse, which is our movement); a boat we steer has nothing under it.
     - **To do:** `RealRender_World` runs `pinstCharSpawn`'s `AttachedEntity` first and holds its z
       (all but race 141); the spawns on a boat out of our reach (no shape there) aren't carried.
     - **To do:** `CreatePlayerActor` falls back to `HUM_ACTORDEF` (`HUF_ACTORDEF` for a woman) when

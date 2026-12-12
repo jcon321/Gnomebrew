@@ -1913,6 +1913,18 @@ void ZoneSession::SafeFallSuccess()
 		Send(ZoneOp::SafeFallSuccess, nullptr, 0, "OP_SafeFallSuccess");
 }
 
+void ZoneSession::SafePoint(uint16_t id, float y, float x, float z)
+{
+	if (m_state != State::InZone)
+		return;
+	uint8_t body[16] = {};
+	std::memcpy(body, &id, 2);
+	std::memcpy(body + 4, &y, 4);
+	std::memcpy(body + 8, &x, 4);
+	std::memcpy(body + 12, &z, 4);
+	Send(ZoneOp::SafePoint, body, sizeof(body), "OP_SafePoint");
+}
+
 void ZoneSession::TargetGroupBuff(uint32_t value)
 {
 	if (m_state == State::InZone)
@@ -2832,6 +2844,7 @@ void ZoneSession::HandlePacket(uint16_t opcode, std::vector<uint8_t> &data, std:
 		m_info.safe_y = Read<float>(data, 488);
 		m_info.safe_x = Read<float>(data, 492);
 		m_info.safe_z = Read<float>(data, 496);
+		m_info.underworld = Read<float>(data, 504);
 		{
 			char line[400];
 			snprintf(line, sizeof(line), "[zone]    zone: %s (%s), sky %u, fog #%06x %.0f..%.0f, clip %.0f..%.0f", m_info.long_name.c_str(),

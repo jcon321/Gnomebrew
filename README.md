@@ -936,7 +936,7 @@ build/eqclient -u USER -p PASS [options]
 
 ```
 build/frontend_preview EQDIR OUTDIR [HOST:PORT USER PASSWORD [charselect|create|createluclin|explore|shop|train|ground|commands|group|duel|bazaar|raid|guild|skills|aa|verify]]
-build/frontend_preview EQDIR OUTDIR --replay FILE [SECONDS [options|settings|mounts|mountsluclin|mountshorse|pet|boats|death|rez|cameras|packets|spells|switches|itemdisplay|slash|mouse|friends|chatwindows|multiline|inspect|tracking|breath|ladder|videomodes|music|gems|timeleft|reload]]
+build/frontend_preview EQDIR OUTDIR --replay FILE [SECONDS [options|settings|mounts|mountsluclin|mountshorse|pet|boats|death|rez|cameras|packets|spells|switches|itemdisplay|slash|mouse|friends|chatwindows|multiline|inspect|tracking|breath|ladder|fall|videomodes|music|gems|timeleft|reload]]
 build/frontend_preview EQDIR OUTDIR --singleplayer BUNDLE_DIR|PINS.ini ROOT
 ```
 
@@ -1065,7 +1065,10 @@ filter and /trackplayers choice and a filter button (printing the rows and their
 first row for 6 s and presses Done; `breath` makes the zone no-air for 12 s, then nearly out of air
 for 4 s, printing the breath window, gauge, air and HP each step (the drowning's OP_EnvDamage
 and its line); `ladder` takes the zone's first ladder, tries GetOnActor from afar and 30 off,
-then from beside its top, printing where we are and whether we're climbing for 1.5 s; `mounts`
+then from beside its top, printing where we are and whether we're climbing for 1.5 s; `fall` puts
+us 50 under the zone's underworld (back at the safe point with eqstr 1279 and `OP_SafePoint`),
+then sets a Sentinel (spell 299) down on us and walks forward 5 s, printing where we are and the
+chat; `mounts`
 prints each horse (its speeds, Rider, whether it's drawn), who rides what and the chat for SECONDS,
 and each second where another's rider and horse are and what they play, with the old models,
 `mountsluclin` with the human Luclin models and `mountshorse` with them and the horse models; on
@@ -1746,8 +1749,10 @@ of a Lake Rathetear rowboat and a Stormbreaker spawned with `#npctypespawn 770`.
   `MSG_LOCATE_VEHICLE` (0x200e) with the name and waits up to 60 s (eqgame blocks) for 0x40a2,
   which moves us to that zone (`vehicle_xfr`); EQMacEmu answers neither (its `SendToBoat` already
   sends us to the safe point when the boat isn't up), and after 60 s it's the safe point.
-- **`msg_vehicle_reset`** (0x414a, `MSG_VEHICLE_RESET`, no body): on a boat, to the zone's safe
-  point on the floor there. EQMacEmu doesn't send it.
+- **`msg_vehicle_reset`** (0x414a, `MSG_VEHICLE_RESET`, no body; @004de593,
+  `ZoneView::VehicleReset`): us when we're on a boat (`AttachedEntity`), and `pinstCharSpawn` when
+  it's something else on one (the Eye of Zomm we walk), each to the zone's safe point on the floor
+  there (`Position.z` the floor's + `MHO`). EQMacEmu doesn't send it.
 - **The helm** of a race 141 boat that's an NPC (`CEverQuest::RightClickedOnPlayer` and
   `EQ_3DView_MouseUp`): the right button on the boat we stand on sends `OP_ControlBoat` (0x4126,
   {u16 boat, u8 1, u8}); on the one we steer, {boat, 0} and `pinstCharSpawn` is us again, the boat
@@ -1952,7 +1957,9 @@ the rejection).
   1.5 for dwarves and halflings, 0.9 trolls, 0.8 ogres, 2 gnomes (a human: 1.875, its bottom 4.7 over
   the feet). `DoFloorCheck` then drops a sphere `MHO * 0.25` across from half a unit over the lifted
   center (`GetPlayerFloorHeight`), the lift comes off, and `PutPlayerOnFloor` raises the feet onto
-  that floor. So anything lower than the sphere's bottom is walked onto in a step, and a swimmer
+  that floor. `GetPlayerFloorHeight` finding nothing (-1e27: no surface down to -32767, or the
+  start outside every region) leaves `ActorInfo` Z, the last floor, as it was: the feet are held up
+  at it, or fall to it from above (`PlayerMovement::m_floor_z`). So anything lower than the sphere's bottom is walked onto in a step, and a swimmer
   whose body is at the surface comes out onto a bank up to about a unit over the water. The walls
   never touch the velocity (`MovementSpeedX/Y`): pressed against a ledge we run in place, and a jump
   or `DoSwimJump` carries us over once the sphere clears it. Ours: up to three slides in a corner
@@ -1964,7 +1971,26 @@ the rejection).
   ducking) plus 0.5. No room sets `DAT_00798572` with `DAT_00798574` 2 s on; with it set and past
   then, room to stand stands a duck up (`ChangeStance(100)`). `EQPlayer::ChangeStance` from 111
   to 100 checks it standing and also wants `ZCeiling` an `MHO` over the center, else stays
-  ducking. Ours skips it on a horse (eqgame gives a ridden horse `MHO * 3`).
+  ducking. On a horse ours checks only the floor (eqgame gives a ridden horse `MHO * 3` of room).
+  As the floor check is its first step, a move to where there's no floor at all is undone.
+- **Under the world** (`CDisplay::CheckForUnderFloor` @004b479e, from `process_physics` after the
+  landing; `FrontEnd::UnderTheWorld`): our feet (our horse's, riding) under the zone's underworld,
+  `NewZone_Struct`'s `underworld` at 504 (`instEQZoneInfo`+0x1f8, `DAT_0079897c`; -40000 from
+  `CEverQuest::CEverQuest` until a zone's, -3000 at character select). EQMacEmu's zone table has
+  real ones (North Qeynos -404, the Plane of Sky -2030). In the Plane of Sky (zone 71)
+  `CDisplay_DoTeleport(player, " ", 11)` first: the teleport table's index 11 (a horse is turned
+  down). Else `OP_SafePoint` (0x4024, 0x10 bytes: u16 spawn id, 2 unset, f32 y, x, z of its
+  center; EQMacEmu's `Handle_OP_SafePoint` does nothing), "Player is beneath the world in %1 at
+  %2, %3, %4, moving to safe point." (eqstr 1279: the zone's full name, `%.3f` each, y first;
+  `CEverQuest_dsp_chat`) and `CDisplay_MoveLocalPlayerToSafeCoords`. Checked on a replay
+  (`frontend_preview ... fall`).
+- **`CDisplay_MoveLocalPlayerToSafeCoords`** (@004b459c; `ZoneView::MoveToSafePoint`): `Position`
+  the safe point (our center), `MovementSpeed`, `X/Y/Z` and `Heading` 0, the climb
+  (`ActorInfo`+0x189) and `AttachedEntity` and the touched switch cleared, the profile's boat
+  (+0xcb4) and `ZoneEnter` there, and Z from `GetPlayerFloorHeight` 1 over it. Then
+  `pinstCharSpawn` too when it's something else on a boat or with a Rider: our horse (ours is our
+  movement already) or the Eye of Zomm we walk (`m_drive_walker`). Ours drops the feet onto that
+  floor at once (eqgame leaves `Position.z` at the safe point's and lets the frame put it on).
 - **Tilt** (`CDisplay_SetPlayerPitchType` @004a2cdd, from `CreatePlayerActor` and every
   `EQPlayer::ChangeStance`; `SurfacePitchType`, `SurfaceTilt` in `frontend/spawn_actor.cpp`): it
   sets the actor's `t3dSetActorSurfacePitchType` (actor +0x10c), which eqgfx's
@@ -2743,8 +2769,9 @@ details and the nearest spawns at the top left and the radar at the top right.
 - **Ladders** (`PlayerMovement::GetOnLadder`, `ZoneView::ClickLadder`). A left click on the world
   with no spawn and no switch under it is `CEverQuest_ClickedObject`, whose
   `CDisplay::GetClickedActor(..., 1)` (@004b008a) calls `CDisplay::GetOnActor` (@00504202) on the
-  actor hit. Only a zone object `SpriteCallBack` typed 6 (`t3dGetActorUserData`: its name starts
-  `LADDER`) counts. Its `t3dGetActorLocation` (y, x, z, heading: the placement's, heading its
+  actor hit (`t3dGetClickedActor`: the nearest actor triangle under the cursor, so a ladder's rungs
+  and rails, not the gaps between them). Only a zone object `SpriteCallBack` typed 6
+  (`t3dGetActorUserData`: its name starts `LADDER`) counts. Its `t3dGetActorLocation` (y, x, z, heading: the placement's, heading its
   rotation about z) and `t3dGetScaledActorBoundingRadius` r (what GetOnActor uses as its height)
   give: already climbing (ActorInfo+0x189 6), our heading snapped to the ladder's (`HeadingDiff`
   of 256 to its opposite); else farther than 25 across the ground (`TrueDistance` with 0, no
@@ -2756,13 +2783,19 @@ details and the nearest spawns at the top left and the radar at the top right.
   MovementSpeedY and X along our heading times that reach + 2, MovementSpeedZ and MovementSpeed 0,
   Pitch -75 (of 512), 0x189 = 6, ActorInfo+0x190 and +0x1c4 0, and the floor height under us. A
   click lower down does nothing. While 0x189 is 6, `process_physics` (@0054d964) skips gravity and
-  damps as on the ground (0.625 kept, the push 0.8) but keeps the pitch's rise (0.8), so forward
-  looking up or down climbs; `CDisplay::MovePlayer` clears it once the collision puts us more than
-  0.001 from where the physics took us (the actor's location after `process_physics` against the
-  swept position), and `DoTeleportB` and `MoveLocalPlayerToSafeCoords` clear it.
-  `ProcessAnimation` (@004dad79) plays the climb by MovementSpeedZ while it's 6. In ours the push
-  hits the ladder's own mesh at once, so the climb ends and we drop down it (checked in the
-  preview's `ladder` test in South Qeynos' LADDER14); the real client isn't checked.
+  damps as on the ground (0.625 kept, the push 0.8) but keeps the pitch's rise (0.8).
+  `CDisplay::MovePlayer` clears it, before its collision, as soon as `process_physics` has moved us
+  0.001 or more on any axis from the actor's location (`t3dGetActorLocation`: where the last frame
+  left us); `DoTeleportB` and `MoveLocalPlayerToSafeCoords` clear it too, and nothing else sets
+  it. So it holds only while we hold still: GetOnActor's own push moves us the next frame, the
+  climb is over and gravity takes us down the ladder (`CDisplay_IsCollisionValid` takes a zone
+  object's actor, user data under 0x11, as solid, so the ladder's mesh stops the push). The climb
+  animation `ProcessAnimation` (@004dad79) has for it (23, by MovementSpeedZ, while it's 6) is never
+  reached: standing still goes to the idle branch first, and moving has cleared it. Ours:
+  `PlayerMovement`'s `m_climbing` cleared by any move, and `ZoneView::ClickLadder` against the
+  ladder's triangles (`ZoneObject::triangles`, `RayHit`). Checked with South Qeynos' LADDER14 (66
+  triangles, 1.5 thick and 7 wide, rungs about 4 apart): from beside its top, 22 units down to
+  the ground in about a second.
 - **Breath and drowning** (`FrontEnd::BreathPassageOfTime`, `CanIBreathe`, `MaxAirSupply`).
   `EQ_Character::CanIBreathe` (@004c0dab): yes with the head's environment (ActorInfo's
   `IsSwimmingUnderwater`) under 5 outside a no-air zone (`EQWorldData::IsNoAirZone` @00523f31,
@@ -3013,7 +3046,18 @@ details and the nearest spawns at the top left and the radar at the top right.
   straight at it under 32; not at all once it's dead); `process_physics` pushes it along its heading
   at its speed x 0.8 onto 0.625 of the last push (0.85 when not aimed, as the server's bolts are), in
   50 ms steps; `MoveMissile` ends it on a spawn in its way (not the caster) or when its time's up, and
-  holds it at the zone's walls. Two things differ from eqgame so it glides onto its target: it's
+  holds it at the zone's walls. A spell's set down still (kind 9, its velocity under 0.001) has
+  its checks before its time: with a Sentinel (SPA 76, which sets `EQPMInfo`+0x300), every 2 s
+  (+0x68) each spawn in `pinstSpawnList` moving (`MovementSpeed` not 0) within 2.5 times its AE
+  range (`EQ_Spell`+0x8, field 10 of `spells_en.txt`: Sentinel's 40, so 100) in a straight line
+  (`CDisplay_TrueDistance(..., 1)`) that can see it (`CastRay` from the spawn, 1 higher for races 8,
+  11 and 12) is `EQMissile::HitActor` (@00503057): "You have triggered your sentinel." for us,
+  "%s has triggered your sentinel." (`trimName`) for anyone else (a horse's rider), chat 0x108
+  (`Missiles::SetDown`, `FrontEnd`'s frame). Any other spell checks us every 3 s (within its AE
+  range, the caster seeing us), but `HitActor` does nothing for a missile the zone sent (+0x300
+  is only set on `DoAttack`'s own). EQMacEmu never sends one: its `SE_Sentinel` does nothing and
+  no spell calls `ProjectileAnimation`. Checked on a replay with an injected Sentinel (`... fall`).
+  Two things differ from eqgame so it glides onto its target: it's
   drawn on along its push between the 32 ms steps (eqgame's sits still between them), and a climb
   off by under 16 is stepped too (eqgame leaves it until the last 32 units, then snaps).
   - **This server's bolts** (`Mob::ProjectileAnimation`): kind 28 rather than 9, object 0 rather than

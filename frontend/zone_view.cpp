@@ -777,12 +777,43 @@ void ZoneView::MoveToSafePoint(float x, float y, float z)
 		SetPlayerPosition(x, y, z, m_heading);
 		return;
 	}
-	// The safe point is our center; down onto the floor from 1 over it, with nothing attached.
+	// The safe point is our center; down onto the floor from 1 over it, with nothing attached and no
+	// longer climbing (ActorInfo+0x189).
 	float center = MyCenter();
 	m_movement.MoveTo({y, x, z - center + 1}, m_heading, m_zone);
 	m_movement.ClearVehicle();
+	m_movement.StopClimbing();
 	m_feet = m_movement.Feet();
 	m_server_position = {m_feet.y, m_feet.x, m_feet.z + center};
+	// pinstCharSpawn there too when it's something else on a boat (AttachedEntity): the Eye of Zomm
+	// we walk. A horse we ride is our movement already; a boat we steer has nothing under it.
+	if (m_driven && m_drive_walk && m_drive_walker.Vehicle()) {
+		m_drive_walker.MoveTo({y, x, z - m_drive_center + 1}, m_drive_heading, m_zone);
+		m_drive_walker.ClearVehicle();
+		m_drive_feet = m_drive_walker.Feet();
+		m_drive_velocity = {};
+		m_drive_speed = m_drive_heading_speed = 0;
+	}
+}
+
+void ZoneView::VehicleReset(float x, float y, float z)
+{
+	// msg_vehicle_reset (@004de593): us when we're on a boat, and pinstCharSpawn when it's something
+	// else on one (the Eye of Zomm we walk), each onto the floor under the safe point.
+	if (!m_placed)
+		return;
+	if (Vehicle()) {
+		float center = MyCenter();
+		m_movement.MoveTo({y, x, z - center + 1}, m_heading, m_zone);
+		m_feet = m_movement.Feet();
+		m_server_position = {m_feet.y, m_feet.x, m_feet.z + center};
+	}
+	if (m_driven && m_drive_walk && m_drive_walker.Vehicle()) {
+		m_drive_walker.MoveTo({y, x, z - m_drive_center + 1}, m_drive_heading, m_zone);
+		m_drive_feet = m_drive_walker.Feet();
+		m_drive_velocity = {};
+		m_drive_speed = m_drive_heading_speed = 0;
+	}
 }
 
 void ZoneView::Steer(uint16_t id, bool levitating)
@@ -1051,6 +1082,9 @@ bool ZoneView::Move(const MoveControls &controls, uint64_t now_ms, bool looking)
 	int fall_damage = -1;
 	if (landing <= -2.5f && m_fall_damage)
 		fall_damage = m_fall_damage(std::fabs(landing + 2.5f));
+	// Then our feet (our horse's, riding) under the zone's underworld: the front end's to answer.
+	if (m_feet.z < m_info.underworld)
+		m_under_world = true;
 	if (m_sound) {
 		// Hear from where we are now (the front end sets it again for the frame).
 		Hearing hearing = SoundListener(false);
@@ -1622,6 +1656,29 @@ void ZoneView::UpdateMissiles(uint64_t now_ms)
 	world.has_model = [&](const std::string &name) {
 		return MissileModel(name) != nullptr || m_spell_effects->HasActorSprite(name); // a mesh or a blit sprite actor
 	};
+	world.movers = [&](std::vector<Missiles::World::Mover> &movers) {
+		// CastRay looks from a dwarf's, halfling's or gnome's center 1 higher.
+		auto add = [&](const render::Vec3 &center, int race, uint16_t named) {
+			Missiles::World::Mover mover;
+			mover.at = center;
+			mover.eye = center + render::Vec3{0, 0, race == 8 || race == 11 || race == 12 ? 1.0f : 0.0f};
+			mover.named = named;
+			movers.push_back(mover);
+		};
+		// Riding, the horse is what moves (pinstCharSpawn); we're named for it.
+		if (m_placed && !m_horse && m_movement.Speed() != 0)
+			add(m_feet + render::Vec3{0, 0, my_center}, m_appearance ? m_appearance->race : 0, m_my_id);
+		for (const auto &[id, view] : m_actors) {
+			if (view.actor.Speed() == 0)
+				continue;
+			uint16_t named = id;
+			for (const auto &[rider, horse] : m_mounts)
+				if (horse == id)
+					named = rider;
+			add(view.Feet() + render::Vec3{0, 0, view.center_height}, view.race, named);
+		}
+	};
+	world.can_see = [&](const render::Vec3 &from, const render::Vec3 &to) { return CanSee(from, to); };
 	m_missiles.Update(now_ms, world);
 }
 
@@ -1793,27 +1850,18 @@ int ZoneView::ClickLadder(int x, int y)
 	float door_distance;
 	if (m_zone.DoorHit(from, direction, best, door_distance) >= 0)
 		best = door_distance;
+	// t3dGetClickedActor: the nearest actor triangle under the cursor; a ladder's own mesh, then,
+	// not its bounding sphere.
 	const render::ZoneObject *ladder = nullptr;
-	for (const render::ZoneObject &object : m_zone.Objects()) {
-		if (object.type != 6)
-			continue;
-		// The ray against the actor's bounding sphere.
-		float r = object.radius * object.scale;
-		render::Vec3 to = object.position - from;
-		float along = to.x * direction.x + to.y * direction.y + to.z * direction.z;
-		if (along < 0)
-			continue;
-		float miss2 = (to.x * to.x + to.y * to.y + to.z * to.z) - along * along;
-		if (miss2 > r * r)
-			continue;
-		float hit = along - std::sqrt(std::max(r * r - miss2, 0.0f));
-		if (hit < best) {
+	float hit;
+	for (const render::ZoneObject &object : m_zone.Objects())
+		if (object.type == 6 && object.RayHit(from, direction, best, hit)) {
 			best = hit;
 			ladder = &object;
 		}
-	}
+	// The zone in front of it hides it (stopping short of the ladder, whose own triangles are solid).
 	float fraction;
-	if (!ladder || m_zone.SegmentHit(from, from + direction * std::max(best, 0.0f), fraction, nullptr, false))
+	if (!ladder || m_zone.SegmentHit(from, from + direction * std::max(best - 0.05f, 0.0f), fraction, nullptr, false))
 		return -1;
 	return GetOnLadder(*ladder);
 }

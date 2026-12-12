@@ -58,6 +58,7 @@ void PlayerMovement::Place(const render::Vec3 &feet, float heading, float height
 	m_slippery = m_was_swimming = false;
 	m_zone_line.clear();
 	m_vehicle = 0;
+	m_floor_z = m_feet.z; // put on the floor
 	m_climbing = false; // DoTeleportB, MoveLocalPlayerToSafeCoords
 }
 
@@ -80,7 +81,7 @@ bool PlayerMovement::MoveTo(const render::Vec3 &feet, float heading, const rende
 		m_vehicle = 0;
 		return false;
 	}
-	m_feet.z = floor_z;
+	m_feet.z = m_floor_z = floor_z;
 	m_on_ground = true;
 	return true;
 }
@@ -279,32 +280,26 @@ void PlayerMovement::Tick(float t, const render::ZoneScene &scene)
 	// the floor below the lifted center (DoFloorCheck, PutPlayerOnFloor). So anything lower than
 	// the sphere's bottom is walked onto, and a wall doesn't take the velocity: pressed against a
 	// ledge we keep pushing at it, and a jump or a swim jump carries us over once we clear it.
+	// MovePlayer, before its collision: process_physics moved us a thousandth or more on any axis
+	// from the actor's location (t3dGetActorLocation: where the last frame left us), and the climb
+	// is over. Only holding still keeps it.
+	if (climbing && (std::fabs(move.x) >= 0.001f || std::fabs(move.y) >= 0.001f || std::fabs(move.z) >= 0.001f))
+		m_climbing = false;
 	render::Vec3 before = m_feet;
 	render::Vec3 lift{0, 0, ModelHeightOffset() + StepHeight()};
-	render::Vec3 wanted = m_feet + lift + move;
 	render::Vec3 center = Sweep(m_feet + lift, move, scene);
-	// MovePlayer: the collision put us more than a thousandth from where the motion took us (the
-	// actor's location after process_physics), and the climb is over.
-	if (climbing && (std::fabs(center.x - wanted.x) >= 0.001f || std::fabs(center.y - wanted.y) >= 0.001f ||
-	                 std::fabs(center.z - wanted.z) >= 0.001f))
-		m_climbing = false;
 	// CanIFitHere where the move took us, or it's undone and the motion stopped.
 	if (!CanIFitHere(center - lift, scene, false)) {
 		center = before + lift;
 		m_velocity = {0, 0, 0};
 	}
 	render::Vec3 feet = center - lift;
-	// DoFloorCheck: AttachedEntity is the boat the drop lands on, if any.
-	float floor_z;
-	if (!FloorUnder(center, scene, floor_z, &m_vehicle, &m_floor_normal)) {
-		// Nothing below at all: off the edge of the world. Stay put.
-		feet = before;
-		m_velocity.x = m_velocity.y = 0;
-		if (!FloorUnder(before + lift, scene, floor_z, &m_vehicle)) {
-			floor_z = -1e30f;
-			m_vehicle = 0;
-		}
-	}
+	// DoFloorCheck: AttachedEntity cleared, then the boat the drop lands on, if any; with nothing
+	// below, ActorInfo's Z keeps the last floor (PutPlayerOnFloor holds us up at it, and above it
+	// we fall to it).
+	if (!FloorUnder(center, scene, m_floor_z, &m_vehicle, &m_floor_normal))
+		m_vehicle = 0;
+	float floor_z = m_floor_z;
 	float z = feet.z;
 	// Walking down a slope or a step keeps us on the ground instead of falling off each edge.
 	float step_down = std::max(1.0f, m_height * 0.4f);
@@ -446,13 +441,13 @@ render::Vec3 PlayerMovement::Sweep(const render::Vec3 &start, render::Vec3 move,
 
 bool PlayerMovement::CanIFitHere(const render::Vec3 &feet, const render::ZoneScene &scene, bool standing)
 {
-	if (m_mounted)
-		return true; // a ridden horse's room (its ModelHeightOffset * 3) isn't ours yet
 	const float body = ModelHeightOffset();
 	const render::Vec3 center = feet + render::Vec3{0, 0, body}; // Position.z
 	float floor_z;
 	if (!FloorUnder(center - render::Vec3{0, 0, 0.5f}, scene, floor_z))
 		return false;
+	if (m_mounted)
+		return true; // a ridden horse's room (its ModelHeightOffset * 3) isn't ours yet
 	constexpr float Top = 32767.0f, Radius = 0.5f;
 	float fraction;
 	m_ceiling = scene.SphereHit(center, render::Vec3{center.x, center.y, Top}, Radius, fraction)

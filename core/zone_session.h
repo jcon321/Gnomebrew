@@ -139,6 +139,9 @@ struct ZoneInfo
 	uint8_t time_type = 0;           // 1, 2 and 5 follow the time of day (outdoors)
 	float gravity = 0.4f;            // per 50 ms tick, squared
 	float safe_x = 0, safe_y = 0, safe_z = 0;
+	// NewZone_Struct's underworld (instEQZoneInfo+0x1f8, DAT_0079897c): CDisplay::CheckForUnderFloor
+	// sends our feet under it back to the safe point. CEverQuest::CEverQuest's -40000 until a zone's.
+	float underworld = -40000;
 };
 
 struct ZoneSpawn
@@ -873,6 +876,8 @@ public:
 	// Died event CEverQuest::ReportDeath takes here as it would the zone's.
 	Event SendDeath(uint16_t killer, int16_t spell, uint8_t skill, int32_t damage);
 	void SafeFallSuccess(); // OP_SafeFallSuccess
+	// OP_SafePoint: `id` (us, or the horse we ride) under the world at the server's y, x and z.
+	void SafePoint(uint16_t id, float y, float x, float z);
 	void TargetGroupBuff(uint32_t value); // OP_TGB
 	// CEverQuest_DoSplit: OP_Split, the coins off ours.
 	void Split(int32_t platinum, int32_t gold, int32_t silver, int32_t copper);

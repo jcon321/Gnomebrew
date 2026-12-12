@@ -277,9 +277,16 @@ public:
 		Failed, // "Still can't set vehicle": at the safe point, the profile's boat to clear
 	};
 	VehicleResult TakeVehicleResult() { return std::exchange(m_vehicle_result, VehicleResult::None); }
-	// CDisplay_MoveLocalPlayerToSafeCoords (@004b459c), and msg_vehicle_reset: at once at the zone's
-	// safe point (the server's x, y, z), on the floor there, still and off any boat.
+	// CDisplay_MoveLocalPlayerToSafeCoords (@004b459c): at once at the zone's safe point (the server's
+	// x, y, z), on the floor there, still, off any boat and any ladder; the Eye of Zomm we walk too
+	// when it stands on a boat.
 	void MoveToSafePoint(float x, float y, float z);
+	// msg_vehicle_reset (@004de593): the same for us only when we're on a boat (MoveTo keeps that
+	// boat), and for the Eye of Zomm when it is.
+	void VehicleReset(float x, float y, float z);
+	// CDisplay::CheckForUnderFloor (@004b479e) after a move: our feet (our horse's) under the zone's
+	// underworld (ZoneInfo::underworld). True once each time; the front end sends us back.
+	bool TakeUnderWorld() { return std::exchange(m_under_world, false); }
 	// The helm of a race 141 boat (HandleWorldMessage's 0x4126: pinstCharSpawn the boat; 0 lets go,
 	// pinstCharSpawn us again). While we steer, the keys move the boat, not us (ProcessControls on
 	// pinstCharSpawn): forward at its run (or walk) speed, back at its walk speed, turning as we do,
@@ -331,6 +338,7 @@ public:
 	// CDisplay::SpurtBloodOnDag on a spawn (SpellEffects::SpurtBlood).
 	void SpurtBlood(uint16_t id);
 	const Missiles &Flying() const { return m_missiles; }
+	std::vector<uint16_t> TakeSentinelHits() { return m_missiles.TakeSentinelHits(); }
 	// The spells' stage sounds lately (for the debug menu), newest last: played from the spawn on
 	// the game sounds' switch, as EQPlayer::PlaySoundA plays them.
 	struct SpellSound
@@ -811,6 +819,7 @@ private:
 	bool m_rider_attached = false; // our model on the saddle, at m_rider_placement
 	render::Environment m_horse_head = render::Environment::Dry; // its IsSwimmingUnderwater
 	bool m_horse_head_changed = false;
+	bool m_under_world = false; // TakeUnderWorld's
 	render::Transform m_rider_placement;
 	std::map<uint32_t, bool> m_luclin_models; // IsLuclinModel's, by race << 8 | gender
 	// PutOnVehicle's, until it's done.

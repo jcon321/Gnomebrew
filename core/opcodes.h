@@ -256,6 +256,10 @@ namespace ZoneOp
 	constexpr uint16_t ClientError = 0x4148;
 	// No body: EQ_Character::TakeFallDamage with the safe fall skill (the zone's skill up).
 	constexpr uint16_t SafeFallSuccess = 0x41ab;
+	// 0x10 bytes {u16 spawn id, 2 unset, f32 y, x, z (its center)}: CDisplay::CheckForUnderFloor,
+	// our feet (our horse's) under the zone's underworld, before the safe point. EQMacEmu's
+	// Handle_OP_SafePoint does nothing.
+	constexpr uint16_t SafePoint = 0x4024;
 	// u32: /targetgroupbuff 0 off, 1 on, 2 ask (the zone says which), and DoMainLoop's setting.
 	constexpr uint16_t TargetGroupBuff = 0x4220;
 	// {i32 platinum, gold, silver, copper}: CEverQuest_DoSplit, our coins for the group.
@@ -645,6 +649,7 @@ inline const OpcodeEntry ZoneOpcodes[] = {
 	{ZoneOp::SaveOnZoneReq, "OP_SaveOnZoneReq"},
 	{ZoneOp::ClientError, "OP_ClientError"},
 	{ZoneOp::SafeFallSuccess, "OP_SafeFallSuccess"},
+	{ZoneOp::SafePoint, "OP_SafePoint"},
 	{ZoneOp::TargetGroupBuff, "OP_TGB"},
 	{ZoneOp::Split, "OP_Split"},
 	{ZoneOp::YellForHelp, "OP_YellForHelp"},

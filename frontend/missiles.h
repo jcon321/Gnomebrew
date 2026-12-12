@@ -28,6 +28,13 @@
 //                 gravity. Not aimed, under 0.05 across it stops.
 //   CDisplay::MoveMissile (@00503b12)  gone when its time's up; a spawn in its way (not the caster,
 //                 CollsnCallbackForMissile) and it's gone; the zone in its way and it stays put.
+//                 A spell's set down (still): with a Sentinel (SPA 76, EQPMInfo+0x300 set), every
+//                 2 s each moving spawn (MovementSpeed not 0) within 2.5 times its AE range (straight
+//                 line) that can see it (CastRay from the spawn) is EQMissile::HitActor (@00503057):
+//                 "You have triggered your sentinel." for us, "%s has triggered your sentinel." for
+//                 the rest (a horse's rider), 0x108. Any other spell checks us every 3 s (within its
+//                 AE range, the caster seeing us), but HitActor does nothing for a missile the zone
+//                 sent (+0x300 0: only DoAttack's own are made with it set).
 //   ~EQMissile (@00502dfa)  Frost Bolt (54) lands its effect where it went.
 //
 // Between the 32 ms steps it's drawn on along its push to where the next would put it, so it moves
@@ -40,6 +47,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 class SpellFile;
@@ -62,6 +70,16 @@ public:
 		std::function<uint16_t(const render::Vec3 &from, const render::Vec3 &to, float radius, uint16_t ignore)> spawn_hit;
 		std::function<bool(const render::Vec3 &from, const render::Vec3 &to)> blocked; // by the zone
 		std::function<bool(const std::string &model)> has_model; // CreateActor finds it
+		// pinstSpawnList's spawns that are moving (MovementSpeed not 0): where each is (its center),
+		// where CastRay looks from (1 higher for races 8, 11 and 12), and who HitActor names (a
+		// horse's rider, else itself).
+		struct Mover
+		{
+			render::Vec3 at, eye;
+			uint16_t named = 0;
+		};
+		std::function<void(std::vector<Mover> &movers)> movers;
+		std::function<bool(const render::Vec3 &from, const render::Vec3 &to)> can_see; // CastRay
 	};
 
 	struct Missile
@@ -76,6 +94,7 @@ public:
 		uint16_t target = 0;
 		bool made = false, stuck = false, done = false;
 		uint64_t physics_ms = 0, aim_ms = 0, expires_ms = 0;
+		uint64_t check_ms = 0; // EQPMInfo+0x68: when a set-down spell next checks who's near it
 		float aim_heading = 0, aim_climb = 0, aim_distance = 2000;
 	};
 
@@ -99,15 +118,19 @@ public:
 
 	// GetAnimationIdForAttack: what the caster plays as it lets one go (0xfe none).
 	static int CasterAnimation(const ZoneMissile &packet);
+	// Who set off a Sentinel since the last call (HitActor's names), in order.
+	std::vector<uint16_t> TakeSentinelHits() { return std::exchange(m_sentinel_hits, {}); }
 
 private:
 	void Make(Missile &m, uint64_t now_ms, const World &world);
 	void Aim(Missile &m, uint64_t now_ms, const World &world);
 	void Physics(Missile &m, uint64_t now_ms);
 	void Move(Missile &m, const render::Vec3 &from, uint64_t now_ms, const World &world);
+	void SetDown(Missile &m, uint64_t now_ms, const World &world); // MoveMissile's still kind 9
 	void Destroy(Missile &m);
 
 	std::vector<Missile> m_missiles;
+	std::vector<uint16_t> m_sentinel_hits;
 	const SpellFile *m_spells = nullptr;
 	StartEffect m_start_effect;
 	uint32_t m_next_id = 1;

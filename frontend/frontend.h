@@ -465,6 +465,10 @@ private:
 	void EnterZoneScreen(bool zoning = false);
 	// CDisplay_DoTeleport for a zone line our feet stepped into (a "DRNTP..." region type).
 	void HandleZoneLine(const std::string &type);
+	// CDisplay_DoTeleport's part after the type's parsed: zone 255 an index (the y) into the teleport
+	// table, false when it isn't there; then DoTeleportB here or MoveToZone.
+	bool DoTeleport(uint32_t zone, float y, float x, float z, float heading, const std::string &what);
+	void UnderTheWorld(); // CheckForUnderFloor's way back from under the zone's underworld
 	std::string EqString(uint32_t id, const std::string &fallback) const; // eqstr_en.txt
 	void HandleZoneEvents(const std::vector<ZoneSession::Event> &events);
 	// The in-game SIDL windows, built once we're first in a zone (zoning keeps them), with the

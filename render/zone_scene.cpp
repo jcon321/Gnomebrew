@@ -336,8 +336,13 @@ namespace render
 				object.scale = placement.scale;
 				object.radius = known->second;
 				object.heading = placement.rotation.x;
-				if (StartsWithNoCase(placement.actor, "LADDER"))
+				if (StartsWithNoCase(placement.actor, "LADDER")) {
 					object.type = 6;
+					for (const auto &m : meshes)
+						for (const auto &t : m.triangles)
+							for (int k = 0; k < 3; ++k)
+								object.triangles.push_back(transform.Apply(ToVec(m.positions[t.v[k]])));
+				}
 				else if (StartsWithNoCase(placement.actor, "ISLANDPALM"))
 					object.type = 8;
 				else
@@ -454,6 +459,35 @@ namespace render
 			}
 		}
 		return meshes;
+	}
+
+	bool ZoneObject::RayHit(const Vec3 &from, const Vec3 &direction, float max, float &distance) const
+	{
+		bool hit = false;
+		distance = max;
+		for (size_t i = 0; i + 2 < triangles.size(); i += 3) {
+			// Moller-Trumbore.
+			Vec3 e1 = triangles[i + 1] - triangles[i], e2 = triangles[i + 2] - triangles[i];
+			Vec3 p = Cross(direction, e2);
+			float det = Dot(e1, p);
+			if (std::fabs(det) < 1e-8f)
+				continue;
+			float inv = 1 / det;
+			Vec3 s = from - triangles[i];
+			float u = Dot(s, p) * inv;
+			if (u < 0 || u > 1)
+				continue;
+			Vec3 q = Cross(s, e1);
+			float v = Dot(direction, q) * inv;
+			if (v < 0 || u + v > 1)
+				continue;
+			float t = Dot(e2, q) * inv;
+			if (t >= 0 && t < distance) {
+				distance = t;
+				hit = true;
+			}
+		}
+		return hit;
 	}
 
 	void ZoneScene::AddMesh(const WldMesh &mesh, const Transform &transform, bool solid, const std::vector<WldLight> &lights,

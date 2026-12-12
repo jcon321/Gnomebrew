@@ -7,7 +7,7 @@
 namespace
 {
 	constexpr size_t NameField = 1, TeleportZoneField = 3, YouCastField = 4, OtherCastsField = 5, CastOnYouField = 6, CastOnOtherField = 7,
-	                 FadesField = 8, RangeField = 9, CastTimeField = 13, RecoveryField = 14, RecastField = 15, DurationFormulaField = 16, DurationField = 17,
+	                 FadesField = 8, RangeField = 9, AoeRangeField = 10, CastTimeField = 13, RecoveryField = 14, RecastField = 15, DurationFormulaField = 16, DurationField = 17,
 	                 AeDurationField = 18, ManaField = 19, FirstBaseField = 20, FirstMaxField = 32, FirstFormulaField = 58,
 	                 GoodEffectField = 71, ActivatedField = 72, ResistTypeField = 73, FirstSpaField = 74, TargetTypeField = 86, SkillField = 88, FirstClassField = 92,
 	                 CastingAnimField = 107, TargetAnimField = 108, TravelTypeField = 109, EffectField = 110, IconField = 131,
@@ -46,6 +46,7 @@ bool SpellFile::Load(const std::string &path)
 		spell.cast_on_other = fields[CastOnOtherField];
 		spell.fades = fields[FadesField];
 		spell.range = static_cast<float>(std::atof(fields[RangeField].c_str()));
+		spell.aoe_range = static_cast<float>(std::atof(fields[AoeRangeField].c_str()));
 		spell.cast_ms = number(CastTimeField);
 		spell.recovery_ms = number(RecoveryField);
 		spell.recast_ms = number(RecastField);

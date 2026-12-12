@@ -92,6 +92,7 @@ public:
 	render::Environment BodyEnvironment() const { return m_body_environment; }
 	render::Environment FeetEnvironment() const { return m_feet_environment; }
 	const render::Vec3 &Velocity() const { return m_velocity; } // per tick
+	float Speed() const { return m_speed; }                     // MovementSpeed
 	// For the sounds: the animations PlayAnimationTrack2 played in the last Animate, in order (it
 	// plays the moving and idling ones every frame), and the hardest the feet met the floor going
 	// down since the last call (per tick, negative; 0 for none), with whether the body was in water.

@@ -69,6 +69,11 @@ namespace render
 		float radius = 0;  // the definition's bounding radius (t3dComputeActorDefinitionBoundingRadius), unscaled
 		float heading = 0; // the placement's rotation about z, 0..512 (t3dGetActorLocation's heading)
 		int type = 4;
+		// A ladder's (type 6) triangles where it stands, 3 vertices each, for a click on it
+		// (t3dGetClickedActor's ray against the actor's mesh); empty for the rest.
+		std::vector<Vec3> triangles;
+		// The nearest of `triangles` the ray (a unit direction) meets within `max`, both sides.
+		bool RayHit(const Vec3 &from, const Vec3 &direction, float max, float &distance) const;
 	};
 
 	class ZoneScene

@@ -280,13 +280,19 @@ void Missiles::Physics(Missile &m, uint64_t now_ms)
 void Missiles::Move(Missile &m, const render::Vec3 &from, uint64_t now_ms, const World &world)
 {
 	// CDisplay::MoveMissile.
+	m.stuck = false;
+	if (Still(m.velocity)) {
+		// Set down (a spell's on its target): its checks, then whether its time's up.
+		if (m.from.kind == 9)
+			SetDown(m, now_ms, world);
+		if (m.expires_ms < now_ms)
+			m.done = true;
+		return;
+	}
 	if (m.expires_ms < now_ms) {
 		m.done = true;
 		return;
 	}
-	m.stuck = false;
-	if (Still(m.velocity))
-		return; // set down (a spell's on its target), until its time's up
 	if (world.spawn_hit && world.spawn_hit(from, m.at, m.radius, m.from.source)) {
 		m.done = true; // CollsnCallbackForMissile
 		return;
@@ -294,6 +300,33 @@ void Missiles::Move(Missile &m, const render::Vec3 &from, uint64_t now_ms, const
 	if (world.blocked && world.blocked(from, m.at)) {
 		m.at = from;
 		m.stuck = true;
+	}
+}
+
+void Missiles::SetDown(Missile &m, uint64_t now_ms, const World &world)
+{
+	// IsValidSpellIndex and its EQ_Spell, or it's gone at once.
+	const SpellInfo *spell = m_spells ? m_spells->Find(m.spell) : nullptr;
+	if (!spell) {
+		m.done = true;
+		return;
+	}
+	constexpr int Sentinel = 76;
+	if (!spell->HasSpa(Sentinel) || m.check_ms >= now_ms)
+		return; // any other spell's HitActor does nothing for the zone's missile
+	m.check_ms = now_ms + 2000;
+	if (!world.movers)
+		return;
+	std::vector<World::Mover> movers;
+	world.movers(movers);
+	float reach = spell->aoe_range * 2.5f;
+	for (const World::Mover &mover : movers) {
+		render::Vec3 d = m.at - mover.at;
+		if (std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z) > reach) // CDisplay_TrueDistance(..., 1)
+			continue;
+		if (world.can_see && !world.can_see(mover.eye, m.at))
+			continue;
+		m_sentinel_hits.push_back(mover.named);
 	}
 }
 

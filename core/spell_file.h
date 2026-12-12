@@ -3,7 +3,7 @@
 // spells_en.txt: eqgame's spell data, a line per spell of '^'-separated fields, the spell's id
 // first. Of its 147 fields (EQ_Spell::EQ_Spell @004d6b40 reads them in order) we keep what the
 // item display (CItemDisplayWnd::SetItem), the spellbook, the spell gems and casting use: the name (1), a teleport's zone (3),
-// the casting texts (4..8), the range (9), the cast time (13, ms), the recovery time (14, ms), the recast
+// the casting texts (4..8), the range (9), the AE range (10), the cast time (13, ms), the recovery time (14, ms), the recast
 // time (15, ms), the buff's duration formula and most ticks (16, 17), AEDuration (18), the mana (19), the
 // effects' base values (20..31), their maximums (32..43) and their formulas (58..69), goodEffect (71),
 // Activated (72), the effects' SPAs (74..85), the target
@@ -27,6 +27,7 @@ struct SpellInfo
 	// their name), the spell landing on us, on someone else (after their name), and wearing off.
 	std::string you_cast, other_casts, cast_on_you, cast_on_other, fades;
 	float range = 0;
+	float aoe_range = 0; // EQ_Spell +0x8: a Sentinel's (SPA 76) reach is 2.5 times it (CDisplay::MoveMissile)
 	int cast_ms = 0;
 	int recovery_ms = 0; // after it goes off, before any gem can be cast (FizzleTimeout)
 	int recast_ms = 0;
