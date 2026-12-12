@@ -21,6 +21,8 @@
 #include "xml.h"
 #include "zone_regions.h"
 #include "zone_session.h"
+#include "pet_window.h"
+#include "window_manager.h"
 #include "animations.h"
 #include "setup_panel.h"
 #include "login_guard.h"
@@ -854,6 +856,53 @@ TEST(CorpseNamesAsIDiedMakesThem)
 	CHECK(CorpseName("a1", false, 5) == "a1's_corpse5"); // two characters: left alone
 	std::string longname(70, 'x');
 	CHECK(CorpseName(longname, false, 12345) == std::string(63 - 14, 'x') + "'s_corpse12345");
+}
+
+TEST(PetCommandsTakeTheSpawnListsFirst)
+{
+	// pinstSpawnList runs newest first: findEntityByPartialName's tie and IssuePetCommand 15's first
+	// pet go to the newest spawn (ZoneSpawn::created), not the lowest id.
+	ZoneSession zone;
+	std::vector<std::string> sent;
+	zone.SetLogger([&](const std::string &line) {
+		if (line.rfind("[zone] -> OP_PetCommands", 0) == 0)
+			sent.push_back(line.substr(10));
+	});
+	auto add = [&](uint16_t id, const char *name, uint32_t created, float x, uint16_t owner) {
+		ZoneSpawn spawn;
+		spawn.id = id;
+		spawn.name = name;
+		spawn.npc = 1;
+		spawn.created = created;
+		spawn.x = x;
+		spawn.pet_owner = owner;
+		zone.EditSpawnsForTests()[id] = spawn;
+	};
+	zone.EnterZoneForTests(1);
+	add(10, "a_rat001", 1, 5.0f, 0);
+	add(20, "a_rat002", 3, -5.0f, 0);
+	add(30, "a_rat003", 2, 50.0f, 0);
+	add(40, "Gabober000", 1, 0.0f, 1);
+	add(50, "Kabarn000", 2, 0.0f, 1);
+	WindowManager windows;
+	PetWindow pets;
+	std::vector<std::string> chat;
+	uint16_t target = 0;
+	PetWindow::Host host;
+	host.eqstr = [](uint32_t id, const std::string &fallback) { return id == 13103 ? std::string("target") : fallback; };
+	host.chat = [&](const std::string &line) { chat.push_back(line); };
+	host.set_target = [&](uint16_t id) { target = id; };
+	host.position = [] { return ZoneMovement{}; };
+	pets.Attach(windows, zone, host);
+	pets.Command("attack rat");
+	CHECK(sent.size() == 1 && sent.back() == "OP_PetCommands 7 20"); // as near as 10, and newer
+	pets.Command("target");
+	CHECK(target == 50);
+	CHECK(sent.size() == 1);
+	zone.EditSpawnsForTests().erase(50);
+	zone.EditSpawnsForTests().erase(40);
+	pets.Command("target");
+	CHECK(target == 50 && chat.size() == 2);
 }
 
 int main()

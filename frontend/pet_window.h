@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <vector>
 
 class WindowManager;
 class ZoneSession;
@@ -29,11 +30,12 @@ struct ZoneMovement;
 //     stand 10; 7512, 7515, 7516 health 4; 7513 hold 12; 13103 target 15; 7521, 7520 leader 16;
 //     3272 feign 17. Else a line starting one of 13092..13101 (attack, kill, ... whack) is attack
 //     (7): with a name after it, the nearest spawn starting it (findEntityByPartialName, tried as
-//     typed, "#", "a_" and "#a_" before it; spaces as '_'), with none our target (not us). Anything
-//     else, or no one found, sends nothing.
-//   - IssuePetCommand: 15 targets the first spawn whose PetOwnerSpawnId is ours, saying eqstr
-//     13104 "Targeting your pet.", or 13091 "You don't have a pet to command!". Any other is sent
-//     to the zone as OP_PetCommands {command, target}; it answers in the pet's words.
+//     typed, "#", "a_" and "#a_" before it; spaces as '_'; of two as near, the first in
+//     pinstSpawnList, which runs newest first), with none our target (not us). Anything else, or
+//     no one found, sends nothing.
+//   - IssuePetCommand: 15 targets the first spawn in pinstSpawnList whose PetOwnerSpawnId is ours,
+//     saying eqstr 13104 "Targeting your pet.", or 13091 "You don't have a pet to command!". Any
+//     other is sent to the zone as OP_PetCommands {command, target}; it answers in the pet's words.
 class PetWindow
 {
 public:
@@ -67,6 +69,7 @@ private:
 	void Notify(int index);                        // WndNotification 1
 	void Issue(uint32_t command, uint16_t target); // IssuePetCommand
 	uint16_t FindByPartialName(const std::string &name) const; // EQPlayer::findEntityByPartialName
+	std::vector<uint16_t> SpawnList() const;                   // pinstSpawnList's order: newest first, us last
 	std::string Word(uint32_t id) const;
 
 	WindowManager *m_windows = nullptr;

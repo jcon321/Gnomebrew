@@ -2,7 +2,9 @@
 #include "window_manager.h"
 #include "../core/zone_session.h"
 
+#include <algorithm>
 #include <cctype>
+#include <vector>
 
 namespace
 {
@@ -282,43 +284,61 @@ void PetWindow::Command(const std::string &text)
 	Issue(command, target);
 }
 
+std::vector<uint16_t> PetWindow::SpawnList() const
+{
+	// pinstSpawnList from its head: EQPlayer::EQPlayer puts each new one first, so the newest spawn
+	// (ZoneSpawn::created) leads; ours, made as we entered and before the zone's, is last.
+	std::vector<const ZoneSpawn *> list;
+	uint16_t me = m_zone->MySpawnId();
+	for (const auto &[id, spawn] : m_zone->Spawns())
+		if (id != 0 && id != me)
+			list.push_back(&spawn);
+	std::stable_sort(list.begin(), list.end(), [](const ZoneSpawn *a, const ZoneSpawn *b) { return a->created > b->created; });
+	std::vector<uint16_t> ids;
+	ids.reserve(list.size() + 1);
+	for (const ZoneSpawn *spawn : list)
+		ids.push_back(spawn->id);
+	if (me != 0)
+		ids.push_back(me);
+	return ids;
+}
+
 uint16_t PetWindow::FindByPartialName(const std::string &name) const
 {
-	if (!m_zone)
+	if (!m_zone || name.empty())
 		return 0;
 	uint16_t me = m_zone->MySpawnId();
-	const ZoneSpawn &self = m_zone->Self();
-	// EQPlayer_get_player: one of that name, us too.
-	if (!name.empty()) {
-		if (me != 0 && Same(self.name, name))
-			return me;
-		for (const auto &[id, spawn] : m_zone->Spawns())
-			if (Same(spawn.name, name))
-				return id;
-	}
-	if (name.empty())
-		return 0;
-	// The nearest player or NPC (us too) whose name starts with it, or does after a '#'.
+	auto spawn_of = [&](uint16_t id) -> const ZoneSpawn * {
+		if (id == me)
+			return &m_zone->Self();
+		auto it = m_zone->Spawns().find(id);
+		return it == m_zone->Spawns().end() ? nullptr : &it->second;
+	};
+	std::vector<uint16_t> list = SpawnList();
+	// EQPlayer_get_player: the first in the list of that name, us too.
+	for (uint16_t id : list)
+		if (const ZoneSpawn *spawn = spawn_of(id); spawn && Same(spawn->name, name))
+			return id;
+	// The nearest player or NPC (us too) whose name starts with it, or does after a '#'; of two as
+	// near, the first in the list (a later one has to be nearer).
 	auto starts = [&](const std::string &spawn_name) {
 		return Starts(spawn_name.c_str(), name) || (!spawn_name.empty() && spawn_name[0] == '#' && Starts(spawn_name.c_str() + 1, name));
 	};
 	ZoneMovement at = m_host.position ? m_host.position() : ZoneMovement{};
 	uint16_t best = 0;
 	float best_d = 9e32f;
-	auto consider = [&](uint16_t id, const ZoneSpawn &spawn, float x, float y, float z) {
-		if (id == 0 || spawn.npc >= 2 || !starts(spawn.name))
-			return;
+	for (uint16_t id : list) {
+		const ZoneSpawn *spawn = spawn_of(id);
+		if (!spawn || spawn->npc >= 2 || !starts(spawn->name))
+			continue;
+		float x = id == me ? at.x : spawn->x, y = id == me ? at.y : spawn->y, z = id == me ? at.z : spawn->z;
 		float dy = at.y - y, dx = at.x - x, dz = at.z - z;
 		float d = dy * dy + dx * dx + dz * dz;
 		if (best == 0 || d < best_d) {
 			best = id;
 			best_d = d;
 		}
-	};
-	consider(me, self, at.x, at.y, at.z);
-	for (const auto &[id, spawn] : m_zone->Spawns())
-		if (id != me)
-			consider(id, spawn, spawn.x, spawn.y, spawn.z);
+	}
 	return best;
 }
 
@@ -327,16 +347,19 @@ void PetWindow::Issue(uint32_t command, uint16_t target)
 	if (!m_zone)
 		return;
 	if (command == 15) {
-		// The first spawn whose PetOwnerSpawnId is ours, temporary or not.
+		// The first spawn in pinstSpawnList (the newest) whose PetOwnerSpawnId is ours, temporary or
+		// not. (Its write of 1 to DAT_007f9574+0xe64 is EQ_Main's, the old UI's redraw flag: 46.)
 		uint16_t me = m_zone->MySpawnId();
-		for (const auto &[id, spawn] : m_zone->Spawns())
-			if (me != 0 && spawn.pet_owner == me) {
-				if (m_host.chat)
-					m_host.chat(Word(13104));
-				if (m_host.set_target)
-					m_host.set_target(id);
-				return;
-			}
+		for (uint16_t id : SpawnList()) {
+			auto it = m_zone->Spawns().find(id);
+			if (me == 0 || id == me || it == m_zone->Spawns().end() || it->second.pet_owner != me)
+				continue;
+			if (m_host.chat)
+				m_host.chat(Word(13104));
+			if (m_host.set_target)
+				m_host.set_target(id);
+			return;
+		}
 		if (m_host.chat)
 			m_host.chat(Word(13091));
 		return;

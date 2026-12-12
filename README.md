@@ -4201,9 +4201,15 @@ details and the nearest spawns at the top left and the radar at the top right.
     level and 32 with Ambidexterity 0x51, out of 375) are DoAttack 13 and 14's second swings,
     which send nothing; Viscid Roots (0xbe) in `HitBySpell` is `GetAbility` of the caster handed
     to `EQ_Character_SetLocalVar` (@004c3fa9), which returns its argument and does nothing.
-  - **Not ours yet**, waiting on their systems: Stalwart Endurance (0xde) against
-    `ApplyDamage`'s stun, the pet window's, and `AdjustSpellRecastTimeByClassAbility` (Fervent
-    Blessing 200, Touch of the Wicked 0xc9: 12 min a rank off Lay on Hands and Harm Touch).
+  - **Pets.** `CPetInfoWnd::Update` with Animation Empathy (0xc3) on an animation (race 127,
+    EQPlayer+0x120): rank 1 Guard and Follow, 2 Attack, 3 Back (`frontend/pet_window.*`).
+  - **Recast.** `AdjustSpellRecastTimeByClassAbility` (@004b7952, from `msg_launchspell_info`):
+    Fervent Blessing (200) and Touch of the Wicked (0xc9), 12 min a rank off Lay on Hands and Harm
+    Touch (`frontend/spell_cast.*`). A bard's 0x7b doubles memorizing (`frontend/spell_book.*`).
+  - **Never on the client:** Stalwart Endurance (0xde, `CalculateStalwartEnduranceChance`
+    @004b78fd) is only `ApplyDamage`'s stun, which needs an attacker and a bash (type 10) or a
+    level 55+ warrior's kick (0x1e); the client's three callers (`TakeFallDamage`,
+    `ProcessEnvironment`, `ProcessAirSupply`) pass neither, so the zone's stun is all there is.
     `CalculateMitigationBoost` (Combat Stability 0x21, Physical Enhancement, Innate Defense 0x98) is
     in `old_ac`'s soft caps, which the AC label leaves out.
 - **/alternateadv** (@004fed79), with Expansions 4: "on" (12947, 2 letters) sets the share to 1 and
@@ -4568,7 +4574,7 @@ details and the nearest spawns at the top left and the radar at the top right.
   EQMacEmu has 330..339), and `OP_ApplyPoison` 0x41ba {i32 slot, i32} goes with both waits set to 1;
   not found, 12497 in color 270. Any change of our stance while waiting says 12497 and ends it
   (`ChangeStance`), as does entering a zone. The zone's answer (@004e1778) clears both waits, sets
-  `EQ_Main`+0xe64 to 1 (not known) and says 12905 (success at +4 not 0) or 12906, color 270;
+  `EQ_Main`+0xe64 to 1 (the old UI's redraw flag) and says 12905 (success at +4 not 0) or 12906, color 270;
   EQMacEmu takes the poison with its own `OP_DeleteCharge`. Not checked live: the test characters
   have no poison.
 - **Groups** (`frontend/group.*`). The zone's packets: `OP_GroupInvite` (0x203e, both ways;
@@ -4644,10 +4650,14 @@ details and the nearest spawns at the top left and the radar at the top right.
   `EQPlayer::findEntityByPartialName` (@005082a1) finds for it (spaces skipped before it and made
   '_' in it; `EQPlayer_get_player`'s exact name first, else the nearest player or NPC, us
   included, whose name starts with it, or does after a '#'), tried as typed, then "#", "a_" and
-  "#a_" in front; with nothing after it, our target unless that's us. Anything else, or no one
-  found, sends nothing. `IssuePetCommand` 15 targets the first spawn whose `PetOwnerSpawnId` is
-  ours (temporary or not) with eqstr 13104 "Targeting your pet.", or says 13091 "You don't have a
-  pet to command!"; the rest go to the zone as `OP_PetCommands` 0x4245 {u32 command, u16 target,
+  "#a_" in front; with nothing after it, our target unless that's us. Both walk `pinstSpawnList`
+  from its head, which `EQPlayer::EQPlayer` makes the newest spawn (ours, made first, is last):
+  the first exact name, and of two as near the first (a later one must be nearer), so a tie goes
+  to the newest spawn (`PetWindow::SpawnList`, by `ZoneSpawn::created`). Anything else, or no one
+  found, sends nothing. `IssuePetCommand` 15 targets the first spawn in that list whose
+  `PetOwnerSpawnId` is ours (temporary or not) with eqstr 13104 "Targeting your pet.", or says
+  13091 "You don't have a pet to command!", and sets `EQ_Main`+0xe64 (`DAT_007f9574`, the old UI's
+  redraw flag, which `EQ_Main::draw` also sets as the level or HP change); the rest go to the zone as `OP_PetCommands` 0x4245 {u32 command, u16 target,
   u16}, without our own check for a pet. The zone answers in the pet's words.
 - **Raids** (`frontend/raid.*`, `ZoneSession::RaidCommand`). eqgame's `CRaid` is one global
   (`instCRaid`): a state at +0x39b4 (1 none, 2 invited, 4 in a raid; `CRaid::IsRaidLeader`

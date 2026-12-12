@@ -969,7 +969,7 @@ rules of its own.
       channel (/channel rsay), and leaving the raid as a camp ends.
     - **Not checked:** live: renames (2), group moves (3), 7, 12, 13 and the separator rows' look
       (the window shows six rows; EQMacEmu puts each member in their own group).
-28. **[PARTLY]** **Alternate advancement** (`core/alt_adv.*`, `frontend/aa_window.*`).
+28. **[UNCHECKED]** **Alternate advancement** (`core/alt_adv.*`, `frontend/aa_window.*`).
     - **Done:** the table and `AltAdvManager`'s rules (`AltAdvEntry_initializeAltAdvancement`,
       `Add_MGB_for_Beastlords_fix`, `CalculateAbilityPointCost`, `TotalPointsInSkill`,
       `GetAbilityRequiredLevel`, `CheckAbilityRequirements`, `CanTrainAbility`,
@@ -989,8 +989,9 @@ rules of its own.
       `DoMeditation`'s 0x77 and 0xe0, and Jam Fest (0x5e: a bard's own songs count 1, 3 or 5 levels
       more in `CalcAffectChange`, `Buffs::OurValue`) and Permanent Illusion in a decaying illusion's
       value (its 10000 ticks, only a beneficial SPA 0x3a spell's).
-    - **To do:** the passive abilities whose systems aren't ours yet: the book's 0x7b, the pet
-      window's (`CPetInfoWnd::Update`), Stalwart Endurance and the ability recast (above).
+    - **Done:** the book's 0x7b (`frontend/spell_book.*`), the pet window's Animation Empathy
+      (`CPetInfoWnd::Update`) and Lay on Hands' and Harm Touch's recast
+      (`AdjustSpellRecastTimeByClassAbility`, `frontend/spell_cast.*`).
     - **Not checked:** Jam Fest not checked live (no bard test character).
     - **Not checked:** live: the PoP pages trainable (61 and up with the Planes of Power), a GM's
       "(ID#n)".
@@ -999,7 +1000,9 @@ rules of its own.
       attack and dual wield rolls, which send nothing; a bard's instrument and singing mastery
       (`CalculateBardSongMod`) is `CastingRequirementsMet`'s, offline only (the zone sends the
       song's modifier in `OP_Action`); Viscid Roots (0xbe) in `HitBySpell` only goes to
-      `EQ_Character_SetLocalVar`, an empty stub.
+      `EQ_Character_SetLocalVar`, an empty stub; Stalwart Endurance (0xde) is only `ApplyDamage`'s
+      stun, which needs an attacker's bash or kick, and the client's callers (falls, drowning, the
+      environment) have none.
 29. **[PARTLY]** **Friends, ignore, inspect and notes** (`frontend/friends.*`,
     `frontend/inspect_window.*`, `frontend/player_notes.*`).
     - **Done:** `CFriendsWnd`, /friends, /ignore, /who all friend (OP_FriendsWho), `[Friends]` and
@@ -1016,19 +1019,21 @@ rules of its own.
     - **Not checked:** inspecting live against two clients: only checked with injected packets in
       the preview.
     - **Notes:** 0x4243's ignore check (EQMacEmu never sends it).
-30. **[PARTLY]** **Pets** (`frontend/pet_window.*`, `ZoneSession::PetCommand`, `MyPetId`).
+30. **[UNCHECKED]** **Pets** (`frontend/pet_window.*`, `ZoneSession::PetCommand`, `MyPetId`).
     - **Done:** the owner's ActorInfo `PetID` (`EQPlayer::EQPlayer`, `~EQPlayer`, `OP_Charm`'s
       `updatePetTargetInfo`), SpawnAppearance 25 and 27, the pet window (`CPetInfoWnd`: `Update`,
       `WndNotification`, `GetButton`; Animation Empathy's buttons, Sit/Stand), /pet (@004f8754,
       `IssuePetCommand`, `findEntityByPartialName`, `OP_PetCommands`), a pet button held onto a hot
       button and pressed there, labels 68 and 69. Checked live (`eqclient --pet`) and on replay
       (`frontend_preview ... pet`).
-    - **To do:** `IssuePetCommand` 15 (/pet target) and `findEntityByPartialName`'s ties take the
-      first in pinstSpawnList's order; ours the lowest id. 15 also sets `DAT_007f9574`+0xe64 to 1
-      (not known what it is).
-    - **To do:** the player window's menu toggle for its pet gauge (`CPlayerWnd::WndNotification`
-      flips +0x144, which `UpdatePlayerWindowState` needs to show it; on from the constructor). Ours
-      always shows it with a pet.
+    - **Done:** `IssuePetCommand` 15 (/pet target) and `findEntityByPartialName` walk
+      pinstSpawnList's order, newest spawn first and ours last (`PetWindow::SpawnList`,
+      `ZoneSpawn::created`), so a tie goes to the newest. The player window's Pet Display toggle
+      (`FrontEnd::BuildPetMenus`, `PetMenuPick`: `CPlayerWnd::WndNotification`'s +0x144).
+      `parser_tests`' `PetCommandsTakeTheSpawnListsFirst`.
+    - **Not checked:** /pet target and a tied /pet attack live with two pets or two as near.
+    - **Left out:** 15's write of 1 to `DAT_007f9574`+0xe64: `EQ_Main`'s, the old UI's redraw
+      flag (46).
 31. **[UNCHECKED]** **Death's dialogs and corpses** (`frontend/death.cpp`).
     - **Done:** `msg_resurrect` (@004e1f5f, `OP_RezzRequest` to us, eqstr 10001 or 10000; unanswered
       with the dialog up) answered by `OP_RezzAnswer`, `msg_resurrect_complete` (@004e212b: buffs

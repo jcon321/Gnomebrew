@@ -1131,6 +1131,7 @@ public:
 	// `name`'s (trimName'd too, case aside), the shortest such name, the first of equal ones; 0 none.
 	uint16_t PlayerByPartialName(const std::string &name) const;
 	std::map<uint16_t, ZoneSpawn> &EditSpawnsForTests() { return m_spawns; } // the preview's
+	void EnterZoneForTests(uint16_t my_id) { m_my_id = my_id; m_state = State::InZone; } // no connection: Send logs and drops
 	// Our own spawn from OP_ZoneEntry (ServerZoneEntry_Struct): appearance, size, position.
 	// Set before the ZoneInfo event.
 	const ZoneSpawn &Self() const { return m_self; }
