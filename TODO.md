@@ -811,13 +811,14 @@ rules of its own.
         Fishing's pole in its hand as the cast starts (`UpdateItemSlot` of GetTextureSlot's 7 or 8,
         `FrontEnd::m_held_slot`, over a bow shooting left there) and the hook's splash
         (`DoParticleEffect(2, spells.eff record 61, us, the surface, 0, 500)`: DAT_00667810,
-        `ZoneView::FishingSplash`), checked live.
+        `ZoneView::FishingSplash`), checked live. Another player's: `CEverQuest_StartCasting` of
+        spell 0xffff (`ZoneView::OthersFishingSplash`), which `../my-eqmac-server`'s `TryFishing`
+        sends (upstream EQMacEmu's doesn't), checked live with Claudebot watching.
       - **To do:** stealing under the PvP deity rules (DAT_006ec740 4: NotOnSameDeity, the level
         range, 12412, 12413).
       - **Notes:** someone picking our pockets (msg_steal 0xff: 12897 and the answer) never comes:
         EQMacEmu's `Handle_OP_PickPocket` turns a player victim down (STEAL_PLAYERS) and tells only
-        the thief. Another player's fishing splash (`CEverQuest_StartCasting` of spell 0xffff)
-        neither: EQMacEmu sends no OP_BeginCast for fishing.
+        the thief.
     - **[PARTLY]** **AllowedToAttack** (`FrontEnd::AllowedToAttack`, `SpellAllowedToAttack`).
       - **Done:** for a spell landing on us (HitBySpell, `Buffs::allowed`; not our own self-only
         spells, target types 13 and 20): the races 72, 141, 73 either side (114 the caster), and a
@@ -1402,8 +1403,9 @@ rules of its own.
       injected Sentinel (`frontend_preview ... fall`).
     - **Notes:** the other spells' check (us every 3 s within the AE range) ends in `HitActor`, which
       does nothing for the zone's missiles (`EQPMInfo`+0x300 is set only on `DoAttack`'s own).
-      EQMacEmu never sends a spell missile: `SE_Sentinel` does nothing and no spell calls
-      `ProjectileAnimation`.
+      Upstream EQMacEmu never sends a spell missile (`SE_Sentinel` does nothing, no spell calls
+      `ProjectileAnimation`); `../my-eqmac-server` sends the caster a Sentinel's (kind 9, the spell,
+      IT68, still at the target), checked live (`#cast 299`).
     - **Notes:** our own arrows and throws come back from the zone as OP_Projectile (EQMacEmu sends
       them to the shooter too); DoAttack's own EQMissile is only for a shot with no target, which
       `CanIHitTarget` stops online.

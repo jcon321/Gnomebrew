@@ -3055,8 +3055,12 @@ details and the nearest spawns at the top left and the radar at the top right.
   "%s has triggered your sentinel." (`trimName`) for anyone else (a horse's rider), chat 0x108
   (`Missiles::SetDown`, `FrontEnd`'s frame). Any other spell checks us every 3 s (within its AE
   range, the caster seeing us), but `HitActor` does nothing for a missile the zone sent (+0x300
-  is only set on `DoAttack`'s own). EQMacEmu never sends one: its `SE_Sentinel` does nothing and
-  no spell calls `ProjectileAnimation`. Checked on a replay with an injected Sentinel (`... fall`).
+  is only set on `DoAttack`'s own). Upstream EQMacEmu never sends one: its `SE_Sentinel` does
+  nothing and no spell calls `ProjectileAnimation`. Ours (`../my-eqmac-server`,
+  `Client::SendSentinelProjectile`) sends the caster one as the spell is cast: kind 9, the spell,
+  source the caster, target the spell's, no speed, model IT68 (the original's isn't known; none
+  draws IT63, a bag). Checked on a replay with an injected Sentinel (`... fall`), and live that
+  `#cast 299` sends it.
   Two things differ from eqgame so it glides onto its target: it's
   drawn on along its push between the 32 ms steps (eqgame's sits still between them), and a climb
   off by under 16 is stepped too (eqgame leaves it until the last 32 units, then snaps).
@@ -4006,8 +4010,14 @@ details and the nearest spawns at the top left and the radar at the top right.
     500 ms (`ZoneView::FishingSplash`); then it's over. As the cast starts `UpdateItemSlot` puts
     the pole back in its hand (`GetTextureSlot` 7 or 8), which matters after shooting, when the bow
     is there (ours: `FrontEnd::m_held_slot`, until a swing, a shot or a wear change). EQMacEmu
-    does the catch, and sends no `OP_BeginCast` of spell 0xffff, so another player's cast
-    (`CEverQuest_StartCasting`'s own hook and splash for it) never shows.
+    does the catch. Another player's cast is an `OP_BeginCast` of spell 0xffff
+    (`CEverQuest_StartCasting` @0052cbe7; `ZoneView::OthersFishingSplash`): the 32 bits at 4 are
+    how far ahead of the caster (its `Position`, along its heading) the hook lands, and with the same
+    water test (no 30 from its height) and a surface found, the same splash with that player as
+    its caster and sound 99 there; no message and no animation. Upstream EQMacEmu sends none; ours
+    (`../my-eqmac-server`, `TryFishing`) sends it to the other clients in `Range:BeginCast` with a
+    distance of 16..32 of its own. Checked live: Claudebot saw Replaytest's cast (distance 29) and
+    the splash landed by the fisher's own hook.
   - **Tracking** (53): `CTrackingWnd::Activate` (the old UI's list instead) and `OP_Track`; EQMacEmu
     kicks a class without it. The window, its list, sorts and filters, /trackplayers, /tracksort,
     /trackfilter and the direction lines are in `frontend/tracking.h`, from `CTrackingWnd`

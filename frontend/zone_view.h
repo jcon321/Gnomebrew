@@ -180,7 +180,7 @@ public:
 	// the last one kept while it's outside every region; Dry until it's been in one.
 	render::Environment SpawnBodyEnvironment(uint16_t id) const;
 	// DoFishingEvent's DoParticleEffect(2, spells.eff record 61, us, `at`, 0, 500): the hook's splash.
-	void FishingSplash(const render::Vec3 &at);
+	void FishingSplash(const render::Vec3 &at, uint16_t caster = 0); // 0: us
 	// EQPlayer::ChangeStance's animations for us: 110 sitting (P02), 105 kneeling (P05) and 115
 	// lying (D05, held as a death is) go down and stay there; 100 from them gets up (kneeling's
 	// P05 backwards, the others' P02), all of it, even as we move off. In first person the view
@@ -207,6 +207,11 @@ public:
 	// (GetEnvironment not dry or lava) and its surface (FindZoneTopZ) within 30 of our height; the
 	// surface's point (WLD space) for the splash.
 	bool FishingHook(float distance, render::Vec3 &surface) const;
+	// CEverQuest_StartCasting (@0052cbe7) of spell 0xffff: spawn `id` fishing, its hook `distance`
+	// ahead along its heading. The same water test as FishingHook's, without the 30 from its height;
+	// in water, the splash (DoParticleEffect(2, spells.eff 61, it, the surface, 0, 500)) and sound
+	// 99 at the surface.
+	void OthersFishingSplash(uint16_t id, float distance);
 	// The preview's: a dry spot near us (server x, y, z) and a heading that FishingHook would land
 	// 16 and 32 ahead in water from; false none within `radius`.
 	bool FindShoreForTests(float radius, render::Vec3 &stand, float &heading) const;
@@ -622,7 +627,8 @@ public:
 
 private:
 	// FishingHook from a spot (server x, y, z) along a heading.
-	bool HookFrom(const render::Vec3 &from, float heading, float distance, render::Vec3 &surface) const;
+	// `near`: the surface within 30 of `from`'s height (DoFishingEvent's; StartCasting has none).
+	bool HookFrom(const render::Vec3 &from, float heading, float distance, render::Vec3 &surface, bool near = true) const;
 	static constexpr float MinDistance = 3, MaxDistance = 200;
 	static constexpr float NoClipFarPlane = 1e7f; // the debug menu's no clip plane
 

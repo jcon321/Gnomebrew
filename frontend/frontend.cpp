@@ -7494,6 +7494,13 @@ void FrontEnd::HandleZoneEvents(const std::vector<ZoneSession::Event> &events)
 			m_spell_cast.ZoneEvent(static_cast<int>(event.type), event.id, event.value, m_now_ms);
 			break;
 		case Type::CastBegan:
+			// CEverQuest_StartCasting's spell 0xffff: someone else fishing (EQMacEmu's TryFishing),
+			// the 32 bits at 4 how far ahead its hook lands.
+			if (event.cast.spell == 0xffff) {
+				if (m_zone_view)
+					m_zone_view->OthersFishingSplash(event.cast.caster, static_cast<float>(static_cast<uint32_t>(event.cast.cast_ms)));
+				break;
+			}
 			m_spell_cast.CastBegan(event.cast, m_now_ms);
 			[[fallthrough]];
 		case Type::SpellAction:
