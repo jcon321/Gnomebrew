@@ -103,6 +103,14 @@ public:
 		if (models)
 			m_models = std::move(models);
 	}
+	// Before StartLoading: the spell effects (and the weather's sprites) to load into, or already
+	// loaded, and the sky's file, shared with the zones before and after this one.
+	void SetWorldEffects(std::shared_ptr<SpellEffects> effects, std::shared_ptr<render::SkyFiles> sky)
+	{
+		if (effects)
+			m_spell_effects = std::move(effects);
+		m_sky.SetFiles(std::move(sky));
+	}
 	void SetPlayerPosition(float x, float y, float z, float heading);
 	// HitBySpell's moves (gate, the teleports, Shadow Step): there (the server's x, y and z of our
 	// center), off any boat; `drop`: onto the floor under it (GetPlayerFloorHeight's, which leaves
@@ -194,7 +202,7 @@ public:
 	bool NearestActorTag(uint16_t id, uint16_t race, std::string &tag) const;
 	// do_change_form's t3dParticleSystemReplaceEmitterBinding: spawn `id`'s spell emitters onto its
 	// new model's root.
-	void CarryParticles(uint16_t id) { m_spell_effects.MoveToRoot(id); }
+	void CarryParticles(uint16_t id) { m_spell_effects->MoveToRoot(id); }
 	// DoFishingEvent's hook `distance` ahead of us: the floor there (GetFloorHeight) 3 up in water
 	// (GetEnvironment not dry or lava) and its surface (FindZoneTopZ) within 30 of our height; the
 	// surface's point (WLD space) for the splash.
@@ -303,8 +311,8 @@ public:
 	void SetDetails(bool on) { m_zone.SetDetails(on); }            // the preview's: the detail textures
 	size_t DetailsDrawn() const { return m_zone.DetailsDrawn(); } // triangles of them
 	// ShowSpellEffects (DAT_007cf290, /showspelleffects): the old spells.eff effects drawn.
-	void SetShowOldSpellEffects(bool on) { m_spell_effects.SetShowOld(on); }
-	size_t OldSpellEffectCount() const { return m_spell_effects.OldCount(); } // the preview's
+	void SetShowOldSpellEffects(bool on) { m_spell_effects->SetShowOld(on); }
+	size_t OldSpellEffectCount() const { return m_spell_effects->OldCount(); } // the preview's
 	size_t CarriedLightCount() const { return m_carried_lights.size(); } // the preview's
 	void SetMyLevel(uint8_t level) { m_my_level = level; } // which of a spell effect's emitters our casts get
 	// A spell's effect (DoSpellEffect's stage) on the spawns it names, our own id for us; once
@@ -315,7 +323,7 @@ public:
 	bool PlayActorSound(uint16_t on, int slot);
 	// OP_PlaySound (HandleWorldMessage's 0x4048): the wave where the spawn is, 100 out.
 	void PlaySpawnWave(uint16_t on, int slot);
-	const SpellEffects &Effects() const { return m_spell_effects; }
+	const SpellEffects &Effects() const { return *m_spell_effects; }
 	// OP_Projectile: a missile (Missiles) on its way from the next Render, drawn with its model and
 	// light, a spell's effect riding on it. The spells are for a bolt's (kind 9).
 	void SetSpellFile(const SpellFile *spells) { m_missiles.SetSpells(spells); }
@@ -588,8 +596,8 @@ public:
 	// The options' Spell Particles: density (0, 0.25, 0.5, 1), opacity (0..1), near clip plane.
 	void SetSpellParticles(float density, float opacity, float near_clip)
 	{
-		m_spell_effects.SetDetail(density, opacity);
-		m_spell_effects.SetNearClip(near_clip);
+		m_spell_effects->SetDetail(density, opacity);
+		m_spell_effects->SetNearClip(near_clip);
 	}
 	// CDisplay::SetFog: the zone's fog moved out by the Clip Plane slider (it keeps its depth),
 	// without the weather's.
@@ -855,7 +863,9 @@ private:
 	// Our model as Render last posed it, for the spell effects on us.
 	uint64_t m_player_time_ms = 0;
 	bool m_player_loops = true;
-	SpellEffects m_spell_effects;
+	// InitWorld's spell effects, the FrontEnd's to keep from zone to zone (SetWorldEffects); one of
+	// its own otherwise.
+	std::shared_ptr<SpellEffects> m_spell_effects = std::make_shared<SpellEffects>();
 	bool FindActor(uint16_t id, SpellEffects::Actor &actor) const;
 	void PlaySpellSound(const SpellEffects::Request &request, uint16_t on, int slot);
 	std::vector<SpellSound> m_spell_sounds;
@@ -895,7 +905,5 @@ private:
 	};
 	std::vector<WeatherClouds> m_weather_clouds;
 	Weather::Kind m_cloud_kind = Weather::Kind::None;
-	PfsArchive m_equipment; // gequip.s3d: the rain's ring and the snowflake
-	render::TextureCache m_effect_textures;
-	const render::Texture *m_rain_ring = nullptr, *m_snowflake = nullptr;
+	const render::Texture *m_rain_ring = nullptr, *m_snowflake = nullptr; // gequip's, m_spell_effects
 };

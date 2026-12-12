@@ -86,6 +86,7 @@ ZoneView::~ZoneView()
 {
 	if (m_loader.joinable())
 		m_loader.join();
+	m_spell_effects->EndZone(); // kept for the next zone (SetWorldEffects), without this one's
 }
 
 void ZoneView::StartLoading(const ZoneInfo &info)
@@ -156,15 +157,16 @@ void ZoneView::Load()
 		m_models->AddZone(m_eq_dir, m_info.short_name);
 	std::string effects_error;
 	m_doors.LoadTeleportTable(m_eq_dir, m_info.short_name); // StartWorldDisplay's msg_teleport_index
-	if (m_error.empty() && !m_spell_effects.Load(m_eq_dir, effects_error))
+	// InitWorld's spell effects, once for the world (FrontEnd's, SetWorldEffects).
+	if (m_error.empty() && !m_spell_effects->Loaded() && !m_spell_effects->Load(m_eq_dir, effects_error))
 		fprintf(stderr, "[zone view] spell effects: %s\n", effects_error.c_str());
-	m_spell_effects.SetFloor([this](const render::Vec3 &at) {
+	m_spell_effects->SetFloor([this](const render::Vec3 &at) {
 		float floor_z;
 		return m_zone.FloorBelow(at + render::Vec3{0, 0, 1}, 1000, floor_z) ? floor_z : at.z;
 	});
-	m_spell_effects.SetSound(
+	m_spell_effects->SetSound(
 		[this](const SpellEffects::Request &request, uint16_t on, int slot) { PlaySpellSound(request, on, slot); });
-	m_spell_effects.SetMissiles([this](uint32_t id, render::Transform &placement) {
+	m_spell_effects->SetMissiles([this](uint32_t id, render::Transform &placement) {
 		const Missiles::Missile *missile = m_missiles.Find(id);
 		if (!missile || !missile->made)
 			return false;
@@ -190,12 +192,10 @@ void ZoneView::Load()
 			request.missile = missile.id;
 		StartSpellEffect(request);
 	});
-	// The weather's sprites, I_RAINRINGSPRITE and I_SNOWFLAKESPRITE (user method 0x17).
-	if (m_equipment.Open(m_eq_dir + "/gequip.s3d", true)) {
-		m_effect_textures.AddArchive(&m_equipment);
-		m_rain_ring = m_effect_textures.Get("rainring.bmp", true);
-		m_snowflake = m_effect_textures.Get("snowflake.bmp", true);
-	}
+	// The weather's sprites, I_RAINRINGSPRITE and I_SNOWFLAKESPRITE (user method 0x17), from the
+	// spell effects' gequip.s3d.
+	m_rain_ring = m_spell_effects->EquipmentTexture("rainring.bmp", true);
+	m_snowflake = m_spell_effects->EquipmentTexture("snowflake.bmp", true);
 	// StartWorldDisplay's loadGrassObjects. (Turned on while this ran, SetShowGrass reads it later.)
 	if (m_show_grass && m_error.empty()) {
 		m_grass_read = true;
@@ -979,7 +979,7 @@ bool ZoneView::Move(const MoveControls &controls, uint64_t now_ms, bool looking)
 	// The particle switches' effects (EQSwitch_UpdateDoorStates' DoParticleEffect and destroy).
 	for (const ZoneDoors::Particles &p : m_doors.TakeParticles()) {
 		if (!p.start) {
-			m_spell_effects.StopTagged(p.tag);
+			m_spell_effects->StopTagged(p.tag);
 			continue;
 		}
 		SpellEffects::Request request;
@@ -991,7 +991,7 @@ bool ZoneView::Move(const MoveControls &controls, uint64_t now_ms, bool looking)
 		request.emitters_only = true;
 		request.cloud_ms = 43200000;
 		request.tag = p.tag;
-		m_spell_effects.Start(request, [this](uint16_t id, SpellEffects::Actor &actor) { return FindActor(id, actor); });
+		m_spell_effects->Start(request, [this](uint16_t id, SpellEffects::Actor &actor) { return FindActor(id, actor); });
 	}
 	float ms = m_last_move_ms ? static_cast<float>(now_ms - m_last_move_ms) : 0;
 	m_last_move_ms = now_ms;
@@ -1550,7 +1550,7 @@ void ZoneView::DrawGroundItems(uint64_t now_ms)
 
 void ZoneView::SpurtBlood(uint16_t id)
 {
-	m_spell_effects.SpurtBlood(id, [this](uint16_t spawn, SpellEffects::Actor &actor) { return FindActor(spawn, actor); });
+	m_spell_effects->SpurtBlood(id, [this](uint16_t spawn, SpellEffects::Actor &actor) { return FindActor(spawn, actor); });
 }
 
 void ZoneView::LaunchMissile(const ZoneMissile &missile)
@@ -1620,7 +1620,7 @@ void ZoneView::UpdateMissiles(uint64_t now_ms)
 		return m_zone.SegmentHit(from, to, fraction, nullptr, true);
 	};
 	world.has_model = [&](const std::string &name) {
-		return MissileModel(name) != nullptr || m_spell_effects.HasActorSprite(name); // a mesh or a blit sprite actor
+		return MissileModel(name) != nullptr || m_spell_effects->HasActorSprite(name); // a mesh or a blit sprite actor
 	};
 	m_missiles.Update(now_ms, world);
 }
@@ -1648,7 +1648,7 @@ void ZoneView::DrawMissiles(uint64_t now_ms)
 		if (model)
 			model->Draw(*m_renderer, placement, ModelLightingAt(placement.translation), 0);
 		else // a blit-sprite actor (gequip's GENC00, GENW00...), at CreateActor's scale
-			m_spell_effects.DrawActorSprite(*m_renderer, missile.model, placement.translation, placement.scale);
+			m_spell_effects->DrawActorSprite(*m_renderer, missile.model, placement.translation, placement.scale);
 	}
 }
 
@@ -1730,7 +1730,7 @@ void ZoneView::FishingSplash(const render::Vec3 &at)
 	request.point = at;
 	request.emitters_only = true;
 	request.cloud_ms = 500;
-	m_spell_effects.Start(request, [this](uint16_t id, SpellEffects::Actor &actor) { return FindActor(id, actor); });
+	m_spell_effects->Start(request, [this](uint16_t id, SpellEffects::Actor &actor) { return FindActor(id, actor); });
 }
 
 float ZoneView::CenterHeight(uint16_t id) const
@@ -1974,7 +1974,7 @@ void ZoneView::PrepareTextures()
 	m_zone.Textures().ForEach(prepare);
 	m_sky.Textures().ForEach(prepare);
 	m_grass.ForEachTexture(prepare);
-	m_effect_textures.ForEach(prepare);
+	m_spell_effects->ForEachTexture(prepare);
 	m_models->ForEachTexture(prepare);
 }
 
@@ -2085,9 +2085,9 @@ void ZoneView::Render(Canvas &canvas, uint64_t now_ms)
 	DrawGroundItems(now_ms);
 	DrawMissiles(now_ms);
 	DrawWeather(now_ms);
-	m_spell_effects.Update(now_ms, camera.position,
+	m_spell_effects->Update(now_ms, camera.position,
 		[this](uint16_t id, SpellEffects::Actor &actor) { return FindActor(id, actor); });
-	m_spell_effects.Draw(*m_renderer);
+	m_spell_effects->Draw(*m_renderer);
 	DrawNameSprites(camera);
 	m_times.models = since(start);
 	start = Clock::now();
@@ -2463,8 +2463,8 @@ void ZoneView::StartSpellEffect(const SpellEffects::Request &request)
 {
 	if (!m_loaded || !m_error.empty())
 		return;
-	m_spell_effects.SetNewEffects(m_debug_draw.new_spell_effects);
-	m_spell_effects.Start(request, [this](uint16_t id, SpellEffects::Actor &actor) { return FindActor(id, actor); });
+	m_spell_effects->SetNewEffects(m_debug_draw.new_spell_effects);
+	m_spell_effects->Start(request, [this](uint16_t id, SpellEffects::Actor &actor) { return FindActor(id, actor); });
 }
 
 bool ZoneView::PlayActorSound(uint16_t on, int slot)
@@ -2506,7 +2506,7 @@ void ZoneView::PlaySpellSound(const SpellEffects::Request &request, uint16_t on,
 		return;
 	if (m_spell_sounds.size() >= 8)
 		m_spell_sounds.erase(m_spell_sounds.begin());
-	m_spell_sounds.push_back({m_spell_effects.Now(), slot, request.spell, request.stage, on});
+	m_spell_sounds.push_back({m_spell_effects->Now(), slot, request.spell, request.stage, on});
 }
 
 bool ZoneView::FindActor(uint16_t id, SpellEffects::Actor &actor) const
@@ -2720,7 +2720,7 @@ void ZoneView::PlaceCarriedLights(uint64_t now_ms)
 	// The spells' sprite flashes: EQEffect's CreateLight (type 6, the lglantern's color, out to 250)
 	// where the sprite is, while it lasts.
 	std::vector<render::Vec3> flashes;
-	m_spell_effects.FlashLights(flashes);
+	m_spell_effects->FlashLights(flashes);
 	for (const render::Vec3 &at : flashes) {
 		render::PointLight light;
 		float radius;

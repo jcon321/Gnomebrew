@@ -74,7 +74,19 @@
 class SpellEffects
 {
 public:
+	// InitWorld's: SpellsNew.eff, spells.eff, spellsnew.edd and gequip's sprites, with every texture
+	// they draw made now (eqgfx's t3dLoadWorldFile of gequip defines all its bitmaps as it loads;
+	// renderParticleEffects makes the particles' as they first draw, which ours doesn't wait for).
+	// Once for the world: zones after the first share it (ZoneView::SetWorldEffects).
 	bool Load(const std::string &eq_dir, std::string &error);
+	bool Loaded() const { return m_loaded; }
+	// A zone's over (~ZoneView): its effects and what they called back into go, and the bones found
+	// on its models.
+	void EndZone();
+	// Every texture made (the renderer's Prepare).
+	void ForEachTexture(const std::function<void(const render::Texture &)> &fn) const;
+	// One of gequip's bitmaps (the weather's rainring.bmp and snowflake.bmp), made by Load.
+	const render::Texture *EquipmentTexture(const std::string &name, bool masked);
 
 	// How a spawn shows this frame: its model, where it is and the pose it's in. False: no model
 	// (gone, or a race without one).
@@ -252,6 +264,9 @@ private:
 	void UpdateSprites(uint64_t now_ms, const FindActor &find);
 	void DrawSprites(render::Renderer &renderer);
 
+	void MakeBlits(); // Load's: every blit sprite in gequip.wld, and the actors that are one
+
+	bool m_loaded = false;
 	std::vector<Record> m_records;
 	render::SpellParticles m_particles;
 	float m_density = 1, m_opacity = 1;

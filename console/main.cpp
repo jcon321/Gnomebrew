@@ -488,7 +488,7 @@ namespace
 				case ZoneSession::Event::Type::Died:
 					printf("[attack] death: %s (%u) by %u, type %u, %d\n", event.text.c_str(), event.cast.target,
 						event.cast.caster, event.cast.type, event.cast.damage);
-					zone.BecomeCorpse(event.cast.target);
+					zone.BecomeCorpse(event.cast.target, static_cast<uint16_t>(event.value));
 					if (event.cast.target == g_attack_id) {
 						zone.SendAutoAttack(false);
 						g_attack_id = 0;

@@ -192,11 +192,47 @@ bool SpellEffects::Load(const std::string &eq_dir, std::string &error)
 		fprintf(stderr, "[spell effects] spells.eff: %zu of %zu records\n", m_old.size(), OldRecords);
 	std::vector<uint8_t> wld;
 	if (m_equipment.Open(eq_dir + "/gequip.s3d", true) && m_equipment.Read("gequip.wld", wld) &&
-		m_equipment_wld.Load(std::move(wld)))
+		m_equipment_wld.Load(std::move(wld))) {
 		m_textures.AddArchive(&m_equipment);
+		MakeBlits();
+		EquipmentTexture("rainring.bmp", true);
+		EquipmentTexture("snowflake.bmp", true);
+	}
 	else
 		fprintf(stderr, "[spell effects] can't read gequip.wld: no old effects\n");
+	m_loaded = true;
 	return m_particles.Load(eq_dir, error);
+}
+
+void SpellEffects::MakeBlits()
+{
+	for (const WldFile::Fragment &fragment : m_equipment_wld.Fragments()) {
+		if ((fragment.type != 0x26 && fragment.type != 0x14) || fragment.name.empty() || m_blits.count(fragment.name))
+			continue;
+		WldMaterial sprite;
+		if (m_equipment_wld.FindBlitSprite(fragment.name, sprite))
+			FindBlit(fragment.name);
+	}
+}
+
+const render::Texture *SpellEffects::EquipmentTexture(const std::string &name, bool masked)
+{
+	return m_textures.Get(name, masked);
+}
+
+void SpellEffects::ForEachTexture(const std::function<void(const render::Texture &)> &fn) const
+{
+	m_textures.ForEach(fn);
+	m_particles.ForEachTexture(fn);
+}
+
+void SpellEffects::EndZone()
+{
+	Clear();
+	m_bones.clear();
+	m_floor = nullptr;
+	m_find_missile = nullptr;
+	m_play_sound = nullptr;
 }
 
 void SpellEffects::Clear()

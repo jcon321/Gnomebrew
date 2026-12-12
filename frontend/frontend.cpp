@@ -281,6 +281,8 @@ void FrontEnd::EnterStart()
 	m_zone_view.reset();
 	JoinWorldLoader();
 	m_world_models.reset();
+	m_world_effects.reset();
+	m_world_sky.reset();
 	m_weather.Kill(m_sound.get()); // StopWorldDisplay; then eqgame is gone, and its weather
 	m_weather = Weather();
 	m_entering_world = false;
@@ -1206,12 +1208,32 @@ void FrontEnd::Update(uint64_t now_ms)
 		// to us (CDisplay_IsInvisible) isn't drawn, and its horse (ActorInfo's Mount) takes its
 		// visibility: the rider's pass comes after the horse's, the horse being newer at the head of
 		// pinstSpawnList. We aren't drawn either while invisible to ourselves, nor our horse.
-		for (const auto &[id, spawn] : m_zone.Spawns())
-			if (spawn.body_type <= 0x40 && InvisibleToMe(spawn)) {
+		// The same pass hides a spawn gone quiet: a living player, or an NPC on the move, whose
+		// last word (ActorInfo+0x19c+0xc: its spawn or position update; a rider's, its Mount's,
+		// which the rider's updates stamp too) is over 12 s old, but races 72, 73 and 141. A
+		// standing NPC is stamped each frame, so never; nor a spawn whose last update came with
+		// ProcessUpdateStats' vehicle marker (IsMovingTimer), which EQMacEmu never sends. EQMacEmu
+		// sends each player's position every 9 s for this (Client::Process' position_timer).
+		uint16_t my_horse = m_mounts.MountOf(m_zone.MySpawnId()); // pinstCharSpawn: stamped each frame
+		for (const auto &[id, spawn] : m_zone.Spawns()) {
+			if (spawn.body_type > 0x40)
+				continue;
+			uint16_t horse = m_mounts.MountOf(id);
+			bool gone = InvisibleToMe(spawn);
+			if (!gone && id != my_horse && spawn.npc < 2 && spawn.hp > 0 && (spawn.npc != 1 || spawn.speed != 0) && spawn.race != 72 &&
+			    spawn.race != 73 && spawn.race != 141) {
+				uint64_t heard = spawn.updated_ms;
+				if (horse)
+					if (auto it = m_zone.Spawns().find(horse); it != m_zone.Spawns().end())
+						heard = std::max(heard, it->second.updated_ms);
+				gone = m_now_ms > heard && m_now_ms - heard > 12000;
+			}
+			if (gone) {
 				hidden.insert(id);
-				if (uint16_t horse = m_mounts.MountOf(id))
+				if (horse)
 					hidden.insert(horse);
 			}
+		}
 		const ZoneSpawn &self = m_zone.Self();
 		bool self_hidden = self.body_type <= 0x40 && InvisibleToMe(self);
 		if (self_hidden)
@@ -5910,9 +5932,9 @@ void FrontEnd::ReportDeath(const ZoneSession::Event &event)
 			ChatOut(line.text, line.type);
 	}
 	ApplyCombat(report);
-	// EQPlayer::IDied, after the death's told: another spawn becomes its corpse (ours is IDied()).
-	if (victim != m_zone.MySpawnId())
-		m_zone.BecomeCorpse(victim);
+	// EQPlayer::IDied, after the death's told: the spawn becomes its corpse, named for it (ours too:
+	// the rest of ours is IDied()).
+	m_zone.BecomeCorpse(victim, static_cast<uint16_t>(event.value));
 }
 
 bool FrontEnd::CanSee(uint16_t spawn) const
@@ -7036,6 +7058,11 @@ void FrontEnd::HandleZoneEvents(const std::vector<ZoneSession::Event> &events)
 			if (!m_world_models)
 				m_world_models = std::make_shared<render::CharacterModels>();
 			m_zone_view->SetWorldModels(m_world_models);
+			if (!m_world_effects)
+				m_world_effects = std::make_shared<SpellEffects>();
+			if (!m_world_sky)
+				m_world_sky = std::make_shared<render::SkyFiles>();
+			m_zone_view->SetWorldEffects(m_world_effects, m_world_sky);
 			m_zone_view->SetSpellFile(m_ui.spells);
 			m_zone_view->SetFallDamage([this](float fall) { return TakeFallDamage(fall); });
 			m_zone_view->SetBlind(m_blind);

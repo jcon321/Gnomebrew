@@ -565,6 +565,7 @@ void ZoneSession::Reset(const std::string &character)
 	m_ground.clear();
 	ClearLoot();
 	m_self = ZoneSpawn{};
+	m_self_corpse = false;
 	m_my_id = 0;
 	m_berserk = false;
 	m_discipline = 0;
@@ -2103,16 +2104,40 @@ bool ZoneSession::RequestItem(uint16_t id, const std::string &name)
 	return Send(ZoneOp::ItemLinkResponse, body, sizeof(body), "OP_ItemLinkResponse " + std::to_string(id) + " " + name);
 }
 
-void ZoneSession::BecomeCorpse(uint16_t id)
+std::string CorpseName(const std::string &name, bool player, uint16_t corpse_id)
 {
+	// EQPlayer::IDied (@0050b637): a player (Type 0, deity not 20000) "%s's corpse%u", anyone else
+	// MakeNPCCorpseName (@004ef4be): the name cut to leave room for "'s_corpse%u" in its 64 bytes,
+	// then each of its last three characters, in turn, ends it there if it's a digit.
+	if (player)
+		return (name + "'s corpse" + std::to_string(corpse_id)).substr(0, 63);
+	std::string suffix = "'s_corpse" + std::to_string(corpse_id);
+	std::string out = name.substr(0, 64 - (suffix.size() + 1));
+	size_t len = out.size();
+	if (len > 2)
+		for (size_t i = len - 3; i < len; ++i)
+			if (i < out.size() && std::isdigit(static_cast<unsigned char>(out[i])))
+				out.resize(i);
+	return out + suffix;
+}
+
+void ZoneSession::BecomeCorpse(uint16_t id, uint16_t corpse_id)
+{
+	if (id != 0 && id == m_my_id) {
+		// IDied of pinstLocalPlayer: named as its corpse too, until the next zone's spawn record.
+		if (m_self_corpse)
+			return;
+		m_self_corpse = true;
+		m_self.name = CorpseName(m_self.name, m_profile.deity != 20000, corpse_id);
+		return;
+	}
 	auto it = m_spawns.find(id);
 	if (it == m_spawns.end() || it->second.npc >= 2)
 		return; // EQPlayer::IDied: only a spawn that isn't a corpse already (Type under 2)
 	ZoneSpawn &s = it->second;
+	s.name = CorpseName(s.name, s.npc == 0 && s.deity != 20000, corpse_id);
 	s.npc = 2;
 	s.speed = s.heading_speed = s.dx = s.dy = s.dz = 0;
-	if (s.name.find("_corpse") == std::string::npos)
-		s.name += "'s_corpse";
 }
 
 void ZoneSession::SetSpawnHp(uint16_t id, int16_t hp)
@@ -2758,6 +2783,7 @@ void ZoneSession::HandlePacket(uint16_t opcode, std::vector<uint8_t> &data, std:
 		// ServerZoneEntry_Struct: our own spawn record.
 		if (data.size() >= ZoneEntrySize) {
 			m_self = ParseZoneEntry(data);
+			m_self_corpse = false;
 			// EQPlayer::EQPlayer: our own AA title is worked out from our ranks
 			// (AltAdvManager::GetAbilityTitle), not taken from the record.
 			if (m_have_profile) {
@@ -4453,6 +4479,7 @@ void ZoneSession::HandlePacket(uint16_t opcode, std::vector<uint8_t> &data, std:
 		died.cast.spell = Read<int16_t>(data, 8);
 		died.cast.type = data[10];
 		died.cast.damage = Read<int32_t>(data, 12);
+		died.value = Read<uint16_t>(data, 4); // corpseid, the number in the corpse's name
 		auto it = m_spawns.find(id);
 		if (it != m_spawns.end())
 			died.text = it->second.DisplayName();

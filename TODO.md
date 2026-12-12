@@ -1027,7 +1027,7 @@ rules of its own.
     - **To do:** the player window's menu toggle for its pet gauge (`CPlayerWnd::WndNotification`
       flips +0x144, which `UpdatePlayerWindowState` needs to show it; on from the constructor). Ours
       always shows it with a pet.
-31. **[PARTLY]** **Death's dialogs and corpses** (`frontend/death.cpp`).
+31. **[UNCHECKED]** **Death's dialogs and corpses** (`frontend/death.cpp`).
     - **Done:** `msg_resurrect` (@004e1f5f, `OP_RezzRequest` to us, eqstr 10001 or 10000; unanswered
       with the dialog up) answered by `OP_RezzAnswer`, `msg_resurrect_complete` (@004e212b: buffs
       cleared, under 100% no mana, a third of our HP and Resurrection Effects (756, 757) in slot 0,
@@ -1036,12 +1036,13 @@ rules of its own.
       from ProcessYes and ProcessNo, and a translocation's move, to the bind point for 1334, 1422
       and 3243); /consent; /corpse (@004f5eeb, `OP_GMSummon`) and /hidecorpses (@004fb5eb). Checked
       live against EQMacEmu and through the replay (`frontend_preview ... rez`).
-    - **To do:** the corpse's name as `EQPlayer::IDied` (@0050b637) makes it: a player (Type 0,
-      deity not 20000) `"%s's corpse%u"`, anyone else `MakeNPCCorpseName` (@004ef4be: up to three
-      digits off the name's end, cut to fit 64, then `"'s_corpse%u"`), `%u` the `OP_Death`'s
-      corpseid (+4), the names EQMacEmu's `Corpse::CalcCorpseName` gives them too. Ours
-      (`ZoneSession::BecomeCorpse`) adds `'s_corpse` and nothing else; `DisplayName` shows the same
-      either way, only the raw name differs.
+    - **Done:** the corpse's name as `EQPlayer::IDied` (@0050b637) makes it (`CorpseName`,
+      `ZoneSession::BecomeCorpse` with the `OP_Death`'s corpseid, +4): a player (Type 0, deity not
+      20000) `"%s's corpse%u"`, anyone else `MakeNPCCorpseName` (@004ef4be: cut to fit 64 with
+      `"'s_corpse%u"`, each of the last three characters ending it there if a digit); ours renamed
+      too, until the next zone. `parser_tests`' `CorpseNamesAsIDiedMakesThem`.
+    - **Not checked:** the corpse names live (an NPC's and ours, against the names
+      `Corpse::CalcCorpseName` gives the spawns EQMacEmu sends later).
     - **Notes:** corpse notes need nothing: TAKP's eqgame.dll hands every `OP_LootItemPacket` item
       to `msg_send_corpse_eq_equip`. `OP_CorpseDrag` from the zone (0x4114: "%1 has permission to
       drag corpse %2.", eqstr 1405); EQMacEmu never sends it.
@@ -1622,18 +1623,23 @@ rules of its own.
       past it don't draw their actors); with `UseUmbra` on (eqclient.ini's default, and ours,
       README's Occlusion culling) the dPVS path draws them whatever it is.
     - **[OUT]** **`CDisplay::renderDoll`** is the old UI's (46).
-47. **[PARTLY]** **Spawn visibility** (`CDisplay::UpdatePlayerVisibility` @004af894, each frame
+47. **[UNCHECKED]** **Spawn visibility** (`CDisplay::UpdatePlayerVisibility` @004af894, each frame
     from `RealRender_World`).
     - **Done:** a spawn of body type 0x40 or under invisible to us (`CDisplay_IsInvisible`,
       `FrontEnd::InvisibleToMe`) isn't drawn, nor the horse it rides (its `Mount` takes the rider's
       visibility), nor we and our horse while we're invisible to ourselves
       (`ZoneView::SetHiddenSpawns`, `SetSelfHidden`). The untextured horses and those with an old
       model's rider stay unseen (38).
-    - **To do:** a player, or an NPC on the move, not heard from in 12 s is hidden too
-      (`ActorInfo`+0x19c+0xc set while it's moving or an NPC stands still, `IsMovingTimer`; not
-      races 72, 73 and 141): no update clock of ours yet.
+    - **Done:** a living player, or an NPC on the move, not heard from in 12 s is hidden, and its
+      horse (`ActorInfo`+0x19c+0xc: `ZoneSpawn::updated_ms`, a rider's horse's too; not races 72, 73
+      and 141, nor our own horse, `pinstCharSpawn`), in `FrontEnd`'s frame.
+    - **Done:** `RealRender_World`'s 12 s for moving a spawn: `process_physics` and `MovePlayer`
+      skipped for one not heard from in 12 s, but a non-player standing still and race 72
+      (`SpawnActor::Step`; checked in `scene_preview`, a walking NPC stopping at 12 s).
     - **Not checked:** live (an invisible player and an invisible rider, with and without seeing
-      invisible).
+      invisible; a player gone quiet, as a linkdead one is between EQMacEmu's 9 s updates).
+    - **Notes:** `ProcessUpdateStats`' vehicle marker ('B' at +2 and +4, `0x12345678` at +11:
+      `IsMovingTimer` 1, never hidden) isn't read: EQMacEmu never sends it.
 
 ## Infrastructure / tooling
 
@@ -1671,6 +1677,10 @@ rules of its own.
       entered rather than as you come into range, and the GPU copies of what's loaded are made on
       the first frame (`ZoneView::PrepareTextures`, `Renderer::Prepare`). A slow frame writes a
       `hitch:` line to `Gnomebrew.log` and the debug menu shows a Memory row (`core/load_stats.h`).
+      The spell effects (with gequip's sprites, the weather's too) and `sky.s3d` are read once for
+      the world (`m_world_effects`, `m_world_sky`, `ZoneView::SetWorldEffects`), every spell effect
+      texture made as they load (`SpellEffects::MakeBlits`, `SpellParticles::LoadTextures`: 424
+      textures, about 150 ms and 31 MB decoded) rather than as an effect first plays.
     - **[PARTLY]** **Memory.**
       - **Done:** textures that came as DXT are kept block compressed under Direct3D and ours go
         once the GPU has them (`core/block_compress.*`, `Texture::Release`), and the archives are
@@ -1681,14 +1691,12 @@ rules of its own.
         does (`t3dLoadWorldFile` -> `t3dDefineBMInfo`), at the cost of the compressed copies.
       - **Left out:** sharing a model's geometry between looks isn't worth it (South Qeynos's 101
         looks hold 4.7 MB).
-    - **To do:** spell effects' textures are still read and made the first time an effect plays
-      (`SpellEffects`' `m_textures`).
-    - **To do:** the other InitWorld-once files a zone still reads again: the spell effects
-      (`SpellEffects::Load`), `gequip.s3d`'s weather sprites, and `sky.s3d` (`render::Sky::Load`).
     - **To do:** tests of the WLD fragments (skeletons, animations, regions, lights) on made-up
       data, and of DDS and the spell file's columns; today those run only against a real install
       (`MYCLIENT_EQDIR`), and only `ReadMesh` of them.
     - **Not checked:** the crash handler checked on Windows (no crash has been made to happen yet).
+    - **Not checked:** the spell effects and sky kept across a zone line, live and on Windows
+      (checked on one zone in `scene_preview`: Luclin and old effects and the snow drawn).
 44. **[OUT]** **What stays out**, so the decompile's function list (8128 in eqgame.exe, 5431 past
     the unwind stubs) isn't combed for it again. Ask before taking any of it up:
     - **[OUT]** **The old UI** (46).
@@ -1783,3 +1791,6 @@ rules of its own.
    drowning (34).
 9. **[DONE]** The stale Keyboard page rows (5), and the do-nothing commands that say "not supported"
    (35).
+10. **[DONE]** The spell effects' textures made as they load and kept from zone to zone with the sky
+    (20), spawns gone quiet for 12 s hidden and left where they are (47), and corpses named as
+    `IDied` names them (31).

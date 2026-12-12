@@ -1017,6 +1017,10 @@ private:
 	// InitWorld's global models, loaded by the first zone after the world's entered and kept for the
 	// zones after it (ZoneView::SetWorldModels); gone back at character select.
 	std::shared_ptr<render::CharacterModels> m_world_models;
+	// The same for InitWorld's spell effects (with the weather's sprites) and sky.s3d, loaded by the
+	// first zone (ZoneView::SetWorldEffects).
+	std::shared_ptr<SpellEffects> m_world_effects;
+	std::shared_ptr<render::SkyFiles> m_world_sky;
 	uint32_t m_my_look_serial = 0; // ZoneSpawn::look_serial our model was built for
 	bool m_zone_error_logged = false;
 	bool m_zoning = false; // through a zone line: from the zone's approval until the next zone is in

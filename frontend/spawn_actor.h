@@ -51,9 +51,10 @@ public:
 	void Update(const ZoneSpawn &spawn, float height, float gravity, uint64_t now_ms);
 	// Advances to `now_ms`, `ms` since the last step. With `physics`, the floor and the water as
 	// process_physics has them; without (far away), the spawn just carries on along its heading.
-	// Ours: a spawn stops walking 5 s after its last update. The server updates a moving NPC at
-	// least every 2 s, but only for clients in its update range, so one that walked out of range
-	// would otherwise walk on for ever.
+	// RealRender_World's: a spawn not heard from in 12 s stays where it is, unless it isn't a player
+	// and stands still, or is race 72. The server updates a moving NPC at least every 2 s and a
+	// player every 9 s, but only for clients in its update range; one that walked out of range stops
+	// there, and UpdatePlayerVisibility hides it (FrontEnd's frame).
 	void Step(const render::ZoneScene &scene, float ms, bool physics, uint64_t now_ms);
 	// Picks and advances the animation for the model (after Step). The model may change.
 	void Animate(const ZoneSpawn &spawn, const render::CharacterModel &model, float ms, uint64_t now_ms);
@@ -124,6 +125,7 @@ private:
 	// Motion.
 	uint64_t m_updated_ms = 0; // the update we last took (ZoneSpawn::updated_ms)
 	uint64_t m_taken_ms = 0;   // when we took it, on our clock
+	bool m_always_moves = false; // moved however long since an update (Step)
 	bool m_placed = false;
 	bool m_npc = false;
 	render::Vec3 m_feet;

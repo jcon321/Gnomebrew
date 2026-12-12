@@ -20,6 +20,7 @@
 #include "wld.h"
 #include "xml.h"
 #include "zone_regions.h"
+#include "zone_session.h"
 #include "animations.h"
 #include "setup_panel.h"
 #include "login_guard.h"
@@ -837,6 +838,22 @@ TEST(AnimationRates)
 	CHECK(AnimationRate(17, 1, false, 0, 42, 2) == 1);
 	CHECK(render::AnimationNumber("L01") == 17 && render::AnimationNumber("S01") == 27 &&
 		  render::AnimationNumber("XYZ") == -1);
+}
+
+TEST(CorpseNamesAsIDiedMakesThem)
+{
+	// A player's: "%s's corpse%u", the name whole. An NPC's (MakeNPCCorpseName): any of its last
+	// three characters that's a digit ends it there, then "'s_corpse%u".
+	CHECK(CorpseName("Replaytest", true, 0) == "Replaytest's corpse0");
+	CHECK(CorpseName("Replaytest", true, 1234) == "Replaytest's corpse1234");
+	CHECK(CorpseName("a_rat01", false, 77) == "a_rat's_corpse77");
+	CHECK(CorpseName("a_rat001", false, 77) == "a_rat's_corpse77");
+	CHECK(CorpseName("a_rat1001", false, 77) == "a_rat1's_corpse77"); // only the last three
+	CHECK(CorpseName("Guard_Hanlon", false, 5) == "Guard_Hanlon's_corpse5");
+	CHECK(CorpseName("ab1x", false, 5) == "ab's_corpse5");
+	CHECK(CorpseName("a1", false, 5) == "a1's_corpse5"); // two characters: left alone
+	std::string longname(70, 'x');
+	CHECK(CorpseName(longname, false, 12345) == std::string(63 - 14, 'x') + "'s_corpse12345");
 }
 
 int main()

@@ -834,6 +834,11 @@ line, as every command without a handler does (`chat_commands.cpp`'s `Command::N
   changes the case of the letters still coming. Ours repeats the character the press typed
   (`FrontEnd::RepeatKeys`, the press's WM_CHAR): the same text for anyone not changing Shift
   mid-hold, with no keymap lookup per repeat.
+- **Particle textures made as they first draw:** eqgfx's `renderParticleEffects` (@100584b0)
+  makes a `spellsnew.edd` definition's texture (`loadTextureAndCreateDirect3DTexture`, eqgfx's
+  D3DXCreateTextureFromFileEx on `SpellEffects\<name>`) the first time one of its emitters draws, a
+  hitch the first time each spell lands. Ours makes them all with the definitions
+  (`SpellParticles::LoadTextures`), as the zone loads: the same effects, no hitch.
 - **/mcicontrol** (@004ff739): passes the line to Windows' `mciSendStringA` (the Media Control
   Interface, e.g. `play cdaudio`) and prints "MCI Return: " with its answer and "MCI Error: " with
   `mciGetErrorStringA`'s text, both in color `0x111`. A CD player in the chat line; nothing of the
@@ -1631,8 +1636,21 @@ it; the client puts the rider on it. Ported in `frontend/mounts.*` (who's on wha
   to the rider's visibility. A horse is newer than its rider and new spawns go at the head of
   `pinstSpawnList`, so the rider's pass comes after the horse's own and the horse follows its
   rider. Ours: `FrontEnd`'s frame puts them in `ZoneView::SetHiddenSpawns` (the horse by
-  `Mounts::MountOf`) and `SetSelfHidden`. The same function also hides a player, or an NPC on the
-  move, not heard from in 12 s (`ActorInfo`+0x19c+0xc, `IsMovingTimer`), which isn't ours.
+  `Mounts::MountOf`) and `SetSelfHidden`. The same pass hides a spawn gone quiet: a living (HP
+  over 0) player, or an NPC on the move, but races 72, 73 and 141, whose last word is over 12 s old
+  (`ActorInfo`+0x19c+0xc: stamped by its spawn packet, `msg_eq_netplayer`, by each position update,
+  `ProcessUpdateStats`, which stamps a rider's `Mount` too, and by `SetupEQPlayers` as the zone
+  loads; a rider goes by its `Mount`'s). A standing NPC is stamped every frame, so never, and our own
+  horse (`pinstCharSpawn`) is stamped by `RealRender_World`. A spawn whose last update carried
+  `ProcessUpdateStats`' vehicle marker ('B' at +2 and +4, `0x12345678` at +11: `IsMovingTimer` 1)
+  is never hidden; EQMacEmu never sends it. EQMacEmu sends each player's position to the others
+  every 9 s for this (`Client::Process`' `position_timer`: "if not done, other clients see this
+  char disappear after 10-12 seconds"). The same 12 s keep a quiet spawn from being clicked
+  (`EQ_3DView_MouseUp`), targeted by Tab (`GetNearestPlayerInView`) or moved (`RealRender_World`
+  skips its `process_physics` and `MovePlayer` but for a standing NPC and race 72). Ours:
+  `ZoneSpawn::updated_ms` (and the horse's) in `FrontEnd`'s frame, the spawn and its horse into
+  `SetHiddenSpawns`, which takes them out of clicks and Tab too, and `SpawnActor::Step` (see How
+  they move).
 - **A rider's height** (`EQPlayer::ChangeHeight` @0050c160): the height, `SetHeights` and the
   actor's scale, then the same for its `Mount`, and on down. `MountEQPlayer` and a `/height` or
   size change (`msg_stat_change` 0x1d) both go through it, so a horse is always as tall as its
@@ -2118,8 +2136,13 @@ the rejection).
   `process_physics` moves it: each frame the speed pushes along the heading against friction (0.625, halved
   while an NPC moves), which settles at 1.16 x speed a tick, the 23.3 x speed units a second the server
   moves it. Gravity pulls unless the spawn flies or levitates (`flymode`, byte 100: 3, the NPC default, floats
-  only in water), and the feet stay on the floor (`MovePlayer`, `CheckForUnderFloor`). We stop a spawn 5 s
-  after its last update, since the server only updates spawns in range.
+  only in water), and the feet stay on the floor (`MovePlayer`, `CheckForUnderFloor`). `RealRender_World`
+  runs `process_physics` and `MovePlayer` only for a spawn heard from in the last 12 s (under `0x2ee1` ms
+  since `ActorInfo`+0x19c+0xc), a spawn not a player (Type 0) standing still (`MovementSpeed` 0), race 72,
+  and `pinstCharSpawn`; any other stays where it is, as it was, till its next update (and
+  `UpdatePlayerVisibility` hides it, see Invisible spawns). The server updates a moving NPC only for
+  clients in its range, so one that walks out of range walks on for 12 s and stops there. Ours:
+  `SpawnActor::Step`, timed from when we took the update.
 - **What they play** (`CDisplay::ProcessAnimation`, for us too): idle, with a fidget one time in
   four each second (pets one in a hundred; none for anyone while our auto attack, `__Attack`, is
   on; sitting, the sitting idle `P07` and fidget `O03` once sat down); shuffling (`P03`) while turning on the spot; walking, or running once faster than the
@@ -2235,7 +2258,14 @@ the rejection).
   renderer make the GPU copies (`Renderer::Prepare`) of everything loaded by the first frame in the
   zone. A model's textures are decoded as it's built (`TextureCache`), not every one of a file's as it
   loads: making all the global files' (about 13,500 textures, some 800 MB decoded) would cost far more
-  memory than eqgame's, which keeps them as the files have them.
+  memory than eqgame's, which keeps them as the files have them. The spell effects' are all made as
+  they load, once for the world (`SpellEffects::Load` from the first zone, kept by `FrontEnd`'s
+  `m_world_effects` through `ZoneView::SetWorldEffects` until the start screen): every blit sprite in
+  `gequip.wld` and the actors that are one (337 textures; the weather's `rainring.bmp` and
+  `snowflake.bmp` among them), and every `spellsnew.edd` definition's `SpellEffects\` texture (87
+  of them, 562 definitions), about 150 ms and 31 MB decoded; `sky.s3d` is read once too
+  (`render::SkyFiles`, `m_world_sky`), each zone building only its sky type's two layers. eqgfx's
+  particle textures are made as they first draw instead (see Left out).
 - **How textures are kept:** TAKP's DDS textures are DXT1 or DXT5 with no mips (eqgfx's D3DX makes
   them). Under Direct3D (`render::SetGpuTextures`) one that came as DXT is kept block compressed:
   our box-filtered mips, each level compressed again (`core/block_compress.*`: BC1 when it's opaque,
@@ -3676,7 +3706,14 @@ details and the nearest spawns at the top left and the radar at the top right.
   the killer's and victim's Types are still the living ones while the lines are built
   (`ReportDeath`'s "an NPC that killed itself" is Type 1); `IDied` then makes any spawn Type 2,
   whatever it was, and names it its corpse (ours: `ZoneSession::BecomeCorpse` after
-  `FrontEnd::ReportDeath`). A spawn's Type is the spawn struct's NPC byte as it comes
+  `FrontEnd::ReportDeath`). The name is a player's (Type 0, deity not 20000) `"%s's corpse%u"`,
+  anyone else's `MakeNPCCorpseName` (@004ef4be): the name cut to leave room for `"'s_corpse%u"`
+  in its 64 bytes, then each of its last three characters, in turn, ends it there if it's a digit
+  (`a_rat01` -> `a_rat's_corpse77`, `a_rat1001` -> `a_rat1's_corpse77`); `%u` is the
+  `Death_Struct`'s corpse id (+4), 0 in our own `OP_Death`. Our own spawn is renamed the same way
+  (`pinstLocalPlayer` is one of them) until the next zone's spawn record. EQMacEmu names its corpses
+  alike (`Corpse::CalcCorpseName`: "'s corpse" and its id for a player's, "`s_corpse" for an
+  NPC's), so the spawns it sends later match. Ours: `CorpseName` in `core/zone_session.cpp`. A spawn's Type is the spawn struct's NPC byte as it comes
   (`EQPlayer::EQPlayer`); EQMacEmu sends a player's corpse as 3 and an NPC's as 2
   (`Corpse::FillSpawnStruct`), so the chat's `%r` (`DoPercentConvert`: "Corpse" for 2,
   "NPC" for 1 and 3) calls a player's corpse an NPC.

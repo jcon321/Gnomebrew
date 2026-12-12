@@ -361,6 +361,9 @@ struct ZoneConsider
 // when they change.
 using GuildNames = std::map<int16_t, std::string>;
 GuildNames ParseGuildList(const std::vector<uint8_t> &data);
+// A spawn's name as EQPlayer::IDied makes it its corpse's: a player's (Type 0, deity not 20000)
+// "Name's corpse<id>", anyone else's MakeNPCCorpseName "a_rat's_corpse<id>" (its digits off).
+std::string CorpseName(const std::string &name, bool player, uint16_t corpse_id);
 
 // A door or other switch from OP_SpawnDoor (Door_Struct, 44 bytes), as
 // EQSwitch_DoorLoadingCode reads it.
@@ -625,7 +628,8 @@ public:
 			SpellAction,    // cast: OP_Action
 			Damaged,        // cast: OP_Damage
 			// cast: OP_Death (CEverQuest::ReportDeath): target the spawn, caster the killer (0 none), type
-			// the attack skill, spell and damage the killing blow's; text: the spawn's name. The spawn
+			// the attack skill, spell and damage the killing blow's; value the corpseid (0 for our own
+			// OP_Death, as eqgame's); text: the spawn's name. The spawn
 			// is as it was until BecomeCorpse (ReportDeath's IDied, after the death is told).
 			Died,
 			// The zone's answers to UseSkill's: OP_Bind_Wound (value its type), OP_Begging and
@@ -903,8 +907,9 @@ public:
 	bool TraderShop(uint16_t trader);
 	bool TraderBuy(uint16_t trader, int32_t item, int32_t price, uint16_t quantity, uint16_t slot);
 	bool RequestItem(uint16_t id, const std::string &name);
-	// EQPlayer::IDied of another spawn: Type 2 whoever it was, still, and named as its corpse.
-	void BecomeCorpse(uint16_t id);
+	// EQPlayer::IDied: Type 2 whoever it was, still, and named as its corpse (CorpseName) with the
+	// OP_Death's corpseid (the Died event's value). Ours is only renamed, once, until the next zone.
+	void BecomeCorpse(uint16_t id, uint16_t corpse_id);
 	// CEverQuest::ReportDeath's HpCurrent -11 for a group member who died.
 	void SetSpawnHp(uint16_t id, int16_t hp);
 	// The answers to death's questions: OP_RezzAnswer (the zone's request back, action 1 yes or 0
@@ -1248,6 +1253,7 @@ private:
 	ZoneInfo m_info;
 	std::map<uint16_t, ZoneSpawn> m_spawns;
 	ZoneSpawn m_self;
+	bool m_self_corpse = false; // BecomeCorpse renamed us already
 	uint16_t m_my_id = 0;
 	bool m_body_in_water = false; // SetBodyInWater
 	bool m_dynamic_lights = true; // SetDynamicLights

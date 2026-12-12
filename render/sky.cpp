@@ -2,18 +2,27 @@
 
 namespace render
 {
+	bool SkyFiles::Open(const std::string &eq_dir, std::string &error)
+	{
+		std::vector<uint8_t> data;
+		if (!archive.Open(eq_dir + "/sky.s3d", true) || !archive.Read("sky.wld", data) || !wld.Load(std::move(data))) {
+			error = "Couldn't read sky.s3d";
+			return false;
+		}
+		textures.AddArchive(&archive);
+		opened = true;
+		return true;
+	}
+
 	bool Sky::Load(const std::string &eq_dir, int type, std::string &error)
 	{
 		m_layers.clear();
 		m_base_uvs.clear();
 		m_numbers.clear();
-		std::vector<uint8_t> data;
-		WldFile wld;
-		if (!m_archive.Open(eq_dir + "/sky.s3d", true) || !m_archive.Read("sky.wld", data) || !wld.Load(std::move(data))) {
-			error = "Couldn't read sky.s3d";
+		if (!m_files->opened && !m_files->Open(eq_dir, error))
 			return false;
-		}
-		m_textures.AddArchive(&m_archive);
+		const WldFile &wld = m_files->wld;
+		TextureCache &textures = m_files->textures;
 
 		for (int layer : {1, 3}) {
 			WldMesh mesh;
@@ -42,7 +51,7 @@ namespace render
 				batch.material.opacity = info.opacity;
 				batch.material.two_sided = true;
 				for (const auto &texture : source.textures)
-					if (const Texture *t = m_textures.Get(texture, info.masked))
+					if (const Texture *t = textures.Get(texture, info.masked))
 						batch.frames.push_back(t);
 				for (const auto &t : mesh.triangles)
 					if (t.material == m)

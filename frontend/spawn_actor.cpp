@@ -48,6 +48,9 @@ void SpawnActor::Update(const ZoneSpawn &spawn, float height, float gravity, uin
 	// a few races never fall.
 	m_fly_mode = spawn.fly_mode;
 	m_boat = IsBoatRace(spawn.race);
+	// RealRender_World moves anyone heard from in the last 12 s, and always a spawn not a player
+	// (Type 0) standing still (MovementSpeed 0) and race 72.
+	m_always_moves = (spawn.npc != 0 && spawn.speed == 0) || spawn.race == 72;
 	m_gravity_on = (spawn.fly_mode == 0 || spawn.fly_mode == 3) && !m_boat;
 	if (m_placed && spawn.updated_ms == m_updated_ms) {
 		if (spawn.npc >= 2) // a corpse stops where it fell
@@ -73,8 +76,11 @@ void SpawnActor::Update(const ZoneSpawn &spawn, float height, float gravity, uin
 
 void SpawnActor::Step(const ZoneScene &scene, float ms, bool physics, uint64_t now_ms)
 {
-	if (now_ms > m_taken_ms + 5000)
-		m_speed = m_heading_speed = 0;
+	// RealRender_World: process_physics and MovePlayer only for a spawn heard from in the last 12 s
+	// (`< 0x2ee1` ms since ActorInfo+0x19c+0xc; ours since we took its update) or m_always_moves;
+	// any other stays where it is, as it was, till its next update.
+	if (now_ms >= m_taken_ms + 12001 && !m_always_moves)
+		return;
 	Vec3 before = m_feet;
 	float heading = m_heading;
 	if (!m_settled) {

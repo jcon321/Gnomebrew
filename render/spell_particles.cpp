@@ -132,7 +132,42 @@ namespace render
 			d.sprite_spin = F(r, 0x134);
 			m_defs.push_back(std::move(d));
 		}
+		LoadTextures();
 		return !m_defs.empty();
+	}
+
+	void SpellParticles::LoadTextures()
+	{
+		// renderParticleEffects makes a definition's texture (D3DXCreateTextureFromFileEx on
+		// SpellEffects\<name>) the first time one of its emitters draws, a hitch mid-fight; ours
+		// are all made here with the definitions instead (README's Left out). The folder's
+		// case may differ from the names', so it's listed once.
+		std::map<std::string, std::filesystem::path> files;
+		std::error_code ec;
+		for (const auto &entry : std::filesystem::directory_iterator(m_dir, ec))
+			files.emplace(Lower(entry.path().filename().string()), entry.path());
+		for (const EmitterDef &def : m_defs) {
+			std::string key = Lower(def.texture);
+			if (m_textures.count(key))
+				continue;
+			std::unique_ptr<Texture> texture;
+			if (auto it = files.find(key); it != files.end()) {
+				std::ifstream file(it->second, std::ios::binary);
+				std::vector<uint8_t> data((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+				Image image;
+				bool dds = data.size() >= 4 && std::memcmp(data.data(), "DDS ", 4) == 0;
+				if ((dds ? DecodeDds(data, image) : DecodeTga(data, image)) && image.width > 0 && image.height > 0)
+					texture = MakeTexture(image, true);
+			}
+			m_textures.emplace(key, std::move(texture));
+		}
+	}
+
+	void SpellParticles::ForEachTexture(const std::function<void(const Texture &)> &fn) const
+	{
+		for (const auto &[name, texture] : m_textures)
+			if (texture)
+				fn(*texture);
 	}
 
 	const EmitterDef *SpellParticles::Def(int index) const
@@ -140,29 +175,10 @@ namespace render
 		return index >= 0 && static_cast<size_t>(index) < m_defs.size() ? &m_defs[index] : nullptr;
 	}
 
-	const Texture *SpellParticles::TextureFor(const EmitterDef &def)
+	const Texture *SpellParticles::TextureFor(const EmitterDef &def) const
 	{
-		std::string key = Lower(def.texture);
-		auto it = m_textures.find(key);
-		if (it != m_textures.end())
-			return it->second.get();
-		std::unique_ptr<Texture> texture;
-		// D3DXCreateTextureFromFileEx on SpellEffects\<name>; the folder's case may differ from the name's.
-		std::error_code ec;
-		for (const auto &entry : std::filesystem::directory_iterator(m_dir, ec)) {
-			if (Lower(entry.path().filename().string()) != key)
-				continue;
-			std::ifstream file(entry.path(), std::ios::binary);
-			std::vector<uint8_t> data((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-			Image image;
-			bool dds = data.size() >= 4 && std::memcmp(data.data(), "DDS ", 4) == 0;
-			if ((dds ? DecodeDds(data, image) : DecodeTga(data, image)) && image.width > 0 && image.height > 0)
-				texture = MakeTexture(image, true);
-			break;
-		}
-		const Texture *result = texture.get();
-		m_textures.emplace(key, std::move(texture));
-		return result;
+		auto it = m_textures.find(Lower(def.texture));
+		return it != m_textures.end() ? it->second.get() : nullptr;
 	}
 
 	int SpellParticles::Rand()

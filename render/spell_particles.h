@@ -76,6 +76,8 @@ namespace render
 	public:
 		bool Load(const std::string &eq_dir, std::string &error);
 		size_t DefCount() const { return m_defs.size(); }
+		// Every definition's texture, made as Load reads them (the renderer's Prepare).
+		void ForEachTexture(const std::function<void(const Texture &)> &fn) const;
 		const EmitterDef *Def(int index) const;
 
 		// An emitter's frame: where it is, and its axes (0 up, then two across).
@@ -134,7 +136,8 @@ namespace render
 		};
 		void Place(const EmitterDef &def, const Frame &frame, Particle &p) const;
 		void Make(const EmitterDef &def, Emitter &e, int count);
-		const Texture *TextureFor(const EmitterDef &def);
+		void LoadTextures();
+		const Texture *TextureFor(const EmitterDef &def) const;
 		int Rand(); // the MSVC runtime's rand()
 		float Rand01() { return static_cast<float>(Rand()) * 3.051851e-05f; }
 
