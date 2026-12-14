@@ -407,7 +407,9 @@ void WorldSession::Pump(int timeout_ms, std::vector<Event> &events)
 			Log("[world]    " + std::to_string(m_guilds.size()) + " guilds");
 			break;
 		case WorldOp::MOTD:
-			// HandleWorldMessage 0x41dd: kept for entering the zone only while that's still "~".
+			// HandleWorldMessage 0x41dd: kept for entering the zone only while that's still "~",
+			// emptied otherwise. /motd keeps the text as it comes: the TAKP client still shows it
+			// after zoning (checked live), though the decompile reads as copying the emptied one.
 			m_motd = CString(packet.data);
 			if (!m_motd_entering.empty() && m_motd_entering[0] == '~')
 				m_motd_entering = m_motd;

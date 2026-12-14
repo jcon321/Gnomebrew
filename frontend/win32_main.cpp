@@ -16,6 +16,7 @@
 #include "eqstr.h"
 #include "spell_file.h"
 #include "frontend.h"
+#include "ini_file.h"
 #include "settings_file.h"
 #include "win32_audio.h"
 #include "win32_d3d11.h"
@@ -70,6 +71,10 @@ namespace
 		bool stretch = false;
 		bool alt_enter = false; // the Alt+Enter down was ours: its up too
 		int client_w = 0, client_h = 0; // the window's client area (WM_SIZE)
+		// Gnomebrew.ini, for eqw's [EqwOffsets] (the window's place for each resolution); kept only
+		// once PlaceWindow has put the window somewhere (not CreateWindowEx's default).
+		std::wstring ini;
+		bool placed = false;
 	};
 
 	App g_app;
@@ -245,13 +250,32 @@ namespace
 	const DWORD WindowedStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_VISIBLE;
 	const DWORD FullScreenStyle = WS_POPUP | WS_VISIBLE;
 
-	// eqw's SetClientSize: the client area width x height in a frame, centered on the monitor and
-	// kept on it, or with the size the monitor's (or full screen mode on) the monitor without one.
+	// eqw's [EqwOffsets] keys for a resolution: "<width>by<height>X" and "...Y".
+	std::wstring OffsetKey(int width, int height, const wchar_t *axis)
+	{
+		return std::to_wstring(width) + L"by" + std::to_wstring(height) + axis;
+	}
+
+	// eqw's SetClientSize: the client area width x height in a frame, where [EqwOffsets] kept it for
+	// this resolution (on the monitor under its middle), else centered on the window's monitor, and
+	// kept on it; or with the size the monitor's (or full screen mode on) the monitor without one.
 	void PlaceWindow(int width, int height)
 	{
+		int x = -32768, y = -32768;
+		if (!g_app.ini.empty()) {
+			x = static_cast<int>(GetPrivateProfileIntW(L"EqwOffsets", OffsetKey(width, height, L"X").c_str(), -32768, g_app.ini.c_str()));
+			y = static_cast<int>(GetPrivateProfileIntW(L"EqwOffsets", OffsetKey(width, height, L"Y").c_str(), -32768, g_app.ini.c_str()));
+		}
+		bool valid_offset = x > -width / 2 && y > -20; // the sanity check that keeps it on a screen
 		MONITORINFOEXW monitor;
 		RECT full{0, 0, width + 100, height + 100};
-		if (WindowMonitor(monitor))
+		if (valid_offset) {
+			monitor = {};
+			monitor.cbSize = sizeof(monitor);
+			if (GetMonitorInfoW(MonitorFromPoint(POINT{x + width / 2, y + height / 2}, MONITOR_DEFAULTTONEAREST), &monitor))
+				full = monitor.rcMonitor;
+		}
+		else if (WindowMonitor(monitor))
 			full = monitor.rcMonitor;
 		int full_w = full.right - full.left, full_h = full.bottom - full.top;
 		bool full_screen = g_app.stretch || (width == full_w && height == full_h);
@@ -259,18 +283,40 @@ namespace
 		RECT rect = full_screen ? full : RECT{0, 0, width, height};
 		AdjustWindowRect(&rect, style, FALSE);
 		int w = rect.right - rect.left, h = rect.bottom - rect.top;
-		int x = full_screen ? rect.left : full.left + (full_w - w) / 2;
-		int y = full_screen ? rect.top : full.top + (full_h - h) / 2;
+		if (full_screen)
+			x = rect.left, y = rect.top;
+		else if (!valid_offset)
+			x = full.left + (full_w - w) / 2, y = full.top + (full_h - h) / 2;
 		if (!full_screen) {
 			x = std::clamp(x, static_cast<int>(full.left) - w + 256, static_cast<int>(full.right) - 256);
 			y = std::clamp(y, static_cast<int>(full.top) - 20, static_cast<int>(full.bottom) - 256);
 		}
 		SetWindowLongW(g_app.window, GWL_STYLE, static_cast<LONG>(style));
+		g_app.placed = true;
 		SetWindowPos(g_app.window, HWND_TOP, x, y, w, h, SWP_FRAMECHANGED | SWP_NOZORDER | SWP_SHOWWINDOW);
 		RECT client{};
 		GetClientRect(g_app.window, &client);
 		g_app.client_w = client.right - client.left;
 		g_app.client_h = client.bottom - client.top;
+	}
+
+	// eqw's StoreWindowOffsets, on WM_WINDOWPOSCHANGED: where the window is now, for this resolution,
+	// unless it's full screen mode, minimized or somewhere suspicious.
+	void StoreWindowOffsets()
+	{
+		if (!g_app.placed || g_app.stretch || g_app.ini.empty() || IsIconic(g_app.window))
+			return;
+		RECT rect{};
+		if (!GetWindowRect(g_app.window, &rect))
+			return;
+		int width = g_app.surface.width, height = g_app.surface.height;
+		if (width <= 0 || height <= 0 || rect.left < -width / 2 || rect.top < -20)
+			return;
+		std::wstring kx = OffsetKey(width, height, L"X"), ky = OffsetKey(width, height, L"Y");
+		if (static_cast<int>(GetPrivateProfileIntW(L"EqwOffsets", kx.c_str(), 0, g_app.ini.c_str())) != rect.left)
+			WritePrivateProfileStringW(L"EqwOffsets", kx.c_str(), std::to_wstring(rect.left).c_str(), g_app.ini.c_str());
+		if (static_cast<int>(GetPrivateProfileIntW(L"EqwOffsets", ky.c_str(), 0, g_app.ini.c_str())) != rect.top)
+			WritePrivateProfileStringW(L"EqwOffsets", ky.c_str(), std::to_wstring(rect.top).c_str(), g_app.ini.c_str());
 	}
 
 	// eqgfx's mode list (what the Video Modes window lists): the monitor's display modes, 32-bit
@@ -327,6 +373,9 @@ namespace
 		case WM_SIZE:
 			g_app.client_w = LOWORD(lparam);
 			g_app.client_h = HIWORD(lparam);
+			break;
+		case WM_WINDOWPOSCHANGED:
+			StoreWindowOffsets(); // and on to DefWindowProc, for WM_SIZE and WM_MOVE
 			break;
 		case WM_MOUSEMOVE:
 			// /mousespeed: the cursor goes on as far again, inside the window (GetMouseInputData's
@@ -621,6 +670,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
 
 	std::wstring exe_dir = ExeDirectory();
 	std::wstring ini = exe_dir + L"\\Gnomebrew.ini";
+	g_app.ini = ini;
 	g_app.log = _wfopen((exe_dir + L"\\Gnomebrew.log").c_str(), L"w");
 	InstallCrashHandler(exe_dir + L"\\crashes", Log);
 
@@ -644,23 +694,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
 	bool extended_nameplates = GetPrivateProfileIntW(L"Defaults", L"EnableExtendedNameplateDistance", 1, ini.c_str()) != 0;
 	bool velious_textures = GetPrivateProfileIntW(L"Defaults", L"VeliousTextures", 1, ini.c_str()) != 0;
 	// UseLuclin<Race><Male|Female> and friends, as eqclient.ini spells them; TRUE or 1 is on.
-	auto ini_bool = [&](const std::wstring &key, bool missing = false) {
-		std::wstring value = IniString(ini, L"Defaults", key.c_str());
-		if (value.empty())
-			return missing;
-		return value[0] == L'1' || value[0] == L'T' || value[0] == L't';
-	};
 	render::LuclinModels luclin_models;
-	for (uint16_t race : render::LuclinRaces) {
-		std::string name = render::LuclinModels::IniRaceName(race);
-		for (uint8_t gender = 0; gender < 2; ++gender)
-			luclin_models.use[render::LuclinModels::Index(race)][gender] =
-				ini_bool(L"UseLuclin" + std::wstring(name.begin(), name.end()) + (gender ? L"Female" : L"Male"));
+	{
+		IniFile settings;
+		settings.Load(Narrow(ini));
+		luclin_models = ReadLuclinModels(settings);
 	}
-	luclin_models.elementals = ini_bool(L"UseLuclinElementals");
-	luclin_models.all_off = ini_bool(L"AllLuclinPcModelsOff");
-	luclin_models.velious_armor = ini_bool(L"LoadVeliousArmorsWithLuclin", true);
-	luclin_models.old_skeletons = ini_bool(L"LoadOldSkeletons", true);
 	bool char_select_anim_window = GetPrivateProfileIntW(L"Defaults", L"CharSelectAnimWindow", 1, ini.c_str()) != 0;
 	bool char_select_emotes = GetPrivateProfileIntW(L"Defaults", L"CharSelectEmotes", 0, ini.c_str()) != 0;
 	bool attack_on_assist = GetPrivateProfileIntW(L"Defaults", L"AttackOnAssist", 0, ini.c_str()) != 0;

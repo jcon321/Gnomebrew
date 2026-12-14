@@ -29,7 +29,7 @@ namespace
 		AlternateAdv, Pet, SoundDriver, Duel, Decline, Bazaar, Trader, Nothing, ParticleDensity, RTarget, Inspect,
 		ChatFontSize, Language, Note, TrackPlayers, TrackSort, TrackFilter, Help, BugReport, Feedback, Petition, Report,
 		Discipline, Surname, SafeLock, HotButton, MouseSpeed, DynamicLights, ShowSpellEffects, Viewport, ShowGrass,
-		HitsMode, ShowNpcNames, FacePick, Mp3, Music, Gems,
+		HitsMode, ShowNpcNames, FacePick, Mp3, Music, Gems, ProperTinting,
 		Debug, // ours
 	};
 
@@ -129,7 +129,7 @@ namespace
 		{"/hotbutton", 14198, 0, 1, Command::HotButton}, {"/particledensity", 14199, 0, 0, Command::ParticleDensity}, {"/facepick", 14200, 0, 0, Command::FacePick},
 		{"/dismount", 14201, 0, 1, Command::Dismount}, {"/rtarget", 14202, 0, 1, Command::RTarget}, {"/showgrass", 14203, 0, 1, Command::ShowGrass},
 		{"/alias", 14204, 0, 1, Command::Nothing}, {"/hitsmode", 14205, 0, 1, Command::HitsMode}, {"/clearhits", 14206, 0, 1, Command::Nothing},
-		{"/dopropertinting", 14207, 0, 1, Command::None}, {"/makeleader", 5043, 0, 1, Command::MakeLeader}, {"/viewport", 14210, 0, 1, Command::Viewport},
+		{"/dopropertinting", 14207, 0, 1, Command::ProperTinting}, {"/makeleader", 5043, 0, 1, Command::MakeLeader}, {"/viewport", 14210, 0, 1, Command::Viewport},
 		{"/clearchat", 3127, 0, 1, Command::ClearChat}, {"/bazaar", 4501, 0, 1, Command::Bazaar}, {"/trader", 4502, 0, 1, Command::Trader},
 		{"/music", 6676, 0, 1, Command::Music}, {"/bugreport", 13952, 0, 1, Command::BugReport}, {"/loadskin", 3123, 0, 1, Command::LoadSkin},
 		{"/newui", 14211, 0, 1, Command::None}, {"/webupdate", 14209, 0, 1, Command::None}, {"/viewpetition", 5056, 0, 1, Command::None},
@@ -2584,6 +2584,23 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 		}
 		break;
 	}
+	case Command::ProperTinting:
+		// /dopropertinting (@004fffdd): "off" or "on" (no other word does anything) written as
+		// [Defaults] DoProperTinting for the next run, nothing typed its usage. Nothing in eqgame
+		// reads the key.
+		if (args.empty()) {
+			ChatOut("Usage: /dopropertinting <on/off>", ChatType::Default);
+			ChatOut(" This turns on or off the proper armor tinting on luclin character models.", ChatType::Default);
+		}
+		else if (SameText(args, "off")) {
+			SaveSetting("Defaults", "DoProperTinting", "FALSE");
+			ChatOut("Proper Tinting will be *OFF* next time you zone.", ChatType::Default);
+		}
+		else if (SameText(args, "on")) {
+			SaveSetting("Defaults", "DoProperTinting", "TRUE");
+			ChatOut("Proper Tinting will be *ON* next time you zone.", ChatType::Default);
+		}
+		break;
 	case Command::Viewport: {
 		// /viewport (@004ffb00): "reset" anywhere in it, or x, y, width and height, held to the window
 		// (too far right or down goes back by its size) and kept for this window size in the UI ini;

@@ -55,3 +55,13 @@ uint32_t NameSpriteColor(const ZoneSpawn &spawn, uint32_t ruleset);
 uint32_t NameSpritePulse(uint32_t color, int step);
 // renderNameTag (eqgfx @10054820): `color` lit by the world's ambient light (0..1 a channel).
 uint32_t NameSpriteLit(uint32_t color, float red, float green, float blue);
+
+namespace render
+{
+	class CharacterModel;
+}
+// The bone a name sits on (CDisplay's DagHeadPoint: <tag>HEHEAD_DAG, else <tag>HEAD_POINT_DAG, else
+// <tag>HE_DAG; -1 none, and so no name) and `factor`, renderSceneHierarchy's lift over it: the
+// name goes factor x the model's scale + 1 up the screen from the bone (0.55; 1.1 for a HEHEAD
+// or HEAD_POINT bone, 1.2 an ogre's).
+int NameSpriteHeadPoint(const render::CharacterModel &model, float &factor);

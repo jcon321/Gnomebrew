@@ -1,6 +1,7 @@
 #include "charselect_view.h"
 
 #include "animations.h"
+#include "name_sprites.h"
 
 #include <algorithm>
 #include <cmath>
@@ -603,29 +604,29 @@ int CharacterSelectView::PickCharacter(int x, int y) const
 	return slot;
 }
 
-std::vector<CharacterSelectView::NameTag> CharacterSelectView::NameTags() const
+void CharacterSelectView::AddNameTag(int slot, const render::CharacterModel &model, const render::Transform &placement,
+	uint64_t time_ms, const std::string &animation, bool loop)
 {
-	std::vector<NameTag> tags;
-	if (!m_loaded || !m_error.empty())
-		return tags;
-	auto add = [&](int slot, const render::CharacterModel &model, const render::Vec3 &feet) {
-		NameTag tag;
-		tag.slot = slot;
-		float sx, sy;
-		render::Vec3 top = feet + render::Vec3{0, 0, model.MaxZ() - model.MinZ() + 0.6f};
-		if (!m_renderer->Project(top, sx, sy, tag.depth))
-			return;
-		tag.x = static_cast<int>(sx);
-		tag.y = static_cast<int>(sy);
-		tag.focal = m_renderer->Focal();
-		tags.push_back(tag);
-	};
-	if (m_model && !(m_exploring && m_first_person))
-		add(-1, *m_model, m_position);
-	for (const Other &other : m_others)
-		if (other.model)
-			add(other.character.slot, *other.model, other.position);
-	return tags;
+	// The head point as the model was just drawn, lifted up the screen as the zone's names are
+	// (ZoneView::DrawNameSprites).
+	float factor = 0;
+	int bone = NameSpriteHeadPoint(model, factor);
+	if (bone < 0)
+		return;
+	std::vector<render::Transform> placed;
+	model.PlaceBones(placement, time_ms, animation, loop, {bone}, placed);
+	if (placed.empty())
+		return;
+	render::Vec3 anchor = placed[0].translation + m_renderer->Up() * (factor * model.Scale() + 1.0f);
+	NameTag tag;
+	tag.slot = slot;
+	float sx, sy;
+	if (!m_renderer->Project(anchor, sx, sy, tag.depth))
+		return;
+	tag.x = static_cast<int>(sx);
+	tag.y = static_cast<int>(sy);
+	tag.focal = m_renderer->Focal();
+	m_name_tags.push_back(tag);
 }
 
 void CharacterSelectView::Render(Canvas &canvas, uint64_t now_ms)
@@ -732,6 +733,7 @@ void CharacterSelectView::Render(Canvas &canvas, uint64_t now_ms)
 	m_renderer->SetVertexLight({1, 1, 1}, light.ambient, light.special);
 	m_zone.Draw(*m_renderer, now_ms, scene_lights, true);
 	m_renderer->SetVertexLight({1, 1, 1}, {0, 0, 0});
+	m_name_tags.clear();
 	for (Other &other : m_others) {
 		if (!other.model)
 			continue;
@@ -743,6 +745,7 @@ void CharacterSelectView::Render(Canvas &canvas, uint64_t now_ms)
 		other.model->Draw(*m_renderer, other.placement, lighting, now_ms - other.animation_start_ms, animation, loop);
 		other.held.Draw(*m_renderer, *other.model, other.placement, now_ms - other.animation_start_ms, animation, loop, now_ms,
 			lighting.ambient);
+		AddNameTag(other.character.slot, *other.model, other.placement, now_ms - other.animation_start_ms, animation, loop);
 	}
 	// In first person our own model isn't drawn.
 	if (m_model && !(m_exploring && m_first_person)) {
@@ -758,6 +761,7 @@ void CharacterSelectView::Render(Canvas &canvas, uint64_t now_ms)
 		uint64_t time_ms = now_ms - m_animation_start_ms;
 		m_model->Draw(*m_renderer, placement, lighting, time_ms, animation, loop);
 		m_held.Draw(*m_renderer, *m_model, placement, time_ms, animation, loop, now_ms, lighting.ambient);
+		AddNameTag(-1, *m_model, placement, time_ms, animation, loop);
 	}
 	// The sky, around the camera, wherever the zone leaves the screen open, dimmed by the day
 	// period as in a zone (ProcessSky).

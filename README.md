@@ -233,6 +233,8 @@ WeatherSounds=1
 - `Width` and `Height` are the game resolution, which is the window's size (default 1920x1080);
   the monitor's own size is the whole monitor without a frame. The Video Modes window changes it
   in the game. `FullScreenMode=1` stretches it over the monitor (Alt+Enter toggles it in the game).
+- `[EqwOffsets]`' `<width>by<height>X` and `Y` are where the window was at each resolution, as
+  TAKP's eqw keeps them; Gnomebrew writes them as the window moves.
 - `Renderer` is `d3d11` (the GPU draws the 3D views and presents the window) or `software` (the
   CPU rasterizer, with GDI presenting, capped near 60 fps). If Direct3D 11 or `d3dcompiler_47.dll`
   isn't available, the GUI uses the software renderer and says why in `Gnomebrew.log`.
@@ -289,6 +291,9 @@ WeatherSounds=1
   `-1` never drops it (`DAT_0079966c`). Both are kept as they change.
   `ShowDynamicLights` is /dynamiclights (read as `InspectOthers` is, below).
   `ShowGrass` is /showgrass (read the same way).
+  `DoProperTinting` is /dopropertinting's (@004fffdd: "on" or "off" writes TRUE or FALSE and says
+  "Proper Tinting will be *ON*/*OFF* next time you zone.", nothing typed its two usage lines);
+  nothing in eqgame or ours reads it.
   `ShowSpellEffects` is /showspelleffects (1 with no key or a value but 0 and 1).
   `MouseLook`, `MouseSensitivity` (1 to 8), `InvertMouse` and `LookSpring` are the options' Mouse page
   (eqgame keeps them in eqOptions1.opt), kept as they change.
@@ -370,9 +375,12 @@ Right-click a window off its buttons, slots, gems and edit boxes for eqgame's wi
 - **Its items** (`CreateDefaultMenu`): Background > Texture (eqstr 15006) and Tint Color (15007),
   Alpha > Normal Level (15004) and Faded Level (15005), Lock (6649, checked when locked), Minimize
   (15001) and Close (15000), with `A_DividerMiddle` separators. `WarnDefaultMenu` greys Background
-  on a transparent window and Minimize and Close on one without those boxes (`EnableMenuItem`:
-  `0xff808080`, else white). `CXWnd::HandleRButtonDown` opens it; `CSidlScreenWnd`'s init gives a
-  top-level screen the default menu.
+  on a transparent window, Minimize and Close on one without those boxes, and Lock on one whose
+  `LockEnable` (CXWnd 0x13) is 0, which only the bag windows' constructor sets
+  (`CContainerWnd::CContainerWnd`; `HandleWindowMenuCommands`' 0x10 then does nothing)
+  (`EnableMenuItem`: `0xff808080`, else white; `WindowManager::SetLockable`).
+  `CXWnd::HandleRButtonDown` opens it; `CSidlScreenWnd`'s init gives a top-level screen the default
+  menu.
 - **How a menu looks and works** (`CContextMenu`): a `CListWnd` in `WDT_RoundedNoTitle` and the
   system font (2), rows its font's height, columns Check ("*"), the text (its width + 4, 400 at
   most) and SubMenu (">"), from 3 left of the point and kept on the screen (`Activate`). The row
@@ -464,7 +472,7 @@ eqgame's `OP_MoveItem`.
   /consent, /duel, /decline, /trader, /bazaar, /loot, /ttell, /charinfo, /movelog, /stopsong, /shield, /quit (/exit), /log, /keys, /dismount,
   /adriver, /sdriver, /attack, /combatmusic, /doability, /rtarget, /inspect, /particledensity,
   /help, /bugreport, /feedback, /petition, /report, /discipline, /surname, /safelock, /hotbutton, /mousespeed, /dynamiclights,
-  /showspelleffects, /viewport, /showgrass, the
+  /showspelleffects, /viewport, /showgrass, /dopropertinting, the
   guild commands (see Guilds under In the zone),
   the raid commands (see Raids), /filter, /serverfilter and the socials (/smile, /wave and the
   other 86).
@@ -640,8 +648,12 @@ eqgame's `OP_MoveItem`.
   on a separator starts the drag and isn't a click; `HandleLButtonUp` (@0057c440) ends it;
   `GetCursorToDisplay` (@0057d070) shows the resize cursor meanwhile. Every list with columns has
   style 0x200000, its header and separators. `LoadIniListWnd` and `StoreIniListWnd` (@00570440,
-  @00570500, `%s_ColWidth_%d` in the window's section) only run for the Bazaar search window's
-  ItemList and only for a list with +0x13c, which it hasn't, so no widths are kept.
+  @00570500: `%s_ColWidth_%d` in the window's section, for a list with +0x13c, and not while
+  `DAT_0062a78c` is 0) only run for the Bazaar search window's ItemList, whose constructor sets
+  +0x13c (`movb $1, 0x13c` at 0x4054a9), as it's activated and as it goes: its widths are kept as
+  `[BazaarSearchWnd] ItemList_ColWidth_0..3` in the UI ini (`BazaarSearch::LoadColumnWidths`,
+  `StoreColumnWidths`). Its constructor also gives the list `SetColors(white, yellow, gray)` and
+  the heading color 0x8aa3ff (+0x14c).
 - **Tooltips** (`WindowManager::DrawTooltip`, eqgame's `DrawWindows` and `DrawTooltipAtPoint`):
   once the mouse has rested 500 ms, the control under it shows its tooltip, white on a
   `0xc8000080` box 16 pixels right of the mouse (left of it at the screen's edge). `DrawWindows`
@@ -1359,7 +1371,8 @@ do:
 
 The confirmation dialog is `CConfirmationDialog` (`ConfirmationDialogBox`, @00415a80): category 0x1d
 shows OK alone, the rest Yes and No; it's centered, and its timeout answers No (unless category
-0x20). Another one coming up answers the first No.
+0x20). Another one coming up answers the first No: ours with `FrontEnd::TellInGame`, over
+`AskInGame`'s questions, Destroy's, the spellbook's, the loot window's NO DROP one and dropping's.
 
 ## 3D character select
 
@@ -1418,7 +1431,9 @@ does the same, from these decompiled functions:
   203, 206) stand at y 0, x -315, z 6 with the yon at 400; the rest at 0, 0, 7 with it at 140.
 - **Name:** `CDisplay::SetNameSpriteState` with the character select window up is
   `"%s [%d %s]\n%s"` (name, level, `GetClassDesc`, `GetFullZoneName`), tinted yellow and lit as in a
-  zone (the ambient + 0.4).
+  zone (the ambient + 0.4), on the animated head point with the zone's lift, its first line's
+  middle there (`NameSpriteHeadPoint`, `CharacterSelectView::AddNameTag`). Ours is drawn over the
+  scene on the 2D canvas (`FrontEnd::DrawNameSprite`), not depth tested as the zone's.
   `GetFullZoneName` is the eqstr string, else `EQWorldData`'s long name (its `AddZone` calls, the
   first of an id kept; `core/zone_names.cpp`), else "Unknown Zone".
 - **Field of view:** eqgfx reads `SetViewAngle(90)` in 512ths of a turn, so 63.3 degrees across.
@@ -1738,8 +1753,9 @@ of a Lake Rathetear rowboat and a Stormbreaker spawned with `#npctypespawn 770`.
   whatever has it as `AttachedEntity` goes into the boat's frame (minus its position, turned back
   by its heading and pitch) and out again from where it is after: position, heading, pitch and
   `MovementSpeedX/Y/Z` all go along. We move the boats first each frame and carry us and the
-  spawns standing on them (pitch left out: boats don't pitch here). `CDisplay::RealRender_World`
-  moves `pinstCharSpawn`'s `AttachedEntity` (the boat we're on) first, every frame, and but for
+  spawns standing on them by the heading alone: a boat's `ViewActorPitch` is always 0
+  (`UnPackNetPlayer` zeroes it, and only a rider's, `process_physics`, and our death's set it).
+  `CDisplay::RealRender_World` moves `pinstCharSpawn`'s `AttachedEntity` (the boat we're on) first, every frame, and but for
   race 141 holds its z where the frame found it through `process_physics` and `MovePlayer`
   (`MovementSpeedZ` and `Pitch` 0), then leaves it out of the other spawns' pass
   (`SpawnActor::HoldAsOurBoat`).
@@ -2166,8 +2182,10 @@ the rejection).
   update when the heading moves 2 or the speed 0.2, `DoPassageOfTime` every second, and `DoMainLoop` sends
   at most every 150 ms and stops repeating an unchanged update after 6.
 - **Other spawns:** each race's model is `EQPlayer::GetActorTag`'s (`render/actor_tags.cpp`, the client's
-  race table): `<tag>_ACTORDEF` from `<zone>_chr.s3d`, `<zone>_chr2.s3d` or `global*_chr.s3d`, else race 75's
-  (`CreatePlayerActor`). In Grieg's End (zone 163) a race 20 spawn is given a race at random as its
+  race table): `<tag>_ACTORDEF` from `global*_chr.s3d`, `<zone>_chr.s3d` or `<zone>_chr2.s3d`, else
+  `HUF_ACTORDEF` for a woman and `HUM_ACTORDEF` for anyone else (`CreatePlayerActor`; race 75 is
+  only the Luclin elementals' own fallback), so a gender 0 launch (`LAUNCHM`) is a human. In Grieg's
+  End (zone 163) a race 20 spawn is given a race at random as its
   model's made (`EQPlayer::SetToRandomRace` @005200da, as it arrives or an illusion makes it 20):
   `RandNbr % 46`, 0..11 the player race one more, 12 Iksar and 13 Vah Shir (those three at their
   race's height, a gender of `RandNbr % 2`), the rest from a table of 32 creature races (mostly
@@ -2176,10 +2194,10 @@ the rejection).
   with the model's origin `ModelHeightOffset` (3.125 x size / 5) over the feet. The models are built for
   that, ~6.5 units tall with their feet ~3.125 under the origin, once their bones' scales are applied:
   a halfling (3.5) is 4.7 tall, a human (6) 8. Races 63, and 42 and 120 neuter, are shrunk to 0.45 of
-  that, for global6's larger `WOL` and `WOE`. We search a zone's own `_chr` files before the globals
-  (eqgame keeps the first loaded, the globals), so Misty Thicket's wolves are `misty_chr`'s old `WOL`: it
-  keeps the usual size, and takes no tracks from global6, whose `WOL` has other bones (its root-only
-  `L01WOL_TRACK` and the like would leave the old wolf in its base pose). Their names float over them within 120 units,
+  that, for global6's larger `WOL` and `WOE`. The world keeps the first definition of a name and
+  `StartWorldDisplay` loads a zone's `_chr` files after `InitWorld`'s globals, so a name both have
+  is the global's (`CharacterModels::AddZone` puts the zone's last): Misty Thicket's wolves are
+  global6's `WOL`, not `misty_chr`'s old one. Their names float over them within 120 units,
   hidden by anything in front.
 - **How they look:** the spawn's `bodytexture` (byte 101) is the client's `EQPlayer::Texture`. 0xFF (players)
   dresses each slot from the equipment list; anything else is an NPC's texture for every part
@@ -2353,6 +2371,10 @@ the rejection).
   for the zone's address after Enter World (`initializeNetworkGame`), 120 s for it zoning
   (`ProcessGameLoop`), 180 s for the profile and our spawn (`GetZoneInfoFromNetwork`); `DoMainLoop`'s
   own waits have no limit. Zoning, `WorldAuthenticate` failing ("World not ready") is a disconnect.
+  The first one failing, `CEverQuest::ProcessGame` (@00543cb9) says "Couldn't connect to network,
+  creating solo player..." and, unless `DAT_00798620`, makes a blank `EQ_PC` (named from
+  `DAT_00798324`, in zone 1, South Qeynos, or the zone `__ServerHost` names) and enters it offline;
+  ours shows eqmain's dialog and goes back to the start screen.
   Ours does the same on the zone's and the world's errors past server select (from server select
   it's eqmain's dialog, then the start screen).
 
@@ -2603,8 +2625,10 @@ details and the nearest spawns at the top left and the radar at the top right.
     `s3dSetDynamicLOD(on, 1, 100)`. With it on, `renderSprite` leaves out an actor that
     `isSpriteOutsideViewingDistance` (@10047c70) finds far and small: 400 or more along the view
     and (that distance - 100) / (the lens's cotangent of half its angle * its scaled bounding radius)
-    over 25. Ours: `render::OutsideLodDistance` on the placed objects, doors and spawns. The other
-    half, `s3dAdjustDMSpriteMeshDetail`'s mesh detail steps (the 0x36 mesh ops), isn't ours.
+    over 25; a radius of 0 (a spawn whose skeleton has none) divides to infinity, so it's never
+    drawn that far out. Ours: `render::OutsideLodDistance` on the placed objects, doors and spawns.
+    The other half, `s3dAdjustDMSpriteMeshDetail`'s mesh detail steps (the 0x36 mesh ops), isn't
+    ours.
   - Video Modes: `CVideoModesWnd::Activate` (`frontend/video_modes_window.*`). Init lists the
     adapter's modes of 640x480 and up, 32-bit (A8R8G8B8, X8R8G8B8) or 16-bit (R5G6B5, X1R5G5B5),
     a row a resolution with its refresh rates ("%1Hz" 6628, 0 "Default" 6629) and formats ("32bit"
@@ -2615,9 +2639,16 @@ details and the nearest spawns at the top left and the radar at the top right.
     `CVideoModesWnd_RestoreOldMode`, the same with the old mode and no question. Ours: the host
     switches between frames (`FrontEnd::TakeVideoModeRequest`, `VideoModeChanged`), keeps it as
     `[Display]` Width and Height, and places the window as TAKP's eqw does (`SetClientSize`): framed
-    and centered, the whole monitor without a frame when the mode is the monitor's size, or
-    stretched over it in full screen mode (`[Display] FullScreenMode`, Alt+Enter in the game:
-    eqgame.dll's `ProcessKeyDown` detour, scan 0x1c with Alt and not Shift or Ctrl, in game state 5).
+    where `[EqwOffsets] <width>by<height>X` and `Y` kept it (on the monitor under its middle, past
+    eqw's sanity check: x over -width / 2, y over -20; else centered), held 256 pixels on the
+    monitor and the title bar reachable, the whole monitor without a frame when the mode is the
+    monitor's size, or stretched over it in full screen mode (`[Display] FullScreenMode`, Alt+Enter
+    in the game: eqgame.dll's `ProcessKeyDown` detour, scan 0x1c with Alt and not Shift or Ctrl, in
+    game state 5). eqw's `StoreWindowOffsets` writes the place back on every `WM_WINDOWPOSCHANGED`
+    in the game (not in full screen mode or minimized); the front end's 640x480 window has its own
+    `LoginX` and `LoginY`. Ours has one window from the start screen on, at the game's resolution,
+    so it keeps the per-resolution pair throughout (`frontend/win32_main.cpp`'s `PlaceWindow`,
+    `StoreWindowOffsets`).
   - Sky (`DAT_00798ae0`, 1 by default): 0 sets `CDisplay`+0x12, the sky type, to 0 (no 3D sky; also at
     `SetFog`), 1 the zone's with `t3dSetSkyDualLayer(0)`, 2 with `(1)`: `t3dPaintSky` draws the
     LAYERn1 dome always and the LAYERn3 cloud layer only with the dual layer.
@@ -2689,7 +2720,8 @@ details and the nearest spawns at the top left and the radar at the top right.
   page's combo boxes (the General, Display, Keyboard and Filters pages' eleven)
   `CComboWnd::SetColors(0xffffffff, 0xffffff00, 0xff808080)`: their lists' text, hover and choice
   colors.
-- **Combo boxes** (`CComboWnd`): the choice in white (grey disabled) down the middle of the client
+- **Combo boxes** (`CComboWnd`): the choice in its text color (+0x68: white from the constructor,
+  `SetColors`' first color, the list's text color too; grey disabled) down the middle of the client
   area left of the button, which is as wide as its `Button` template's Normal and drawn Pressed
   while the list is down. The list hangs from the box's bottom, as wide as the box left of the
   button and half a line plus a line a choice tall, `ListHeight` at most (`GetListRect`,
@@ -3056,9 +3088,9 @@ details and the nearest spawns at the top left and the radar at the top right.
   ms, size 0.25, white, I_BLOODSPRITE)`: gequip's BLOOD.BMP) bound to the victim's
   `ActorInfo+0x2a0`, `UpdateDAGPointers`' `"%s_BLD_DAG"`. Only IVM (race 127, chequip and
   potorment_chr) has that bone among TAKP's 3524 skeletons, so no other model bleeds; global_chr's
-  IVM, the one eqgame keeps (the first loaded), hasn't it either. IVM has no meshes: eqgfx makes
-  its actor from the skeleton alone, and so does `CharacterModels` (its extents, for our culling
-  and name height, the idle pose's bones).
+  IVM, the one eqgame keeps (the first loaded) and ours too, hasn't it either. IVM has no meshes:
+  eqgfx makes its actor from the skeleton alone, and so does `CharacterModels` (its extents, for
+  our culling and name height, the idle pose's bones).
   `scene_preview --blood TARGET MS` makes one on an `--npc` spawn.
 - **Missiles** (`frontend/missiles.*`, `EQMissile` @00502540): `OP_Projectile` (`0x4045`,
   `Arrow_Struct`, the missile's own first 0x70 bytes) is an arrow, a thrown weapon or a bolt in
@@ -3257,7 +3289,8 @@ details and the nearest spawns at the top left and the radar at the top right.
   ends, after whatever its branches did (those that return aside), with `_consider` of our
   target and then `CEverQuest_doInspect`; a spawn of race under 0x8cd with TargetType (its body
   type) 11, 65, 67 or 60 returns before the `_consider`, so gets neither. doInspect (@0054390e) runs
-  when `pinstCDisplay->CursorItemSet` is 0, `DAT_007cf28c` is on and our deity isn't
+  when `pinstCDisplay->CursorItemSet` (set only for an item on the cursor: coins are
+  `CursorMoneyType`, a hot button neither) is 0, `DAT_007cf28c` is on and our deity isn't
   20000; a click on ourselves skips every branch and goes straight there. doInspect takes only a
   player (+0xa8, Type, 0): `PlayerDistance` 20 or more says 12378, else `OP_InspectRequest` 0x40b5
   {u16 their id, u16 ours} (EQMacEmu's `Inspect_Struct` {TargetID, PlayerID}; the zone sends it on
@@ -3450,9 +3483,11 @@ details and the nearest spawns at the top left and the radar at the top right.
   `DefaultText`; ours the same) DoMainLoop prints 12359 "MESSAGE OF THE DAY: %1" in color 15
   unless it's empty or
   starts with '~', and empties it: the MOTD shows once, on the first zone after character
-  select. EQMacEmu's world sends `OP_MOTD` with every `OP_EnterWorld`, each zone included, so in
-  eqgame a second one empties /motd's text too; ours keeps the last text for /motd
-  (`WorldSession::TakeEnteringMotd`, `Motd`). Between the two lines eqgame says 12358 "You are
+  select. EQMacEmu's world sends `OP_MOTD` with every `OP_EnterWorld`, each zone included. By the
+  code a second one empties /motd's text too, but the TAKP client still shows the MOTD for /motd
+  after zoning (checked live on the local server; the cause isn't found), so ours keeps the last
+  text (`WorldSession::TakeEnteringMotd`, `Motd`).
+  Between the two lines eqgame says 12358 "You are
   no longer in a PvP immunity zone." (color 13) on a server of type 4 under level 6 outside a
   newbie zone (`EQWorldData::IsNewbieZone` @00523f15: `IsSpecialZone`'s flag 2, which AddZone
   gives zones 1..4, 6, 8..10, 19, 22..25, 29, 30, 33, 38, 40..43, 46, 47, 49, 52, 54..56, 60..62,
@@ -4372,7 +4407,8 @@ details and the nearest spawns at the top left and the radar at the top right.
     browsing (spawn @4). Each line goes into `BZW_BazaarText` as `<c "#RRGGBB">` in a chat color and
     into `bzrlog_<host's 9th..11th>_<name>.txt` as "[ctime] line" (`bazaarlog` @00524219). An item
     on sale tints its slot's picture 0x00df00 (0x40ff40 under the mouse; `CInvSlotWnd` draws its
-    picture in 0x128's color, 0x124's under the mouse), else chat colors 12 and 10. The bazaar
+    picture in 0x128's color, 0x124's under the mouse: 0xc0c0c0 and white for every slot from
+    `InitializeInventorySlotWindow`), else chat colors 12 and 10. The bazaar
     window being up fails `IsOkToTransact`.
   - **A trader's shop.** The right button on a trader within 20 (not a banker or guildmaster
     class) sends `OP_TraderShop` (0x4216, 16 bytes: the trader), waiting as for a merchant; the

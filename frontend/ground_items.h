@@ -53,6 +53,8 @@ public:
 	bool PickUp(uint32_t drop_id);
 	bool Click(const std::string &window, const std::string &control); // the confirmation dialog
 	void Frame(uint64_t now_ms);
+	// Another question takes the confirmation dialog over: ours goes as No (nothing dropped).
+	void CancelConfirmation();
 	void ZoneEvent(const ZoneSession::Event &event);
 
 	int fast_drop = 0; // /fastdrop (DAT_0079966c): 1 drop at once, 0 ask, -1 never

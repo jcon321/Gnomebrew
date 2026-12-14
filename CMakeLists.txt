@@ -97,7 +97,9 @@ target_link_libraries(eqaudio PUBLIC eqcore Threads::Threads)
 target_compile_options(eqaudio PRIVATE ${MYCLIENT_WARNINGS})
 
 # eqclient: console client, used for testing against a server.
-add_executable(eqclient console/main.cpp)
+# frontend/skills.cpp (core only) for the class skill table: --move auto's dual wield.
+add_executable(eqclient console/main.cpp frontend/skills.cpp)
+target_include_directories(eqclient PRIVATE frontend)
 target_link_libraries(eqclient PRIVATE eqcore)
 target_compile_options(eqclient PRIVATE ${MYCLIENT_WARNINGS})
 

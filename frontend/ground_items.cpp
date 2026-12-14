@@ -132,6 +132,14 @@ bool GroundItems::Click(const std::string &window, const std::string &control)
 	return true;
 }
 
+void GroundItems::CancelConfirmation()
+{
+	if (!m_confirming)
+		return;
+	m_confirming = false;
+	m_windows->Show("ConfirmationDialogBox", false);
+}
+
 void GroundItems::Frame(uint64_t now_ms)
 {
 	if (m_confirming && (now_ms >= m_confirm_until_ms || !m_windows->Shown("ConfirmationDialogBox"))) {

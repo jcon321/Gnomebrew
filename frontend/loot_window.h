@@ -83,6 +83,9 @@ public:
 	// asked to end it) and fn_releaseloot.
 	void Died();
 	void Frame(uint64_t now_ms);
+	// Another question takes the confirmation dialog over: ours goes as No (ProcessNo's 0x16 keeps
+	// nothing), the dialog down.
+	void CancelConfirmation();
 	// A click on a loot slot (left: onto the cursor; right: into the inventory) and on Done; the
 	// confirmation dialog while it asks about a NO DROP item. False when it isn't one of these.
 	bool Click(const std::string &window, const std::string &control, uint64_t now_ms);

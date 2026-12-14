@@ -387,11 +387,10 @@ public:
 		// window's slots are the bag's); -1 its EQType's, as the inventory's are.
 		int item_slot = -1;
 		int ItemSlot() const { return item_slot >= 0 ? item_slot : def->eq_type; }
-		// InvSlot: its picture's tint (CInvSlotWnd's 0x128), and under the mouse (0x124); 0 none.
-		// eqgame's own are 0xc0c0c0 and white (InitializeInventorySlotWindow); ours draw untinted
-		// unless a window sets them (the Bazaar window's: ToggleBzrItemActive's green for an item
-		// on sale).
-		uint32_t slot_tint = 0, slot_hover_tint = 0;
+		// InvSlot: its picture's tint (CInvSlotWnd's 0x128), and under the mouse (0x124):
+		// 0xc0c0c0 and white from InitializeInventorySlotWindow, unless its window sets them (the
+		// Bazaar window's: ToggleBzrItemActive's green for an item on sale).
+		uint32_t slot_tint = 0xc0c0c0, slot_hover_tint = 0xffffff;
 		// CXWnd::Move by its window: it sits at `place` in its parent's client area, not its
 		// Location (a bag window's Combine and Done under its last slot).
 		bool placed = false;

@@ -46,6 +46,11 @@ public:
 	{
 		std::function<void(const std::string &, int)> chat; // print_chat_dsp_chat / text_to_client
 		std::function<void(uint16_t)> face;                 // EQPlayer::FacePlayer
+		// The UI ini (GetUIProfileInt, -1 when it isn't there; SaveToUIIniFile), for the list's
+		// column widths. Neither is set, or both do nothing, outside the game or while
+		// DAT_0062a78c is 0.
+		std::function<int(const std::string &section, const std::string &key)> ui_int;
+		std::function<void(const std::string &section, const std::string &key, int value)> ui_save;
 	};
 
 	void Attach(WindowManager &windows, ZoneSession &zone, Host host);
@@ -72,6 +77,8 @@ public:
 
 private:
 	void Init();
+	void LoadColumnWidths();  // CSidlScreenWnd::LoadIniListWnd (@00570440) of BZR_ItemList
+	void StoreColumnWidths(); // CSidlScreenWnd::StoreIniListWnd (@00570500)
 	void UpdatePlayerCombo();
 	void UpdateUIState();
 	void Perform();

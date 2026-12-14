@@ -276,3 +276,19 @@ bool WriteDefaultSettings(const std::string &path, std::string &error)
 	}
 	return true;
 }
+
+render::LuclinModels ReadLuclinModels(const IniFile &ini)
+{
+	render::LuclinModels models;
+	for (uint16_t race : render::LuclinRaces) {
+		std::string name = render::LuclinModels::IniRaceName(race);
+		for (uint8_t gender = 0; gender < 2; ++gender)
+			models.use[render::LuclinModels::Index(race)][gender] =
+				ini.GetBool("Defaults", "UseLuclin" + name + (gender ? "Female" : "Male"), false);
+	}
+	models.elementals = ini.GetBool("Defaults", "UseLuclinElementals", false);
+	models.all_off = ini.GetBool("Defaults", "AllLuclinPcModelsOff", false);
+	models.velious_armor = ini.GetBool("Defaults", "LoadVeliousArmorsWithLuclin", true);
+	models.old_skeletons = ini.GetBool("Defaults", "LoadOldSkeletons", true);
+	return models;
+}

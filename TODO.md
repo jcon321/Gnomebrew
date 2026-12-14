@@ -37,7 +37,10 @@ rules of its own.
        `Petbars` in the UI ini by their LoadIniInfo and StoreIniInfo).
      - **Notes:** `CContextMenuManager::AddMenu` (@00417ed4) has no other callers than
        `CreateDefaultMenu`, `CChatManager::InitContextMenu` and those two `CreateLocalMenu`s.
-   - **[TODO]** **Lock** for windows that can't be locked (CXWnd 0x13, always allowed here).
+   - **[DONE]** **Lock** (CXWnd's `LockEnable`, 0x13).
+     - **Done:** `WindowManager::SetLockable`: 1 from `CXWnd::CXWnd`, 0 for the bag windows
+       (`CContainerWnd::CContainerWnd`, `Containers::AddWindows`); the window menu's Lock disabled
+       for them (`WarnDefaultMenu`) and its pick doing nothing (`HandleWindowMenuCommands` 0x10).
    - **[PARTLY]** **The keys' window** (`WindowManager::Focused`, `FocusedControl`, `HasKeys`,
      `SetFocus`).
      - **Done:** HandleLButtonDown's SetFocusWnd of what FindWnd found (the window on its title bar
@@ -320,13 +323,12 @@ rules of its own.
        pWorldItems (`Containers::World`, `GameWindowState::world_container`, `Inventory::Move`'s
        `world`): no bags in it, a quiver's and a bandolier's rules, nothing while none is open.
      - **Not checked:** CanGoInBag for a world container not checked live (a forge with a bag).
-   - **[PARTLY]** **Equipping**.
+   - **[UNCHECKED]** **Equipping**.
      - **Done:** our model's armor, weapons and light follow what we have on
        (`ZoneSession::UpdateAppearance`), a flame out with our body in water (`UpdateLight`,
-       `SetBodyInWater`), dual wield from the class table (`CanItemEquipInSlot`'s `HasSkill(0x16)`),
-       and no slot clicks while casting but a bard's song (`CInvSlot::HandleLButtonUp`).
-     - **To do:** the console client's `--move auto` passes no dual wield (it doesn't link the skill
-       table).
+       `SetBodyInWater`), dual wield from the class table (`CanItemEquipInSlot`'s `HasSkill(0x16)`;
+       the console client's `--move auto` too, `frontend/skills.cpp` built into it), and no slot
+       clicks while casting but a bard's song (`CInvSlot::HandleLButtonUp`).
      - **Not checked:** none of these checked live.
      - **Left out:** /showhelm is Zeal's, not eqgame's: out of the base client.
    - **[PARTLY]** **The item on the cursor**.
@@ -506,14 +508,17 @@ rules of its own.
      - **Notes:** it looks a word up twice, first by each command's localized name (the table's
        second pointer, null in the exe as it ships) and then its own: nothing to do in English. A
        line starting with `;` is /chat's (35), where ours says it.
-   - **[PARTLY]** **The MOTD as we enter** (`WorldSession::TakeEnteringMotd`).
+   - **[UNCHECKED]** **The MOTD as we enter** (`WorldSession::TakeEnteringMotd`).
      - **Done:** `DoMainLoop`'s 12359 after "You have entered %1.", once after character select.
        "You have entered %1." itself through eqstr 12357 with the zone's long name, color 0x111.
      - **Done:** before it, 12358 "You are no longer in a PvP immunity zone." (color 13) on a server
        of type 4 (`DAT_00799758`), under level 6, outside a newbie zone (`EQWorldData::IsNewbieZone`
        @00523f15, `NewbieZone` in `core/zone_names.*`: AddZone's flag 2).
-     - **To do:** a second `OP_MOTD` (EQMacEmu sends one with every zone) emptying /motd's text, as
-       eqgame's 0x41dd does (ours keeps it).
+     - **Done:** /motd keeps the last `OP_MOTD`'s text after zoning, as the TAKP client does
+       (checked live on the local server).
+     - **Notes:** the decompile's 0x41dd (@004ee430) reads as copying the emptied entering MOTD to
+       /motd's text (`DAT_0079998a`) on the second one (EQMacEmu sends one with every zone), but the
+       real client keeps the text; why isn't known.
      - **Not checked:** the PvP line live (the local server's ruleset isn't 4).
    - **[TODO]** **`%R` in a string** (`orderedStringExpansion` @004f7ea2).
      - **To do:** the grammar rules of `GrammarRulesClass::Resolve` (@0054bf5c; English's
@@ -586,7 +591,7 @@ rules of its own.
        The reverb's drugged room (23) while drunk at 40 and over (2). The Keyboard page lists
        every command plainly, as eqgame's: its only command not done, Toggle voice input (77), is
        left out (6).
-   - **[PARTLY]** **Combo boxes.**
+   - **[DONE]** **Combo boxes.**
      - **Done:** a combo box's list that's down takes any press (CXWndManager's 0x34): off it, the
        list goes and the press goes no further. Its list draws the choice on the select color and
        the row under the mouse in the hover color (style 0x10000), CListWnd's or
@@ -596,9 +601,8 @@ rules of its own.
        `Control::list_scroll`): arrows, gutter, thumb, held and wheel as other scrollbars, the
        list staying down, the rows from its position; it keeps its place while put away (the
        CListWnd isn't remade; HandleLButtonDown only shows it). `frontend_preview ... options`
-       gives the keyboard page's combo box 30 more choices.
-     - **To do:** SetColors' text color for the box itself (CComboWnd+0x68; white either way
-       here).
+       gives the keyboard page's combo box 30 more choices. The box's own text in SetColors' text
+       color (CComboWnd+0x68, our `row_color`; white from the constructor), grey disabled.
    - **[DONE]** **Scrollbars**, as eqgame's, all in pixels (`SidlWindow::ScrollBy`, `ScrollHeld`,
      `OnWheel`; `scroll_pos` is VScrollPos).
      - **Done:** an arrow steps 2 (adjustScrollPosition @005744d0, OnVScroll 0 and 2), the gutter a
@@ -849,14 +853,13 @@ rules of its own.
         the `__ftol` the decompile loses is the to-hit times (110 - Drunkness / 2) hundredths, 1 at
         most (from the disassembly, 0x4b9c04..0x4b9c3d), with no berserk part:
         `GameValues::DrunkFactor`.
-    - **[PARTLY]** **The blood** of our crushing, slashing, piercing, backstab and bash hits
+    - **[DONE]** **The blood** of our crushing, slashing, piercing, backstab and bash hits
       (`SpellEffects::SpurtBlood`, `CDisplay::SpurtBloodOnDag`).
       - **Done:** BSPURT_PCD bound to the victim's `<tag>_BLD_DAG` (`Combat::Report::blood`); a
         mesh-less model (IVM, race 127) gets its actor, its bones there to bind to. Checked live:
         a sword's hits on a gnoll and a klicnik make none (no bone), as in eqgame.
-      - **To do:** only chequip's and potorment_chr's IVM have the bone, global_chr's doesn't; with
-        the zone's `_chr` first (21) ours bleeds in potorment, eqgame's (the globals first)
-        nowhere.
+      - **Notes:** only chequip's and potorment_chr's IVM have the bone; global_chr's, the one kept
+        (the globals searched first, 21), hasn't, so nothing bleeds, as in eqgame.
     - **[DONE]** **DoPassageOfTime's HP tick** (`FrontEnd::HitPointsTick`).
       - **Done:** a mez broken by a DoT runs `SetGenericEnvironment_StunRelated` (@004c0102, on the
         character: the listener's room, StunnedState 0 and the stun timer, 12480) through
@@ -1003,7 +1006,7 @@ rules of its own.
       `EQ_Character_SetLocalVar`, an empty stub; Stalwart Endurance (0xde) is only `ApplyDamage`'s
       stun, which needs an attacker's bash or kick, and the client's callers (falls, drowning, the
       environment) have none.
-29. **[PARTLY]** **Friends, ignore, inspect and notes** (`frontend/friends.*`,
+29. **[UNCHECKED]** **Friends, ignore, inspect and notes** (`frontend/friends.*`,
     `frontend/inspect_window.*`, `frontend/player_notes.*`).
     - **Done:** `CFriendsWnd`, /friends, /ignore, /who all friend (OP_FriendsWho), `[Friends]` and
       `[Ignored]` in the character's ini, `CEverQuest_BeingIgnored`; /inspect,
@@ -1011,11 +1014,10 @@ rules of its own.
       window (`msg_inspect`: their worn items and their inspect text, read only; ours editable when
       we inspect ourselves, `AcceptInspectText` keeping it as `[InspectText] Text`;
       `CheckInspectionDistance`, `PlayerBeingDeleted`) and `[Defaults] ShowInspectMessage`;
-      `CPlayerNotesWnd` and /note with `notes.txt`.
-    - **To do:** `RightClickedOnPlayer`'s TargetType returns (0xb, 0x41, 0x43, 0x3c, races under
-      0x8cd) before /consider and the inspect.
-    - **To do:** `CursorItemSet` for the inspect: ours checks only an item on the cursor, not a
-      button or coins.
+      `CPlayerNotesWnd` and /note with `notes.txt`. `RightClickedOnPlayer`'s TargetType returns
+      (0xb, 0x41, 0x43, 0x3c, races under 0x8cd) before /consider and the inspect.
+    - **Notes:** the inspect's `CursorItemSet` is only ever set for an item on the cursor (coins are
+      `CursorMoneyType`, a hot button sets neither), which is what ours checks.
     - **Not checked:** inspecting live against two clients: only checked with injected packets in
       the preview.
     - **Notes:** 0x4243's ignore check (EQMacEmu never sends it).
@@ -1070,10 +1072,13 @@ rules of its own.
       31 (`ZoneSpawn::trader`), the trader tag and color on names, /who's traders, the Bazaar's
       welcome on entering, the toggle keys and Escape. Checked live with Claudebot
       (`frontend_preview ... bazaar`).
-    - **To do:** the search list's column widths kept in the UI ini (`LoadIniListWnd`,
-      `StoreIniListWnd`), and the price boxes taking digits only (`AlphaNumericOnly` 3).
-    - **To do:** every InvSlot's picture tinted 0xc0c0c0 (white under the mouse:
-      `InitializeInventorySlotWindow`); ours are untinted but the bazaar window's.
+    - **Done:** the search list's columns sizable (the constructor's ItemList+0x13c) and their
+      widths kept in the UI ini's `[BazaarSearchWnd] ItemList_ColWidth_<n>` (`LoadIniListWnd` as
+      it's activated, `StoreIniListWnd` as it goes; not while `ReloadUI` runs without the ini,
+      `DAT_0062a78c`); its price boxes digits only (`AlphaNumericOnly` 3).
+    - **Done:** every InvSlot's picture tinted 0xc0c0c0, white under the mouse
+      (`InitializeInventorySlotWindow`'s 0x128 and 0x124), the bazaar window's set over them.
+    - **Not checked:** the column widths kept, live.
     - **To do:** IsOkToTransact's deity 20000 and mount checks. (`msg_snd_trader_eq`, 0x4217, is the
       old UI's: 46.)
     - **Not checked:** a trader's stack's count in the merchant window's slot (ours shows 1), and
@@ -1086,14 +1091,15 @@ rules of its own.
       - **Done:** `CanIBreathe`, `MaxAirSupply`, `ProcessAirSupply` and drowning's `ApplyDamage`;
         `AirSupply` from each profile.
       - **Not checked:** checking it in water live.
-    - **[PARTLY]** **Alarm** (`frontend/alarm_window.*`).
+    - **[DONE]** **Alarm** (`frontend/alarm_window.*`).
       - **Done:** `CAlarmWnd`'s Activate, WndNotification, SaveAlarmWindowVisibilitySetting and
         ProcessAlarmTrigger; /played's 6684. The time left window (`frontend/time_left.*`,
         `CTimeLeftWnd` @00437c5b), made for a session length above 0, which neither TAKP's
         eqmain.dll nor EQMacEmu's login ever gives (`FrontEndConfig::session_seconds`, 0).
-      - **To do:** the in-game confirmation dialog has an owner per window; `TellInGame` takes it
-        over from `AskInGame`'s, Destroy's and the spellbook's questions, not the loot or ground
-        items'.
+      - **Done:** `TellInGame` takes the in-game confirmation dialog over from any question up
+        (`AskInGame`'s, Destroy's, the spellbook's, the loot window's NO DROP one and dropping's:
+        `LootWindow::CancelConfirmation`, `GroundItems::CancelConfirmation`), as
+        `CConfirmationDialog::Activate` answers the old one No.
     - **[DONE]** **Help** (`frontend/help_window.*`).
       - **Done:** /help; the help window, `CHelpWnd_SetFile`, `CStmlWnd_LoadPage`, the box's
         history, Back and Contents, links, and its page keys: `GameInstance_handleKeyboardInput`
@@ -1174,13 +1180,14 @@ rules of its own.
       names into `[Defaults] ChannelAutoJoin`, "Set channels to be joined at login.", or three usage
       lines).
       - **Notes:** EQMacEmu has no chat server for this client: waits on one.
-    - **[TODO]** **The client settings**, each a `[Defaults]` key in eqgame (ours go in
+    - **[PARTLY]** **The client settings**, each a `[Defaults]` key in eqgame (ours go in
       Gnomebrew.ini):
       - **[OUT]** /mixahead, /reversesound and /audiodebug: left out (README's Custom changes, Left
         out: Miles' own, or read by nothing).
-      - **[TODO]** /dopropertinting (@004fffdd): `DoProperTinting` TRUE or FALSE for the next run,
-        with its usage lines and "Proper Tinting will be *ON*" or "*OFF*"; nothing in eqgame reads
-        the key.
+      - **[DONE]** /dopropertinting (@004fffdd).
+        - **Done:** `Command::ProperTinting`: "on" or "off" written as `DoProperTinting` TRUE or
+          FALSE with "Proper Tinting will be *ON*" or "*OFF*" "next time you zone.", nothing typed
+          its two usage lines. Nothing in eqgame reads the key.
       - **[OUT]** /invwinlabels, /newui and /wincolor are the old UI's (46).
       - **[TODO]** /toggletell is a GM's (36).
     - **[OUT]** **Left out** (README's Custom changes, Left out): /mcicontrol, /webupdate, voice
@@ -1353,12 +1360,15 @@ rules of its own.
      in the 3D pass (`ZoneView::DrawNameSprites`). A Bazaar trader's "Trader " (5503) in the Bazaar,
      in place of an AA title, and its 0x40ffff (SetNameSpriteState, SetNameSpriteTint). The names
      SetNameSpriteState hides: a skeleton (race 60, no owner) in 16, it, a gargoyle (29), a mimic
-     (52) or race 280 in 33 or 38, race 244 always (`ZoneView::SpawnAnimation`).
+     (52) or race 280 in 33 or 38, race 244 always (`ZoneView::SpawnAnimation`). Character
+     select's on the head point as Render left each model animated, lifted as the zone's
+     (`NameSpriteHeadPoint`, `CharacterSelectView::AddNameTag`), its first line's middle there.
    - **Not checked:** the hidden names live (no skeleton, gargoyle or mimic lying about was
      recorded).
    - **To do:** the guild list in packet logs (replays show "Unknown Guild").
-   - **To do:** character select's name is still drawn on the 2D canvas (`DrawNameSprite`) at the
-     model's top, not the head point.
+   - **To do:** character select's names are drawn on the 2D canvas over the scene
+     (`FrontEnd::DrawNameSprite`), not depth tested in the 3D pass and not lit by its light as the
+     zone's are.
    - **To do:** a 1-2 pixel size difference from the TAKP client was reported; the size math (texels
      x 0.05, focal / depth, 20 units nearest) and font 5 (Arial 20, `MakeFont`) match eqgfx's, so
      the cause isn't found: compare against a screenshot (the zone's 90 degree field of view against
@@ -1423,7 +1433,8 @@ rules of its own.
       zone to zone and the user cameras in `[Camera]`; `DoCamAi`'s overhead and user cameras;
       `ProcessControls`' zoom and six camera keys; `CEverQuest_procMouse` in those views;
       `SetViewAngle`'s lens per view (F9, the drunk's, `PrepareForRepop`), widened past 4:3
-      (`render::LensFov`).
+      (`render::LensFov`). SPA 87's lens as it lands (`HitBySpell`), back to the view's own as it
+      fades (`RemovePCAffectex`), and its total as F9 comes back round to view 0.
     - **To do:** our chase camera isn't eqgame's view 2 (`DoCamAi`: the distance plus
       `ModelHeightOffset` behind along our heading, the eye plus the height, the table's pitch;
       `procMouse`'s up and down moving its height and looking at us; the camera keys on it;
@@ -1438,7 +1449,6 @@ rules of its own.
       and a heading speed of 1 turned; ours 0.25 degrees and 0.6 of a 512th a pixel, with eqgame's
       limits), by the frame rather than the mouse message, and its 8 and 3 on a horse and a steered
       boat.
-    - **To do:** SPA 87 (magnification) as it lands or fades (under 2).
 14. **[PARTLY]** **Graphics options**, as eqgame with TAKP's eqw.dll and eqgame.dll has them.
     - **Done:** video modes (34) change the resolution in the game: `ChangeVideoMode`
       (`DeactivateMainUI`, eqw's 0x4644 as the host's `TakeVideoModeRequest`: the DIB,
@@ -1449,15 +1459,19 @@ rules of its own.
       `ProcessKeyDown` detour) stretch it over the monitor (DXGI's stretch, `StretchBlt` in
       software, the mouse scaled back). Level of Detail (`setLOD`, `s3dSetDynamicLOD(on, 1, 100)`):
       `isSpriteOutsideViewingDistance` (@10047c70) on the zone's placed objects, doors and spawns
-      (`render::OutsideLodDistance`), off by default (`[Defaults] LevelOfDetail=0`; eqgame's is on).
-      The draw distance is the clip plane (5).
+      (`render::OutsideLodDistance`), off by default (`[Defaults] LevelOfDetail=0`; eqgame's is on);
+      a radius of 0 (a spawn whose skeleton has none) never drawn past 400, as eqgfx's division by
+      it. The draw distance is the clip plane (5).
+    - **Done:** eqw's `[EqwOffsets]` `<width>by<height>X` and `Y` (in Gnomebrew.ini): the window put
+      where it was for the resolution (`SetClientSize`: on the monitor under its middle, held on
+      it; centered when there's none or it fails the sanity check), kept as it moves
+      (`StoreWindowOffsets` on `WM_WINDOWPOSCHANGED`: not full screen mode or minimized). Ours has
+      one window from the start screen on, at the game's resolution, so eqmain's `LoginX` and
+      `LoginY` aren't used.
+    - **Not checked:** `[EqwOffsets]` on Windows.
     - **To do:** `s3dAdjustDMSpriteMeshDetail` (@100159b0), the other half of the dynamic LOD: a
       mesh's own detail steps (the 0x36 fragment's mesh ops, not read by `WldFile::ReadMesh`) by its
       distance.
-    - **To do:** a spawn whose skeleton has no bounding radius (ours 0) is always drawn; eqgfx
-      divides by it.
-    - **To do:** eqw's per-resolution window offsets (`[EqwOffsets]`): the window is centered at
-      every change.
     - **To do:** the video modes window's Init runs once, as the UI's made; a monitor change after
       isn't seen.
     - **Left out:** Gamma only does something full screen in eqgame (eqw's `EnableGammaRamp` hack
@@ -1470,19 +1484,21 @@ rules of its own.
     - **Not checked:** the Direct3D capture isn't checked on Windows (the software frame's is, in
       the preview).
 21. **[PARTLY]** **Luclin player models** (`render/character_model.*`).
-    - **Done:** `UseLuclin*` in Gnomebrew.ini picks them per race and sex (off by default), loaded
-      in `CDisplay::InitWorld`'s order and rules; their variant tracks (by what they hold,
-      `SetAnimVariation`) and source models, the `_LAYER` textures, faces, eyes
-      (`CDisplay_SetEyeMaterial`), the Vah Shir's fur by face, robes, and the helm, tunic, robe,
-      shoulders, gauntlets, belt, boots, hair and beard as item models on their point bones
-      (`CDisplay_SetDefaultITAttachments`, `SetFHEB`) playing the body's tracks
+    - **Done:** `UseLuclin*` in Gnomebrew.ini picks them per race and sex (off by default; read by
+      `ReadLuclinModels`, `frontend_preview`'s Gnomebrew.ini modes too), loaded in
+      `CDisplay::InitWorld`'s order and rules, the zone's `_chr` files searched after the globals
+      (the world keeps the first definition of a name, `CharacterModels::AddZone`); their variant
+      tracks (by what they hold, `SetAnimVariation`) and source models, the `_LAYER` textures,
+      faces, eyes (`CDisplay_SetEyeMaterial`), the Vah Shir's fur by face, robes, and the helm,
+      tunic, robe, shoulders, gauntlets, belt, boots, hair and beard as item models on their point
+      bones (`CDisplay_SetDefaultITAttachments`, `SetFHEB`) playing the body's tracks
       (`UpdateAttachmentAnimations`). They never take the old models' `Global<n>_amr` Velious
       textures, even with `LoadVeliousArmorsWithLuclin`; they wear what those stand in for
       (`BodyMaterial`). Unset hair (eye color 0xff) gets `SetDefaultFacialFeaturesByFace`'s defaults
       from `CreatePlayerActor`. `PlayAnimationTrack2`'s Luclin speeds (`render::AnimationRate`, for
-      the spawns and our own model): idles, sitting down and getting up, and a woman's walk at
-      half speed, socials at three quarters, at the normal speed; a woman's walk at three quarters
-      of another speed; a skeleton's walk and run at half in variant A.
+      the spawns and our own model): idles, sitting down and getting up, and a woman's walk at half
+      speed, socials at three quarters, at the normal speed; a woman's walk at three quarters of
+      another speed; a skeleton's walk and run at half in variant A.
     - **Not checked:** the Luclin speeds against the TAKP client (unit tested only:
       `parser_tests`' AnimationRates).
     - **To do:** a body slot's material of 200 and up on a Luclin model
@@ -1492,9 +1508,6 @@ rules of its own.
       at start.
     - **To do:** `AllLuclinPcModelsOff` as InitWorld forces it under 129 MB, and the expansion flags
       (`DAT_007cf1f0`/`f4`) `ShouldLoadNewPcModel` checks: we take them as set.
-    - **To do:** `frontend_preview` doesn't read the keys (`scene_preview --luclin` does).
-    - **To do:** zone `_chr` files are searched before the global ones (ours); eqgame keeps the
-      first loaded, the globals.
 
 22. **[UNCHECKED]** **Player collision**, as `CDisplay::MovePlayer` does it
     (`frontend/player_movement.*`, `ZoneScene::SphereHit`).
@@ -1581,21 +1594,23 @@ rules of its own.
       found. `IFoundMyVehicle`'s answer 0x40a2 (`MoveToZone` with `vehicle_xfr`, type 2) and its
       wait (the loading screen held, no movement or updates, saves keep `ZoneEnter`). Checked on a
       replay (`frontend_preview ... vehicle`) and with `scene_preview --npc 141` on Lake Rathetear.
-    - **To do:** the carry leaves out a boat's pitch (`ViewActorPitch`).
     - **Not checked:** live: a save on a boat and coming in on it in the next zone, and a rowboat's
       bob and sink.
     - **Notes:** the chase camera goes through a boat as eqgame's does (`DoCamAi`'s collision,
       `LAB_004b3926`, passes over every `EQPlayer` actor). EQMacEmu never answers
       `MSG_LOCATE_VEHICLE`, so the wait always runs out to the safe point there.
+    - **Notes:** `vehicle_premove`'s matrix is the boat's heading and `ViewActorPitch`, but a boat's
+      pitch is always 0 (`UnPackNetPlayer` zeroes it and nothing that moves a spawn sets it), so
+      our carry by the heading alone is the same.
     - **Done:** `msg_vehicle_reset` (@004de593, `ZoneView::VehicleReset`) and
       `MoveLocalPlayerToSafeCoords` move `pinstCharSpawn` too when it's on a boat (the Eye of Zomm we
       walk) or has a Rider (our horse, which is our movement); a boat we steer has nothing under it.
     - **Done:** `RealRender_World` runs `pinstCharSpawn`'s `AttachedEntity` first, every frame, and
       holds its z (all but race 141; `SpawnActor::HoldAsOurBoat`).
     - **To do:** the spawns on a boat out of our reach (no shape there) aren't carried.
-    - **To do:** `CreatePlayerActor` falls back to `HUM_ACTORDEF` (`HUF_ACTORDEF` for a woman) when
-      the actor isn't there; ours to race 75's (a gender 0 launch, `LAUNCHM`, shows as an
-      elemental). Check where the race 75 fallback came from before changing it.
+    - **Done:** `CreatePlayerActor`'s stand-in when the world hasn't the race's actor:
+      `HUF_ACTORDEF` for a woman, else `HUM_ACTORDEF` (`StandInTag`; race 75 is only the Luclin
+      elementals' own fallback), so a gender 0 launch (`LAUNCHM`) is a human, as in eqgame.
     - **Not checked:** live: a ship sailing its grid with us on it (none were up on the test
       server), the trip's `MovePC` and coming in on the next zone's boat, and the zone's answer to
       taking a helm.
@@ -1691,8 +1706,11 @@ rules of its own.
       zone or world connection past server select, "THE SERVER IS NOT RESPONDING." (12354) for 2 s
       when the waits for the zone's address (180 s, 120 s zoning) or the profile and our spawn (180
       s) run out, then the game ends, as eqgame's does (it has no reconnect).
-    - **To do:** `ProcessGameLoop`'s "Couldn't connect to network, creating dummy" when the first
-      `WorldAuthenticate` fails (ours: eqmain's dialog, then the start screen).
+    - **To do:** `CEverQuest::ProcessGame`'s (@00543cb9) "Couldn't connect to network, creating solo
+      player..." when the first `WorldAuthenticate` fails (and `DAT_00798620` is 0): a blank
+      `EQ_PC` named from `DAT_00798324`, in South Qeynos (zone 1, or the zone `__ServerHost`
+      names), and the game entered offline. Ours: eqmain's dialog, then the start screen. An
+      offline game mode, not a message.
 20. **[PARTLY]** **Speed and stability.**
     - **Done:** zones load on `ZoneView`'s thread behind the loading screen; InitWorld's global
       models are loaded once for the world and kept from zone to zone (`m_world_models`,

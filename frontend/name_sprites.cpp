@@ -1,7 +1,9 @@
 #include "name_sprites.h"
+#include "character_model.h"
 #include "eqstr.h"
 
 #include <algorithm>
+#include <cctype>
 
 namespace
 {
@@ -165,4 +167,23 @@ uint32_t NameSpriteLit(uint32_t color, float red, float green, float blue)
 		return c * static_cast<uint32_t>(level) >> 8;
 	};
 	return lit(Channel(color, 16), red) << 16 | lit(Channel(color, 8), green) << 8 | lit(Channel(color, 0), blue);
+}
+
+int NameSpriteHeadPoint(const render::CharacterModel &model, float &factor)
+{
+	const std::string &tag = model.Code();
+	std::string name = tag + "HEHEAD_DAG"; // a Luclin model's (its model's +0x3b0)
+	int bone = model.FindBone(name);
+	if (bone < 0) {
+		name = tag + "HEAD_POINT_DAG";
+		bone = model.FindBone(name);
+	}
+	if (bone < 0) {
+		name = tag + "HE_DAG";
+		bone = model.FindBone(name);
+	}
+	factor = 0.55f;
+	if (name.size() > 5 && std::toupper(static_cast<unsigned char>(name[5])) == 'H')
+		factor = name[0] == 'O' && name[1] == 'G' ? 1.2f : 1.1f;
+	return bone;
 }

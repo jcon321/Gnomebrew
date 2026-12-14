@@ -624,6 +624,13 @@ void WindowManager::SetResizeEdges(const std::string &screen, uint8_t edges)
 			w->resize_edges = edges;
 }
 
+void WindowManager::SetLockable(const std::string &screen, bool lockable)
+{
+	for (auto &w : m_windows)
+		if (w->screen == screen)
+			w->lockable = lockable;
+}
+
 const char *WindowManager::Cursor(int x, int y) const
 {
 	// CListWnd::GetCursorToDisplay: over a sizable list's column separator, or dragging one.
@@ -973,7 +980,8 @@ void WindowManager::OpenMenuAt(int menu, int x, int y, int parent_width)
 	list->row_colors.clear();
 	for (const MenuItem &item : items) {
 		// CContextMenuManager::WarnDefaultMenu: Background only when the window isn't transparent,
-		// Minimize and Close when it has their boxes; Lock checked when it's locked.
+		// Minimize and Close when it has their boxes; Lock checked when it's locked, and enabled when
+		// it can be (LockEnable).
 		bool enabled = !item.separator && item.enabled;
 		bool checked = item.checked;
 		if (menu == WindowMenu && item.submenu == 0)
@@ -982,8 +990,10 @@ void WindowManager::OpenMenuAt(int menu, int x, int y, int parent_width)
 			enabled = owner->wnd.HasMinimizeBox();
 		else if (item.id == MenuClose)
 			enabled = owner->wnd.HasCloseBox();
-		else if (item.id == MenuLock)
+		else if (item.id == MenuLock) {
 			checked = owner->settings.locked;
+			enabled = owner->lockable;
+		}
 		open.enabled.push_back(enabled);
 		// AddMenuItem: "*" in Check when checked, the text, ">" in SubMenu for a submenu;
 		// EnableMenuItem: white, or grey disabled.
@@ -1132,9 +1142,11 @@ void WindowManager::MenuAction(int id, const std::string &text)
 	case MenuClose: // HideWindow
 		Show(w->screen, false);
 		break;
-	case MenuLock:
-		w->settings.locked = !w->settings.locked;
-		m_changed = true;
+	case MenuLock: // HandleWindowMenuCommands' 0x10: only when LockEnable
+		if (w->lockable) {
+			w->settings.locked = !w->settings.locked;
+			m_changed = true;
+		}
 		break;
 	default: // the window's own menu's: its WndNotification 0x13
 		m_menu_picks.push_back({m_menu_window, id, text});

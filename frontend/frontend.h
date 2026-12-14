@@ -505,7 +505,7 @@ private:
 	// `ok_only`: OK alone (category 0x1d). A timeout of 0 never runs out.
 	bool AskInGame(const std::string &text, uint32_t timeout_ms, std::function<void(bool)> answer, bool ok_only = false);
 	// CConfirmationDialog::Activate(0x1d, 0, text): OK alone, no timeout; a question up already
-	// goes as No first (ours: AskInGame's, Destroy's and the spellbook's).
+	// goes as No first (AskInGame's, Destroy's, the spellbook's, the loot window's and dropping's).
 	void TellInGame(const std::string &text);
 	void AnswerInGame(bool yes);
 	struct InGameQuestion
@@ -1075,6 +1075,9 @@ private:
 	bool m_hitch_world = false;
 	WindowManager m_windows;
 	bool m_windows_built = false;
+	// DAT_0062a78c: the windows' own UI ini settings read and written (0 while ReloadUI runs
+	// without the ini: LoadIniListWnd, StoreIniListWnd).
+	bool m_ini_storage = true;
 	std::string m_ui_layout_path;
 	std::string m_hot_buttons_path;
 	std::string m_log_path; // CreateIniFilenames' eqlog_<name>_<server>.txt

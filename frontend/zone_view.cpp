@@ -3048,20 +3048,8 @@ int ZoneView::HeadPoint(const render::CharacterModel &model, float &lift)
 	if (it == m_head_points.end()) {
 		if (m_head_points.size() > 512)
 			m_head_points.clear(); // models come and go
-		const std::string &tag = model.Code();
-		std::string name = tag + "HEHEAD_DAG"; // a Luclin model's (its model's +0x3b0)
-		int bone = model.FindBone(name);
-		if (bone < 0) {
-			name = tag + "HEAD_POINT_DAG";
-			bone = model.FindBone(name);
-		}
-		if (bone < 0) {
-			name = tag + "HE_DAG";
-			bone = model.FindBone(name);
-		}
-		float factor = 0.55f;
-		if (name.size() > 5 && std::toupper(static_cast<unsigned char>(name[5])) == 'H')
-			factor = name[0] == 'O' && name[1] == 'G' ? 1.2f : 1.1f;
+		float factor = 0;
+		int bone = NameSpriteHeadPoint(model, factor);
 		it = m_head_points.emplace(&model, std::make_pair(bone, factor)).first;
 	}
 	lift = it->second.second * model.Scale() + 1.0f;

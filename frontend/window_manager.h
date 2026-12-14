@@ -122,6 +122,9 @@ public:
 		ResizeBottomLeft = 0x20, ResizeSides = 0x40, ResizeTopLeft = 0x80, ResizeAll = 0xff,
 	};
 	void SetResizeEdges(const std::string &screen, uint8_t edges);
+	// CXWnd's LockEnable (0x13): 1 from CXWnd::CXWnd, 0 only for the bag windows
+	// (CContainerWnd::CContainerWnd). Off, the window menu's Lock is disabled and does nothing.
+	void SetLockable(const std::string &screen, bool lockable);
 	Rect WindowRect(const std::string &screen) const;      // where it is unminimized; empty if there's none
 	int ScreenWidth() const { return m_width; }
 	int ScreenHeight() const { return m_height; }
@@ -264,6 +267,7 @@ private:
 		Rect rect;           // where it is unminimized
 		Settings settings;
 		uint8_t resize_edges = ResizeAll;
+		bool lockable = true; // CXWnd's LockEnable (0x13)
 		// The fade: alpha (AlphaTransparency) moving from fade_from to fade_target.
 		bool unfaded = true;
 		uint64_t hover_ms = 0; // when the mouse was last over it; 0 until its first frame

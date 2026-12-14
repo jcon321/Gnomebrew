@@ -331,9 +331,16 @@ namespace render
 		return AttachmentOffset(race, gender);
 	}
 
+	// CDisplay::CreatePlayerActor's stand-in when the world hasn't the race's actor: HUF_ACTORDEF for
+	// a woman, else HUM_ACTORDEF.
+	static std::string StandInTag(uint8_t gender)
+	{
+		return gender == 1 ? "HUF" : "HUM";
+	}
+
 	bool CharacterModels::FindSkeleton(uint16_t race, uint8_t gender, std::string &code, WldSkeleton &skeleton)
 	{
-		for (const std::string &tag : {ActorTag(race, gender), ActorTag(75, gender)})
+		for (const std::string &tag : {ActorTag(race, gender), StandInTag(gender)})
 			for (auto &candidate : m_sources) {
 				if (Skipped(*candidate, tag))
 					continue;
@@ -540,19 +547,19 @@ namespace render
 
 	bool CharacterModels::AddZone(const std::string &eq_dir, const std::string &zone)
 	{
-		// CDisplay::StartWorldDisplay loads <zone>_chr2 and <zone>_chr (and <zone>2_chr for a few zones).
-		// Zone models are searched before the global ones.
+		// CDisplay::StartWorldDisplay loads <zone>_chr2 and <zone>_chr (and <zone>2_chr for a few zones),
+		// after InitWorld's globals. The world keeps the first definition of a name, so zone models
+		// are searched after the global ones: a name both have is the global's.
 		m_eq_dir = eq_dir;
 		m_zone = zone;
 		m_objects.reset();
 		m_objects_tried = false;
-		m_sources.erase(m_sources.begin(), m_sources.begin() + static_cast<long>(std::min(m_zone_sources, m_sources.size())));
+		m_sources.resize(m_sources.size() - std::min(m_zone_sources, m_sources.size()));
 		m_zone_sources = 0;
 		m_animation_sets.clear(); // some came from the last zone's skeletons
 		size_t before = m_sources.size();
 		for (const std::string &name : {zone + "_chr", zone + "_chr2", zone + "2_chr"})
 			AddSource(m_sources, eq_dir, name);
-		std::rotate(m_sources.begin(), m_sources.begin() + static_cast<long>(before), m_sources.end());
 		m_zone_sources = m_sources.size() - before;
 		return m_sources.size() > before;
 	}
@@ -572,7 +579,8 @@ namespace render
 			for (int slot = 1; slot <= 6; ++slot)
 				appearance.equip[slot] = BodyMaterial(appearance.equip[slot], appearance.class_id, m_velious_textures);
 
-		// CDisplay::CreatePlayerActor: the race's actor, or race 75's when the zone doesn't have it.
+		// CDisplay::CreatePlayerActor: the race's actor, or HUF_ACTORDEF (a woman) or HUM_ACTORDEF when
+		// the world doesn't have it.
 		auto find = [this](const std::string &tag, Source *&source, int &actor) {
 			for (auto &candidate : m_sources) {
 				if (Skipped(*candidate, tag))
@@ -591,7 +599,7 @@ namespace render
 		if (!find(code, source, actor)) {
 			if (auto mesh_only = BuildStatic(code, appearance, error))
 				return mesh_only;
-			std::string fallback = ActorTag(75, appearance.gender);
+			std::string fallback = StandInTag(appearance.gender);
 			if (!find(fallback, source, actor)) {
 				error = "model " + code + " not found";
 				return nullptr;
@@ -650,10 +658,11 @@ namespace render
 		int variation = luclin ? AnimVariation(appearance.equip[7], appearance.equip[8]) : 0;
 		auto &animations = m_animation_sets[code + static_cast<char>('A' + variation)];
 		if (!animations) {
-			// A zone's model drawn over a global one of the same name (we search the zone's files first,
-			// eqgame keeps the global's) takes no tracks from the global's file when the two are built on
-			// other bones: global6's WOL (its root WOL_TRACK, L01WOL_TRACK...) would give misty_chr's old
-			// WOL animations that move only the root, the rest of it stuck in its base pose.
+			// A zone's model whose name a global file also has (only when the global's is skipped,
+			// since the globals are searched first, as eqgame keeps them) takes no tracks from the
+			// global's file when the two are built on other bones: global6's WOL (its root WOL_TRACK,
+			// L01WOL_TRACK...) would give misty_chr's old WOL animations that move only the root, the
+			// rest of it stuck in its base pose.
 			bool zone_model = source->name.rfind("global", 0) != 0;
 			auto same_bones = [&](const Source &other) {
 				if (!zone_model)
@@ -1116,12 +1125,10 @@ namespace render
 		// given; races 63, and 42 and 120 neuter, a little under half that), its origin 3.125 * scale
 		// over the feet. The models are built for that, feet ~3.125 under the origin and ~6.5 tall
 		// once their bones' scales are applied (the halfling male's pelvis scales him by 1.6).
-		// The neuter wolves' shrink is for global6's larger WOL and WOE, the ones eqgame draws; a zone's
-		// old WOL (misty_chr's), which we draw over global6's, is built to the usual size.
+		// The neuter wolves' shrink is for global6's larger WOL and WOE, which the world keeps over a
+		// zone's own (misty_chr's old WOL).
 		float height = appearance.height > 0 ? appearance.height : player_race ? RaceHeight(appearance.race) : 6;
-		bool global6 = source->name.rfind("global6_chr", 0) == 0;
-		if (appearance.race == 63 ||
-			((appearance.race == 42 || appearance.race == 120) && appearance.gender == 2 && global6))
+		if (appearance.race == 63 || ((appearance.race == 42 || appearance.race == 120) && appearance.gender == 2))
 			height *= 0.45f;
 		model->m_scale = height * 0.2f;
 		model->m_min_z *= model->m_scale;

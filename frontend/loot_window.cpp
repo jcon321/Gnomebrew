@@ -283,6 +283,14 @@ bool LootWindow::RightClick(const std::string &window, const std::string &contro
 	return true;
 }
 
+void LootWindow::CancelConfirmation()
+{
+	if (m_confirm_index < 0)
+		return;
+	m_confirm_index = -1;
+	m_windows->Show("ConfirmationDialogBox", false);
+}
+
 void LootWindow::Frame(uint64_t now_ms)
 {
 	if (m_confirm_index >= 0 && (now_ms >= m_confirm_until_ms || !m_windows->Shown("ConfirmationDialogBox"))) {

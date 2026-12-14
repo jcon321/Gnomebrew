@@ -132,8 +132,40 @@ void BazaarSearch::Attach(WindowManager &windows, ZoneSession &zone, Host host)
 	if (SidlWindow::Control *list = wnd->Find("BZR_ItemList")) {
 		list->justification = {0, 1, 0, 0};
 		list->column_clicks = true;
+		// The constructor's CListWnd::SetColors(white, yellow, gray), its heading color (+0x14c)
+		// and its columns sizable (+0x13c).
+		list->row_color = 0xffffff;
+		list->hover_color = 0xffff00;
+		list->select_color = 0x808080;
+		list->header_color = 0x8aa3ff;
+		list->column_sizing = true;
 		list->rows.clear();
 	}
+}
+
+void BazaarSearch::LoadColumnWidths()
+{
+	// LoadIniListWnd(ItemList, "ItemList"): each column's "ItemList_ColWidth_<n>" in the window's
+	// section, where it's there; only for a list whose columns size (+0x13c).
+	SidlWindow *wnd = m_windows->Find(Screen);
+	SidlWindow::Control *list = wnd ? wnd->Find("BZR_ItemList") : nullptr;
+	if (!list || !list->column_sizing || !m_host.ui_int)
+		return;
+	for (size_t i = 0; i < list->columns.size(); ++i) {
+		int width = m_host.ui_int(Screen, "ItemList_ColWidth_" + std::to_string(i));
+		if (width != -1)
+			list->columns[i].width = width;
+	}
+}
+
+void BazaarSearch::StoreColumnWidths()
+{
+	SidlWindow *wnd = m_windows ? m_windows->Find(Screen) : nullptr;
+	const SidlWindow::Control *list = wnd ? wnd->Find("BZR_ItemList") : nullptr;
+	if (!list || !list->column_sizing || !m_host.ui_save)
+		return;
+	for (size_t i = 0; i < list->columns.size(); ++i)
+		m_host.ui_save(Screen, "ItemList_ColWidth_" + std::to_string(i), list->columns[i].width);
 }
 
 void BazaarSearch::Init()
@@ -163,12 +195,14 @@ void BazaarSearch::Activate()
 		for (bool &d : m_descending)
 			d = false;
 		m_sort_column = 0;
+		LoadColumnWidths();
 	}
 	UpdateUIState();
 }
 
 void BazaarSearch::Deactivate()
 {
+	StoreColumnWidths();
 	m_active = false;
 	m_windows->Show(Screen, false);
 }
@@ -473,8 +507,10 @@ void BazaarSearch::Frame()
 {
 	if (!m_windows)
 		return;
-	if (m_active && !m_windows->Shown(Screen))
-		m_active = false; // the close box
+	if (m_active && !m_windows->Shown(Screen)) {
+		StoreColumnWidths(); // the close box, Deactivate
+		m_active = false;
+	}
 	// Notification 0xd: a box's text changed.
 	std::string name = InputText("BZR_ItemNameInput"), min = InputText("BZR_MinPriceInput"),
 	            max = InputText("BZR_MaxPriceInput");

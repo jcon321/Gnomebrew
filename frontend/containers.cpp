@@ -153,6 +153,7 @@ void Containers::AddWindows(WindowManager &windows)
 			std::string name = WindowName(slot);
 			if (!windows.Add("ContainerWindow", false, nullptr, name))
 				return; // no bag window in the UI files
+			windows.SetLockable(name, false); // CContainerWnd::CContainerWnd's LockEnable 0
 			Rect r = windows.WindowRect(name);
 			int n = slot - place.first;
 			windows.MoveTo(name, r.x + place.dx * n, r.y + place.dy * n);

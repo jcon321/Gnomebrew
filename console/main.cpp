@@ -5,6 +5,7 @@
 #include "opcodes.h"
 #include "world_client.h"
 #include "zone_session.h"
+#include "skills.h"
 
 #include <algorithm>
 #include <chrono>
@@ -277,7 +278,10 @@ namespace
 	{
 		for (const std::string &move : g_moves) {
 			if (move == "auto") {
-				printf("[items] auto inventory: %s\n", Inventory::AutoInventory(zone) ? "put away" : "no room");
+				// As the windows do it: dual wield by the class table (HasSkill(0x16)).
+				bool dual_wield = Skills::HasSkill(zone.Profile(), 22) != 0;
+				printf("[items] auto inventory: %s\n",
+					Inventory::AutoInventory(zone, nullptr, false, dual_wield) ? "put away" : "no room");
 				continue;
 			}
 			int from = 0, to = 0, count = 0;

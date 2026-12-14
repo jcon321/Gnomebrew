@@ -34,6 +34,7 @@
 #include "eqstr.h"
 #include "spell_file.h"
 #include "frontend.h"
+#include "settings_file.h"
 #ifdef GNOMEBREW_SINGLE_PLAYER
 #include "frontend_hooks.h"
 #include "ini_file.h"
@@ -6271,6 +6272,13 @@ int main(int argc, char **argv)
 	// "settings": the plain replay, reading OUTDIR/Gnomebrew.ini (its [Filters] and the rest).
 	if (replay && argc >= 7 && (std::string(argv[6]) == "options" || std::string(argv[6]) == "settings" || std::string(argv[6]) == "mouse" || std::string(argv[6]) == "alarm" || std::string(argv[6]) == "keys" || std::string(argv[6]) == "music"))
 		config.settings_ini = std::string(argv[2]) + "/Gnomebrew.ini"; // the keymap's saves
+	// The game's [Defaults] UseLuclin* keys, from the Gnomebrew.ini those modes read; the modes below
+	// that want Luclin models set their own over them.
+	if (!config.settings_ini.empty()) {
+		IniFile ini;
+		if (ini.Load(config.settings_ini))
+			config.luclin_models = ReadLuclinModels(ini);
+	}
 	if (replay && argc >= 7 && std::string(argv[6]) == "keys") {
 		// Toggle help window isn't on the Keyboard page and has no default key: Ctrl+H, from the ini.
 		IniFile ini;

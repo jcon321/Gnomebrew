@@ -227,7 +227,7 @@ namespace render
 		using Progress = std::function<void(int percent, const char *what)>;
 		bool Open(const std::string &eq_dir, std::string &error, bool creatures = false, bool velious_textures = true,
 			const LuclinModels &luclin = {}, const Progress &progress = nullptr);
-		// A zone's own models, <zone>_chr.s3d and friends, searched first. The last zone's go (and the
+		// A zone's own models, <zone>_chr.s3d and friends, searched after the globals. The last zone's go (and the
 		// animations found with them), so one Open serves zone after zone, as InitWorld's files do.
 		bool AddZone(const std::string &eq_dir, const std::string &zone);
 		bool Opened() const { return m_opened; } // Open has loaded the global files
@@ -251,7 +251,7 @@ namespace render
 		// in), and whether there's a material (CDisplay_SetEyeMaterial's CHR_EYE<n>_MDF).
 		bool IsLuclin(uint16_t race, uint8_t gender);
 		// Whether the race has a model of its own: CreatePlayerActor finds its <tag>_ACTORDEF (not a
-		// stand-in's: race 75's here, eqgame's HUM_ACTORDEF, what IsUntexturedHorse looks for).
+		// stand-in's, HUM_ACTORDEF or HUF_ACTORDEF, what IsUntexturedHorse looks for).
 		bool HasOwnModel(uint16_t race, uint8_t gender) const;
 		// CDisplay's +0xa0, set by InitWorld once a Luclin player model other than the Vah Shir's is
 		// loaded: what MountEQPlayer calls "the Horse Models" (the horses themselves, HSM and HSN, come
@@ -293,13 +293,13 @@ namespace render
 		std::unique_ptr<Source> m_objects;             // <zone>_obj.s3d, once BuildObject wants it
 		std::string m_eq_dir, m_zone;                  // AddZone's, for m_objects
 		bool m_objects_tried = false;
-		size_t m_zone_sources = 0; // AddZone's, at the front of m_sources
+		size_t m_zone_sources = 0; // AddZone's, at the back of m_sources
 		bool m_opened = false;
 		bool m_velious_textures = false;
 		bool m_old_skeletons = true;
 		bool m_luclin_pc_models = false;
 		bool Skipped(const Source &source, const std::string &code) const; // LoadOldSkeletons
-		// The race's skeleton as Build finds it (race 75's when it has none); false for none.
+		// The race's skeleton as Build finds it (HUF's or HUM's when it has none); false for none.
 		bool FindSkeleton(uint16_t race, uint8_t gender, std::string &code, WldSkeleton &skeleton);
 		std::map<std::string, std::shared_ptr<const std::map<std::string, SkeletonAnimation>>> m_animation_sets; // by model code and variant ("KEMD")
 	};

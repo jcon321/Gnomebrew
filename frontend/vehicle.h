@@ -30,7 +30,10 @@ struct VehicleMove
 	float from_heading = 0, to_heading = 0;
 
 	float Turn() const { return to_heading - from_heading; }
-	// premove then postmove on one of its passengers (pitch is left out: boats don't pitch here).
+	// premove then postmove on one of its passengers. Their matrix is the boat's heading and
+	// ViewActorPitch, but a boat's pitch is always 0 in eqgame (UnPackNetPlayer zeroes it and
+	// nothing that moves a spawn sets it; only a rider's, process_physics, and our death's), so the
+	// heading alone is the same.
 	render::Vec3 Carry(const render::Vec3 &position) const
 	{
 		return to + Rotate(position - from);

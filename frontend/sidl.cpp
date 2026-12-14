@@ -1626,9 +1626,10 @@ void SidlWindow::DrawControl(int index, Canvas &canvas, TextRenderer &text, Sidl
 		canvas.SetAlpha(window_alpha);
 	}
 	else if (def.type == "InvSlot") {
-		// CInvSlotWnd: the slot's own picture (tinted by 0x128, or 0x124 under the mouse, when its
-		// window sets them), and what's in it over that.
-		if (uint32_t tint = control.hover && control.slot_hover_tint ? control.slot_hover_tint : control.slot_tint)
+		// CInvSlotWnd: the slot's own picture (tinted by 0x128, or 0x124 under the mouse), and what's
+		// in it over that, untinted.
+		uint32_t tint = control.hover ? control.slot_hover_tint : control.slot_tint;
+		if (tint != 0xffffff)
 			DrawAnimation(canvas, textures, def.slot_background, control.rect, now_ms, tint);
 		else
 			DrawAnimation(canvas, textures, def.slot_background, control.rect, now_ms);
@@ -2599,8 +2600,10 @@ void SidlWindow::ScrollComboList(Control &combo, int amount)
 void SidlWindow::DrawCombo(const Control &combo, Canvas &canvas, TextRenderer &text, SidlTextures &textures,
 	uint64_t now_ms) const
 {
-	// CComboWnd::Draw: the choice in white (grey when it's disabled), down the middle of the room
-	// left of the button, then the button: Pressed while the list is down, else Normal (Disabled).
+	// CComboWnd::Draw: the choice in its text color (+0x68: white from CComboWnd::CComboWnd, and
+	// SetColors gives it its list's, our row_color; grey when it's disabled), down the middle of
+	// the room left of the button, then the button: Pressed while the list is down, else Normal
+	// (Disabled).
 	const SidlPiece &def = *combo.def;
 	int height = SidlFontHeight(def.font), weight = SidlFontWeight(def.font);
 	Rect button = ComboButtonRect(combo);
@@ -2610,7 +2613,7 @@ void SidlWindow::DrawCombo(const Control &combo, Canvas &canvas, TextRenderer &t
 		Rect clip = canvas.Clip();
 		canvas.SetClip(Intersect({combo.client.x, combo.client.y, button.x - combo.client.x, combo.client.h}, clip));
 		text.Draw(canvas, combo.client.x, combo.client.y + (combo.client.h - size.h) / 2, shown, height,
-			combo.enabled ? 0xffffff : 0x808080, weight);
+			combo.enabled ? combo.row_color : 0x808080, weight);
 		canvas.SetClip(clip);
 	}
 	if (const SidlButtonTemplate *look = m_defs->ButtonTemplate(def.combo_button)) {

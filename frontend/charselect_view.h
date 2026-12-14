@@ -81,14 +81,16 @@ public:
 	// LeftClickedOnPlayer in explore mode: the slot of the other character under (x, y), or -1.
 	int PickCharacter(int x, int y) const;
 	// The names over heads after Render (UpdatePlayerVisibility): the selected character's (slot
-	// -1; not in first person) and, exploring, the others'.
+	// -1; not in first person) and, exploring, the others'. (x, y) is the head point as Render
+	// left it animated, lifted as renderSceneHierarchy lifts a name (NameSpriteHeadPoint), where
+	// the first line's middle goes; none for a model without a head point.
 	struct NameTag
 	{
 		int slot = -1;
 		int x = 0, y = 0;
 		float depth = 0, focal = 0;
 	};
-	std::vector<NameTag> NameTags() const;
+	std::vector<NameTag> NameTags() const { return m_name_tags; }
 	// The Velious armor textures (VeliousTextures); before StartLoading.
 	void SetVeliousTextures(bool on) { m_velious_textures = on; }
 	// The Luclin player models to use (Gnomebrew.ini's UseLuclin*); before StartLoading.
@@ -206,6 +208,9 @@ private:
 		render::Transform placement; // last drawn
 		render::HeldParticles held;  // its torch's flame, a weapon's fire
 	};
+	std::vector<NameTag> m_name_tags; // Render's
+	void AddNameTag(int slot, const render::CharacterModel &model, const render::Transform &placement,
+		uint64_t time_ms, const std::string &animation, bool loop);
 	std::vector<Other> m_others;
 	std::vector<ExploreCharacter> m_pending_others; // EnterExplore's, placed on the next frame
 	bool m_others_dirty = false;

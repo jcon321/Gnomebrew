@@ -2781,10 +2781,11 @@ ZoneView::NameLine FrontEnd::NameLineTexture(const std::string &text, uint64_t n
 
 void FrontEnd::DrawNameSprite(Canvas &canvas, int x, int y, float depth, float focal, const std::string &text, uint32_t color)
 {
-	// A line is 20 texels of 0.05 units; the second (the guild's) 0.85 of that, under it, the lot
-	// sitting on the head.
+	// A line is 20 texels of 0.05 units; the second (the guild's) 0.85 of that, under it. The first
+	// line's middle is on (x, y), its bottom kept where it'd be unscaled (ZoneView::DrawNameSprites).
 	// The 20 pixel bold font stretched to that, as eqgfx stretches its glyphs.
 	float scale = NameSprite::UnitsPerTexel * focal / std::max(depth, NameSprite::NearestDepth);
+	float unscaled = NameSprite::UnitsPerTexel * focal / std::max(depth, 0.01f);
 	size_t newline = text.find('\n');
 	std::string lines[2] = {text.substr(0, newline), newline == std::string::npos ? "" : text.substr(newline + 1)};
 	float scales[2] = {scale, scale * NameSprite::LineScale};
@@ -2796,7 +2797,10 @@ void FrontEnd::DrawNameSprite(Canvas &canvas, int x, int y, float depth, float f
 		widths[i] = static_cast<int>(size.w * scales[i] + 0.5f);
 		heights[i] = static_cast<int>(size.h * scales[i] + 0.5f);
 	}
-	y -= heights[0] + heights[1];
+	if (lines[0].empty())
+		return;
+	y += static_cast<int>(0.5f * m_text.Measure(lines[0], NameSprite::FontHeight, NameSprite::FontWeight).h * unscaled + 0.5f) -
+	     heights[0];
 	for (int i = 0; i < 2; ++i) {
 		if (lines[i].empty())
 			continue;
@@ -3167,6 +3171,21 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 	BazaarSearch::Host search_host;
 	search_host.chat = [this](const std::string &text, int type) { ChatOut(text, type); };
 	search_host.face = [this](uint16_t id) { FaceSpawn(id); };
+	search_host.ui_int = [this](const std::string &section, const std::string &key) {
+		IniFile ini;
+		if (!m_ini_storage || m_ui_layout_path.empty() || !ini.Load(m_ui_layout_path))
+			return -1;
+		return ini.GetInt(section, key, -1);
+	};
+	search_host.ui_save = [this](const std::string &section, const std::string &key, int value) {
+		if (!m_ini_storage || m_ui_layout_path.empty())
+			return;
+		IniFile ini;
+		ini.Load(m_ui_layout_path);
+		ini.SetInt(section, key, value);
+		if (!ini.Save(m_ui_layout_path))
+			Log("UI: couldn't write " + m_ui_layout_path);
+	};
 	m_bazaar_search.Attach(m_windows, m_zone, std::move(search_host));
 	Duel::Host duel_host;
 	duel_host.text = [this](uint32_t id, const std::vector<std::string> &args, const std::string &fallback) {
@@ -3610,6 +3629,7 @@ void FrontEnd::ReloadUI(bool use_ini)
 	// them, and CChatManager::Deactivate its [ChatManager], which nothing gates.
 	if (!m_windows_built || !m_ui.definitions)
 		return;
+	m_ini_storage = use_ini;
 	if (!m_ui_layout_path.empty()) {
 		IniFile ini;
 		ini.Load(m_ui_layout_path);
@@ -3636,6 +3656,7 @@ void FrontEnd::ReloadUI(bool use_ini)
 		                              "not perform correctly.  Use \"/loadskin Default 1\" to load the EverQuest default skin.");
 	}
 	ActivateMainUI();
+	m_ini_storage = true;
 }
 
 void FrontEnd::SetChatFont(int font)
@@ -3754,6 +3775,8 @@ void FrontEnd::TellInGame(const std::string &text)
 		m_windows.Show("ConfirmationDialogBox", false);
 	}
 	m_spell_book.CancelConfirmation();
+	m_loot.CancelConfirmation();
+	m_ground.CancelConfirmation();
 	AskInGame(text, 0, nullptr, true);
 }
 
