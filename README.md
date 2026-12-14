@@ -3480,7 +3480,9 @@ details and the nearest spawns at the top left and the radar at the top right.
 - **The MOTD on entering** (`CEverQuest::DoMainLoop` @0053df6e): `DAT_0079978a` holds the MOTD to
   print, `"~"` from the constructor and `SetDefaultGameValues` (each `DoCharacterSelection`).
   `OP_MOTD` (0x41dd) copies its text there only while it still starts with '~', empties it
-  otherwise, and then copies it to /motd's text (`DAT_0079998a`). After "You have entered %1."
+  otherwise, and then copies it to /motd's text (`DAT_0079998a`). The first time in after
+  character select (`DoCharacterSelection` sets `DAT_007f6ffd`), DoMainLoop says "Welcome to
+  EverQuest!" (12355, 0x111) first. After "You have entered %1."
   (12357 with the zone's long name, `DAT_007987e4`, through `CEverQuest_dsp_chat`: color 0x111,
   `DefaultText`; ours the same) DoMainLoop prints 12359 "MESSAGE OF THE DAY: %1" in color 15
   unless it's empty or

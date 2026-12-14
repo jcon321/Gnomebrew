@@ -2599,7 +2599,6 @@ namespace
 {
 	constexpr uint32_t ZoneWhite = 0xffffff;
 	constexpr uint32_t ZoneGrey = 0xa0a0a0;
-	constexpr uint32_t ZoneYellow = 0xf0e070;
 }
 
 void FrontEnd::BuildNameSprites(uint64_t now_ms)
@@ -2842,7 +2841,7 @@ void FrontEnd::EnterZoneScreen(bool zoning)
 	m_main_loop_started = false;
 	m_tgb_sent = false;
 	if (!zoning) {
-		AddZoneLog("Entering the zone...", ZoneGrey);
+		m_welcome = true; // DoCharacterSelection's DAT_007f6ffd
 		m_windows.Reset(nullptr, nullptr, m_game_width, m_game_height);
 		m_windows_built = false;
 		m_window_state.ClearCursor();
@@ -6100,7 +6099,8 @@ bool FrontEnd::ClickedSwitch(int x, int y)
 		m_zone.ClickDoor(door, item, skill);
 		return true;
 	case ZoneDoors::Use::TooFar:
-		AddZoneLog(EqString(1462, "You can't reach that, get closer."), ZoneYellow);
+		// EQSwitch::UseSwitch: 1462 through CEverQuest_dsp_chat (0x111).
+		ChatOut(EqString(1462, "You can't reach that, get closer."), ChatType::Default);
 		return true;
 	case ZoneDoors::Use::Nothing:
 		break;
@@ -7070,7 +7070,13 @@ void FrontEnd::HandleZoneEvents(const std::vector<ZoneSession::Event> &events)
 	for (const auto &event : events) {
 		switch (event.type) {
 		case Type::ZoneInfo: {
-			// DoMainLoop: eqstr 12357 with the zone's long name, through CEverQuest_dsp_chat (0x111).
+			// DoMainLoop: the first time in after character select (DAT_007f6ffd), "Welcome to
+			// EverQuest!" (12355); then eqstr 12357 with the zone's long name. Both through
+			// CEverQuest_dsp_chat (0x111).
+			if (m_welcome) {
+				m_welcome = false;
+				ChatOut(EqString(12355, "Welcome to EverQuest!"), ChatType::Default);
+			}
 			ChatOut(FormatEqString(m_ui.eqstr, 12357, "You have entered %1.", {m_zone.Info().long_name}),
 				ChatType::Default);
 			// DoMainLoop: on a deity team server (DAT_00799758 4), under level 6 and outside a

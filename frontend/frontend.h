@@ -1127,6 +1127,7 @@ private:
 	bool m_dead = false;            // we died in this zone (EQPlayer::IDied's stance 120): nothing moves us
 	int m_last_fatigue = 0;         // ProcessFatigue's DAT_0063dea4: the fatigue the last tick left
 	bool m_knocked_out = false;     // EQ_Character's StunnedState 3 (KnockedOut, until GetConscious)
+	bool m_welcome = false;         // DAT_007f6ffd: "Welcome to EverQuest!" still to say (character select)
 	int m_camp_seconds = 0;         // DAT_0063d8c4: the camp's seconds left at the last tick
 	uint64_t m_poison_ms = 0;       // DAT_00798604: when applying a poison began, 0 none
 	int m_air = -1;                 // EQ_PC's AirSupply, from each profile (-1: none yet, full)
