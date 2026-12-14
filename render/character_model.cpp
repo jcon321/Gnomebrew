@@ -981,7 +981,9 @@ namespace render
 					CharacterModel::Batch batch;
 					batch.material.blend = info.blend;
 					batch.material.opacity = info.opacity;
-					batch.material.two_sided = info.blend != Blend::Opaque;
+					// Both sides when the material says so (its 0x30 flags' bit 1, what eqgfx's back face
+					// culling goes by), and ours for anything blended or masked.
+					batch.material.two_sided = material.two_sided || info.blend != Blend::Opaque;
 					if (info.textured && !material.textures.empty())
 						batch.material.texture = textures_from->textures.GetLayered(material.textures[0], material.layer, info.masked);
 					batch.tint = body ? tint_for(material, slot) : 0xffffffu;
@@ -1222,7 +1224,7 @@ namespace render
 				CharacterModel::Batch batch;
 				batch.material.blend = info.blend;
 				batch.material.opacity = info.opacity;
-				batch.material.two_sided = info.blend != Blend::Opaque;
+				batch.material.two_sided = material.two_sided || info.blend != Blend::Opaque;
 				if (info.textured && !material.textures.empty())
 					batch.material.texture = from.textures.GetLayered(material.textures[0], material.layer, info.masked);
 				batch.tint = tint;

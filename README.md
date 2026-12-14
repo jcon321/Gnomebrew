@@ -1504,6 +1504,13 @@ Things learned about the files:
   WLD loader (`createMaterialDefinitionFromFileContext`) sets it as it is (gequip's PIPE-MOUTH,
   0x80000031). The non-user methods are ours: the files only use 0x553 and 0x54b textured, and 0,
   0x4b and 0x53 untextured (0 and 0x53 not drawn).
+- **Two-sided materials:** the 0x30 fragment's first word (its flags), bit 1, is
+  `s3dSetMaterialDefTwoSided` (`createMaterialDefinitionFromFileContext` @1002fc90; the material's
+  +0x20). eqgfx culls back faces itself, a triangle at a time (`processDynamicMeshBackfaceCulling`
+  @100498d0 and the like): a material without it draws only the faces toward the camera, one with
+  it both (the back ones marked 2). Few have it (7 of pojustice_chr's 919: the Sentry of Justice's
+  cloak and hood, `GOJHE0002_MDF`, is opaque and seen only from behind without it). Ours:
+  `WldMaterial::two_sided`, and as ours every blended or masked material both sides too.
 - A masked texel is drawn at alpha 192 and over (`initializeRenderDeviceState`'s alpha reference), but
   16 and over for the textures of a file whose name has `_chr` or `equip` in it (`t3dLoadWorldFile`
   flags its bitmaps 0x80, and `flushSpecialEffects` uses 0x10 for them): the Luclin skirts' DXT5

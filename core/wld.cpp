@@ -97,6 +97,7 @@ bool WldFile::ReadMaterial(int index, WldMaterial &material) const
 	if (f.type != 0x30 || f.size < 20)
 		return false;
 	material.name = f.name;
+	material.two_sided = (Get<uint32_t>(f.offset) & 1) != 0;
 	material.render_method = Get<uint32_t>(f.offset + 4);
 
 	ReadSpriteFrames(Ref(Get<int32_t>(f.offset + 20)), material); // none: untextured (invisible collision surfaces)

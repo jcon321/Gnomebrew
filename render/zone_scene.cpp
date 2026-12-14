@@ -585,7 +585,9 @@ namespace render
 				StaticMesh::Batch batch;
 				batch.material.blend = info.blend;
 				batch.material.opacity = info.opacity;
-				batch.material.two_sided = info.blend != Blend::Opaque;
+				// Both sides when the material says so (its 0x30 flags' bit 1), and ours for anything
+				// blended or masked.
+				batch.material.two_sided = source.two_sided || info.blend != Blend::Opaque;
 				batch.frame_ms = source.frame_ms;
 				if (info.textured)
 					for (const auto &name : source.textures)

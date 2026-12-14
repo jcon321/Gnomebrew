@@ -26,6 +26,9 @@ struct WldMaterial
 {
 	std::string name;           // e.g. "BRICKFLO01_MDF"
 	uint32_t render_method = 0; // 0x80000000 = user-defined method in the low bits
+	// The 0x30 fragment's flags bit 1: drawn from both sides (createMaterialDefinitionFromFileContext's
+	// s3dSetMaterialDefTwoSided; the material's +0x20, which the back face culling skips).
+	bool two_sided = false;
 	std::vector<std::string> textures; // file names; more than one is an animation
 	uint32_t frame_ms = 0;
 	// The bitmap's second name when it's "<file>_LAYER" (the Luclin models' armor over their

@@ -1659,6 +1659,12 @@ rules of its own.
         0x80000012) is lit as the rest of the model; `CharacterModel` has no full bright batch.
       - **Notes:** gequip's PIPE-MOUTH (0x80000031) names a method past the table's end, which
         eqgfx reads from past the table; ours draws it as a lit textured one.
+    - **[PARTLY]** **Two-sided materials** (`s3dSetMaterialDefTwoSided`, the 0x30 flags' bit 1).
+      - **Done:** `WldMaterial::two_sided` drawn from both sides on characters, items and the zone
+        (the Sentry of Justice's cloak, `GOJHE0002_MDF`).
+      - **To do:** eqgfx culls a blended or masked material without the flag too
+        (`processDynamicMeshBackfaceCulling` goes by +0x20 alone); ours draws every one of those both
+        sides.
     - **[OUT]** **`CDisplay::SetCameraFogMode`** (@004aca90) is `s3dSetCameraActorYon`: 200 in
       `sharvahl`, 300 in `shadowhaven`, 600 elsewhere, 250 at character select. Only eqgfx's
       region-list path in `t3dRenderPartialScene` reads it (the regions whose bounding sphere is
