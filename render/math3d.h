@@ -3,6 +3,7 @@
 // Small vector/rotation helpers for the 3D view. World space is the WLD frame:
 // right-handed, z up, +x north, +y west (the server's x and y swapped).
 
+#include <algorithm>
 #include <cmath>
 
 namespace render
@@ -36,6 +37,22 @@ namespace render
 		float length = Length(v);
 		return length > 0 ? v * (1.0f / length) : Vec3{0, 0, 0};
 	}
+	// eqgfx's checkRaySphereIntersection (@10007d40): where a ray from `from` along the unit
+	// `direction` enters the sphere, its distance (0 when `from` is inside); false when the sphere is
+	// behind `from` or the ray misses it.
+	inline bool RaySphereEntry(const Vec3 &from, const Vec3 &direction, const Vec3 &center, float radius, float &distance)
+	{
+		Vec3 d{from.x - center.x, from.y - center.y, from.z - center.z};
+		float along = d.x * direction.x + d.y * direction.y + d.z * direction.z;
+		if (along >= 0)
+			return false;
+		float inside = along * along - ((d.x * d.x + d.y * d.y + d.z * d.z) - radius * radius);
+		if (inside <= 0)
+			return false;
+		distance = std::max(0.0f, -(std::sqrt(inside) + along));
+		return true;
+	}
+
 
 	// EQ headings run 0..512 counterclockwise from north (+x).
 	inline float HeadingToRadians(float heading) { return heading * (2 * Pi / 512.0f); }

@@ -1094,6 +1094,22 @@ namespace render
 		return best;
 	}
 
+	int ZoneScene::DoorSphereHit(const Vec3 &from, const Vec3 &direction, float range, float &distance) const
+	{
+		int best = -1;
+		distance = range;
+		for (size_t i = 0; i < m_doors.size(); ++i) {
+			const Door &door = m_doors[i];
+			float hit;
+			if (!door.hidden && RaySphereEntry(from, direction, door.placement.translation, door.radius * door.placement.scale, hit) &&
+				hit < distance) {
+				distance = hit;
+				best = static_cast<int>(i);
+			}
+		}
+		return best;
+	}
+
 	void ZoneScene::DrawDoors(Renderer &renderer, uint64_t now_ms, const std::vector<PointLight> &lights, bool sun) const
 	{
 		uint32_t set = ~0u;

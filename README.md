@@ -1153,7 +1153,7 @@ build/scene_preview EQDIR OUT.png --player RACE GENDER --zone NAME --at X Y Z [-
                     [--orbit H] [--pitch P] [--first-person] [--zoom N] [--walk MS [--turn -1|1]] [--npc ...]
                     [--time HOUR MINUTE] [--time-type T] [--fog START END RRGGBB] [--sky N] [--frames N] [--size WxH]
                     [--debug-draw wireframe,nofog,walls,floor,noculling,noclip] [--door NAME TYPE X Y Z HEADING INCLINE SIZE PARAM]
-                    [--door-open MS] [--click X Y] [--jump MS] [--sound OUT.wav] [--weather rain|snow MS]
+                    [--door-open MS] [--click X Y] [--pick-count] [--jump MS] [--sound OUT.wav] [--weather rain|snow MS]
                     [--vision none|infra|ultra] [--spell-effect STAGE EFFECT CASTER TARGET MS [CAST_MS ANIM]]
                     [--missile SOURCE TARGET KIND OBJECT MODEL MS] [--blood TARGET MS]
 ```
@@ -1170,7 +1170,8 @@ plays a `SpellsNew.eff` stage on the caster and target spawns. `--missile` lets 
 one `--npc` at another as the server fills it for a bolt (`28 0 IT68` is its own; `9 SPELL MODEL` a
 spell's) and prints where it is every 96 ms. `--door` puts a door there as `OP_SpawnDoor` would (copy a row of the
 server's `doors` table), `--door-open MS` opens them all and runs that long before any `--walk`, and
-`--click X Y` reports what a left click there would do. `--jump MS` jumps that far into the walk, and
+`--click X Y` reports what a left click there would do, and `--pick-count` how many of every 6th pixel
+pick each spawn (`ZoneView::PickSpawn`). `--jump MS` jumps that far into the walk, and
 `--sound OUT.wav` mixes what the doors, we and the spawns sound like as it runs (no zone music or
 ambience), printing each wave played. `--weather rain|snow MS` starts it raining or snowing and runs
 that long first, printing the weather's fog and particles each second (`--debug-draw noweather` draws
@@ -4931,13 +4932,22 @@ details and the nearest spawns at the top left and the radar at the top right.
   `object` table is all `IT<n>` but one `CHEST1` in oasis (which oasis_obj.s3d doesn't have, so
   it's a bag there too); `ground_spawns` has a few bad names (`IT`, `ORD`, `63`) that show as bags.
   Ours doesn't search the zone's `_obj.s3d`. **Clicks** (`CDisplay::GetClickedActor` @004b008a,
-  eqgfx `s3dPickObjectOnScreen`): a ray from the camera through the pixel, out to the far clip,
-  and the actor whose triangles it hits first (`collideRayWithEntity`), spawns, our own model
-  outside first person, ground items and doors alike, invisible ones left out (`t3dIsActorInvisible`).
+  eqgfx `s3dPickObjectOnScreen` @10008530 with its last argument 1): a ray from the camera through
+  the pixel, out to the far clip, against the zone and the actors, nearest first, in two passes.
+  First the actor whose triangles it hits first (`collideRayWithEntity`): spawns, our own model
+  outside first person, ground items and doors alike. If that isn't an actor (the zone is in front,
+  or nothing), a second pass (filter @100084c0) takes the actors whose user data
+  (`t3dSetActorUserData`, +0x60) is over 0x11, a pointer: a spawn (`CreatePlayerActor`'s
+  `EQPlayer`) or a door (`EQSwitch`), not a ground item or zone object (small numbers), by their
+  bounding sphere instead (`checkRaySphereIntersection` @10007d40: at the actor's location, the
+  bounding radius times its scale; from inside it, distance 0), the zone still in the way. A small
+  model is far easier to click than its triangles: a bixie in Misty Thicket picks on about six times
+  the pixels (`scene_preview --pick-count`). Invisible ones are left out (`t3dIsActorInvisible`).
   `CEverQuest_ClickedPlayer`, `EQItemList_is_item_actor` and `CEverQuest_ClickedSwitch` each take
   that one actor, so a model in front of an item takes the click, and a door in front of a spawn
   keeps it from being targeted and opens instead (`ZoneView::Pick`, `CharacterModel::RayHit`,
-  `ZoneScene::DoorHit`).
+  `ZoneScene::DoorHit` and `DoorSphereHit`, `render::RaySphereEntry`; the zone by
+  `ZoneScene::SegmentHit`'s solid triangles).
   `CEverQuest_LMouseUp` (new UI) goes, for a click that didn't drag
   and with no transaction waiting (`DAT_007d0254`): the spawn under the cursor
   (`LeftClickedOnPlayer`); else, with no trade, an item on the cursor is dropped (not a common

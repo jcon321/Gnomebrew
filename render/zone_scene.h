@@ -142,6 +142,10 @@ namespace render
 		// The nearest door the ray from `from` along the unit `direction` hits within `range`,
 		// and how far along; -1 for none.
 		int DoorHit(const Vec3 &from, const Vec3 &direction, float range, float &distance) const;
+		// s3dPickObjectOnScreen's second pass on the doors (an EQSwitch's actor has its pointer as user
+		// data): the nearest door whose bounding sphere (its location, the radius times its scale) the
+		// ray enters within `range`; -1 none.
+		int DoorSphereHit(const Vec3 &from, const Vec3 &direction, float range, float &distance) const;
 
 		size_t TriangleCount() const;
 		const TextureCache &Textures() const { return m_textures; } // what Load read, for Renderer::Prepare

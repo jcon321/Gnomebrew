@@ -36,6 +36,7 @@
 // --hair STYLE COLOR, --beard STYLE COLOR and --eyes COLOR dress them (the character, or the --npc before).
 // --old-skeletons 0 draws skeletons with global6_chr's later model (LoadOldSkeletons=0).
 // --grass 0 leaves out the zone's grass (ShowGrass), --details 0 its detail textures.
+// --pick-count counts, over every 6th pixel, which spawn a click there picks (ZoneView::PickSpawn).
 // --frames renders N times and prints the average frame time. --size picks the
 // image size (default 640x480).
 
@@ -93,6 +94,7 @@ namespace
 	};
 	SoundCapture g_sound;
 	render::LuclinModels g_luclin; // --luclin
+	bool g_pick_count = false;     // --pick-count
 	bool g_grass = true; // --grass
 	bool g_details = true; // --details
 
@@ -423,6 +425,16 @@ namespace
 					view.Feet().z);
 		}
 		printf("%zu triangles drawn, %.1f ms per frame\n", view.TrianglesDrawn(), total / frames);
+		if (g_pick_count) {
+			// --pick-count: every 6th pixel's PickSpawn, how many land on each spawn.
+			std::map<uint16_t, int> picks;
+			for (int y = 0; y < canvas.Height(); y += 6)
+				for (int x = 0; x < canvas.Width(); x += 6)
+					if (uint16_t id = view.PickSpawn(x, y, 0))
+						++picks[id];
+			for (const auto &[id, count] : picks)
+				printf("pick: spawn %u on %d pixels (of every 6th)\n", id, count);
+		}
 		if (click_x >= 0) {
 			uint8_t id = 0;
 			uint16_t item = 0xffff;
@@ -516,6 +528,8 @@ int main(int argc, char **argv)
 		}
 		else if (arg == "--door-open" && i + 1 < argc)
 			door_open_ms = atoi(argv[++i]);
+		else if (arg == "--pick-count")
+			g_pick_count = true;
 		else if (arg == "--click" && i + 2 < argc) {
 			click_x = atoi(argv[++i]);
 			click_y = atoi(argv[++i]);

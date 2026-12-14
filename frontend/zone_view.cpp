@@ -1771,16 +1771,27 @@ render::Transform ZoneView::GroundItemPlacement(const GroundItemView &view)
 
 ZoneView::Picked ZoneView::Pick(int x, int y, uint16_t me) const
 {
-	// s3dPickObjectOnScreen: the ray from the camera through the pixel, out to the far plane, and
-	// the nearest model triangle it hits (collideRayWithEntity) of what was drawn: spawns, ground
-	// items and doors alike. GetClickedActor hands that one actor to ClickedPlayer, the ground item
-	// check and ClickedSwitch in turn, so a door in front of a spawn hides it from the click.
+	// s3dPickObjectOnScreen (@10008530) as CDisplay::GetClickedActor calls it (its last argument 1;
+	// our own actor left out only in first person): the ray from the camera through the pixel out to
+	// the far plane, against the zone and what was drawn, nearest first.
+	//   1. Every actor by its triangles (collideRayWithEntity): a spawn, a ground item or a door
+	//      there is the pick; the zone in front of them all, nothing yet.
+	//   2. Missing every actor's triangles, again with each actor whose user data is a pointer (a
+	//      spawn, `EQPlayer`, and a door, `EQSwitch`: the second filter's user data over 0x11; not a
+	//      ground item or a zone object) by its bounding sphere instead (checkRaySphereIntersection:
+	//      at its location, the bounding radius times its scale). The zone still stops the ray.
+	// GetClickedActor hands the one actor to ClickedPlayer, the ground item check and ClickedSwitch in
+	// turn, so a door in front of a spawn hides it from the click.
 	Picked picked;
 	if (!m_loaded || !m_error.empty())
 		return picked;
 	render::Vec3 from = m_renderer->CurrentCamera().position;
 	render::Vec3 direction = m_renderer->ViewRay(static_cast<float>(x - m_view.x) + 0.5f, static_cast<float>(y - m_view.y) + 0.5f);
-	float best = FarPlane();
+	float world = FarPlane();
+	float fraction;
+	if (m_zone.SegmentHit(from, from + direction * world, fraction, nullptr, false))
+		world *= fraction;
+	float best = world;
 	float distance;
 	for (const auto &[id, view] : m_actors) {
 		if (view.drawn && view.model &&
@@ -1804,6 +1815,30 @@ ZoneView::Picked ZoneView::Pick(int x, int y, uint16_t me) const
 		}
 	}
 	if (int door = m_zone.DoorHit(from, direction, best, distance); door >= 0) {
+		best = distance;
+		picked = Picked{0, false, 0, door};
+	}
+	if (picked.spawn || picked.ground || picked.door >= 0) {
+		picked.distance = best;
+		return picked;
+	}
+	// The second pass: the bounding spheres.
+	best = world;
+	for (const auto &[id, view] : m_actors) {
+		if (view.drawn && view.model &&
+			render::RaySphereEntry(from, direction, view.placement.translation, view.model->BoundingRadius(), distance) &&
+			distance < best) {
+			best = distance;
+			picked = Picked{id, false, 0};
+		}
+	}
+	if (me != 0 && m_model_shown &&
+		render::RaySphereEntry(from, direction, MyPlacement().translation, m_model->BoundingRadius(), distance) &&
+		distance < best) {
+		best = distance;
+		picked = Picked{me, false, 0};
+	}
+	if (int door = m_zone.DoorSphereHit(from, direction, best, distance); door >= 0) {
 		best = distance;
 		picked = Picked{0, false, 0, door};
 	}
