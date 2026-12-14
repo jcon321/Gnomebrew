@@ -9,7 +9,8 @@
 //     loadCustom drops one we don't have (HasSkill), and the hot buttons that held it. A button shows
 //     its skill's name (UpdateButtonText) and is drawn down while the skill isn't ready
 //     (UpdateAbilityButtonStates).
-//   - The right button on one opens SkillsSelectWindow (CSkillsSelectWnd) listing what it can take:
+//   - The right button on one, or a left click on an empty one, opens SkillsSelectWindow
+//     (CSkillsSelectWnd) listing what it can take:
 //     the skills we have that are used from a button, on the combat page only those that aren't
 //     passive (SetTypesToDisplay 2), on the abilities page all of them (3). A click on one puts it
 //     on the button.

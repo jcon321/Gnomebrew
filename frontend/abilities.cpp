@@ -306,16 +306,22 @@ bool Abilities::Click(const std::string &window, const std::string &control, uin
 	}
 	if (window != "ActionsWindow")
 		return false;
+	// CombatPageWndNotification and AbilitiesPageWndNotification: a left click (1) uses the button's
+	// skill; on an empty button it falls through to the right button's (3) skill select window.
 	for (int i = 0; i < CombatSlots; ++i)
 		if (control == CombatButtons[i]) {
 			if (m_combat[i] >= 0)
 				Use(m_combat[i], now_ms);
+			else
+				OpenSelect(true, i);
 			return true;
 		}
 	for (int i = 0; i < AbilitySlots; ++i)
 		if (control == AbilityButtons[i]) {
 			if (m_abilities[i] >= 0)
 				Use(m_abilities[i], now_ms);
+			else
+				OpenSelect(false, i);
 			return true;
 		}
 	return false;

@@ -6984,7 +6984,11 @@ void FrontEnd::CampPassageOfTime()
 		m_zone.CancelCamp();
 		return;
 	}
-	int seconds = static_cast<int>(left / 1000);
+	// CEverQuest_Camp starts the timer from the frame's cached time (_DAT_0079873c + 30000) and this
+	// reads a fresh EqGetTime, always later: the first pass sees under 30 s, 29, and says nothing
+	// after "about 30 seconds" (12293). Ours reads one clock to the millisecond, often the same one
+	// as /camp's: taken as a millisecond later, or 30000 left says "30 more seconds" straight after.
+	int seconds = static_cast<int>((left - 1) / 1000);
 	if (seconds != 0 && seconds != m_camp_seconds && seconds % 5 == 0)
 		ChatOut(FormatEqString(m_ui.eqstr, 12684, "It will take about %1 more seconds to prepare your camp.",
 			{std::to_string(seconds)}), 0x111);
@@ -7355,7 +7359,6 @@ void FrontEnd::HandleZoneEvents(const std::vector<ZoneSession::Event> &events)
 			// HandleWorldMessage's OP_SendExpZonein: still looking for a group, say so here too.
 			if (m_lfg)
 				Lfg(false, "on");
-			AddZoneLog(std::to_string(m_zone.Spawns().size()) + " spawns in the zone.", ZoneGrey);
 			if (m_zone_view) {
 				int16_t swimming = m_zone.Profile().skills[50];
 				m_zone_view->SetSwimSkill(swimming >= 0 && swimming <= 252 ? swimming : 0);
@@ -7375,7 +7378,7 @@ void FrontEnd::HandleZoneEvents(const std::vector<ZoneSession::Event> &events)
 			// ends with the bazaar window's).
 			m_bazaar.Deactivate();
 			m_bazaar_search.Deactivate();
-			AddZoneLog(EqString(12387, "LOADING, PLEASE WAIT..."), ZoneGrey);
+			ChatOut(EqString(12387, "LOADING, PLEASE WAIT..."), ChatType::Red); // print_chat_dsp_chat(12387, 13)
 			break;
 		case Type::ZoneDenied:
 			ZoneRefused(event.value);
@@ -9219,15 +9222,8 @@ void FrontEnd::RenderZone(Canvas &canvas, uint64_t now_ms)
 	Clock::time_point ui_start = Clock::now();
 	const TextStats text_before = m_text.stats;
 	// The 2D drawing over the world, a piece at a time (RetainedUi), in order.
-	enum : uint64_t { HelpPiece = 2, AltTooltipsPiece, StatCardPiece, CursorPiece, NetStatusPiece, TimeLeftPiece };
+	enum : uint64_t { AltTooltipsPiece = 3, StatCardPiece, CursorPiece, NetStatusPiece, TimeLeftPiece };
 	std::vector<RetainedUi::Piece> pieces;
-	if (world)
-		pieces.push_back({HelpPiece, [this, width, height](Canvas &c) {
-			std::string help = std::string("Arrows/WASD move   Space jump   Ctrl+R ") + (m_run ? "walk" : "run") +
-			                   "   Right drag look   Wheel zoom   F9 camera   /debug menu   Enter chat";
-			TextSize size = m_text.Measure(help, FontSize::Small);
-			m_text.Draw(c, width - size.w - 10, height - size.h - 8, help, FontSize::Small, ZoneGrey);
-		}});
 	m_chats.Layout(m_text);
 	if (!m_ui_hidden && !loading) // DrawWindows
 		m_windows.Pieces(m_text, now_ms, pieces);

@@ -2104,7 +2104,8 @@ the rejection).
   client's adjustments between Freeport East and the Ocean of Tears and two Qeynos lines. Otherwise
   `CEverQuest::MoveToZone_2`: `OP_ZoneChange` (name, zone, reason 0; 10 going home dead, see Combat)
   and wait for its answer
-  (`IsZoneAvailable`); on success "LOADING, PLEASE WAIT...", `OP_DeleteSpawn` with our id, and the zone
+  (`IsZoneAvailable`); on success "LOADING, PLEASE WAIT..." (12387, chat color 13, red),
+  `OP_DeleteSpawn` with our id, and the zone
   answers `OP_LogoutReply` and drops us. Then world again with the zoning flag at 192 in
   `OP_SendLoginInfo`: it answers `OP_EnterWorld` with the character in the game, we enter as it, and it
   sends the next zone's address. The chat carries over. `FrontEnd::MoveToZone` and `ZoneRefused`:
@@ -3979,7 +3980,8 @@ details and the nearest spawns at the top left and the radar at the top right.
   and `[CombatSkills] CombatSkill1..4` in `<character>_<server>.ini` (saveCustom,
   loadCustomFromINI); loadCustom drops a skill we don't have and the hot buttons that held it. A
   button shows its skill's name (`UpdateButtonText`) and is drawn down while it isn't ready
-  (`UpdateAbilityButtonStates`). The right button opens `SkillsSelectWindow`
+  (`UpdateAbilityButtonStates`). The right button, or a left click on an empty one (the page's
+  notification 1 falls through to 3's), opens `SkillsSelectWindow`
   (`SKSW_SkillSelectorList`), listing the skills we have that are used from a button: on the combat
   page those that aren't passive (`SetTypesToDisplay(2)`), on the abilities page all of them (3); a
   click puts one on the button. A left click, the hot button, or `/doability 1..10` (1..6 the
@@ -5423,7 +5425,10 @@ A rejected world login gets no error packet. The server just drops the connectio
   (13259), their first 4 letters in any case, else 0; `0x4207` carries it as a u32 when it isn't 0
   (EQMacEmu reads no body), and calling a camp off sets it to 0. Any `ChangeStance` of ours calls the camp off with 12290, and `DoPassageOfTime` calls
   it off with 12683 once we aren't sitting, and says 12684 ("It will take about %1 more seconds...")
-  each time the whole seconds left reach a multiple of 5 (25, 20, 15, 10, 5). Nothing is sent when a
+  each time the whole seconds left reach a multiple of 5 (25, 20, 15, 10, 5): the camp starts from
+  the frame's cached time (`_DAT_0079873c + 30000`) and the check reads a fresh `EqGetTime`, so
+  the first pass is under 30 and says nothing after 12293. Ours counts the seconds from a
+  millisecond later for the same, as its one clock can read the same millisecond as /camp's. Nothing is sent when a
   camp is called off. While it runs, `IsOkToTransact`, trades, loot and the world's right clicks
   are refused. Ours: `FrontEnd::StartCamp` and `CampPassageOfTime`; the session stays `InZone`
   through the timer (`ZoneSession::Camp`, `CancelCamp`, `CampRemainingMs`) and is `Camping` once
