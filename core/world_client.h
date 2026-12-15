@@ -101,6 +101,7 @@ public:
 	const std::vector<CharacterSlot> &Characters() const { return m_characters; }
 	uint32_t Expansions() const { return m_expansions; }
 	uint32_t ServerType() const { return m_server_type; } // OP_LogServer: the ruleset (2 and 4 are team PvP)
+	void SetServerTypeForTests(uint32_t type) { m_server_type = type; } // the preview's
 	bool StrictNames() const { return m_strict_names; }   // OP_LogServer: no four consonants in a row
 	bool Gibberish() const { return m_gibberish; }        // OP_LogServer +16 (DAT_0079976c): HearBabel garbles
 	bool FvRules() const { return m_fv_rules; }           // OP_LogServer: no drop items can be dropped (@0079975c)

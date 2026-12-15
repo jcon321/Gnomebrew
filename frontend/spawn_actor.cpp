@@ -229,6 +229,7 @@ void SpawnActor::Physics(float t, const ZoneScene &scene, bool floor)
 		}
 	}
 	UpdateEnvironment(scene);
+	UpdateArena(scene);
 }
 
 void SpawnActor::UpdateEnvironment(const ZoneScene &scene)
@@ -248,6 +249,19 @@ void SpawnActor::UpdateEnvironment(const ZoneScene &scene)
 	if (region >= 0 && region != m_feet_region) {
 		m_feet_region = region;
 		m_feet_environment = regions.EnvironmentAt(feet);
+	}
+}
+
+void SpawnActor::UpdateArena(const ZoneScene &scene)
+{
+	const ZoneRegions &regions = scene.Regions();
+	if (regions.Empty())
+		return;
+	Vec3 feet = m_feet + Vec3{0, 0, 0.25f};
+	int region = regions.RegionAt(feet);
+	if (region >= 0 && region != m_arena_region) {
+		m_arena_region = region;
+		m_arena = regions.FeetAt(feet).arena;
 	}
 }
 

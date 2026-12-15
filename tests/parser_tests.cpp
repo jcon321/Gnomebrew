@@ -22,6 +22,7 @@
 #include "zone_regions.h"
 #include "zone_session.h"
 #include "pet_window.h"
+#include "pvp_rules.h"
 #include "vehicle.h"
 #include "window_manager.h"
 #include "animations.h"
@@ -598,6 +599,29 @@ TEST(RealFilesWhenThere)
 		printf("  oasis: %d regions, %d in order, %d inside, %d see themselves, %d spheres\n", count, sorted, inside,
 			self, spheres);
 		CHECK(sorted == count && inside == count && self == count && spheres == count);
+		// The Arena's: a P third in a region's type (MovePlayer's SwimmingUnknown2); Oasis has none.
+		auto arenas = [&](const char *zone) {
+			PfsArchive archive;
+			std::vector<uint8_t> data;
+			WldFile wld;
+			WldRegionMap areas;
+			if (!archive.Open(dir + "/" + zone + ".s3d", true) || !archive.Read(std::string(zone) + ".wld", data) ||
+				!wld.Load(std::move(data)) || !wld.ReadRegionMap(areas))
+				return -1;
+			render::ZoneRegions in;
+			in.Load(areas);
+			int found = 0;
+			for (int r = 0; r < static_cast<int>(areas.region_count); ++r) {
+				render::Vec3 center;
+				float radius = 0;
+				if (in.RegionSphere(r, center, radius) && in.FeetAt(center).arena)
+					++found;
+			}
+			return found;
+		};
+		int arena = arenas("arena"), dry = arenas("oasis");
+		printf("  arena: %d region centers in a PvP area, oasis %d\n", arena, dry);
+		CHECK(arena > 0 && dry == 0);
 	}
 	EqStr eqstr;
 	CHECK(eqstr.Load(dir + "/eqstr_en.txt") && eqstr.Has(6682));
@@ -933,6 +957,144 @@ TEST(BoatFrameRoundTrips)
 	CHECK(std::fabs(BoatLevitation::Sink(20, true, 1) - 0.1f) < 1e-6f);
 	CHECK(std::fabs(BoatLevitation::Sink(5, true, 1) - 0.1f) < 1e-6f);
 	CHECK(BoatLevitation::Sink(0.3f, true, 1) == 0);
+}
+
+TEST(PvpRules)
+{
+	// EQPlayer::AllowedToAttack (@0050996a), by the server's ruleset.
+	using pvp::AllowedToAttack;
+	using pvp::Fighter;
+	auto player = [](uint16_t id, int level) {
+		Fighter f;
+		f.id = id;
+		f.race = 1;
+		f.level = level;
+		return f;
+	};
+	auto spell = [](int id, int good, int spa) {
+		SpellInfo s;
+		s.id = id;
+		s.good_effect = static_cast<uint8_t>(good);
+		for (uint8_t &effect : s.spas)
+			effect = 254;
+		s.first_spa = s.spas[0] = static_cast<uint8_t>(spa);
+		return s;
+	};
+	const SpellInfo nuke = spell(93, 0, 0), heal = spell(200, 1, 0), invis = spell(42, 1, 12), dispel = spell(49, 1, 27),
+					bind = spell(35, 2, 25), rezz = spell(388, 2, 81), hero = spell(1771, 1, 82);
+	Fighter them = player(2, 20), us = player(1, 20);
+	us.us = true;
+	pvp::Rules none;
+	auto swing = [&](const pvp::Rules &r) { return AllowedToAttack(us, them, nullptr, nullptr, r, nullptr); };
+	auto lands = [&](const pvp::Rules &r, const SpellInfo &s) { return AllowedToAttack(them, us, nullptr, nullptr, r, &s); };
+
+	// No ruleset: both PvP, within 4 levels, 6 and up.
+	CHECK(!swing(none) && !lands(none, nuke) && lands(none, heal));
+	us.pvp = 1;
+	CHECK(!swing(none) && !lands(none, heal)); // helping only between the same flags
+	them.pvp = 1;
+	CHECK(swing(none) && lands(none, nuke) && lands(none, heal));
+	them.level = 24;
+	CHECK(swing(none));
+	them.level = 25;
+	CHECK(!swing(none));
+	them.level = us.level = 5;
+	CHECK(!swing(none));
+	them.level = us.level = 20;
+
+	// An NPC always; a player's pet as its owner (but the levels apart by its own).
+	Fighter pet = player(3, 12);
+	pet.type = 1;
+	CHECK(AllowedToAttack(us, pet, nullptr, nullptr, none, nullptr));
+	CHECK(!AllowedToAttack(us, pet, nullptr, &them, none, nullptr)); // 8 levels apart
+	pet.level = 18;
+	CHECK(AllowedToAttack(us, pet, nullptr, &them, none, nullptr));
+	them.pvp = us.pvp = 0;
+	CHECK(!AllowedToAttack(us, pet, nullptr, &them, none, nullptr));
+	// Never these races, nor as race 114.
+	us.race = 72;
+	CHECK(!AllowedToAttack(us, pet, nullptr, nullptr, none, nullptr));
+	us.race = 1;
+
+	// A duel: the opponent, whatever the flags; helping no one else, and no one of other flags.
+	pvp::Rules duel;
+	duel.dueling = true;
+	duel.opponent = them.id;
+	CHECK(swing(duel) && lands(duel, nuke) && lands(duel, heal));
+	them.pvp = 1;
+	CHECK(swing(duel) && lands(duel, nuke) && !lands(duel, heal));
+	them.pvp = 0;
+	duel.opponent = 9;
+	CHECK(!swing(duel) && !lands(duel, nuke) && !lands(duel, heal));
+
+	// Two guilded players' swings are the zone's to judge; spells aren't.
+	us.guild = 1;
+	them.guild = 2;
+	CHECK(swing(none) && !lands(none, nuke));
+	us.guild = them.guild = -1;
+
+	// An arena: anything but a bind, with both in it.
+	us.arena = true;
+	CHECK(!swing(none));
+	them.arena = true;
+	CHECK(swing(none) && lands(none, nuke) && !lands(none, bind));
+	us.arena = them.arena = false;
+
+	// The race teams: within 8 levels, 6 and up, no flags asked.
+	pvp::Rules races;
+	races.ruleset = pvp::RaceTeams;
+	them.level = 28;
+	CHECK(swing(races) && lands(races, nuke));
+	them.level = 29;
+	CHECK(!swing(races));
+	them.level = 20;
+
+	// The deity teams: another team's at any level, but under 6 not in a newbie zone.
+	pvp::Rules deities;
+	deities.ruleset = pvp::DeityTeams;
+	us.deity = 215;   // Tunare
+	them.deity = 206; // Innoruuk
+	CHECK(swing(deities) && lands(deities, nuke) && !lands(deities, heal) && lands(deities, dispel));
+	them.level = 60;
+	CHECK(swing(deities));
+	them.level = 5;
+	CHECK(swing(deities));
+	deities.newbie_zone = true;
+	CHECK(!swing(deities));
+	them.level = 20;
+	CHECK(swing(deities));
+	them.deity = 204; // Karana: ours
+	CHECK(!swing(deities) && !lands(deities, nuke) && lands(deities, heal));
+	them.deity = 206;
+	us.gm = true; // a GM's on everyone's team for a swing, not for a spell
+	CHECK(!swing(deities) && lands(deities, nuke));
+	us.gm = false;
+	CHECK(pvp::NotOnSameDeity(215, 206, false, false) && !pvp::NotOnSameDeity(215, 206, true, false) &&
+	      pvp::NotOnSameDeity(215, 206, true, true) && !pvp::NotOnSameDeity(396, 206, false, false) &&
+	      pvp::NotOnSameDeity(215, 396, false, false));
+
+	// Group only: an invisibility, and goodEffect 2 but a resurrection.
+	CHECK(!lands(none, invis) && !lands(none, bind) && lands(none, rezz));
+	them.in_our_group = true;
+	CHECK(lands(none, invis) && lands(none, bind));
+	them.in_our_group = false;
+	them.gm = true;
+	CHECK(lands(none, invis) && lands(none, bind));
+	them.gm = false;
+	CHECK(pvp::OnlyFromGroup(invis, true) && pvp::OnlyFromGroup(dispel, false) && !pvp::OnlyFromGroup(dispel, true) &&
+	      !pvp::OnlyFromGroup(heal, false) && pvp::OnlyFromGroup(spell(1576, 1, 100), false));
+
+	// Water between us stops a player's spell (not Call of the Hero), not a swing.
+	them.water = 5;
+	CHECK(!lands(none, heal) && lands(none, hero));
+	them.pvp = us.pvp = 1;
+	CHECK(swing(none));
+	them.water = 0;
+	them.pvp = us.pvp = 0;
+	// Our own on ourselves; us as an NPC to fight.
+	CHECK(AllowedToAttack(us, us, nullptr, nullptr, none, &nuke));
+	us.become_npc = true;
+	CHECK(swing(none) && lands(none, nuke));
 }
 
 int main()

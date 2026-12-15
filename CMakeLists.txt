@@ -191,6 +191,7 @@ add_library(eqfrontend STATIC
     frontend/tracking.cpp
     frontend/disciplines.cpp
     frontend/duel.cpp
+    frontend/pvp_rules.cpp
     frontend/bazaar_window.cpp
     frontend/bazaar_search.cpp
     frontend/ground_items.cpp

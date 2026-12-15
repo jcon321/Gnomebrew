@@ -11,7 +11,8 @@
 //     and the last spell's recovery past, and nothing being cast, CastSpell if the bar isn't waiting;
 //     otherwise a bard's song stops (StopSpellCast2), or "You haven't recovered yet..." (12029).
 //   - CastSpell's checks, each with its message: standing (12441), not casting already (12442), the
-//     level (12443), seeing the target for a detrimental spell or a dispel (108, CastRay), standing
+//     level (12443), seeing the target for a detrimental spell or a dispel (108, CastRay), on the deity
+//     teams' server no beneficial spell on a player of another team (210, not for a GM), standing
 //     again (213, a bard's song: conscious, 212), a recourse spell not on ourselves (210), the mana
 //     (199), then by the target type: a target (214), in range (100; spell range, 2D), within 40 of
 //     our height for a targeted AE, and of the body type the spell needs (216..226); a pet spell
@@ -32,8 +33,8 @@
 // The cast time has the AAs' and the focus's modifiers (GetAACastingTimeModifier,
 // GetFocusCastingTimeModifier, spell_focus.h), the range the focus's (GetFocusRangeModifier).
 // Not done: CEverQuest_IsOkToTransact (trading and the like), our invisibility and sneaking ending
-// as we cast, Modulation and Mystical Transvergance's checks (items and abilities, not gems), PvP
-// deities and the spell_crc (the zone ignores it).
+// as we cast, Modulation and Mystical Transvergance's checks (items and abilities, not gems), and
+// the spell_crc (the zone ignores it).
 //   - Our own interrupt (StopSpellCast 1, only from msg_stat_change's SpawnAppearance 0x12 clearing
 //     our link death): a spell, not a song, says "Your spell is interrupted." (439, 0x121) and
 //     sends OP_SpellTextMessage "%1's casting is interrupted!" (12478) for the zone to pass on, with
@@ -72,6 +73,7 @@ public:
 		std::function<void(const std::string &, int)> chat;
 		std::function<int(int)> total;              // TotalSpellAffects of an SPA (divine aura, 40)
 		std::function<bool()> stunned;              // StunnedState 1
+		std::function<uint32_t()> ruleset;          // the server's (DAT_006ec740): 4 the deity teams
 		const Buffs *buffs = nullptr;               // for the focus effects (GetFocusEffect)
 		std::function<int(const SpellInfo &)> aa_cast_modifier; // GetAACastingTimeModifier
 		// The other windows' waits for the zone (a combine, a merchant's, the loot window's, the

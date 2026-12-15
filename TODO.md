@@ -805,7 +805,7 @@ rules of its own.
         Checked live: a ranger's Track opens it with the zone's list.
       - **Notes:** a selection isn't kept across a refresh (UpdateTrackingList's callers all pass 0,
         so neither is eqgame's).
-    - **[PARTLY]** **The AA and innate abilities' leftovers.**
+    - **[DONE]** **The AA and innate abilities' leftovers.**
       - **Done:** Lay on Hands and Harm Touch (CastSpell gem 9 of 87 and 88, the AA's recast cut),
         their names (`CEverQuest_GetInnateDesc`'s 6605, 6606, as `SkillName`). Slam (111,
         `Abilities::Slam`): InitInnates' +0xc86 by our spawn's race (2, 9, 10, 90, 92, 93; an
@@ -818,21 +818,22 @@ rules of its own.
         `ZoneView::FishingSplash`), checked live. Another player's: `CEverQuest_StartCasting` of
         spell 0xffff (`ZoneView::OthersFishingSplash`), which `../my-eqmac-server`'s `TryFishing`
         sends (upstream EQMacEmu's doesn't), checked live with Claudebot watching.
-      - **To do:** stealing under the PvP deity rules (DAT_006ec740 4: NotOnSameDeity, the level
-        range, 12412, 12413).
       - **Notes:** someone picking our pockets (msg_steal 0xff: 12897 and the answer) never comes:
         EQMacEmu's `Handle_OP_PickPocket` turns a player victim down (STEAL_PLAYERS) and tells only
         the thief.
-    - **[PARTLY]** **AllowedToAttack** (`FrontEnd::AllowedToAttack`, `SpellAllowedToAttack`).
-      - **Done:** for a spell landing on us (HitBySpell, `Buffs::allowed`; not our own self-only
-        spells, target types 13 and 20): the races 72, 141, 73 either side (114 the caster), and a
-        player caster whose SwimmingWaterType isn't ours (`ZoneView::SpawnBodyEnvironment`: its
-        body's region as MovePlayer last found it, kept outside them all) unless it's spell 1771. Melee asks with spell -1, which skips the water.
-      - **To do:** the server PvP types (DAT_006ec740 2 and 4), the arena regions (a region name's
-        third letter P: ActorInfo `SwimmingUnknown2`, eqstr 12009 on entering, both in one lets a
-        spell through) and the rest of the spell branch for two players (IsPlayerKill, duels,
-        group-only beneficial spells), and HitBySpell's checks before it (a group spell from
-        outside our group, Viscid Roots and the rest of its prelude).
+    - **[UNCHECKED]** **PvP** (`frontend/pvp_rules.*`, `FrontEnd::AllowedToAttack`,
+      `SpellAllowedToAttack`).
+      - **Done:** AllowedToAttack whole, for swings and for spells landing on us, by the server's
+        ruleset (DAT_006ec740: PvP flags, the race teams 2, the deity teams 4), duels, groups and
+        arenas (`MovePlayer`'s SwimmingUnknown2 for us and every spawn, 12009 on entering); HitBySpell's
+        checks before it and after (group only spells, Alter Plane's level, our invisibility gone to a
+        detrimental spell, Screech's immunity 12448); CastSpell's (210), bandaging's (145) and
+        stealing's (12412, 12413) deity rules; TotalSpellAffects' half as much again on resist debuffs;
+        the Book of Discord's question (0x41cf).
+      - **Not checked:** live against another player, on a server with a ruleset, or in an arena:
+        checked by `parser_tests` and on replay (`frontend_preview ... pvp`).
+      - **Notes:** two guilded players' swings are let through to the zone, as in eqgame. EQMacEmu
+        never sends 0x41cf, and Viscid Roots in HitBySpell does nothing (README).
     - **[BLOCKED]** **/filter's client side**.
       - **Done:** the bad word filter (`Babel::Speak`'s `BadWord`, `bad_word_class` @005054e4's
         list) on channel text (msg_new_text) and emotes (3).
@@ -898,11 +899,10 @@ rules of its own.
         for 13 and 14, and for 100 only {target, 100, skill}) and EQMissile's constructor (a shot
         with no target, which CanIHit turns down online). DoPassageOfTime reads only the fist's type
         and skill. Nothing a player sees depends on it; the damage is the zone's.
-    - **[PARTLY]** **TotalSpellAffects** (`Buffs::Total(spa, worn)`).
+    - **[DONE]** **TotalSpellAffects** (`Buffs::Total(spa, worn)`).
       - **Done:** the worn items' effects with eqgame's flag at every caller, SPA 3's, 11's and
         120's own sums; DoMeditation's SPA 15 is the worn items' alone
         (`CalculateSpellEffectModifier`).
-      - **To do:** a PvP server's (DAT_006ec740 not 0) halving of a player's negative SPAs 46..50.
 
 25. **[UNCHECKED]** **What eqgame tells the zone that we don't** (`ZoneSession::SetRunMode`, `SavePC`,
     `CurrentProfile`, `ReportEnvDamage`, `ReportDamage`, `SafeFallSuccess`, `TargetGroupBuff`;
@@ -1055,13 +1055,11 @@ rules of its own.
     - **Notes:** corpse notes need nothing: TAKP's eqgame.dll hands every `OP_LootItemPacket` item
       to `msg_send_corpse_eq_equip`. `OP_CorpseDrag` from the zone (0x4114: "%1 has permission to
       drag corpse %2.", eqstr 1405); EQMacEmu never sends it.
-32. **[PARTLY]** **Duels** (`frontend/duel.*`).
+32. **[DONE]** **Duels** (`frontend/duel.*`).
     - **Done:** /duel (@004fca55, `OP_RequestDuel`, `OP_DuelAccept`), /decline (@004fc966),
       `msg_duel` (@004e31b7, `OP_DuelResponse`, the ignore check), HandleWorldMessage's 0x40d0 and
-      0x4029 branches, ReportDeath's (12100, 12101, 0x415e) and AllowedToAttack's melee duel branch.
+      0x4029 branches, ReportDeath's (12100, 12101, 0x415e) and AllowedToAttack's duel branches (24).
       Checked live with Claudebot (`frontend_preview ... duel`).
-    - **To do:** AllowedToAttack's spell branch in a duel (a detrimental spell's `field88_0x87` with
-      the two `IsPlayerKill`s differing turns it down); our spells don't ask AllowedToAttack yet.
 33. **[PARTLY]** **The Bazaar** (`frontend/bazaar_window.*`, `frontend/bazaar_search.*`).
     - **Done:** the bazaar window (eqgame's CBazaarWnd: /trader, the satchels' items, prices in
       `BZR_<name>_<server>.ini`, Set Price, Clear, Add, Remove, Start under the stalls
@@ -1221,7 +1219,7 @@ rules of its own.
 37. **[PARTLY]** **What the zone sends that isn't handled yet.**
     - **Notes:** eqgame's dispatchers (`CEverQuest::HandleWorldMessage` @004e829f and its second
       half `FUN_004ebe1c`; Ghidra's split-off copies of the tail, `FUN_004e9eca` and its kin, add
-      none) take 254 opcodes; `ZoneSession` takes 149, 147 of them eqgame's.
+      none) take 254 opcodes; `ZoneSession` takes 150, 148 of them eqgame's.
     - **Done:** from earlier lists: `OP_ManaUpdate`, `OP_PlaySound`, `OP_DespawnDoor`,
       `OP_CancelSneakHide` (`CEverQuest_CancelSneakHide`), `OP_ShopEndConfirm` (the merchant
       window's Deactivate), `OP_BerserkStart` and `OP_BerserkEnd` (under 24), `OP_CorpsePosition`
@@ -1308,7 +1306,7 @@ rules of its own.
       - **Notes:** a dwarf's, halfling's or gnome's z + 1 going to another zone (`DoTeleportB`)
         isn't sent anywhere and isn't ours.
     - **[BLOCKED]** **Not sent by EQMacEmu** (no `OP_` name in `patch_Mac.conf`; their original
-      names from `../my-eqmac-server/server/utils/structs/opcodes.h`, byte-swapped): 81 more opcodes
+      names from `../my-eqmac-server/server/utils/structs/opcodes.h`, byte-swapped): 80 more opcodes
       eqgame's dispatchers handle. EQMacEmu does most of their jobs through other packets (MSG_GSAY,
       MSG_SHOUT, MSG_CURHP, MSG_BUFF, MSG_ZONE_SKY); the rest are Sony's GM, housing, message board
       and limbo features. Worth a look if the server ever sends them: MSG_SPELLWORNOFF (0x4265),

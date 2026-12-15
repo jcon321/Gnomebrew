@@ -104,6 +104,11 @@ void PlayerMovement::PutAt(const render::Vec3 &feet, float heading, const render
 		m_feet.z = m_floor_z;
 }
 
+bool PlayerMovement::TakeArenaEntered()
+{
+	return std::exchange(m_arena_entered, false);
+}
+
 std::string PlayerMovement::TakeZoneLine()
 {
 	return std::exchange(m_zone_line, {});
@@ -391,6 +396,10 @@ void PlayerMovement::UpdateEnvironment(const render::ZoneScene &scene)
 		m_slippery = info.slippery;
 		if (!info.zone_line.empty() && !placed_here)
 			m_zone_line = info.zone_line;
+		m_arena = info.arena;
+		if (m_arena && region != m_arena_region)
+			m_arena_entered = true; // eqstr 12009, at each of its regions
+		m_arena_region = region;
 	}
 	render::Vec3 body = m_feet + render::Vec3{0, 0, ModelHeightOffset()};
 	region = regions.RegionAt(body);

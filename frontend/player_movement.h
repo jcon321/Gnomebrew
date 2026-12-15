@@ -140,6 +140,8 @@ public:
 	bool Swimming() const { return render::Swimming(m_body_environment); }
 	// The zone line ("DRNTP..." region type) the feet last stepped into, once; empty for none.
 	std::string TakeZoneLine();
+	bool InArena() const { return m_arena; } // SwimmingUnknown2: the feet's region is an arena's
+	bool TakeArenaEntered();                 // a new region of one since the last call, once
 	// The hardest the feet met the floor going down since the last call (per tick, negative; 0 for
 	// none), and whether the body was in water (CheckForUnderFloor's landing sounds).
 	float TakeLanding(bool &in_water);
@@ -224,6 +226,8 @@ private:
 	bool m_slippery = false;
 	bool m_was_swimming = false;
 	std::string m_zone_line;
+	bool m_arena = false, m_arena_entered = false;
+	int m_arena_region = -2; // the last feet region, kept as we're put somewhere in the same zone
 	float m_landing = 0;
 	bool m_landing_wet = false;
 	uint16_t m_vehicle = 0;

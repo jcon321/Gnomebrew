@@ -3,6 +3,7 @@
 #include "chat_text.h"
 #include "game_windows.h"
 #include "ini_file.h"
+#include "pvp_rules.h"
 #include "opcodes.h"
 #include "inventory.h"
 #include "skills.h"
@@ -747,6 +748,11 @@ void Abilities::BindWound(uint16_t target)
 		Say(144, "You must target a player to bandage.", SkillsColor);
 		return;
 	}
+	if (them && m_host.ruleset && m_host.ruleset() == pvp::DeityTeams &&
+		pvp::NotOnSameDeity(static_cast<int16_t>(m_zone->Profile().deity), them->deity, them->gm != 0, false)) {
+		Say(145, "Your deity forbids you to bandage this player.", SkillsColor);
+		return;
+	}
 	int16_t slot;
 	int bag;
 	if (!FindItemByType(Bandage, slot, bag)) {
@@ -832,14 +838,28 @@ void Abilities::PickPocket(uint16_t target)
 		return;
 	}
 	if (them->npc == 0) {
-		// A player: both of us must be PvP (the deity rules of a PvP server's type 4 aren't ours).
-		if (them->pvp == 0) {
+		// A player: both of us must be PvP; on the deity teams' server they must be on another team
+		// instead, level 6 and up and within 5 levels of us.
+		bool teams = m_host.ruleset && m_host.ruleset() == pvp::DeityTeams;
+		const ZoneSpawn &me = m_zone->Self();
+		if (them->pvp == 0 && !teams) {
 			Say(12410, "You may not steal from a person who does not follow the ways of chaos....", SkillsColor);
 			return;
 		}
-		if (m_zone->Self().pvp == 0) {
+		if (me.pvp == 0 && !teams) {
 			Say(12411, "You must follow the ways of chaos to steal...", SkillsColor);
 			return;
+		}
+		if (teams) {
+			if (!pvp::NotOnSameDeity(them->deity, static_cast<int16_t>(m_zone->Profile().deity), me.gm != 0, false)) {
+				Say(12412, "You can only steal from others of the other alliance.", SkillsColor);
+				return;
+			}
+			int apart = them->level - m_zone->Profile().level;
+			if (apart <= -6 || apart >= 6 || them->level <= 5) {
+				Say(12413, "You can only steal from others in your level range.", SkillsColor);
+				return;
+			}
 		}
 	}
 	if (m_host.distance && m_host.distance(target) > 15) {

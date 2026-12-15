@@ -611,6 +611,7 @@ public:
 			RezzRequested,
 			RezzCompleted,
 			SacrificeAsked,
+			PvpAsked,     // 0x41cf: the Book of Discord's question
 			TranslocateAsked,
 			Translocated,
 			GMKilled,
@@ -932,6 +933,7 @@ public:
 	// no), OP_Sacrifice ({0, our id, 1 or 0}) and OP_Translocate (complete 1 or -1).
 	void RezzAnswer(const std::vector<uint8_t> &request, bool yes);
 	void SacrificeAnswer(bool yes);
+	void AcceptPvp(); // yes to PvpAsked: 0x41cf back, empty
 	void TranslocateAnswer(bool yes);
 	// /corpse: OP_GMSummon {the corpse, our name, our zone, where we stand truncated (y, x, z)}.
 	void SummonCorpse(const std::string &corpse, float y, float x, float z);

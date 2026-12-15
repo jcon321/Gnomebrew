@@ -95,6 +95,8 @@ public:
 	bool AnimationLoops() const { return m_end == End::Loop; }
 	render::Environment BodyEnvironment() const { return m_body_environment; }
 	render::Environment FeetEnvironment() const { return m_feet_environment; }
+	bool InArena() const { return m_arena; } // SwimmingUnknown2: the feet's region is an arena's
+	void UpdateArena(const render::ZoneScene &scene); // a rider's, which Step doesn't move
 	const render::Vec3 &Velocity() const { return m_velocity; } // per tick
 	float Speed() const { return m_speed; }                     // MovementSpeed
 	// For the sounds: the animations PlayAnimationTrack2 played in the last Animate, in order (it
@@ -148,6 +150,8 @@ private:
 	int m_body_region = -2, m_feet_region = -2;
 	render::Environment m_body_environment = render::Environment::Dry;
 	render::Environment m_feet_environment = render::Environment::Dry;
+	bool m_arena = false;
+	int m_arena_region = -2;
 	// MovePlayer's flags for ProcessAnimation, from the last Step.
 	bool m_stationary = true, m_turning = false;
 	int m_riding = 0; // Ride's animation; 0 not riding

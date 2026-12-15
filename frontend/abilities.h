@@ -37,7 +37,7 @@
 // UseSkill's answers keep a count of requests the zone hasn't answered (DAT_007d0254, bind wound's
 // DAT_007d0258 too): Busy() while there are. Lay on Hands (107) and Harm Touch (105) cast their
 // spells as gem 9 (SpellCast::CastAbility); Slam (111) is DoAttack(100, Bash). Not yet: the
-// timers' AA reductions, PvP stealing's rules (DAT_006ec740).
+// timers' AA reductions.
 
 #include "zone_session.h"
 
@@ -62,6 +62,7 @@ public:
 		std::function<void(const std::string &, int)> chat; // a line in a chat color type
 		std::function<uint16_t()> target;                   // ours, 0 none
 		std::function<bool()> attacking;                    // __Attack
+		std::function<uint32_t()> ruleset;                  // the server's (DAT_006ec740): 4 the deity teams
 		std::function<bool()> casting;                      // a cast going (a bard's song doesn't count)
 		std::function<bool()> stunned;                      // StunnedState 1
 		std::function<bool()> attack_held;                  // DoAttack's silent refusals (StunnedState 2..4, +0xd00)

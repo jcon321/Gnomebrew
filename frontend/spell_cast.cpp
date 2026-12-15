@@ -1,5 +1,6 @@
 #include "spell_cast.h"
 #include "buffs.h"
+#include "pvp_rules.h"
 #include "chat_text.h"
 #include "spell_focus.h"
 #include "inventory.h"
@@ -234,6 +235,16 @@ bool SpellCast::Cast(int gem, int spell, const SpellInfo &spell_info, const Zone
 		m_host.can_see && !m_host.can_see(target)) {
 		Say(108, "You cannot see your target.", ChatType::SpellFailure);
 		return false;
+	}
+	// The deity teams' server: no helping another team's player (but with a dispel), unless we're a GM.
+	if (m_host.ruleset && m_host.ruleset() == pvp::DeityTeams && target != 0 && target != m_zone->MySpawnId() &&
+		info->good_effect == 1 && info->target_type == 5 && !info->HasSpa(27) && m_zone->Self().gm == 0) {
+		auto it = m_zone->Spawns().find(target);
+		if (it != m_zone->Spawns().end() && it->second.npc == 0 &&
+			pvp::NotOnSameDeity(it->second.deity, static_cast<int16_t>(me.deity), false, true)) {
+			Say(210, "That spell can not affect this target PC.", ChatType::SpellFailure);
+			return false;
+		}
 	}
 	bool song = BardSong(info);
 	if (!song) {

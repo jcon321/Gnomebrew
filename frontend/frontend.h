@@ -61,6 +61,7 @@
 #include "video_modes_window.h"
 #include "tracking.h"
 #include "duel.h"
+#include "pvp_rules.h"
 #include "bazaar_search.h"
 #include "bazaar_window.h"
 #include "aa_window.h"
@@ -288,6 +289,18 @@ public:
 	bool LostConnectionShown() const { return m_lost.shown; }
 	void LoseConnectionForTests(bool not_responding) { ShowLostConnection(not_responding); }
 	const Buffs &BuffsForTests() const { return m_buffs; }
+	uint64_t NowForTests() const { return m_now_ms; }
+	WorldSession &WorldForTests() { return m_world; }
+	Abilities &AbilitiesForTests() { return m_abilities; }
+	SpellCast &SpellCastForTests() { return m_spell_cast; }
+	bool CanIHitForTests(uint16_t id) { return CanIHitTarget(id, 0); }
+	bool QuestionForTests(bool yes) // the in-game question answered; false with none up
+	{
+		bool open = m_question.open;
+		if (open)
+			AnswerInGame(yes);
+		return open;
+	}
 	// HitBySpell's no-duration branches no TAKP spell has (38, 51, 62, 72), for the preview.
 	void SpellEffectForTests(int spa)
 	{
@@ -662,7 +675,11 @@ private:
 	int HandleAmmo();
 	void DoMissileHit(uint16_t target, const ZoneItem &item);
 	void AimAtTarget(const ZoneSpawn &them);
-	// EQPlayer::AllowedToAttack(caster, us, spell) as HitBySpell asks it, without the PvP rules.
+	// EQPlayer::AllowedToAttack (pvp_rules.h) between two spawns here, with the server's ruleset and
+	// our duel; `spell` null for a swing or shot.
+	pvp::Fighter FighterOf(const ZoneSpawn &spawn) const;
+	bool AllowedToAttack(const ZoneSpawn &attacker, const ZoneSpawn &target, const SpellInfo *spell) const;
+	// AllowedToAttack(caster, us, spell), as HitBySpell asks it.
 	bool SpellAllowedToAttack(uint16_t caster, int spell) const;
 	// Melee (melee_attack.cpp): ProcessControls' swings of each hand while auto attack's on,
 	// DoAttack(13 / 14), what DoAttack does first for any attack (invisibility and hiding end) and
@@ -813,6 +830,8 @@ private:
 	// msg_sacrifice (@004e1afe) and msg_translocate (@004e1c3e): their questions (categories 0x14
 	// and 0x19), each a No at once with the dialog up; a translocation's complete 1 moves us.
 	void AskSacrifice(uint16_t caster, uint32_t target);
+	// HandleWorldMessage's 0x41cf (the Book of Discord's): to be PvP or not (category 1), 20 s.
+	void AskPvp();
 	void AskTranslocate(const std::vector<uint8_t> &packet);
 	void Translocated(const std::vector<uint8_t> &packet);
 	// HandleWorldMessage's 0x406c (OP_GMKill) naming us: "%1 HAS BEEN STRUCK DOWN BY THE GODS.",

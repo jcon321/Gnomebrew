@@ -2201,6 +2201,12 @@ void ZoneSession::RezzAnswer(const std::vector<uint8_t> &request, bool yes)
 	Send(ZoneOp::RezzAnswer, body.data(), body.size(), yes ? "OP_RezzAnswer (yes)" : "OP_RezzAnswer (no)");
 }
 
+void ZoneSession::AcceptPvp()
+{
+	if (m_state == State::InZone)
+		Send(ZoneOp::QuestPkill, nullptr, 0, "MSG_QUEST_PKILL");
+}
+
 void ZoneSession::SacrificeAnswer(bool yes)
 {
 	// Category 0x14: {0, our spawn id, 1 or 0}.
@@ -3211,6 +3217,9 @@ void ZoneSession::HandlePacket(uint16_t opcode, std::vector<uint8_t> &data, std:
 			e.data.assign(data.begin(), data.begin() + 228);
 			events.push_back(e);
 		}
+		break;
+	case ZoneOp::QuestPkill:
+		events.push_back(Event(Event::Type::PvpAsked));
 		break;
 	case ZoneOp::Sacrifice:
 		if (data.size() >= 12) {

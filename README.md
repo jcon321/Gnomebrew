@@ -948,7 +948,7 @@ build/eqclient -u USER -p PASS [options]
 
 ```
 build/frontend_preview EQDIR OUTDIR [HOST:PORT USER PASSWORD [charselect|create|createluclin|explore|shop|train|ground|commands|group|duel|bazaar|raid|guild|skills|aa|verify]]
-build/frontend_preview EQDIR OUTDIR --replay FILE [SECONDS [options|settings|mounts|mountsluclin|mountshorse|pet|boats|death|rez|cameras|packets|spells|switches|itemdisplay|slash|mouse|friends|chatwindows|multiline|inspect|tracking|breath|ladder|fall|vehicle|videomodes|music|gems|timeleft|reload]]
+build/frontend_preview EQDIR OUTDIR --replay FILE [SECONDS [options|settings|mounts|mountsluclin|mountshorse|pet|boats|death|rez|cameras|packets|pvp|spells|switches|itemdisplay|slash|mouse|friends|chatwindows|multiline|inspect|tracking|breath|ladder|fall|vehicle|videomodes|music|gems|timeleft|reload]]
 build/frontend_preview EQDIR OUTDIR --singleplayer BUNDLE_DIR|PINS.ini ROOT
 ```
 
@@ -1106,7 +1106,10 @@ sends any recording's zone the packets that change our state and prints what the
 (one, three, its last, the empty slot), `OP_Reward`'s coins from an NPC and from nobody,
 `OP_ResetSkill` on a skill just used (0 seconds, then past its reuse), `OP_Disarm`'s two answers,
 and `OP_FreezeClientControl` (another's name, ours, the forward key held), `OP_UnfreezeClientControl`
-and `OP_ReturnClientControl`; `spells` lands spells on us (`OP_Action` 231) and prints our place,
+and `OP_ReturnClientControl`; `pvp` puts another player beside us and prints what the PvP rules say
+by ruleset: swings, spells landing, a cast, a bandage and steals at them (20 s or so), our resists
+under Malaisement, the Book of Discord's question, and the arena flag over `arena.s3d`'s regions;
+`spells` lands spells on us (`OP_Action` 231) and prints our place,
 bind, blindness, what we steer and the view actor after each: Bind Affinity ours and an NPC's, a
 Shadow Step, Blinding Smog, a fear and a charm, an Eye of Zomm with an "Eye_of_<name>00" spawn
 put in (before and after the 6 s tick, then its despawn) and Succor, then the senses with and
@@ -4070,7 +4073,8 @@ details and the nearest spawns at the top left and the radar at the top right.
     without telling anyone.
   - **Feign death** (25): `ChangeStance(115)` and `OP_FeignDeath {us, DAT_007985ee, 0}` (6 bytes);
     the zone decides whether it took and tells those near a failure.
-  - **Bind wound** (9): a player (us too) as the target (144), bandages (item type 18, found by
+  - **Bind wound** (9): a player (us too) as the target (144), under ruleset 4 not another team's
+    (145), bandages (item type 18, found by
     `FindItemBySkillId` in slots 0..29 and their bags; 146), within 15 (420 with the name);
     `DAT_007d0258` and `DAT_007d0254` up, `OP_Bind_Wound {target, 0}`, `ChangeStance(105)`, 12436
     or 12437. Its answers (the 0x4093 case) by type: not 0 or 3 stands us up; 0 and 1 1432, 3 the
@@ -4080,8 +4084,8 @@ details and the nearest spawns at the top left and the radar at the top right.
     `msg_beg` (@004dff87): the count down, then by byte 6: 0 12892, 1..4 12893..12896 with the u32
     at 8, added to our platinum .. copper.
   - **Pick pockets** (48): a target (12405), not a GM (nothing), not a corpse (12406), not stunned
-    (12407), not attacking (12408), not us (12409); a player needs both of us PvP (12410, 12411;
-    under PvP type 4 the deities and a 5 level range, 12412, 12413); within 15 (12414);
+    (12407), not attacking (12408), not us (12409); a player needs both of us PvP (12410, 12411),
+    or under ruleset 4 `NotOnSameDeity` (12412), level 6 and up and within 5 levels of us (12413); within 15 (12414);
     `DAT_007d0254` up, `OP_PickPocket` as begging's, `MakeMeVisible`. `msg_steal` (@004e019a): the
     count down; 0 12898, 1..4 12899..12902 and the coins, 5 an item after the first 12 bytes
     (12903 with its name; 12904 when its slot is under 0) put in its slot; 0xff is someone picking
@@ -4128,20 +4132,59 @@ details and the nearest spawns at the top left and the radar at the top right.
     its head: newest first (ours by `ZoneSpawn::created`, the order the zone's spawn packets made
     them). Checked in the preview's `tracking` test.
 - **CanIHitTarget** (`EQPlayer::CanIHitTarget` @00509e09): not with divine aura (SPA 40: 12695), at
-  ourselves (12696) or nobody (12697), `AllowedToAttack` (@0050996a: never at or as races 72, 141,
-  73, nor as 114; an NPC or an NPC's pet yes; a player or a player's pet only both PvP, within 4
-  levels, both 6 and up, or our duel's opponent; its water check, a player caster's
-  `SwimmingWaterType` against the target's (each spawn's as `MovePlayer` last set it, kept while
-  its body is outside every region: `ZoneView::SpawnBodyEnvironment`), is skipped for spell -1, which `CanIHit` passes, and
-  for spell 1771; `HitBySpell` asks it of a spell landing on us, caster first, but for a self-only
-  spell (target types 13 and 20) of our own: `Buffs::allowed`, `FrontEnd::SpellAllowedToAttack`;
-  `ActorInfo::SwimmingUnknown2` is `MovePlayer`'s arena flag, a region name whose third letter is P,
-  "You have entered an Arena (PvP) area." (12009)), in sight (`CastRay`: else eqstr 123), from foot to foot (3D) within
+  ourselves (12696) or nobody (12697), `AllowedToAttack` (PvP, below), in sight (`CastRay`: else
+  eqstr 123), from foot to foot (3D) within
   `get_melee_range` plus the weapon's extra (else 124 in color `0x12f`), and the bearing to it
   within 80 of our heading (256 between players, with eqgame's wrap at north; else 108).
   `get_melee_range` (@004f3898): both models' `t3dGetScaledActorBoundingRadius` (the skeleton's
   bounding radius, flag 2 of the 0x10 fragment, times the model's scale) times 0.75, at least 14,
   plus the difference of their `ModelHeightOffset`s, plus 2, at most 75.
+- **PvP** (`frontend/pvp_rules.*`). The server's ruleset is `OP_LogServer`'s u32 at 4
+  (`DAT_006ec740`, copied to `DAT_00799758`): 0 none, 1 Rallos Zek, 2 the race teams, 4 the deity
+  teams. The zone decides every hit itself; these are what the client refuses or won't take.
+  - `EQPlayer::AllowedToAttack(target, spell)` (@0050996a), from `CanIHit` with spell -1 and from
+    `HitBySpell` with the caster as `this`, in order:
+    - us as an NPC to fight (+0xd14), either side: yes (or by the highest level, ActorInfo+0x420,
+      which only `do_becomenpc` sets, on the GM's own client);
+    - never at or as races 72, 141 and 73, nor as 114; a player's spell (not a swing, nor 1771, Call
+      of the Hero) not between two `SwimmingWaterType`s (each spawn's as `MovePlayer` last set it,
+      kept while its body is outside every region: `ZoneView::SpawnBodyEnvironment`);
+    - both in an arena: yes, but for a spell with SPA 25. A spell on oneself: yes;
+    - a player's pet counts as the player from here, its level too, but the levels apart stay the
+      pet's own. With an NPC either side: yes;
+    - in a duel, a beneficial spell between different PvP flags no, then the opponent either side yes;
+    - a swing between two players who both have a guild: yes, whoever they are (what's left of the
+      guild war check), so eqgame swings and the zone turns it down;
+    - a swing or detrimental spell: ruleset 2 within 8 levels and both 6 and up (its team test,
+      `ReturnTrueOr1` @0054f548, is a stub); ruleset 4 at `NotOnSameDeity`, any levels, but either
+      under 6 not in a newbie zone (`IsNewbieZone`); else both PvP, within 4 levels, both 6 and up;
+    - a beneficial spell: a GM's yes; goodEffect 2 without SPA 81, or 1 with SPA 12, 28 or 29 first
+      or spell 424 (Scale of Wolf), only from our group (`EQ_PC::IsAGroupMember`); then never between
+      different PvP flags nor while dueling, nor with ruleset 4 from another team but with SPA 27.
+  - **Arenas:** `MovePlayer` sets `ActorInfo::SwimmingUnknown2` (+0xa4) as the feet's region
+    changes, on when a type's third letter is P (`DRP_ZONE`, `DRP__00456...`), and says "You have
+    entered an Arena (PvP) area." (12009) to us at each such region, so crossing the Arena's 18 says
+    it again. The Arena, and parts of West Freeport, South Qeynos, West Cabilis, Neriak, Paineel,
+    Kael, Thurgadin, the City of Mist, the Plane of Mischief, the Bazaar and Sanctus Seru have them
+    (`ZoneRegions::FeetAt`). Riders have it too: `RealRender_World` runs `MovePlayer` for every spawn.
+  - `HitBySpell` (@004c8492) before its effects (`Buffs::Land`): nothing under divine aura but 982 and
+    a spell with SPA 145 first; not our own with SPA 23 first; spells 666 and 674 (Alter Plane) under
+    level 46 say 252; target type 20 from another player only with a ruleset; a goodEffect 1 spell
+    with SPA 12, 28 or 29 first, Torpor (1576) or SPA 27 (not a GM's) only from our group; then
+    `AllowedToAttack`. Our own spells of target types 13 and 20 skip these last two. Then a
+    detrimental one takes the invisibilities (12, 28, 29), `IsSneaking` and `VisibilityState` away, and
+    Screech (SPA 123) fails when our total of 123 covers it (12448).
+  - `TotalSpellAffects` with a ruleset: a buff's negative resist (SPA 46..50) on a player counts half
+    as much again (`value + value / 2`).
+  - Ruleset 4 elsewhere, by `NotOnSameDeity`: `CastSpell` (after the line of sight) refuses a
+    goodEffect 1, target type 5 spell without SPA 27 on another team's player (210; not a GM's);
+    bandaging 145, stealing 12412 and 12413, the group, raid and guild invites, 12358 as a zone's
+    entered, and `HitBySpell`'s bind.
+  - **The Book of Discord's question** (0x41cf, MSG_QUEST_PKILL, no body): 533 in the confirmation
+    dialog (category 1) for 20 s; Yes says 552 in red and sends 0x41cf back, No nothing.
+    SpawnAppearance 4 is what sets the flag. EQMacEmu neither sends nor takes 0x41cf: its Priest of
+    Discord sets the flag at once.
+  Checked by `parser_tests`' PvpRules and on replay (`frontend_preview ... pvp`).
 
 ## Alternate advancement
 

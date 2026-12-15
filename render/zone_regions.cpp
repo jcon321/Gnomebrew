@@ -229,6 +229,8 @@ namespace render
 		Feet feet;
 		for (const std::string &type : Types(RegionAt(point))) {
 			Known(type, feet.environment);
+			if (type.size() > 2 && type[2] == 'P')
+				feet.arena = true;
 			if (type.size() > 4 && type[3] == 'T' && type[4] == 'P')
 				feet.zone_line = type;
 			if (type.size() > 32 && type[32] == 'S')

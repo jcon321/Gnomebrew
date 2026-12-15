@@ -336,17 +336,6 @@ namespace
 	{
 		return TimeString(strings, seconds / 86400, seconds % 86400 / 3600, seconds % 3600 / 60, seconds % 60);
 	}
-
-	// EQPlayer_WhatDeityAlliance (@0050976e): 1, 2 or 3 by deity; 0 the agnostic and anyone else.
-	int DeityAlliance(int deity)
-	{
-		switch (deity) {
-		case 201: case 203: case 206: case 211: return 3;
-		case 202: case 205: case 207: case 209: case 213: case 214: case 216: return 2;
-		case 204: case 208: case 210: case 212: case 215: return 1;
-		default: return 0;
-		}
-	}
 }
 
 namespace
@@ -853,8 +842,7 @@ void FrontEnd::WhoAnswer(const ZoneWho &who)
 
 bool FrontEnd::NotOnSameDeity(const ZoneSpawn &spawn) const
 {
-	int mine = DeityAlliance(static_cast<int16_t>(m_zone.Profile().deity));
-	return mine != 0 && spawn.gm == 0 && DeityAlliance(spawn.deity) != mine;
+	return pvp::NotOnSameDeity(static_cast<int16_t>(m_zone.Profile().deity), spawn.deity, spawn.gm != 0, false);
 }
 
 namespace
@@ -2799,7 +2787,7 @@ void FrontEnd::PrintConsider(const ZoneConsider &consider)
 	uint8_t pvp = consider.pvpcon;
 	if (pvp == 4) {
 		// The deity teams' rules: our own team are allies; the rest by their demeanor.
-		int mine = DeityAlliance(static_cast<int16_t>(me.deity)), theirs = DeityAlliance(spawn->deity);
+		int mine = pvp::DeityAlliance(static_cast<int16_t>(me.deity)), theirs = pvp::DeityAlliance(spawn->deity);
 		bool same = theirs == 0 || theirs == mine || (m_zone.Self().gm != 0);
 		if (same)
 			regard = format(12212, factions[0], {});

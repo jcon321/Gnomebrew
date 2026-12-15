@@ -7,7 +7,7 @@
 //     VW, W2 and W3 more water).
 //   CDisplay::MovePlayer (@00504765)       the feet's region: the last known prefix, a zone
 //     line when the type has TP at 3 ("DRNTP...", the destination or an OP_SendZonepoints
-//     index), and slippery ground with an S at 32.
+//     index), slippery ground with an S at 32, and an arena (PvP) with a P at 2.
 // A group's type is its name, or its user data when the name is under 20 characters (classic
 // zones name them "Z0002_ZONE" and put "WTN__01258000..." in the user data).
 
@@ -55,6 +55,7 @@ namespace render
 			Environment environment = Environment::Dry;
 			std::string zone_line; // the "DRNTP..." type, empty when none
 			bool slippery = false;
+			bool arena = false; // a P at 2: PvP, SwimmingUnknown2
 		};
 		Feet FeetAt(const Vec3 &point) const;
 		// A region's group types, for the debug menu.

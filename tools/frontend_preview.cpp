@@ -3558,6 +3558,185 @@ namespace
 		return 0;
 	}
 
+	// On a replay: another player put beside us, and the PvP rules (pvp_rules.h) asked through the
+	// swings, the spells they land on us, bandaging, stealing, casting, the Book of Discord's question
+	// and (walking PlayerMovement over arena.s3d's regions) the arena's, by the server's ruleset.
+	int PvpTest(FrontEnd &frontend, Harness &h, const std::string &eq_dir)
+	{
+		ZoneSession &zone = frontend.ZoneForTests();
+		size_t chat_seen = frontend.Chat().Lines().size();
+		auto run = [&](int ms) {
+			h.RunUntil([] { return false; }, ms);
+			for (; chat_seen < frontend.Chat().Lines().size(); ++chat_seen)
+				printf("[preview]   chat: %s\n", frontend.Chat().Lines()[chat_seen].text.c_str());
+		};
+		run(1500);
+		if (!frontend.ZoneScene()) {
+			printf("[preview] no zone view\n");
+			return 1;
+		}
+		constexpr uint16_t Rival = 4321;
+		uint16_t me = zone.MySpawnId();
+		ZoneMovement here = frontend.ZoneScene()->Movement();
+		ZoneSpawn rival;
+		rival.id = Rival;
+		rival.name = "Rival";
+		rival.level = zone.Profile().level;
+		rival.class_id = 1;
+		rival.race = 1;
+		rival.size = 6;
+		rival.x = here.x;
+		rival.y = here.y + 5;
+		rival.z = here.z;
+		zone.EditSpawnsForTests()[Rival] = rival;
+		run(500);
+		auto them = [&]() -> ZoneSpawn & { return zone.EditSpawnsForTests()[Rival]; };
+		auto swing = [&](const char *what) {
+			bool can = frontend.CanIHitForTests(Rival);
+			run(50);
+			printf("[preview] swing, %s: %s\n", what, can ? "yes" : "no");
+		};
+		auto land = [&](int spell, const char *what) {
+			uint8_t body[36] = {};
+			uint16_t caster = Rival, level = 50;
+			int32_t instrument = 10;
+			int16_t id = static_cast<int16_t>(spell);
+			memcpy(body, &me, 2);
+			memcpy(body + 2, &caster, 2);
+			memcpy(body + 4, &level, 2);
+			memcpy(body + 8, &instrument, 4);
+			body[24] = 231;
+			memcpy(body + 30, &id, 2);
+			body[33] = 4;
+			zone.InjectReplayPacket(ZoneOp::Action, body, sizeof(body));
+			run(300);
+			bool on = frontend.BuffsForTests().HasSpell(spell);
+			printf("[preview] %s: %s\n", what, on ? "lands" : "doesn't");
+			for (int slot = 0; on && slot < Buffs::Slots; ++slot)
+				if (frontend.BuffsForTests().Slot(slot).spell == spell)
+					const_cast<Buffs &>(frontend.BuffsForTests()).Erase(slot);
+		};
+		auto pvp = [&](uint16_t id, uint32_t on) {
+			uint8_t body[8] = {};
+			uint16_t type = 4;
+			memcpy(body, &id, 2);
+			memcpy(body + 2, &type, 2);
+			memcpy(body + 4, &on, 4);
+			zone.InjectReplayPacket(ZoneOp::SpawnAppearance, body, sizeof(body));
+			run(100);
+		};
+		printf("[preview] level %u, deity %d, class %u, guild %d\n", zone.Profile().level, static_cast<int>(zone.Profile().deity),
+			zone.Profile().class_id, zone.Self().guild_id);
+		constexpr int Root = 230, Invisibility = 42, Malaisement = 111, Skin = 26;
+		printf("[preview] -- no ruleset\n");
+		swing("neither PvP");
+		land(Root, "Root");
+		land(Skin, "Skin like Wood");
+		land(Invisibility, "Invisibility, not grouped");
+		pvp(Rival, 1);
+		land(Skin, "Skin like Wood, them PvP");
+		pvp(me, 1);
+		swing("both PvP");
+		land(Root, "Root, both PvP");
+		auto steal = [&](const char *what) {
+			frontend.SetTargetForTests(Rival);
+			printf("[preview] steal, %s\n", what);
+			frontend.AbilitiesForTests().Use(48, frontend.NowForTests());
+			run(9000);
+		};
+		ZoneProfile &profile = const_cast<ZoneProfile &>(zone.Profile());
+		profile.class_id = 9; // a rogue, to steal
+		profile.skills[48] = 100;
+		run(1000);
+		printf("[preview] -- the deity teams\n");
+		frontend.WorldForTests().SetServerTypeForTests(4);
+		pvp(me, 0);
+		pvp(Rival, 0);
+		int mine = static_cast<int16_t>(zone.Profile().deity);
+		int other = pvp::DeityAlliance(mine) == 3 ? 215 : 206;
+		for (int deity : {mine, other}) {
+			them().deity = static_cast<int16_t>(deity);
+			const char *side = deity == mine ? "our own deity" : "another team's";
+			swing(side);
+			land(Root, "Root");
+			land(Skin, "Skin like Wood");
+			frontend.SetTargetForTests(Rival);
+			printf("[preview] casting Skin like Wood at them: %s\n",
+				frontend.SpellCastForTests().CastAbility(Skin, frontend.NowForTests()) ? "yes" : "no");
+			frontend.SpellCastForTests().Reset();
+			run(50);
+			printf("[preview] bandaging them\n");
+			frontend.AbilitiesForTests().Use(9, frontend.NowForTests());
+			run(500);
+			if (deity != mine) { // first: the zone never answers the one that's sent
+				them().level = static_cast<uint8_t>(zone.Profile().level - 6);
+				steal("6 levels down");
+				them().level = zone.Profile().level;
+			}
+			steal(side);
+		}
+		printf("[preview] -- resists under a debuff\n");
+		for (uint32_t ruleset : {0u, 4u}) {
+			frontend.WorldForTests().SetServerTypeForTests(4);
+			uint8_t body[36] = {};
+			uint16_t caster = Rival, level = 50;
+			int32_t instrument = 10;
+			int16_t id = Malaisement;
+			memcpy(body, &me, 2);
+			memcpy(body + 2, &caster, 2);
+			memcpy(body + 4, &level, 2);
+			memcpy(body + 8, &instrument, 4);
+			body[24] = 231;
+			memcpy(body + 30, &id, 2);
+			body[33] = 4;
+			zone.InjectReplayPacket(ZoneOp::Action, body, sizeof(body));
+			run(200);
+			frontend.WorldForTests().SetServerTypeForTests(ruleset);
+			printf("[preview] Malaisement %s, ruleset %u: fire %d, cold %d, poison %d, disease %d, magic %d\n",
+				frontend.BuffsForTests().HasSpell(Malaisement) ? "on us" : "not on us", ruleset, frontend.BuffsForTests().Total(46, true),
+				frontend.BuffsForTests().Total(47, true), frontend.BuffsForTests().Total(48, true),
+				frontend.BuffsForTests().Total(49, true), frontend.BuffsForTests().Total(50, true));
+		}
+		frontend.WorldForTests().SetServerTypeForTests(0);
+		printf("[preview] -- the Book of Discord\n");
+		for (bool yes : {false, true}) {
+			zone.InjectReplayPacket(ZoneOp::QuestPkill, nullptr, 0);
+			run(300);
+			if (!yes)
+				h.Snapshot("pvp_question");
+			printf("[preview] asked %d, answered %s\n", frontend.QuestionForTests(yes) ? 1 : 0, yes ? "Yes" : "No");
+			run(200);
+		}
+		printf("[preview] -- the Arena\n");
+		render::ZoneScene arena;
+		std::string error;
+		if (!arena.Load(eq_dir, "arena", error)) {
+			printf("[preview] %s\n", error.c_str());
+			return 1;
+		}
+		int in = 0, entered = 0, again = 0, regions = 0;
+		for (int r = 0; r < 20000; ++r) {
+			render::Vec3 at;
+			float radius = 0;
+			if (!arena.Regions().RegionSphere(r, at, radius) || arena.Regions().RegionAt(at) != r)
+				continue;
+			bool is = arena.Regions().FeetAt(at).arena;
+			++regions;
+			PlayerMovement walker;
+			walker.Place(at - render::Vec3{0, 0, 0.25f}, 0, 6, 0.46f, 0.7f, 0);
+			walker.Step(MoveControls(), 1, arena);
+			if (arena.Regions().RegionAt(walker.Feet() + render::Vec3{0, 0, 0.25f}) != r)
+				continue;
+			in += walker.InArena() && is;
+			entered += walker.TakeArenaEntered() && is;
+			walker.Place(walker.Feet(), 0, 6, 0.46f, 0.7f, 0); // put back where we were: not said twice
+			walker.Step(MoveControls(), 1, arena);
+			again += walker.TakeArenaEntered();
+		}
+		printf("[preview] %d regions stood in: the arena flag in %d, said %d, said again %d\n", regions, in, entered, again);
+		return 0;
+	}
+
 	// Replay "packets": what the zone sends that changes our state, injected into any recording:
 	// OP_LevelUpdate (up, the same and down), OP_DeleteCharge (one off a stack, its last, an empty
 	// slot), OP_Reward's coins, OP_ResetSkill on a waiting skill, OP_Disarm's two answers, and the
@@ -6562,6 +6741,8 @@ int main(int argc, char **argv)
 			return CamerasTest(frontend, h);
 		if (packets_test)
 			return PacketsTest(frontend, h);
+		if (replay && argc >= 7 && std::string(argv[6]) == "pvp")
+			return PvpTest(frontend, h, eq_dir);
 		if (spells_test)
 			return SpellsTest(frontend, h);
 		if (switches_test)

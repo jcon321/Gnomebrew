@@ -66,6 +66,10 @@ public:
 	// HitBySpell's EQPlayer::AllowedToAttack(caster, us, spell), but for a self-only spell of ours
 	// (target types 13 and 20): false and the spell doesn't land.
 	std::function<bool(uint16_t caster, int spell)> allowed;
+	std::function<bool(const std::string &name)> grouped; // EQ_PC::IsAGroupMember
+	std::function<uint32_t()> ruleset;                    // the server's (DAT_006ec740), 0 not PvP
+	// A detrimental spell landing on us: HitBySpell takes our invisibility, hiding and sneaking away.
+	std::function<void()> harmed;
 	// A slot emptied with no fading text and the zone not told (HitBySpell's Bind Sight with no
 	// target: the buff it was given cleared).
 	void Erase(int slot);
@@ -99,7 +103,8 @@ public:
 	// EQ_Character::TotalSpellAffects (@004c6b6d): the buffs' `spa` (a bard's song by its modifier,
 	// type 4 taken off), and with `worn` the worn items' too (WornTotal's). SPA 3 is the worst snare
 	// of either, else the best speed of either; 11 is AttackSpeed; 120 the buffs' smallest, under
-	// 100, else 0; the rest a sum. (A PvP server halves a player's negative 46..50.)
+	// 100, else 0; the rest a sum. A PvP server's buffs take half as much again off the resists (a
+	// negative 46..50).
 	int Total(int spa, bool worn) const;
 	// The worn items' (slots 1..21) effect `spa` at their EffectLevel1: a common, stackable-over-1
 	// item with a worn effect (EffectType1 2) of a spell with a duration (TotalSpellAffects' items,
@@ -149,6 +154,9 @@ private:
 		int level = 1;
 		int class_id = 0;
 		bool npc = false;
+		bool player = false; // Type 0
+		bool gm = false;
+		std::string name;
 	};
 
 	const SpellInfo *Spell(int id) const;

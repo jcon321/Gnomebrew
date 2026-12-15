@@ -1325,6 +1325,8 @@ void FrontEnd::Update(uint64_t now_ms)
 			m_crouch_sent = !m_crouch_sent;
 			m_zone.SetStance(m_crouch_sent ? 111 : 100);
 		}
+		if (m_zone_view->TakeArenaEntered()) // MovePlayer, at each arena region our feet come into
+			ChatOut(EqString(12009, "You have entered an Arena (PvP) area."), ChatType::Default);
 		std::string zone_line = m_zone_view->TakeZoneLine();
 		if (!zone_line.empty())
 			HandleZoneLine(zone_line);
@@ -3004,6 +3006,7 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 	abilities_host.chat = [this](const std::string &text, int type) { ChatOut(text, type); };
 	abilities_host.target = [this] { return m_game_values.target; };
 	abilities_host.attacking = [this] { return m_attack; };
+	abilities_host.ruleset = [this] { return m_world.ServerType(); };
 	abilities_host.casting = [this] { return m_spell_cast.Casting() && m_zone.Profile().class_id != 8; };
 	abilities_host.stunned = [this] { return m_stunned; };
 	abilities_host.attack_held = [this] { return AttackHeld(); };
@@ -3278,6 +3281,7 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 	cast_host.total = [this](int spa) { return m_buffs.Total(spa, true); };
 	cast_host.stunned = [this] { return m_stunned; };
 	cast_host.buffs = &m_buffs;
+	cast_host.ruleset = [this] { return m_world.ServerType(); };
 	cast_host.aa_cast_modifier = [this](const SpellInfo &spell) {
 		return AltAdv::CastingTimeModifier(m_game_values.AltAdvCharacter(), spell);
 	};
@@ -3294,6 +3298,13 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 		BuffEffect(spell, slot, level, landed);
 	};
 	m_buffs.allowed = [this](uint16_t caster, int spell) { return SpellAllowedToAttack(caster, spell); };
+	m_buffs.grouped = [this](const std::string &name) { return m_group.IsAGroupMember(name); };
+	m_buffs.ruleset = [this] { return m_world.ServerType(); };
+	m_buffs.harmed = [this] {
+		for (int spa : {12, 28, 29})
+			m_buffs.RemoveAffect(spa);
+		m_abilities.Hit();
+	};
 	Mounts::Host mounts_host;
 	mounts_host.say = [this](uint32_t id, const std::string &fallback, int type) { ChatOut(EqString(id, fallback), type); };
 	mounts_host.has_affect = [this](int spa) { return m_buffs.HasAffect(spa); };
@@ -6819,53 +6830,70 @@ void FrontEnd::SpellDamaged(const ZoneCast &cast)
 	}
 }
 
+pvp::Fighter FrontEnd::FighterOf(const ZoneSpawn &spawn) const
+{
+	bool us = &spawn == &m_zone.Self() || (spawn.id != 0 && spawn.id == m_zone.MySpawnId());
+	const ZoneProfile &me = m_zone.Profile();
+	pvp::Fighter f;
+	f.id = us ? m_zone.MySpawnId() : spawn.id;
+	f.type = spawn.npc;
+	f.race = spawn.race;
+	f.level = us ? me.level : spawn.level;
+	f.pvp = spawn.pvp;
+	f.guild = spawn.guild_id;
+	f.gm = spawn.gm != 0;
+	f.deity = us ? static_cast<int16_t>(me.deity) : spawn.deity;
+	f.us = us;
+	f.become_npc = us && me.become_npc;
+	f.in_our_group = spawn.npc == 0 && m_group.IsAGroupMember(us ? me.name : spawn.name);
+	if (m_zone_view) {
+		f.water = static_cast<uint8_t>(m_zone_view->SpawnBodyEnvironment(f.id));
+		f.arena = m_zone_view->SpawnInArena(f.id);
+	}
+	return f;
+}
+
+bool FrontEnd::AllowedToAttack(const ZoneSpawn &attacker, const ZoneSpawn &target, const SpellInfo *spell) const
+{
+	pvp::Fighter owners[2];
+	const pvp::Fighter *owner[2] = {};
+	const ZoneSpawn *pets[2] = {&attacker, &target};
+	for (int i = 0; i < 2; ++i) {
+		uint16_t id = pets[i]->npc == 1 ? pets[i]->pet_owner : 0;
+		if (id == 0)
+			continue;
+		if (id == m_zone.MySpawnId())
+			owners[i] = FighterOf(m_zone.Self());
+		else if (auto it = m_zone.Spawns().find(id); it != m_zone.Spawns().end())
+			owners[i] = FighterOf(it->second);
+		else
+			continue;
+		owner[i] = &owners[i];
+	}
+	pvp::Rules rules;
+	rules.ruleset = m_world.ServerType();
+	rules.newbie_zone = NewbieZone(m_zone.Profile().zone_id);
+	rules.dueling = m_duel.Dueling();
+	rules.opponent = m_duel.Opponent();
+	return pvp::AllowedToAttack(FighterOf(attacker), FighterOf(target), owner[0], owner[1], rules, spell);
+}
+
 bool FrontEnd::AllowedToAttack(const ZoneSpawn &target) const
 {
-	// Never at (or as) these races; an NPC, or a pet of one; a player (or a player's pet) only in PvP:
-	// both PvP, within 4 levels, both level 6 and up; or in our duel (DAT_00798678 with
-	// DAT_00798674 either side). (The server's PvP types 2 and 4 aren't ours yet. CanIHit asks with
-	// spell -1, which skips the water check.)
-	const ZoneSpawn &me = m_zone.Self();
-	auto never = [](uint16_t race) { return race == 72 || race == 141 || race == 73; };
-	if (never(target.race) || never(me.race) || me.race == 114)
-		return false;
-	const ZoneSpawn *other = &target;
-	if (target.npc == 1 && target.pet_owner != 0) {
-		auto owner = m_zone.Spawns().find(target.pet_owner);
-		if (owner != m_zone.Spawns().end() && owner->second.npc == 0)
-			other = &owner->second;
-		else if (target.pet_owner == m_zone.MySpawnId())
-			other = &me;
-	}
-	if (other->npc == 1)
-		return true;
-	if (m_duel.Dueling() && (m_duel.Opponent() == other->id || m_duel.Opponent() == m_zone.MySpawnId()))
-		return true;
-	int my_level = m_zone.Profile().level, level = other->level;
-	return other->pvp != 0 && me.pvp != 0 && std::abs(my_level - level) <= 4 && my_level >= 6 && level >= 6;
+	return AllowedToAttack(m_zone.Self(), target, nullptr); // CanIHit's, with spell -1
 }
 
 bool FrontEnd::SpellAllowedToAttack(uint16_t caster_id, int spell) const
 {
-	// AllowedToAttack(caster, us, spell): never with these races either side (the caster 114 too);
-	// nor from a player (not an NPC: Type 1) whose SwimmingWaterType isn't ours, unless the spell is
-	// 1771. (A melee swing asks with -1, which skips the water.) The PvP rules after that aren't
-	// ours.
-	const ZoneSpawn &me = m_zone.Self();
-	const ZoneSpawn *caster = &me;
+	const ZoneSpawn *caster = &m_zone.Self();
 	if (caster_id != m_zone.MySpawnId()) {
 		auto it = m_zone.Spawns().find(caster_id);
 		if (it == m_zone.Spawns().end())
 			return false;
 		caster = &it->second;
 	}
-	auto never = [](uint16_t race) { return race == 72 || race == 141 || race == 73; };
-	if (never(me.race) || never(caster->race) || caster->race == 114)
-		return false;
-	if (caster->npc != 1 && spell != 1771 && m_zone_view &&
-		m_zone_view->SpawnBodyEnvironment(caster_id) != m_zone_view->BodyEnvironment())
-		return false;
-	return true;
+	const SpellInfo *info = m_ui.spells ? m_ui.spells->Find(spell) : nullptr;
+	return info && AllowedToAttack(*caster, m_zone.Self(), info);
 }
 
 float FrontEnd::MeleeRange(uint16_t id) const
@@ -7305,6 +7333,9 @@ void FrontEnd::HandleZoneEvents(const std::vector<ZoneSession::Event> &events)
 			break;
 		case Type::SacrificeAsked:
 			AskSacrifice(event.id, static_cast<uint32_t>(event.value));
+			break;
+		case Type::PvpAsked:
+			AskPvp();
 			break;
 		case Type::TranslocateAsked:
 			AskTranslocate(event.data);

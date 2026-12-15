@@ -1,6 +1,7 @@
 #include "buffs.h"
 #include "../core/alt_adv.h"
 #include "chat_text.h"
+#include "pvp_rules.h"
 #include "spell_file.h"
 
 #include <algorithm>
@@ -145,6 +146,9 @@ bool Buffs::FindCaster(uint16_t id, Caster &caster) const
 		caster.level = m_zone->Profile().level;
 		caster.class_id = m_zone->Profile().class_id;
 		caster.npc = false;
+		caster.player = true;
+		caster.gm = m_zone->Self().gm != 0;
+		caster.name = m_zone->Profile().name;
 		return true;
 	}
 	auto it = m_zone->Spawns().find(id);
@@ -153,6 +157,9 @@ bool Buffs::FindCaster(uint16_t id, Caster &caster) const
 	caster.level = it->second.level;
 	caster.class_id = it->second.class_id;
 	caster.npc = it->second.npc == 1;
+	caster.player = it->second.npc == 0;
+	caster.gm = it->second.gm != 0;
+	caster.name = it->second.name;
 	return true;
 }
 
@@ -193,14 +200,47 @@ void Buffs::Land(const ZoneCast &cast)
 	Caster caster;
 	if (!spell || !FindCaster(cast.caster, caster))
 		return;
-	if (Total(40, true) > 0 && cast.spell != 982) // Divine Aura (HitBySpell's)
+	// HitBySpell's refusals, in its order: Divine Aura (but for Cazic Touch and a teleport, SPA 145
+	// first); our own fear; the Planes of Hate and Sky's under level 46 (252); and another player's
+	// targeted AE tap (type 20) unless it's a PvP server.
+	bool ours = caster.id == m_zone->MySpawnId();
+	if (Total(40, true) > 0 && cast.spell != 982 && spell->first_spa != 145)
+		return;
+	if (ours && spell->first_spa == 23)
+		return;
+	if ((cast.spell == 666 || cast.spell == 674) && m_zone->Profile().level < 46) {
+		Say(252, "You are not yet experienced enough to pass through an inter-planar portal.", 0x121);
+		return;
+	}
+	if (spell->target_type == 20 && caster.player && !ours && (!ruleset || ruleset() == 0))
 		return;
 	int level = caster.level;
 	if (cast.spell >= 1252 && cast.spell <= 1266 && cast.level > 0 && cast.level < 61)
 		level = cast.level;
 	bool self_only = spell->target_type == 13 || spell->target_type == 20;
-	if ((!self_only || caster.id != m_zone->MySpawnId()) && allowed && !allowed(caster.id, cast.spell))
-		return;
+	if (!self_only || !ours) {
+		if (caster.player && pvp::OnlyFromGroup(*spell, caster.gm) && grouped && !grouped(caster.name))
+			return;
+		if (allowed && !allowed(caster.id, cast.spell))
+			return;
+	}
+	if (spell->good_effect == 0) {
+		if (harmed)
+			harmed();
+		// Screech: an immunity to it (SPA 123) that covers it all, "Your immunity buff protected you
+		// from the spell %1!" (12448).
+		for (int i = 0; i < 12; ++i) {
+			if (spell->spas[i] != 123)
+				continue;
+			if (static_cast<int16_t>(OurValue(*spell, m_zone->Profile().level, i, nullptr) + Total(123, true)) >= 0) {
+				if (m_chat)
+					m_chat(FormatEqString(m_eqstr, 12448, "Your immunity buff protected you from the spell %1!", {spell->name}),
+						0x121);
+				return;
+			}
+			break;
+		}
+	}
 	m_landing_caster = caster.id;
 	if (spell->duration_formula == 0) {
 		if (effects)
@@ -514,6 +554,8 @@ int Buffs::Total(int spa, bool worn) const
 			if (b.bard_modifier > 10)
 				value = value * b.bard_modifier / 10;
 			value = static_cast<int16_t>(value);
+			if (value < 0 && spa >= 46 && spa <= 50 && ruleset && ruleset() != 0)
+				value += value / 2;
 			if (value < 0)
 				snare = std::min(snare, value);
 			else

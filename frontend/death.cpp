@@ -375,6 +375,21 @@ void FrontEnd::ResurrectComplete(const std::vector<uint8_t> &packet)
 		MoveToZone(zone, 9);
 }
 
+void FrontEnd::AskPvp()
+{
+	// CConfirmationDialog::Activate(1, 20000, 533); ProcessYes's 1 says 552 and sends 0x41cf back
+	// empty, No nothing. The zone's SpawnAppearance 4 is what makes us PvP.
+	if (m_question.open)
+		AnswerInGame(false);
+	AskInGame(EqString(533, "ARE YOU SURE you wish to be player kill (Pkill), to kill and be killed by other Pkill players?"),
+		20000, [this](bool yes) {
+			if (!yes)
+				return;
+			ChatOut(EqString(552, "You are now player kill and follow the ways of Discord."), ChatType::Red);
+			m_zone.AcceptPvp();
+		});
+}
+
 void FrontEnd::AskSacrifice(uint16_t caster, uint32_t target)
 {
 	// "%1 wants to SACRIFICE you. ..." (10008), the caster's spawn name or "Someone"; the dialog

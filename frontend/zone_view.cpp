@@ -1863,6 +1863,14 @@ render::Environment ZoneView::SpawnBodyEnvironment(uint16_t id) const
 	return it != m_actors.end() ? it->second.actor.BodyEnvironment() : render::Environment::Dry;
 }
 
+bool ZoneView::SpawnInArena(uint16_t id) const
+{
+	if (id != 0 && id == m_my_id)
+		return m_movement.InArena();
+	auto it = m_actors.find(id);
+	return it != m_actors.end() && it->second.actor.InArena();
+}
+
 void ZoneView::FishingSplash(const render::Vec3 &at, uint16_t caster)
 {
 	SpellEffects::Request request;
@@ -2816,6 +2824,7 @@ void ZoneView::UpdateSpawns(const std::map<uint16_t, ZoneSpawn> &spawns, uint16_
 		}
 		else
 			view.actor.Ride(horse.Feet(), horse.actor.Heading(), RidingAnimation(spawn->speed, horse.run_speed));
+		view.actor.UpdateArena(m_zone);
 		ResolveModel(view, *spawn);
 		if (view.model)
 			view.actor.Animate(*spawn, *view.model, ms, now_ms);

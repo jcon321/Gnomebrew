@@ -179,6 +179,9 @@ public:
 	// A spawn's SwimmingWaterType (ours for our id): its body's region as MovePlayer last found it,
 	// the last one kept while it's outside every region; Dry until it's been in one.
 	render::Environment SpawnBodyEnvironment(uint16_t id) const;
+	// A spawn's arena flag (ours for our id), SwimmingUnknown2; and ours set anew since the last call.
+	bool SpawnInArena(uint16_t id) const;
+	bool TakeArenaEntered() { return m_movement.TakeArenaEntered(); }
 	// DoFishingEvent's DoParticleEffect(2, spells.eff record 61, us, `at`, 0, 500): the hook's splash.
 	void FishingSplash(const render::Vec3 &at, uint16_t caster = 0); // 0: us
 	// EQPlayer::ChangeStance's animations for us: 110 sitting (P02), 105 kneeling (P05) and 115

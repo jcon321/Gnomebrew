@@ -279,6 +279,9 @@ namespace ZoneOp
 	constexpr uint16_t RezzRequest = 0x412a;
 	constexpr uint16_t RezzAnswer = 0x419b;
 	constexpr uint16_t RezzComplete = 0x41ec;
+	// MSG_QUEST_PKILL, no body: the zone asks whether we'd be PvP (the Book of Discord), and it goes
+	// back for a yes. EQMacEmu has no name for it and neither sends nor takes it.
+	constexpr uint16_t QuestPkill = 0x41cf;
 	// Sacrifice_Struct {u32 caster id, u32 target id @4, u32 confirm @8}: the zone asks (msg_sacrifice),
 	// and we answer {0, our id, 1 yes or 0 no}.
 	constexpr uint16_t Sacrifice = 0x41ea;
@@ -663,6 +666,7 @@ inline const OpcodeEntry ZoneOpcodes[] = {
 	{ZoneOp::RezzRequest, "OP_RezzRequest"},
 	{ZoneOp::RezzAnswer, "OP_RezzAnswer"},
 	{ZoneOp::RezzComplete, "OP_RezzComplete"},
+	{ZoneOp::QuestPkill, "MSG_QUEST_PKILL"},
 	{ZoneOp::Sacrifice, "OP_Sacrifice"},
 	{ZoneOp::Translocate, "OP_Translocate"},
 	{ZoneOp::GMSummon, "OP_GMSummon"},
