@@ -3,7 +3,7 @@
 // outline boxes of an estimated Arial size, since GDI isn't available.
 //
 //   frontend_preview EQDIR OUTDIR [HOST:PORT USER PASSWORD [charselect|create|shop|train|ground|commands|group|skills]]
-//   frontend_preview EQDIR OUTDIR --replay FILE [SECONDS [options|settings|mounts|mountsluclin|mountshorse|packets|chatwindows|multiline]]
+//   frontend_preview EQDIR OUTDIR --replay FILE [SECONDS [options|settings|mounts|mountsluclin|mountshorse|packets|gm|chatwindows|multiline]]
 //
 // Without a login server it snapshots the start screen, a dialog and the login
 // screen. With one it also logs in and snapshots server select and the play result.
@@ -903,6 +903,7 @@ namespace
 	//   fwd MS         W held that long
 	//   attack         auto attack toggled
 	//   state          the state printed
+	//   answer yes|no  the confirmation dialog's button
 	//   snap NAME      a snapshot
 	int VerifyTest(FrontEnd &frontend, Harness &h, const std::string &steps)
 	{
@@ -1110,6 +1111,22 @@ namespace
 				h.Type("/attack");
 				h.Key(InputEvent::Key::Enter);
 				run(300);
+			}
+			else if (verb == "answer") {
+				const SidlWindow *dialog = frontend.Windows().Find("ConfirmationDialogBox");
+				const SidlWindow::Control *button = dialog ? dialog->Find(arg == "yes" ? "Yes_Button" : "No_Button") : nullptr;
+				if (!button || !frontend.Windows().Shown("ConfirmationDialogBox")) {
+					printf("[preview] no question up\n");
+					continue;
+				}
+				const SidlWindow::Control *text = dialog->Find("TextOutput");
+				printf("[preview] question: %s\n", text ? text->text.c_str() : "");
+				Rect area = frontend.ScreenArea();
+				int x = area.x + button->rect.x + button->rect.w / 2, y = area.y + button->rect.y + button->rect.h / 2;
+				frontend.OnEvent({InputEvent::Type::MouseMove, x, y});
+				frontend.OnEvent({InputEvent::Type::MouseDown, x, y});
+				frontend.OnEvent({InputEvent::Type::MouseUp, x, y});
+				run(1500);
 			}
 			else if (verb == "state")
 				state(true);
@@ -3882,6 +3899,141 @@ namespace
 		return 0;
 	}
 
+	// Replay "gm": what the zone answers or does to a GM, injected into any recording (EQMacEmu never
+	// sends most of it), and /zone and /becomenpc as they send; last OP_GMKick, someone else's and ours.
+	int GmTest(FrontEnd &frontend, Harness &h)
+	{
+		ZoneSession &zone = frontend.ZoneForTests();
+		size_t chat_seen = frontend.Chat().Lines().size();
+		auto run = [&](int ms) {
+			h.RunUntil([] { return false; }, ms);
+			for (; chat_seen < frontend.Chat().Lines().size(); ++chat_seen)
+				printf("[preview] chat %06x: %s\n", frontend.Chat().Lines()[chat_seen].rgb, frontend.Chat().Lines()[chat_seen].text.c_str());
+		};
+		auto type = [&](const std::string &line) {
+			printf("[preview] typing %s\n", line.c_str());
+			h.Key(InputEvent::Key::Enter);
+			h.Type(line);
+			h.Key(InputEvent::Key::Enter);
+			run(300);
+		};
+		auto inject = [&](uint16_t opcode, const void *body, size_t size) {
+			zone.InjectReplayPacket(opcode, body, size);
+			run(300);
+		};
+		auto put32 = [](uint8_t *at, int32_t value) { std::memcpy(at, &value, 4); };
+		auto putf = [](uint8_t *at, float value) { std::memcpy(at, &value, 4); };
+		run(500);
+		const ZoneProfile &me = zone.Profile();
+		const std::string name = me.name;
+		printf("[preview] %s, surname '%s', gm %u\n", name.c_str(), me.last_name.c_str(), zone.Self().gm);
+
+		// Not a GM: the commands aren't there. Then SpawnAppearance 20 makes us one.
+		uint16_t id = zone.MySpawnId();
+		auto appearance = [&](uint16_t who, uint16_t what, uint32_t value) {
+			uint8_t body[8];
+			std::memcpy(body, &who, 2);
+			std::memcpy(body + 2, &what, 2);
+			std::memcpy(body + 4, &value, 4);
+			inject(ZoneOp::SpawnAppearance, body, sizeof(body));
+		};
+		appearance(id, 20, 0);
+		type("/goto Nobody");
+		appearance(id, 20, 1);
+
+		uint8_t find[152] = {};
+		inject(ZoneOp::GMFind, find, sizeof(find));
+		put32(find + 128, 1);
+		put32(find + 132, 4);
+		put32(find + 136, 10);
+		put32(find + 140, -20);
+		put32(find + 144, 30);
+		inject(ZoneOp::GMFind, find, sizeof(find));
+		uint8_t corpse[132] = {};
+		std::memcpy(corpse + 64, "Someone", 7);
+		put32(corpse + 128, 12);
+		inject(ZoneOp::GMSearchCorpse, corpse, sizeof(corpse));
+		const char petition[] = "Someone\0I am stuck in a wall.";
+		inject(ZoneOp::PetitionText, petition, sizeof(petition));
+
+		// MSG_ABILITY_CHANGE: our strength, then someone else's, worked and not.
+		uint8_t ability[12] = {};
+		std::memcpy(ability, &id, 2);
+		put32(ability + 4, 6);
+		put32(ability + 8, me.str + 5);
+		printf("[preview] strength %d\n", me.str);
+		inject(ZoneOp::AbilityChange, ability, sizeof(ability));
+		printf("[preview] strength %d\n", me.str);
+		ability[0] ^= 1;
+		inject(ZoneOp::AbilityChange, ability, sizeof(ability));
+		put32(ability + 8, -1);
+		inject(ZoneOp::AbilityChange, ability, sizeof(ability));
+		uint8_t level[4] = {};
+		std::memcpy(level, &id, 2);
+		level[2] = static_cast<uint8_t>(me.level > 10 ? me.level - 5 : me.level + 5);
+		printf("[preview] level %u, highest %u, hp %d\n", me.level, me.highest_level, frontend.CurHp());
+		inject(ZoneOp::LevelSet, level, sizeof(level));
+		printf("[preview] level %u (our spawn's %u), highest %u, hp %d\n", me.level, zone.Self().level, me.highest_level, frontend.CurHp());
+
+		// ChangeHeight: ours, and the nearest NPC's.
+		appearance(id, 29, 12);
+		printf("[preview] our height %.1f\n", zone.Self().size);
+		h.Snapshot("gm-tall");
+		appearance(id, 29, 6);
+
+		// 0x406e and 0x40c5 in this zone: 20 north of here.
+		auto at = [&](const char *when) {
+			const ZoneMovement &here = frontend.ZoneScene()->Movement();
+			printf("[preview] %s: at %.1f, %.1f, %.1f\n", when, here.y, here.x, here.z);
+		};
+		at("before");
+		uint8_t to[152] = {};
+		const ZoneMovement here = frontend.ZoneScene()->Movement();
+		put32(to + 132, static_cast<int32_t>(me.zone_id));
+		put32(to + 136, static_cast<int32_t>(here.y) + 20);
+		put32(to + 140, static_cast<int32_t>(here.x));
+		put32(to + 144, static_cast<int32_t>(here.z));
+		inject(ZoneOp::GMGoto, to, sizeof(to));
+		at("0x406e");
+		put32(to + 136, static_cast<int32_t>(here.y));
+		inject(ZoneOp::GMSummon, to, sizeof(to));
+		at("0x40c5");
+
+		// /zone: refused each way, then an answer nobody asked for.
+		uint8_t answer[88] = {};
+		std::memcpy(answer, name.data(), std::min<size_t>(name.size(), 63));
+		put32(answer + 64, 4);
+		putf(answer + 68, here.y);
+		putf(answer + 72, here.x);
+		putf(answer + 76, here.z);
+		for (int32_t result : {-2, -3, -6, -7, 0}) {
+			type("/zone qeytoqrg");
+			put32(answer + 84, result);
+			inject(ZoneOp::GMZoneRequest, answer, sizeof(answer));
+		}
+		put32(answer + 84, 1);
+		inject(ZoneOp::GMZoneRequest, answer, sizeof(answer));
+		type("/zone QEYTOQRG");
+		type("/zone qeynos"); // one already out
+		inject(ZoneOp::GMZoneRequest, answer, sizeof(answer));
+
+		frontend.SetTargetForTests(id);
+		type("/becomenpc 14 f 1 2 3 8 40");
+		printf("[preview] level max %d\n", me.npc_max_level);
+		frontend.SetTargetForTests(0);
+		type("/becomenpc 14");
+
+		uint8_t kick[129] = {};
+		std::memcpy(kick, "Someone", 7);
+		inject(ZoneOp::GMKick, kick, sizeof(kick));
+		printf("[preview] someone else kicked: quit %d\n", frontend.QuitRequested() ? 1 : 0);
+		std::memset(kick, 0, sizeof(kick));
+		std::memcpy(kick, name.data(), std::min<size_t>(name.size(), 63));
+		inject(ZoneOp::GMKick, kick, sizeof(kick));
+		printf("[preview] kicked: quit %d\n", frontend.QuitRequested() ? 1 : 0);
+		return 0;
+	}
+
 	// Replay "slash": slash commands typed into any recording, printing what they say and (as the
 	// zone's log) what they send.
 	int SlashTest(FrontEnd &frontend, Harness &h)
@@ -6427,7 +6579,7 @@ int main(int argc, char **argv)
 	if (!replay && argc != 3 && argc != 6 && argc != 7) {
 		fprintf(stderr,
 			"usage: %s EQDIR OUTDIR [HOST:PORT USER PASSWORD [charselect|create]]\n"
-			"       %s EQDIR OUTDIR --replay FILE [SECONDS [options|settings|mounts|mountsluclin|mountshorse|packets|inspect|tracking|breath|ladder|fall|vehicle]]\n"
+			"       %s EQDIR OUTDIR --replay FILE [SECONDS [options|settings|mounts|mountsluclin|mountshorse|packets|gm|inspect|tracking|breath|ladder|fall|vehicle]]\n"
 			"       %s EQDIR OUTDIR --singleplayer BUNDLE_DIR ROOT   (SINGLE PLAYER to character select; sp_check's ROOT)\n",
 			argv[0], argv[0], argv[0]);
 		return 2;
@@ -6529,6 +6681,7 @@ int main(int argc, char **argv)
 	bool spells_test = argc == 7 && std::string(argv[6]) == "spells";
 	bool switches_test = argc == 7 && std::string(argv[6]) == "switches";
 	bool slash_test = argc == 7 && std::string(argv[6]) == "slash";
+	bool gm_test = argc == 7 && std::string(argv[6]) == "gm";
 	bool item_display_test = argc == 7 && std::string(argv[6]) == "itemdisplay";
 	// --singleplayer: the start screen's SINGLE PLAYER with the real launcher, on a bundle made from the
 	// native server build (the server repo's singleplayer/linux-test-bundle.sh); its settings in
@@ -6753,6 +6906,8 @@ int main(int argc, char **argv)
 			return KeysTest(frontend, h, config.settings_ini);
 		if (replay && argc >= 7 && std::string(argv[6]) == "facepick")
 			return FacePickTest(frontend, h);
+		if (gm_test)
+			return GmTest(frontend, h);
 		if (slash_test)
 			return SlashTest(frontend, h);
 		if (item_display_test)

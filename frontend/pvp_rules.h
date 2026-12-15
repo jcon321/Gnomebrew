@@ -36,6 +36,7 @@ namespace pvp
 		bool arena = false;      // SwimmingUnknown2: our feet's region is an arena's
 		bool us = false;         // it has a CharInfo
 		bool become_npc = false; // ours (+0xd14): an NPC to fight
+		int npc_max_level = 0;   // ActorInfo+0x420, /becomenpc's: the highest level we fight then (0 any)
 		bool in_our_group = false; // EQ_PC::IsAGroupMember of its name
 	};
 

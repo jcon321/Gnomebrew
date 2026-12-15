@@ -504,7 +504,7 @@ void FrontEnd::SummonCorpse()
 		x = here.x;
 		z = here.z;
 	}
-	m_zone.SummonCorpse(corpse->name, y, x, z);
+	m_zone.Summon(corpse->name, y, x, z);
 	ChatOut(FormatEqString(m_ui.eqstr, 13047, "Summoning %1...", {TrimName(corpse->name)}), ChatType::Default);
 }
 

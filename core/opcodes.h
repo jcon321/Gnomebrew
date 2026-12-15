@@ -323,6 +323,38 @@ namespace ZoneOp
 	// GMName_Struct {char old[64], char gm[64] @64, char new[64] @128, u8 badname @192, u8[3]}:
 	// someone's name changed (HandleWorldMessage's 0x40cb), when the u16 at 194 isn't 0.
 	constexpr uint16_t GMNameChange = 0x40cb;
+	// A GM's commands (frontend/gm_commands.cpp). GMSummon_Struct's for /find and /goto (only its two
+	// names set), and /find's answer (success @128, the zone and where); /goto's, 0x406e, EQMacEmu
+	// answers with a teleport.
+	constexpr uint16_t GMFind = 0x4069;
+	constexpr uint16_t GMGoto = 0x406e;
+	// GMKill_Struct's: /kick (and from the zone, us kicked: the game ends) and /delcorpse.
+	constexpr uint16_t GMKick = 0x406d;
+	constexpr uint16_t GMDelCorpse = 0x41e9;
+	// GMSearchCorpse_Struct {u8[64], char name[64] @64, u32 zone @128}: /searchcorpse, and its answer
+	// (EQMacEmu looks but never sends one).
+	constexpr uint16_t GMSearchCorpse = 0x41a7;
+	constexpr uint16_t GMServers = 0x40a8;   // {u16 our spawn id}: /servers, answered as messages
+	constexpr uint16_t GMHideMe = 0x41d4;    // a SpawnAppearance_Struct: /hideme of ourselves
+	constexpr uint16_t GMToggle = 0x41de;    // {u8[64], u32 1 on or 0 off @64}: /toggletell
+	constexpr uint16_t GMEmoteZone = 0x41e3; // char text[512]: /emotezone
+	// GMZoneRequest_Struct (88 bytes) {char name[64], u32 zone @64, float y @68, x @72, z @76, heading
+	// @80, i32 result @84}: /zone asks for a zone's safe place and the zone answers (1, or why not);
+	// then we ask to go with the second, {u32 zone}.
+	constexpr uint16_t GMZoneRequest = 0x414f;
+	constexpr uint16_t GMZoneRequest2 = 0x4208;
+	// {char name[64], u32 0 on or 1 off @64}: /approval. EQMacEmu has no name for it.
+	constexpr uint16_t GMApproval = 0x41ef;
+	// Our name with its 0: /viewpetition and /deletepetition (EQMacEmu handles neither), and
+	// {name\0 text\0}, our petition's text (CEverQuest_HandleWorldMessage_PetitionText @004e43f7).
+	constexpr uint16_t PetitionView = 0x4261;
+	constexpr uint16_t PetitionDeleteMine = 0x4262;
+	constexpr uint16_t PetitionText = 0x4263;
+	// {u16 spawn id, u8 level}: a GM set our level (LevelUpAffects @004eff2d). EQMacEmu has no name for it.
+	constexpr uint16_t LevelSet = 0x40d2;
+	// MSG_ABILITY_CHANGE {u16 spawn id, i32 stat @4, i32 value @8} (msg_ability_change @004e1a0c): a
+	// base stat set. EQMacEmu has no name for it.
+	constexpr uint16_t AbilityChange = 0x41bf;
 	// CorpsePosition_Struct {u16 spawn id, u16, float y @4, x @8, z @12}: a corpse put somewhere
 	// (HandleWorldMessage's 0x4021, CEverQuest_HandleWorldMessage_FloorRelated_ @004dcdd1).
 	constexpr uint16_t CorpsePosition = 0x4021;
@@ -683,6 +715,23 @@ inline const OpcodeEntry ZoneOpcodes[] = {
 	{ZoneOp::Surname, "OP_Surname"},
 	{ZoneOp::GMLastName, "OP_GMLastName"},
 	{ZoneOp::GMNameChange, "OP_GMNameChange"},
+	{ZoneOp::GMFind, "OP_GMFind"},
+	{ZoneOp::GMGoto, "OP_GMGoto"},
+	{ZoneOp::GMKick, "OP_GMKick"},
+	{ZoneOp::GMDelCorpse, "OP_GMDelCorpse"},
+	{ZoneOp::GMSearchCorpse, "OP_GMSearchCorpse"},
+	{ZoneOp::GMServers, "OP_GMServers"},
+	{ZoneOp::GMHideMe, "OP_GMHideMe"},
+	{ZoneOp::GMToggle, "OP_GMToggle"},
+	{ZoneOp::GMEmoteZone, "OP_GMEmoteZone"},
+	{ZoneOp::GMZoneRequest, "OP_GMZoneRequest"},
+	{ZoneOp::GMZoneRequest2, "OP_GMZoneRequest2"},
+	{ZoneOp::GMApproval, "MSG_APPROVAL"},
+	{ZoneOp::PetitionView, "OP_PetitionViewPetition"},
+	{ZoneOp::PetitionDeleteMine, "MSG_DELETE_MY_PETITION"},
+	{ZoneOp::PetitionText, "MSG_PETITION_TEXT"},
+	{ZoneOp::LevelSet, "MSG_LEVEL_SET"},
+	{ZoneOp::AbilityChange, "MSG_ABILITY_CHANGE"},
 	{ZoneOp::CorpsePosition, "OP_CorpsePosition"},
 	{ZoneOp::MoveLog, "OP_MoveLog"},
 	{ZoneOp::Bug, "OP_Bug"},

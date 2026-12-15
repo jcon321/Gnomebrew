@@ -840,6 +840,21 @@ private:
 	// /corpse (@004f5eeb): our target if it's a corpse, else the last of our own corpses here, asked
 	// to be dragged to us (OP_GMSummon).
 	void SummonCorpse();
+	// A GM's commands (gm_commands.cpp), by their name in the table ("/goto"), and what the zone
+	// answers or does to a GM (HandleWorldMessage's cases, by opcode).
+	void GmCommand(const std::string &command, const std::string &args);
+	void GmPacket(uint16_t opcode, const std::vector<uint8_t> &data);
+	void GmHeight(const std::string &typed);    // /height, and /becomenpc's
+	void GmBecomeNpc(const std::string &typed);
+	void SendGmNamed(uint16_t opcode, const std::string &name); // /kick, /kill and /delcorpse's packet
+	void SendApproval(bool off);
+	void GmZoneAnswered(int32_t result);        // /zone's answer, or -5 for none
+	void GmPassageOfTime();                     // /zone's minute
+	void GmMoved(const std::vector<uint8_t> &data, int32_t reason); // 0x406e's and 0x40c5's place
+	const ZoneSpawn *SpawnById(uint16_t id) const;         // us too; null when it isn't here
+	uint16_t SpawnNamed(const std::string &name) const;    // EQPlayer_get_player; 0 for none
+	// /anonymous of a player (a GM's /hideme goes by its target).
+	void GoAnonymous(uint16_t id, const std::string &word);
 	// /hidecorpses (@004fb5eb): ALL, ALLBUTGROUP, else all shown again; our own never hidden, and
 	// the corpses there at the time only.
 	void HideCorpses(const std::string &how);
@@ -1131,6 +1146,16 @@ private:
 	bool m_ranged_look = false;     // the held items changed for shooting or back: our model again
 	int16_t m_held_slot = 0;        // a hand (13, 14) whose own item UpdateItemSlot put back since; 0 none
 	bool m_lfg = false;           // DAT_007cf1fc: we're looking for a group
+	bool m_approval_off = false;  // DAT_007cf200: /approval off, said again in each zone
+	// /zone's request out (DAT_007ce454, DAT_007ce450): the zone asked about (0 none), as typed, and
+	// when we stop waiting.
+	struct GmZoneRequest
+	{
+		uint32_t id = 0;
+		std::string name;
+		uint64_t until_ms = 0;
+	};
+	GmZoneRequest m_gm_zone;
 	uint16_t m_following = 0;     // ActorInfo's Following: whom /follow has us after (0 nobody)
 	KeyBindings m_key_bindings; // the keymap, from Gnomebrew.ini's [KeyMaps]
 	OptionsWindow m_options;

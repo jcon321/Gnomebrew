@@ -98,6 +98,8 @@ struct ZoneProfile
 	// we're an NPC to fight (OP_GMBecomeNPC sets it). Read by eqspa_change_form, CastSpell's mana
 	// check and encum_factor.
 	bool become_npc = false;
+	// ActorInfo+0x420, our /becomenpc of ourselves: the highest level we can fight then (0 any).
+	int32_t npc_max_level = 0;
 	// +0xd00, profile int 3332 (in the block EQMacEmu leaves 0): EQPlayer::DoAttack refuses any
 	// attack while it's set. Nothing in eqgame sets it but the profile (EQ_PC's constructor clears it).
 	int32_t attack_block = 0;
@@ -566,6 +568,11 @@ public:
 			// our anon set; value SavePC's why (2 and 3) for the save that follows.
 			SaveAsked,
 			BecameNpc, // OP_GMBecomeNPC: Profile().become_npc set
+			// What the zone answers or does to a GM (frontend/gm_commands.cpp): id the opcode, data the
+			// packet (OP_GMFind, OP_GMKick, OP_GMGoto, OP_GMSummon, OP_GMSearchCorpse,
+			// OP_GMZoneRequest, the petition's text, and MSG_ABILITY_CHANGE and the level set, whose
+			// values are in Profile() already).
+			GmPacket,
 			// OP_DeleteCharge from the zone with nothing in the slot to take from ("MOVE ITEM FAILED
 			// IN CLIENT APPLICATION."); one that worked is in Items() already and makes no event.
 			ChargeNotFound,
@@ -838,6 +845,11 @@ public:
 	// tells everyone else.
 	void SetAfk(bool afk);
 	void SetAnonymous(uint8_t anon);
+	// A GM's SpawnAppearance of anyone (us too): 3 (invisible) and 21 (anonymous) are kept in
+	// Spawns() or Self() as well; any other type is only sent.
+	void SendAppearance(uint16_t id, uint16_t type, uint32_t value);
+	// A GM's command (frontend/gm_commands.cpp): the packet as it's built there.
+	bool SendGm(uint16_t opcode, const void *body, size_t size, const std::string &what);
 	// CEverQuest_ToggleAutoSplit (@005376af): OP_SpawnAppearance 28 with the setting, kept in
 	// Profile(); the zone keeps it in the profile.
 	void SetAutoSplit(bool on);
@@ -936,7 +948,7 @@ public:
 	void AcceptPvp(); // yes to PvpAsked: 0x41cf back, empty
 	void TranslocateAnswer(bool yes);
 	// /corpse: OP_GMSummon {the corpse, our name, our zone, where we stand truncated (y, x, z)}.
-	void SummonCorpse(const std::string &corpse, float y, float x, float z);
+	void Summon(const std::string &name, float y, float x, float z);
 	// MoveToZone_2's "Your Home Zone is unavailable": OP_Logout at once, no camp; the zone's
 	// OP_LogoutReply ends it (LoggedOut) as a camp's does.
 	void LogoutNow();

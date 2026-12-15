@@ -1178,7 +1178,7 @@ rules of its own.
       names into `[Defaults] ChannelAutoJoin`, "Set channels to be joined at login.", or three usage
       lines).
       - **Notes:** EQMacEmu has no chat server for this client: waits on one.
-    - **[PARTLY]** **The client settings**, each a `[Defaults]` key in eqgame (ours go in
+    - **[DONE]** **The client settings**, each a `[Defaults]` key in eqgame (ours go in
       Gnomebrew.ini):
       - **[OUT]** /mixahead, /reversesound and /audiodebug: left out (README's Custom changes, Left
         out: Miles' own, or read by nothing).
@@ -1187,39 +1187,34 @@ rules of its own.
           FALSE with "Proper Tinting will be *ON*" or "*OFF*" "next time you zone.", nothing typed
           its two usage lines. Nothing in eqgame reads the key.
       - **[OUT]** /invwinlabels, /newui and /wincolor are the old UI's (46).
-      - **[TODO]** /toggletell is a GM's (36).
+      - **[DONE]** /toggletell is a GM's (36).
     - **[OUT]** **Left out** (README's Custom changes, Left out): /mcicontrol, /webupdate, voice
       recognition (/voice, /microphone, /vrdelay) and the Miles commands (above). /edit is the old
       UI's (46).
-36. **[PARTLY]** **GM tools**, for a GM account.
-    - **Done:** `OP_GMBecomeNPC` on us (1382 and `ZoneProfile::become_npc`, PCData+0xd14; the
-      /becomenpc that sends it isn't).
-    - **To do:** /goto, /summon, /zone, /kill, /kick, /hideme, /becomenpc, /searchcorpse,
-      /delcorpse, /emotezone, /servers, /find, /lastname, /approval and the `OP_GM*` packets.
-    - **To do:** /private (@004f9062, GM level 1: the text through `send_private` @005368d9) and
-      /broadcast (@004f416c, level 4: `send_broadcast` @005384f1); /toggletell (@004fa597, level 3:
-      0x41de, eqstr 13172..13174).
-    - **To do:** /viewpetition and /deletepetition.
-    - **Left out:** the petition queue window (`CPetitionQWnd` @0042d1ca, `msg_pq_update`
-      @004dce71 for `OP_PetitionRefresh` 0x4011, `msg_pq_checkout` @004e42cf for
-      `OP_PetitionCheckout` 0x418e, ExecuteCmd 119): TAKP's UI files have no PetitionQWindow, and
-      InitGameUI only makes it for a GM.
+36. **[UNCHECKED]** **GM tools**, for a GM account (`frontend/gm_commands.cpp`).
+    - **Done:** /private, /broadcast, /emotezone, /find, /goto, /summon, /zone (`do_switchzone`'s
+      question and answers), /kick, /kill (`CEverQuest_Kill`'s question), /delcorpse, /lastname,
+      /hideme (and `_anonymous` of a target), /height, /becomenpc (its highest level in
+      `pvp::AllowedToAttack`), /toggletell, /approval, /servers, /searchcorpse, /viewpetition and
+      /deletepetition; from the zone `OP_GMFind`, `OP_GMKick`, `OP_GMZoneRequest`, 0x406e, 0x40c5,
+      0x41a7, 0x4263, 0x40d2 (`LevelUpAffects`), 0x41bf (`msg_ability_change`) and `OP_GMBecomeNPC`
+      on us. `InterpretCmd`'s GM gate stops at the first command a word starts. Checked live against
+      EQMacEmu with Claudebot (`frontend_preview ... verify`), and on a replay what it never sends
+      (`frontend_preview ... gm`).
+    - **Not checked:** live: /delcorpse of a corpse (/kill's leaves none), and being kicked, summoned
+      or gone to ourselves. EQMacEmu ignores /height, /approval, /viewpetition and /deletepetition,
+      and never answers /searchcorpse (its query fails).
+    - **Left out:** `LevelUpAffects`' `setSkillsByLevel` (the zone has the skills). /inquire, /praise
+      and /warn do nothing, and the petition queue (`CPetitionQWnd` @0042d1ca, `msg_pq_update`
+      @004dce71, `msg_pq_checkout` @004e42cf, ExecuteCmd 119) and soulmark windows (`CSoulmarkWnd`
+      @00433258) aren't ours: InitGameUI only makes them for a GM with an `EQUI_GUIDE.xml`, which
+      TAKP's UI files don't have.
     - **Notes:** EQMacEmu sends `PetitionUpdate_Struct` and `Petition_Struct` with a 64-bit
       `time_t`, so on a 64-bit server they don't match eqgame's 0xb8 and 0x8ac byte layouts.
-    - **To do:** soulmarks (`CSoulmarkWnd` @00433258, /inquire, /praise, /warn, `OP_SoulMarkAdd`,
-      `OP_SoulMarkList`, `OP_SoulMarkUpdate`).
-    - **To do:** what the zone tells a GM or does to us for one (`OP_GMFind` 0x4069: eqstr 2134 with
-      the zone and place, or 2135; `OP_GMKick` 0x406d: "Thou hast been expelled by the gods!", 1392,
-      and the game ended; `OP_GMGoto` 0x406e and `OP_GMZoneRequest` 0x414f: put at the place given;
-      0x40d2, a level set: `LevelUpAffects` @004eff2d with "You are now level %1!", 12932;
-      `msg_ability_change` @004e1a0c, 12915 and 12916).
-    - **To do:** /height (@004f47b8, GM level 4): the target's (or our) height to the number typed,
-      said (eqstr 0x32a4) and sent as 0x40f5 {spawn id, 29 (size), the height}, or with
-      `DAT_00798560` or `DAT_00798620` said (0x32a3) and changed here (`EQPlayer::ChangeHeight`).
 37. **[PARTLY]** **What the zone sends that isn't handled yet.**
     - **Notes:** eqgame's dispatchers (`CEverQuest::HandleWorldMessage` @004e829f and its second
       half `FUN_004ebe1c`; Ghidra's split-off copies of the tail, `FUN_004e9eca` and its kin, add
-      none) take 254 opcodes; `ZoneSession` takes 150, 148 of them eqgame's.
+      none) take 254 opcodes; `ZoneSession` takes 159, 157 of them eqgame's.
     - **Done:** from earlier lists: `OP_ManaUpdate`, `OP_PlaySound`, `OP_DespawnDoor`,
       `OP_CancelSneakHide` (`CEverQuest_CancelSneakHide`), `OP_ShopEndConfirm` (the merchant
       window's Deactivate), `OP_BerserkStart` and `OP_BerserkEnd` (under 24), `OP_CorpsePosition`
@@ -1258,7 +1253,7 @@ rules of its own.
         `OP_Reward`'s giver is looked up among the spawns by id; eqgame's `trimName` of it is our
         `DisplayName`. A level lost isn't shown until the next profile, as in eqgame (it drops the
         packet).
-    - **[TODO]** **Sent by EQMacEmu, handled by eqgame, dropped here** (found by matching the
+    - **[OUT]** **Sent by EQMacEmu, handled by eqgame, dropped here** (found by matching the
       packets the server builds against `ZoneSession`'s cases):
       - **Notes:** `OP_MultiLineMsg` (0x4014): the text a line at a time (`ParseNextLine`), color 10
         in the old UI; the new UI's path (color 0x145 at `LAB_004ecdca`) isn't traced. In practice
@@ -1273,8 +1268,8 @@ rules of its own.
         changes.
       - **Notes:** `OP_MoneyUpdate` (0x4008): in eqgame, coins picked up off the ground
         (`EQMoneyList`, 11); EQMacEmu builds one for a trader's sale and never sends it (33).
-      - **To do:** a GM's: `OP_GMFind`, `OP_GMKick` (`WorldKick`), `OP_GMZoneRequest`,
-        `OP_PetitionCheckout`, `OP_SoulMarkUpdate` (36).
+      - **Left out:** a GM's `OP_PetitionCheckout` and `OP_SoulMarkUpdate`, whose windows TAKP's UI
+        files don't have (36).
     - **[DONE]** **Sent by EQMacEmu with nothing for eqgame to do.** Checked against all of eqgame,
       not only the dispatchers; nothing to do:
       - **Notes:** no case: `OP_TradeReset` (0x4010, empty, after every trade that ends or is called
@@ -1288,8 +1283,7 @@ rules of its own.
         `Handle_OP_DuelAccept`.
     - **[BLOCKED]** **Named in `patch_Mac.conf` and handled by eqgame, but EQMacEmu only receives
       them:** `OP_ShopEnd`, `OP_GroupDisband`, `OP_FeignDeath`, `OP_Consent`, `OP_CorpseDrag`,
-      `OP_LogoutWorld` (0x4134), `OP_GMGoto`, `OP_GMSummon`, `OP_GMSearchCorpse` and
-      `OP_ResetModulationTimer` (0x426a). Worth a look only if the server starts sending them.
+      `OP_LogoutWorld` (0x4134) and `OP_ResetModulationTimer` (0x426a). Worth a look only if the server starts sending them.
     - **[PARTLY]** **`OP_Illusion`'s leftovers:**
       - **Done:** `GetNearestActorTag`'s list as `s3dGetWorldVisibleActorList` makes it: the place's
         region's PVS (0x22, `s3dDecodePVSForRegion`: `WldFile::ReadRegionMap`,
@@ -1308,15 +1302,15 @@ rules of its own.
     - **[BLOCKED]** **Not sent by EQMacEmu** (no `OP_` name in `patch_Mac.conf`; their original
       names from `../my-eqmac-server/server/utils/structs/opcodes.h`, byte-swapped): 80 more opcodes
       eqgame's dispatchers handle. EQMacEmu does most of their jobs through other packets (MSG_GSAY,
-      MSG_SHOUT, MSG_CURHP, MSG_BUFF, MSG_ZONE_SKY); the rest are Sony's GM, housing, message board
+      MSG_SHOUT, MSG_CURHP, MSG_BUFF, MSG_ZONE_SKY); the rest are Sony's GM (36), housing, message board
       and limbo features. Worth a look if the server ever sends them: MSG_SPELLWORNOFF (0x4265),
       MSG_SPELLACTIVATEPARTICLES (0x4266, 0x4267), MSG_TRAP_LOCATION (0x41f4), MSG_NPC_SAY_TEXT
       (0x425e, `msg_npc_say_text` @004e07b9: an NPC's say or shout with its language through
-      `HearBabel`, eqstr 1032, 1034, 1410, 1420), MSG_ABILITY_CHANGE (0x41bf), MSG_SND_CORPSE_CON
+      `HearBabel`, eqstr 1032, 1034, 1410, 1420), MSG_SND_CORPSE_CON
       (0x4053) and its notes (2), MSG_DUST_CORPSE (0x404c), MSG_ADD_MLIST (0x4007, coins on the
       ground), MSG_INVITE_OK (0x4042, group follow 2, under 2), the inventory's `msg_del_inventory`
       (@004e7ab9), `msg_mod_inventory` (@004e7d13), `msg_delete_item` (@004e3c33) and its bank and
-      coin kin, and 0x40d2 (a GM's level set, 36).
+      coin kin.
 40. **[UNCHECKED]** **Camping** (`FrontEnd::StartCamp`, `CampPassageOfTime`, `ZoneSession::Camp` and
     `CancelCamp`).
     - **Done:** `CEverQuest_Camp` (@00530c7b)'s checks (frozen, mesmerized 12368, not sitting 12291,

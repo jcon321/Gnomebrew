@@ -781,7 +781,7 @@ namespace
 					const ZoneSpawn &me = zone.Self();
 					printf("[death] /corpse %s (%.0f away)\n", corpse.c_str(), best);
 					if (!corpse.empty())
-						zone.SummonCorpse(corpse, me.y, me.x, me.z);
+						zone.Summon(corpse, me.y, me.x, me.z);
 				}
 				else if (kind == 4) {
 					printf("[death] going home to zone %u\n", zone.Profile().bind_zone);

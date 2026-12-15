@@ -30,6 +30,7 @@ namespace
 		ChatFontSize, Language, Note, TrackPlayers, TrackSort, TrackFilter, Help, BugReport, Feedback, Petition, Report,
 		Discipline, Surname, SafeLock, HotButton, MouseSpeed, DynamicLights, ShowSpellEffects, Viewport, ShowGrass,
 		HitsMode, ShowNpcNames, FacePick, Mp3, Music, Gems, ProperTinting,
+		Gm, // gm_commands.cpp, by its name
 		Debug, // ours
 	};
 
@@ -63,8 +64,8 @@ namespace
 		{"/guilddelete", 13987, 0, 3, Command::GuildDelete}, {"/guildstatus", 13988, 0, 3, Command::GuildStatus},
 		{"/guildleader", 13989, 0, 3, Command::GuildLeader}, {"/guildwar", 13990, 0, 3, Command::GuildWar},
 		{"/guildpeace", 13991, 0, 3, Command::GuildPeace}, {"/pet", 13992, 0, 1, Command::Pet}, {"/petition", 13993, 0, 1, Command::Petition},
-		{"/private", 13994, 1, 0, Command::None}, {"/find", 13995, 1, 0, Command::None}, {"/goto", 13996, 1, 0, Command::None},
-		{"/becomenpc", 13997, 1, 0, Command::None}, {"/searchcorpse", 13998, 1, 0, Command::None}, {"/yell", 13999, 0, 1, Command::Yell},
+		{"/private", 13994, 1, 0, Command::Gm}, {"/find", 13995, 1, 0, Command::Gm}, {"/goto", 13996, 1, 0, Command::Gm},
+		{"/becomenpc", 13997, 1, 0, Command::Gm}, {"/searchcorpse", 13998, 1, 0, Command::Gm}, {"/yell", 13999, 0, 1, Command::Yell},
 		{"/motd", 14000, 0, 1, Command::Motd}, {"/corpse", 14001, 0, 1, Command::Corpse}, {"/me", 14002, 0, 1, Command::Emote},
 		{"/location", 14003, 0, 0, Command::Location}, {"/adriver", 14004, 0, 0, Command::SoundDriver}, {"/sdriver", 14005, 0, 0, Command::SoundDriver},
 		{"/chat", 14006, 0, 6, Command::None}, {"/join", 14007, 0, 6, Command::None}, {"/leave", 14008, 0, 6, Command::None},
@@ -101,18 +102,18 @@ namespace
 		{"/yawn", 14108, 0, 2, Command::Social}, {"/smack", 14110, 0, 2, Command::Social}, {"/pat", 14111, 0, 2, Command::Social},
 		{"/fidget", 14112, 0, 2, Command::Social}, {"/flex", 14113, 0, 2, Command::Social}, {"/nudge", 14114, 0, 2, Command::Social},
 		{"/purr", 14115, 0, 2, Command::Social}, {"/kiss", 14116, 0, 0, Command::Social}, {"/time", 14117, 0, 1, Command::Time},
-		{"/discipline", 14118, 0, 1, Command::Discipline}, {"/random", 14120, 0, 1, Command::Random}, {"/summon", 14121, 3, 0, Command::None},
-		{"/broadcast", 14122, 4, 0, Command::None}, {"/lastname", 14125, 4, 0, Command::None}, {"/zone", 14126, 3, 0, Command::None},
-		{"/kick", 14127, 4, 0, Command::None}, {"/kill", 14128, 3, 0, Command::None}, {"/delcorpse", 14129, 8, 0, Command::None},
-		{"/hideme", 14131, 3, 0, Command::None}, {"/servers", 14132, 3, 0, Command::None}, {"/height", 14133, 4, 0, Command::None},
+		{"/discipline", 14118, 0, 1, Command::Discipline}, {"/random", 14120, 0, 1, Command::Random}, {"/summon", 14121, 3, 0, Command::Gm},
+		{"/broadcast", 14122, 4, 0, Command::Gm}, {"/lastname", 14125, 4, 0, Command::Gm}, {"/zone", 14126, 3, 0, Command::Gm},
+		{"/kick", 14127, 4, 0, Command::Gm}, {"/kill", 14128, 3, 0, Command::Gm}, {"/delcorpse", 14129, 8, 0, Command::Gm},
+		{"/hideme", 14131, 3, 0, Command::Gm}, {"/servers", 14132, 3, 0, Command::Gm}, {"/height", 14133, 4, 0, Command::Gm},
 		{"/exit", 14134, 0, 1, Command::Quit}, {"/loot", 14135, 0, 1, Command::Loot}, {"/roleplay", 14136, 0, 1, Command::Roleplay},
 		{"/follow", 14137, 0, 1, Command::Follow}, {"/report", 14138, 0, 1, Command::Report}, {"/surname", 14139, 0, 1, Command::Surname},
-		{"/log", 14141, 0, 1, Command::Log}, {"/toggletell", 14142, 3, 0, Command::None}, {"/inquire", 14143, 3, 0, Command::None},
-		{"/praise", 14144, 3, 0, Command::None}, {"/warn", 14145, 3, 0, Command::None}, {"/edit", 14146, 3, 0, Command::None},
+		{"/log", 14141, 0, 1, Command::Log}, {"/toggletell", 14142, 3, 0, Command::Gm}, {"/inquire", 14143, 3, 0, Command::Nothing},
+		{"/praise", 14144, 3, 0, Command::Nothing}, {"/warn", 14145, 3, 0, Command::Nothing}, {"/edit", 14146, 3, 0, Command::None},
 		{"/voice", 14147, 0, 4, Command::None}, {"/microphone", 14148, 0, 4, Command::None}, {"/movelog", 14150, 0, 1, Command::MoveLog},
 		{"/hidecorpses", 14151, 0, 1, Command::HideCorpses}, {"/vrdelay", 14152, 0, 1, Command::None}, {"/reverb", 14153, 0, 1, Command::Nothing},
 		{"/fastdrop", 14154, 0, 1, Command::FastDrop}, {"/trackplayers", 14155, 0, 1, Command::TrackPlayers}, {"/help", 14156, 0, 1, Command::Help},
-		{"/lfg", 14157, 0, 1, Command::Lfg}, {"/approval", 14158, 4, 0, Command::None}, {"/sit", 14159, 0, 1, Command::Sit},
+		{"/lfg", 14157, 0, 1, Command::Lfg}, {"/approval", 14158, 4, 0, Command::Gm}, {"/sit", 14159, 0, 1, Command::Sit},
 		{"/stand", 14160, 0, 1, Command::Stand}, {"/book", 14161, 0, 1, Command::Book}, {"/cast", 14162, 0, 1, Command::Cast},
 		{"/doability", 14163, 0, 1, Command::DoAbility}, {"/whotarget", 14164, 0, 1, Command::WhoTarget}, {"/language", 14165, 0, 1, Command::Language},
 		{"/target", 14166, 0, 1, Command::Target}, {"/camp", 14167, 0, 1, Command::Camp}, {"/attack", 14168, 0, 1, Command::Attack},
@@ -120,7 +121,7 @@ namespace
 		{"/wincolor", 14172, 0, 5, Command::None}, {"/usercolor", 14173, 0, 1, Command::UserColor}, {"/resetwindows", 14174, 0, 0, Command::Nothing},
 		{"/mcicontrol", 14175, 0, 1, Command::None}, {"/popmail", 14176, 0, 0, Command::Nothing}, {"/audiodebug", 14177, 0, 1, Command::None},
 		{"/dynamiclights", 14178, 0, 1, Command::DynamicLights}, {"/chatfontsize", 14179, 0, 1, Command::ChatFontSize}, {"/lootnodrop", 14180, 0, 1, Command::LootNoDrop},
-		{"/reversesound", 14181, 0, 1, Command::None}, {"/emotezone", 14182, 4, 0, Command::None}, {"/invwinlabels", 14183, 0, 1, Command::None},
+		{"/reversesound", 14181, 0, 1, Command::None}, {"/emotezone", 14182, 4, 0, Command::Gm}, {"/invwinlabels", 14183, 0, 1, Command::None},
 		{"/tracksort", 14184, 0, 1, Command::TrackSort}, {"/trackfilter", 14185, 0, 1, Command::TrackFilter}, {"/mousespeed", 14186, 0, 1, Command::MouseSpeed},
 		{"/gems", 14187, 0, 1, Command::Gems}, {"/inspect", 14188, 0, 1, Command::Inspect}, {"/serverfilter", 14189, 0, 1, Command::ServerFilter},
 		{"/showspelleffects", 14190, 0, 1, Command::ShowSpellEffects}, {"/combatmusic", 7526, 0, 1, Command::CombatMusic}, {"/mixahead", 7527, 0, 1, Command::None},
@@ -132,8 +133,8 @@ namespace
 		{"/dopropertinting", 14207, 0, 1, Command::ProperTinting}, {"/makeleader", 5043, 0, 1, Command::MakeLeader}, {"/viewport", 14210, 0, 1, Command::Viewport},
 		{"/clearchat", 3127, 0, 1, Command::ClearChat}, {"/bazaar", 4501, 0, 1, Command::Bazaar}, {"/trader", 4502, 0, 1, Command::Trader},
 		{"/music", 6676, 0, 1, Command::Music}, {"/bugreport", 13952, 0, 1, Command::BugReport}, {"/loadskin", 3123, 0, 1, Command::LoadSkin},
-		{"/newui", 14211, 0, 1, Command::None}, {"/webupdate", 14209, 0, 1, Command::None}, {"/viewpetition", 5056, 0, 1, Command::None},
-		{"/deletepetition", 5057, 0, 1, Command::None}, {"/raidwindow", 0, 0, 0, Command::RaidWindow}, {"/makeraidleader", 5089, 0, 0, Command::MakeRaidLeader},
+		{"/newui", 14211, 0, 1, Command::None}, {"/webupdate", 14209, 0, 1, Command::None}, {"/viewpetition", 5056, 0, 1, Command::Gm},
+		{"/deletepetition", 5057, 0, 1, Command::Gm}, {"/raidwindow", 0, 0, 0, Command::RaidWindow}, {"/makeraidleader", 5089, 0, 0, Command::MakeRaidLeader},
 		{"/raidinvite", 5090, 0, 0, Command::RaidInvite}, {"/raiddecline", 5091, 0, 0, Command::RaidDecline}, {"/raidaccept", 5092, 0, 0, Command::RaidAccept},
 		{"/raiddisband", 5093, 0, 0, Command::RaidDisband}, {"/setloottype", 5097, 0, 0, Command::SetLootType}, {"/addraidlooter", 5098, 0, 0, Command::AddRaidLooter},
 		{"/removeraidlooter", 5099, 0, 0, Command::RemoveRaidLooter}, {"/rsay", 5110, 0, 0, Command::RaidSay}, {"/quit", 0, 0, 0, Command::Quit},
@@ -1005,7 +1006,7 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 	for (const auto &entry : Commands) {
 		if (word[0] == entry.name[0] && StartsCommand(word, entry.name)) {
 			if (entry.gm > 0 && gm == 0)
-				continue; // a GM's command, as if it weren't there
+				break; // a GM's command: not valid, nor is a later one the word starts too ("/hide")
 			command = entry.command;
 			name = entry.name;
 			found = true;
@@ -1590,26 +1591,12 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 			ChatType::Default);
 		break;
 	}
-	case Command::Anonymous: {
-		// /anonymous (@004fc5d1): off, on, or toggled; not while roleplaying. The zone hears
-		// SpawnAppearance 21 and keeps it (SavePC); our name sprite follows Self().
-		uint8_t anon = m_zone.Self().anon;
-		if (anon > 1) {
-			ChatOut(format(13235, "You may not use /anonymous while roleplaying.", {}), ChatType::Default);
-			break;
-		}
-		if (MatchesPrefix(args, format(12946, "off", {}), 3))
-			anon = 0;
-		else if (MatchesPrefix(args, format(12947, "on", {}), 2))
-			anon = 1;
-		else
-			anon = static_cast<uint8_t>(1 - anon);
-		ChatOut(anon == 0 ? format(13237, "You are no longer anonymous.", {}) : format(13236, "You are now anonymous.", {}),
-			ChatType::Default);
-		m_zone.SetAnonymous(anon);
-		SavePC(0xb);
+	case Command::Anonymous:
+		GoAnonymous(m_zone.MySpawnId(), args);
 		break;
-	}
+	case Command::Gm:
+		GmCommand(name, args);
+		break;
 	case Command::Split: {
 		// CEverQuest_DoSplit (@00537476): in a group, not while the zone's answer to something is
 		// waited on; platinum, gold, silver and copper (atol, nothing under 1), each no more than

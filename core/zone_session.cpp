@@ -34,6 +34,7 @@ namespace
 	constexpr uint16_t AppearanceAutoSplit = 28; // CEverQuest_ToggleAutoSplit's 0x1c
 	constexpr uint16_t AppearanceSneak = 15;     // msg_stat_change's IsSneaking
 	constexpr uint16_t AppearancePet = 25;       // msg_stat_change's PetOwnerSpawnId
+	constexpr uint16_t AppearanceHeight = 29;    // msg_stat_change's 0x1d (EQPlayer::ChangeHeight)
 	constexpr uint16_t AppearanceSummoned = 27;  // msg_stat_change's 0x1b (EQPlayer+0x120)
 	constexpr uint16_t AppearanceTrader = 31;    // msg_stat_change's 0x1f: IsTrader (EQMacEmu's NPCName)
 	constexpr size_t SpawnSize = 224;            // Mac::structs::Spawn_Struct
@@ -2227,18 +2228,18 @@ void ZoneSession::TranslocateAnswer(bool yes)
 	Send(ZoneOp::Translocate, body, sizeof(body), yes ? "OP_Translocate (yes)" : "OP_Translocate (no)");
 }
 
-void ZoneSession::SummonCorpse(const std::string &corpse, float y, float x, float z)
+void ZoneSession::Summon(const std::string &name, float y, float x, float z)
 {
 	if (m_state != State::InZone)
 		return;
 	uint8_t body[152] = {};
-	memcpy(body, corpse.c_str(), std::min<size_t>(corpse.size(), 63));
+	memcpy(body, name.c_str(), std::min<size_t>(name.size(), 63));
 	memcpy(body + 64, m_profile.name.c_str(), std::min<size_t>(m_profile.name.size(), 63));
 	uint32_t zone = m_profile.zone_id;
 	int32_t where[3] = {static_cast<int32_t>(y), static_cast<int32_t>(x), static_cast<int32_t>(z)}; // __ftol
 	memcpy(body + 132, &zone, 4);
 	memcpy(body + 136, where, sizeof(where));
-	Send(ZoneOp::GMSummon, body, sizeof(body), "OP_GMSummon " + corpse);
+	Send(ZoneOp::GMSummon, body, sizeof(body), "OP_GMSummon " + name);
 }
 
 void ZoneSession::LogoutNow()
@@ -2393,6 +2394,31 @@ void ZoneSession::SetAnonymous(uint8_t anon)
 	memcpy(body + 4, &value, 4);
 	Send(ZoneOp::SpawnAppearance, body, sizeof(body), "OP_SpawnAppearance anonymous " + std::to_string(value));
 	m_self.anon = anon;
+}
+
+void ZoneSession::SendAppearance(uint16_t id, uint16_t type, uint32_t value)
+{
+	if (m_state != State::InZone)
+		return;
+	auto it = m_spawns.find(id);
+	ZoneSpawn *spawn = id != 0 && id == m_my_id ? &m_self : it != m_spawns.end() ? &it->second : nullptr;
+	if (!spawn)
+		return;
+	if (type == AppearanceInvis)
+		spawn->invis = static_cast<uint8_t>(value);
+	else if (type == AppearanceAnonymous)
+		spawn->anon = static_cast<uint8_t>(value);
+	uint8_t body[8] = {};
+	memcpy(body, &id, 2);
+	memcpy(body + 2, &type, 2);
+	memcpy(body + 4, &value, 4);
+	Send(ZoneOp::SpawnAppearance, body, sizeof(body),
+		"OP_SpawnAppearance " + std::to_string(type) + " of " + std::to_string(id) + ": " + std::to_string(value));
+}
+
+bool ZoneSession::SendGm(uint16_t opcode, const void *body, size_t size, const std::string &what)
+{
+	return m_state == State::InZone && Send(opcode, body, size, ZoneOpcodeName(opcode) + (what.empty() ? "" : " " + what));
 }
 
 bool ZoneSession::Consider(uint16_t id, bool corpse)
@@ -3381,6 +3407,59 @@ void ZoneSession::HandlePacket(uint16_t opcode, std::vector<uint8_t> &data, std:
 			events.push_back(e);
 		}
 		break;
+	case ZoneOp::GMFind:
+	case ZoneOp::GMKick:
+	case ZoneOp::GMGoto:
+	case ZoneOp::GMSummon:
+	case ZoneOp::GMSearchCorpse:
+	case ZoneOp::GMZoneRequest:
+	case ZoneOp::PetitionText: {
+		// OP_GMKick is read by its first name alone, the petition's text by its two strings.
+		size_t least = opcode == ZoneOp::GMKick || opcode == ZoneOp::PetitionText ? 1
+			: opcode == ZoneOp::GMZoneRequest ? 88 : opcode == ZoneOp::GMSearchCorpse ? 132 : 148;
+		if (data.size() < least)
+			break;
+		Event e(Event::Type::GmPacket);
+		e.id = opcode;
+		e.data = data;
+		events.push_back(e);
+		break;
+	}
+	case ZoneOp::LevelSet: {
+		// LevelUpAffects (@004eff2d): the level whatever ours is, the highest reached raised to it, no
+		// practices, our spawn's level; full HP and mana are the front end's. (Its setSkillsByLevel
+		// isn't ours: the zone has the skills.)
+		if (data.size() < 3 || m_my_id == 0 || Read<uint16_t>(data, 0) != m_my_id)
+			break;
+		m_profile.level = data[2];
+		m_profile.highest_level = std::max(m_profile.highest_level, data[2]);
+		m_profile.practice_points = 0;
+		m_self.level = data[2];
+		Event e(Event::Type::GmPacket);
+		e.id = opcode;
+		e.data = data;
+		events.push_back(e);
+		break;
+	}
+	case ZoneOp::AbilityChange: {
+		// msg_ability_change (@004e1a0c): ours, a base stat over 0 set without a word; another's only
+		// said to have worked or not.
+		if (data.size() < 12)
+			break;
+		if (m_my_id != 0 && Read<uint16_t>(data, 0) == m_my_id) {
+			int16_t ZoneProfile::*const stats[] = {&ZoneProfile::agi, &ZoneProfile::cha, &ZoneProfile::dex, &ZoneProfile::int_,
+				&ZoneProfile::sta, &ZoneProfile::str, &ZoneProfile::wis};
+			int32_t which = Read<int32_t>(data, 4), value = Read<int32_t>(data, 8);
+			if (value > 0 && which >= 1 && which <= 7)
+				m_profile.*stats[which - 1] = static_cast<int16_t>(value);
+			break;
+		}
+		Event e(Event::Type::GmPacket);
+		e.id = opcode;
+		e.data = data;
+		events.push_back(e);
+		break;
+	}
 	case ZoneOp::GMBecomeNPC:
 		m_profile.become_npc = true;
 		events.push_back(Event{Event::Type::BecameNpc});
@@ -4356,6 +4435,17 @@ void ZoneSession::HandlePacket(uint16_t opcode, std::vector<uint8_t> &data, std:
 			ZoneSpawn *spawn = it != m_spawns.end() ? &it->second : id != 0 && id == m_my_id ? &m_self : nullptr;
 			if (spawn)
 				spawn->pet_owner = static_cast<uint16_t>(Read<uint32_t>(data, 4));
+		}
+		else if (type == AppearanceHeight) {
+			// msg_stat_change's 0x1d: EQPlayer::ChangeHeight (@0050c160), the model built again at the
+			// new height (shrinking and growing, #size).
+			uint16_t id = Read<uint16_t>(data, 0);
+			auto it = m_spawns.find(id);
+			ZoneSpawn *spawn = it != m_spawns.end() ? &it->second : id != 0 && id == m_my_id ? &m_self : nullptr;
+			if (spawn) {
+				spawn->size = static_cast<float>(Read<int32_t>(data, 4));
+				++spawn->look_serial;
+			}
 		}
 		else if (type == AppearanceSummoned) {
 			uint16_t id = Read<uint16_t>(data, 0);

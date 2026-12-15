@@ -545,8 +545,9 @@ eqgame's `OP_MoveItem`.
     _ChatChannel, _TellTarget for n from 1; _FontStyle and _Name for every window;
     ChannelMap0..40 (a window's number); HitMode0..7 (0..2). A missing key takes the main
     window's value. We write it whenever the layout's saved.
-  The rest say they aren't supported yet; a GM's commands act as if they weren't there for
-  anyone else.
+  The rest say they aren't supported yet. `CEverquest_InterpretCmd` stops at the first command a
+  word starts: for anyone but a GM (`IsGameMaster`) a GM's command there is "That is not a valid
+  command." (12380), though a later one starts the same ("/hide" is /hideme's, not /hidecorpses').
 - `/consider` sends `OP_Consider` (`OP_ConsiderCorpse` on a corpse) and prints the answer as
   `PrintConsiderAssessment` does: the faction, the assessment by our level in the con color, and
   the PvP and deity-team rules. `EQPlayer::NotOnSameDeity(this, other, flag)` (@005097d2) is 0
@@ -858,6 +859,11 @@ line, as every command without a handler does (`chat_commands.cpp`'s `Command::N
 - **/webupdate** (@004f3951): sends the world opcode `0x423c` with our name (not the line typed),
   `strlen + 1` bytes. A Sony web-profile hook; EQMacEmu has no `0x423c` in any patch file and drops
   it.
+- **The petition queue and soulmark windows** (`CPetitionQWnd` @0042d1ca, `CSoulmarkWnd` @00433258):
+  `CDisplay::InitGameUI` makes them only for a GM and only once `InitNewUI` has read an
+  `EQUI_GUIDE.xml`, which TAKP's UI files don't have. Without the window /inquire (@004fa64b), /praise
+  (@004fa686) and /warn (@004fa6c1) do nothing, as ours do, and `OP_SoulMarkUpdate` (0x41d0) and
+  `OP_PetitionCheckout` (0x418e) are dropped.
 - **Voice recognition** (`InitializeVoiceRecognition` @0055785c, from `InitializeDirectSound`): a
   Microsoft speech engine made through COM (`CoCreateInstance`), grammar "EverQuest" in US English,
   with 63 spoken phrases bound to ExecuteCmd commands ("Computer", "Slash", "Delete Line", "Auto
@@ -948,7 +954,7 @@ build/eqclient -u USER -p PASS [options]
 
 ```
 build/frontend_preview EQDIR OUTDIR [HOST:PORT USER PASSWORD [charselect|create|createluclin|explore|shop|train|ground|commands|group|duel|bazaar|raid|guild|skills|aa|verify]]
-build/frontend_preview EQDIR OUTDIR --replay FILE [SECONDS [options|settings|mounts|mountsluclin|mountshorse|pet|boats|death|rez|cameras|packets|pvp|spells|switches|itemdisplay|slash|mouse|friends|chatwindows|multiline|inspect|tracking|breath|ladder|fall|vehicle|videomodes|music|gems|timeleft|reload]]
+build/frontend_preview EQDIR OUTDIR --replay FILE [SECONDS [options|settings|mounts|mountsluclin|mountshorse|pet|boats|death|rez|cameras|packets|gm|pvp|spells|switches|itemdisplay|slash|mouse|friends|chatwindows|multiline|inspect|tracking|breath|ladder|fall|vehicle|videomodes|music|gems|timeleft|reload]]
 build/frontend_preview EQDIR OUTDIR --singleplayer BUNDLE_DIR|PINS.ini ROOT
 ```
 
@@ -1093,7 +1099,8 @@ and presses it there, printing what goes to the zone; `death` and `rez` print, f
 chat, the camera view, our stance, HP, mana, buff slot 0 and place as they change and answer
 each question in the confirmation dialog Yes, and `rez` goes on to packets of its own (a
 sacrifice asked and declined, a translocation asked twice, our HP to -5 and back, OP_GMKill, an
-NPC's death) and types /hidecorpses and /corpse, counting the corpses drawn; `boats` prints, every 2 s for SECONDS, the
+NPC's death) and types /hidecorpses and /corpse, counting the corpses drawn; `gm` injects what the
+zone answers or does to a GM, types /zone (each answer) and /becomenpc, and is kicked last; `boats` prints, every 2 s for SECONDS, the
 boat under us, where we and the boats within 300 are, the profile's boat and our model (an
 illusion's); off a boat, it first
 puts us on the nearest ship as zoning in with its name does, and on a race 141 boat it takes the
@@ -3544,6 +3551,65 @@ details and the nearest spawns at the top left and the radar at the top right.
   "SHOWNPCNAMES *ON*" and shows them (both literal, 0x111). It sets `DAT_0063d6cc`, not the Display page's
   Show NPC Names (`DAT_00798af8`), which `StartWorldDisplay` goes by again in the next zone.
   `TurnNPCNameSpritesOn` (@004b14da) and `Off` (@004b14a4) are named the wrong way round.
+- **A GM's commands** (`frontend/gm_commands.cpp`). The table's GM level is only tested for being
+  over 0 (the zone checks the account's status itself). A target's or a typed name goes as it is
+  (`a_rat000`); `EQPlayer_get_player` is a whole name, any case, us too. Names are 64 bytes each, the
+  one meant first, then ours. EQMacEmu's answer is in brackets.
+  - **/private** (@004f9062, `send_private` @005368d9) and **/broadcast** (@004f416c,
+    `send_broadcast` @005384f1): `SendNewText` on channels 11 and 6, echoed by 12327 (color 0) and
+    12340 (0x111). **/emotezone** (@004fb964): `OP_GMEmoteZone` (0x41e3), 512 bytes of text.
+  - **/find** (@004f9092, `OP_GMFind` 0x4069) and **/goto** (@004fa723, `OP_GMGoto` 0x406e):
+    `GMSummon_Struct` (152 bytes) with its names alone, our target or the name typed, who is our
+    target then if they're here; 13114, or 13175, or with the target 13176 and their `%6.2f` y, x and
+    z, in 0xd. [The zone answers /find for this zone only (2134 in color 10 with the struct's y as
+    "x" and x as "y", or 2135), and /goto with a teleport, through the world for a player elsewhere.]
+  - **/summon** (@004f8c9b, `OP_GMSummon` 0x40c5): the same struct with our zone and place, as
+    /corpse's; 13105 (0xd).
+  - **/zone** (`do_switchzone` @004f43e2): a short name under 32 characters
+    (`GetIndexFromZoneName`, else 12949), then `OP_GMZoneRequest` (0x414f, 88 bytes: the zone @64 and
+    nothing else) and `ProcessMBox` for up to a minute (ours carries on meanwhile). The answer is
+    {name, zone @64, y, x, z, heading, i32 result @84}: 1, for us and that zone, puts us at the place
+    given at once, off any boat, and `OP_GMZoneRequest2` (0x4208, {u32 zone}) asks to go; -2, -3, -6
+    and -7 are 5049, 5050, 5052 and 252, anything else or no answer 12960, then `SavePC(0x1f)`. [A
+    result of 1 or 0, then `OP_RequestClientZoneChange`.]
+  - **/kick** (@004f418d, `OP_GMKick` 0x406d), **/kill** (@004f45af, `OP_GMKill` 0x406c) and
+    **/delcorpse** (@004f470f, `OP_GMDelCorpse` 0x41e9): {name, ours, u8}, 129 bytes; 12959, 12961
+    (0xd), and 12962 for anything but a corpse here. /kill asks first about a player or a name that
+    isn't here (`CEverQuest_Kill` @0053d9bb: category 0xd, 10006, 10 s; 10007 after a Yes).
+    [/kick goes to everyone in the target's zone; an NPC killed leaves no corpse.]
+  - **/lastname** (@004f4086): the first two words in `OP_GMLastName` (0x416e) with a response of 0;
+    12952 (0xf) with nothing, 12953 (0xd). [Sent on to all with the response 1.]
+  - **/hideme** (@004f4277): our target's `VisibilityState` turned over here, 12950 (and
+    `/anonymous on` of them, 13238 and 13239 for another player) or 12951; for ourselves
+    `OP_GMHideMe` (0x41d4), then SpawnAppearance 3 of them. `OP_GMHideMe` is sent before its 8 bytes
+    are filled in, so it carries whatever was on the stack; ours sends what EQMacEmu reads there, a
+    parameter of 0 to hide us (GM and anonymous on, our spawn gone from the others') and 1 to show us.
+  - **/height** (@004f47b8): our target, or us, SpawnAppearance 29 truncated to a whole number, and
+    12964 with both heights as `%f`. [Ignored; its `#size` does it, sending everyone that same type.]
+  - **/becomenpc** (`do_becomenpc` @004fcc2e): race, sex (M, F, anything else 2), material, head,
+    face, height and highest level, for a target that's a player or whose name doesn't end in a
+    digit: `OP_Illusion` with everything not typed -1, /height's, the level (65 with none) in
+    ActorInfo+0x420, and `OP_GMBecomeNPC` (0x418c, {spawn id, level}). Its lines are literal. [It
+    takes off their GM flag and turns their tells off.]
+  - **/toggletell** (@004fa597): `OP_GMToggle` (0x41de, 68 bytes, u32 @64 1 for on). **/approval**
+    (@004f9673): 0x41ef, our name and a u32 @64, 0 for on, only as it changes (`DAT_007cf200`), and
+    again in each zone (`OP_SendExpZonein`) while it's off. [Not known.] **/servers** (@004f43bc):
+    `OP_GMServers` (0x40a8) with our spawn id; the list comes as messages.
+  - **/searchcorpse** (@004f91a1): `OP_GMSearchCorpse` (0x41a7, 132 bytes, the name @64), 13113 or
+    13115 (0xf); the answer, the same struct with the zone @128, is "Corpse: %s in zone: %s" (0xf).
+    [It never answers; its query names columns `character_corpses` doesn't have.]
+  - **/viewpetition** (@004f8e67) and **/deletepetition** (@004f8e8f), anyone's: 0x4261 and 0x4262
+    with our name. 0x4263 is the text, after a name's string: 5058 (0x111). [It handles neither.]
+  - From the zone: `OP_GMKick` naming us says 1392 (color 10) and ends the game as /quit does; 0x406e
+    (in control of ourselves, StunnedState 0) and 0x40c5 (1393, 0xf) put us at a place here or
+    `MoveToZone` to it with reasons 5 and 3; 0x40d2 {u16 id, u8 level} is `LevelUpAffects`
+    (@004eff2d: the level either way, the highest raised, full HP and mana, no practices, 12932);
+    0x41bf is `msg_ability_change` (@004e1a0c: {u16 id, i32 stat @4 (1 AGI, CHA, DEX, INT, STA, STR,
+    7 WIS), i32 value @8}, our base stat set silently, another's 12915 or 12916). [EQMacEmu sends only
+    the kick.]
+- **A spawn's height** (`msg_stat_change`'s 0x1d, `EQPlayer::ChangeHeight`): SpawnAppearance 29, the
+  new height as a whole number, for anyone (shrinking, growing, `#size`); the model is built again at
+  it (`ZoneSpawn::look_serial`).
 - **/facepick** (@004fffcb) is `ExecuteCmd(210, 1, 0)`, `CFacePick` over the zone (`frontend/face_pick.*`,
   shared with character creation): with Luclin or Planes of Power (`Expansions & 0xc`) or as a GM
   (EQ_Character+0x1362), else nothing; on a model whose +0x3b0 isn't set (not a Luclin one) eqstr 12377 in
@@ -4144,8 +4210,9 @@ details and the nearest spawns at the top left and the radar at the top right.
   teams. The zone decides every hit itself; these are what the client refuses or won't take.
   - `EQPlayer::AllowedToAttack(target, spell)` (@0050996a), from `CanIHit` with spell -1 and from
     `HitBySpell` with the caster as `this`, in order:
-    - us as an NPC to fight (+0xd14), either side: yes (or by the highest level, ActorInfo+0x420,
-      which only `do_becomenpc` sets, on the GM's own client);
+    - us as an NPC to fight (+0xd14), either side: yes, or with a highest level (ActorInfo+0x420,
+      which only `do_becomenpc` sets, on the GM's own client: our /becomenpc of ourselves) when the
+      other's level is no more than that (`ZoneProfile::npc_max_level`);
     - never at or as races 72, 141 and 73, nor as 114; a player's spell (not a swing, nor 1771, Call
       of the Hero) not between two `SwimmingWaterType`s (each spawn's as `MovePlayer` last set it,
       kept while its body is outside every region: `ZoneView::SpawnBodyEnvironment`);

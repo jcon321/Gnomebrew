@@ -1095,6 +1095,10 @@ TEST(PvpRules)
 	CHECK(AllowedToAttack(us, us, nullptr, nullptr, none, &nuke));
 	us.become_npc = true;
 	CHECK(swing(none) && lands(none, nuke));
+	us.npc_max_level = them.level; // our own /becomenpc's level max
+	CHECK(swing(none));
+	us.npc_max_level = them.level - 1;
+	CHECK(!swing(none));
 }
 
 int main()

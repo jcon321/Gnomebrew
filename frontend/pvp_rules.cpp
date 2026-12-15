@@ -39,10 +39,12 @@ namespace pvp
 	bool AllowedToAttack(const Fighter &attacker, const Fighter &target, const Fighter *attacker_owner,
 		const Fighter *target_owner, const Rules &rules, const SpellInfo *spell)
 	{
-		// Us as an NPC to fight, either side: anyone. (The highest level to fight, ActorInfo+0x420, is
-		// only set on the GM's own client, by /becomenpc.)
-		if ((attacker.us && attacker.type == 0 && attacker.become_npc) || (target.us && target.type == 0 && target.become_npc))
-			return true;
+		// Us as an NPC to fight, either side: anyone, up to the highest level given when the
+		// /becomenpc was our own (ActorInfo+0x420 is only set on the GM's client).
+		if (attacker.us && attacker.type == 0 && attacker.become_npc)
+			return attacker.npc_max_level < 1 || target.level <= attacker.npc_max_level;
+		if (target.us && target.type == 0 && target.become_npc)
+			return target.npc_max_level < 1 || attacker.level <= target.npc_max_level;
 		int apart = std::abs(attacker.level - target.level); // a pet's own level, not its owner's
 		auto never = [](uint16_t race) { return race == 72 || race == 141 || race == 73; };
 		if (never(target.race) || never(attacker.race) || attacker.race == 114)

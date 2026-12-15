@@ -1259,6 +1259,7 @@ void FrontEnd::Update(uint64_t now_ms)
 		StunPassageOfTime(now_ms);
 		DrunkPassageOfTime(now_ms);
 		CampPassageOfTime();
+		GmPassageOfTime();
 		PoisonPassageOfTime(now_ms);
 		BreathPassageOfTime(now_ms);
 		KnockoutPassageOfTime();
@@ -6845,6 +6846,7 @@ pvp::Fighter FrontEnd::FighterOf(const ZoneSpawn &spawn) const
 	f.deity = us ? static_cast<int16_t>(me.deity) : spawn.deity;
 	f.us = us;
 	f.become_npc = us && me.become_npc;
+	f.npc_max_level = us ? me.npc_max_level : 0;
 	f.in_our_group = spawn.npc == 0 && m_group.IsAGroupMember(us ? me.name : spawn.name);
 	if (m_zone_view) {
 		f.water = static_cast<uint8_t>(m_zone_view->SpawnBodyEnvironment(f.id));
@@ -7127,6 +7129,7 @@ void FrontEnd::HandleZoneEvents(const std::vector<ZoneSession::Event> &events)
 			m_knocked_out = false; // a new zone's StunnedState is the profile's: not knocked out
 			m_hidden_corpses.clear();
 			m_safelock.clear(); // StartWorldDisplay
+			m_gm_zone = {};
 			m_npc_name_sprites = m_npc_names; // and its TurnNPCNameSprites
 			m_cycle_index = -1;    // Zeal's CycleTarget::on_zone
 			m_toggle_target = 0; // CEverQuest_EnterZone
@@ -7187,6 +7190,9 @@ void FrontEnd::HandleZoneEvents(const std::vector<ZoneSession::Event> &events)
 			break;
 		case Type::Stunned:
 			StunMe(event.value); // HandleWorldMessage's 0x415b
+			break;
+		case Type::GmPacket:
+			GmPacket(static_cast<uint16_t>(event.id), event.data);
 			break;
 		case Type::BecameNpc:
 			ChatOut(EqString(1382, "You are now able to kill anyone (or be killed) as if you were an NPC."), 0xd);
@@ -7394,6 +7400,8 @@ void FrontEnd::HandleZoneEvents(const std::vector<ZoneSession::Event> &events)
 			m_guild.InZone();
 			FindMyVehicle();
 			// HandleWorldMessage's OP_SendExpZonein: still looking for a group, say so here too.
+			if (m_approval_off)
+				SendApproval(true);
 			if (m_lfg)
 				Lfg(false, "on");
 			if (m_zone_view) {

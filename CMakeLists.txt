@@ -190,6 +190,7 @@ add_library(eqfrontend STATIC
     frontend/time_left.cpp
     frontend/tracking.cpp
     frontend/disciplines.cpp
+    frontend/gm_commands.cpp
     frontend/duel.cpp
     frontend/pvp_rules.cpp
     frontend/bazaar_window.cpp
