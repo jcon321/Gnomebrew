@@ -928,6 +928,24 @@ std::string FrontEnd::PercentConvert(const std::string &given) const
 	return text;
 }
 
+bool FrontEnd::AllowSlashCommand()
+{
+	// The lock (12095) is InterpretCommand's and ExecuteCmd's. Not while we've no control of
+	// ourselves (stance 102), nor casting (but a bard's songs), nor with a merchant, loot, trade or
+	// bank window up (IsNoSlashWndActive @00545bbd).
+	uint32_t why = 0;
+	const char *text = "";
+	if (m_zone.Self().stance == 102)
+		why = 12368, text = "You do not have control of yourself right now.";
+	else if (m_spell_cast.CastingNonSong())
+		why = 12938, text = "You can't use that command while casting...";
+	else if (m_merchant.Active() || m_loot.Active() || m_trade.Active() || m_bank.Active())
+		why = 12084, text = "You can't use that command right now...";
+	if (why != 0)
+		ChatOut(EqString(why, text), ChatType::Default);
+	return why == 0;
+}
+
 void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 {
 	size_t start = 0;
@@ -947,19 +965,6 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 		ChatOut(format(12095, "Interface locked.  Please use /safelock to unlock it.", {}), ChatType::Default);
 		return;
 	}
-	// allowslashcommand (@004f3cbb): not while casting (but a bard's songs), nor while we've no control
-	// of ourselves (stance 102). (The windows that block commands aren't ours yet.)
-	auto allow = [&] {
-		uint32_t why = 0;
-		const char *text = "";
-		if (m_zone.Self().stance == 102)
-			why = 12368, text = "You do not have control of yourself right now.";
-		else if (m_spell_cast.Casting() && me.class_id != 8)
-			why = 12938, text = "You can't use that command while casting...";
-		if (why != 0)
-			ChatOut(format(why, text, {}), ChatType::Default);
-		return why == 0;
-	};
 	const auto &spawns = m_zone.Spawns();
 	auto target = spawns.find(Target());
 	bool npc_target = target != spawns.end() && target->second.npc == 1;
@@ -1050,7 +1055,7 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 
 	// CEverQuest::send_chat and the like: sent, and printed in the echo color for that channel.
 	auto send = [&](uint16_t channel, const std::string &to, const std::string &text, uint32_t echo, const char *echo_text, int type) {
-		if (text.empty())
+		if (text.empty() || m_zone.Silenced())
 			return;
 		// SendNewText sends it through DoPercentConvert, and the echo's print_chat_dsp_chat too.
 		std::string sent = PercentConvert(text);
@@ -1060,6 +1065,13 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 	switch (command) {
 	case Command::Say:
 		// To the NPC we have targeted, if there is one (so it hears us); otherwise to whoever's near.
+		// do_say (@004f8172) hands that to SendNewText itself when it's in sight, silenced or not.
+		if (m_zone.Silenced() && npc_target && !args.empty() && CanSee(target->first)) {
+			std::string sent = PercentConvert(args);
+			m_zone.SendChannel(8, target->second.name, sent);
+			ChatOut(format(12344, "You say, '%1'", {sent}), ChatType::EchoSay);
+			break;
+		}
 		send(8, npc_target ? target->second.name : "", args, 12344, "You say, '%1'", ChatType::EchoSay);
 		break;
 	case Command::Hail: {
@@ -1096,6 +1108,8 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 		}
 		else
 			to = m_tell_list.front(); // _reply: __LastTell's first
+		if (m_zone.Silenced()) // CEverQuest::send_tell
+			break;
 		if (Lower(to) == Lower(me.name))
 			ChatOut(format(12323, "Talking to yourself again?", {}), ChatType::Default);
 		else if (!to.empty() && !text.empty())
@@ -1109,6 +1123,8 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 			ChatOut(format(13068, "FORMAT: /emote <what you want to emote>", {}), ChatType::Default);
 			break;
 		}
+		if (m_zone.Silenced())
+			break;
 		m_zone.Emote(PercentConvert(" " + args));
 		ChatOut(me.name + " " + args, ChatType::EchoEmote); // converted by ChatOut, as print_chat_dsp_chat does
 		break;
@@ -1139,7 +1155,10 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 		}
 		[[fallthrough]];
 	case Command::Target: {
-		// EQPlayer_get_player_partial_name: the nearest spawn whose name starts with it.
+		// /target (@004fd9a7): the nearest spawn whose name starts with it
+		// (EQPlayer_get_player_partial_name).
+		if (!AllowSlashCommand())
+			break;
 		if (args.empty()) {
 			ChatOut(format(13267, "Format: /target <name>", {}), ChatType::Default);
 			break;
@@ -1232,7 +1251,7 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 	case Command::Attack:
 		// /attack (@004fd3da): off, on, or toggled; nothing said (DoPassageOfTime turns it off again
 		// with "Auto attack is off." unless we're standing).
-		if (!allow())
+		if (!AllowSlashCommand())
 			break;
 		if (MatchesPrefix(args, format(12946, "off", {}), 3))
 			SetAutoAttack(false);
@@ -1328,7 +1347,7 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 		break;
 	case Command::DoAbility:
 		// /doability (@004fd260): the abilities page's 1..6, the combat page's skills 7..10.
-		if (allow())
+		if (AllowSlashCommand())
 			m_abilities.DoAbility(args, m_now_ms);
 		break;
 	case Command::UserColor: {
@@ -1666,6 +1685,8 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 		if (!ok)
 			ChatOut(format(13090, "You must have another person or a corpse targeted to send a targeted tell.", {}),
 				ChatType::Default);
+		else if (m_zone.Silenced()) // CEverQuest::send_tell: nothing said
+			break;
 		else if (Lower(to) == Lower(me.name)) // send_tell: EQPlayer_get_player is us
 			ChatOut(format(12323, "Talking to yourself again?", {}), ChatType::Default);
 		else
@@ -1696,7 +1717,7 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 		// /shield (@004fd688): not while we can't (allowslashcommand), nor with a merchant, a
 		// guildmaster or a banker. A warrior of 30 and up shields our target, or the one named
 		// (EQPlayer_get_player_partial_name; nobody, nothing said), but not us; without either, how.
-		if (!allow() || m_merchant.Merchant() != 0 || m_train.Guildmaster() != 0 || m_bank.Banker() != 0)
+		if (!AllowSlashCommand() || m_merchant.Merchant() != 0 || m_train.Guildmaster() != 0 || m_bank.Banker() != 0)
 			break;
 		if (me.class_id != 1 || me.level < 30) {
 			ChatOut(format(4033, "This ability is only available to Warriors who are 30th level and higher.", {}),
@@ -1902,10 +1923,11 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 	}
 	case Command::Assist: {
 		// /assist (@004fd7dc): not while we can't (allowslashcommand: casting, but for a bard's
-		// songs). Our target's target, or the nearest one whose name starts with what's typed; "on"
-		// and "off" set AttackOnAssist (and are still looked up as names). The zone answers with
-		// their target (Assisted).
-		if (!allow())
+		// songs, or a window that deals with someone up), nor with a merchant, a guildmaster or a
+		// banker. Our target's target, or the nearest one whose name starts with what's typed
+		// (DoPercentConvert'd); "on" and "off" set AttackOnAssist (and are still looked up as names).
+		// The zone answers with their target (Assisted).
+		if (!AllowSlashCommand() || m_merchant.Merchant() != 0 || m_train.Guildmaster() != 0 || m_bank.Banker() != 0)
 			break;
 		uint16_t id = 0;
 		if (args.empty()) {
@@ -1926,7 +1948,7 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 				m_config.attack_on_assist = false;
 				ChatOut(format(13264, "Auto attack on assist is now *OFF*.", {}), ChatType::Default);
 			}
-			id = partial_name(args);
+			id = partial_name(PercentConvert(args));
 			if (id == 0)
 				break;
 		}
@@ -2058,7 +2080,10 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 	case Command::Social: {
 		// CEverQuest_send_social (@00532ddd): "/smile [name] [text]". The first word picks who it's at
 		// (EQPlayer_get_player_partial_name; nothing, or eqstr 12295, our target), not us and not past
-		// 60; anything else typed is said as it is ("You emote '...'").
+		// 60 across the ground; anything else typed is said as it is ("You emote '...'"). Silenced,
+		// nothing at all.
+		if (m_zone.Silenced())
+			break;
 		int social = 14; // /gesture, /flipoff, /bird and /finger are /rude
 		for (int i = 0; i < static_cast<int>(std::size(SocialNames)); ++i)
 			if (std::string(name) == SocialNames[i])
@@ -2101,7 +2126,7 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 			them = it != spawns.end() ? &it->second : nullptr;
 			if (!them)
 				at = 0;
-			else if (m_zone.SpawnDistance(at) > 60.0f) {
+			else if (GroundDistance(at) > 60.0f) { // CDisplay::PlayerDistance, its last argument 0
 				ChatOut(format(12321, "I don't see anyone by that name around here...", {}), ChatType::Default);
 				break;
 			}
@@ -2345,7 +2370,7 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 		break;
 	case Command::Invite:
 		// /invite (@004fd38d): an invitation we have accepted, else CEverQuest_Invite.
-		if (!allow())
+		if (!AllowSlashCommand())
 			break;
 		if (m_group.Invited())
 			m_group.Accept();
@@ -2354,12 +2379,14 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 		break;
 	case Command::Disband:
 		// /disband (@004fd3c5).
-		if (allow())
+		if (AllowSlashCommand())
 			m_group.Disband();
 		break;
 	case Command::Camp: {
 		// /camp (@004fd311): "desk" (13258) or "server" (13259), their first 4 letters in any case,
 		// say where the camp ends (DAT_007f95bc), then CEverQuest::Camp.
+		if (!AllowSlashCommand())
+			break;
 		auto starts = [&](uint32_t id, const char *word) {
 			return Lower(args).substr(0, 4) == Lower(format(id, word, {})).substr(0, 4) && args.size() >= 4;
 		};
@@ -2371,13 +2398,18 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 		ActiveChat().Clear();
 		break;
 	case Command::Sit:
-		Sit();
+		// /sit (@004fcf3f): CEverQuest::Sit; "off" only gets us up.
+		if (AllowSlashCommand() && (!MatchesPrefix(args, format(12946, "off", {}), 3) || m_zone.Self().stance == 110))
+			Sit();
 		break;
-	case Command::Stand:
-		ChangeStance(100);
+	case Command::Stand: // /stand (@004fcf91)
+		if (AllowSlashCommand())
+			ChangeStance(100);
 		break;
 	case Command::Book: {
 		// /book (@004fcfa6): the book opened, and at a page if one's given (the left one of two).
+		if (!AllowSlashCommand())
+			break;
 		if (!m_spell_book.Activated())
 			m_spell_book.Activate(m_now_ms);
 		if (!args.empty() && m_spell_book.Activated()) {
@@ -2388,6 +2420,8 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 	}
 	case Command::Cast: {
 		// /cast (@004fd12c): a gem from 1 to 8, as a click on it (HandleSpellLeftClick).
+		if (!AllowSlashCommand())
+			break;
 		int gem = std::atoi(args.c_str()) - 1;
 		if (gem < 0 || gem > 7)
 			ChatOut(format(13255, "Format: /cast 1 - 8", {}), ChatType::Default);

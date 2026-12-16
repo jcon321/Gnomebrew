@@ -1015,6 +1015,10 @@ public:
 	bool ApplyIllusion(const std::vector<uint8_t> &data);
 	// OP_SendZonepoints: the zone lines' teleport table.
 	const std::vector<ZonePoint> &ZonePoints() const { return m_zone_points; }
+	// DAT_007985f1: a GM has silenced us (MSG_SILENCE_SET), until MSG_SILENCE_CLEAR or we enter the
+	// game again (SetDefaultGameValues). It outlasts zoning.
+	bool Silenced() const { return m_silenced; }
+	void ClearSilence() { m_silenced = false; }
 	// OP_SpawnDoor's doors and switches.
 	const std::vector<ZoneDoor> &Doors() const { return m_doors; }
 	// EQSwitch::UseSwitch: we used a door, holding `item` (0xffff none) with `skill` (disarm traps).
@@ -1317,6 +1321,7 @@ private:
 	uint32_t m_camp_to = 0;      // DAT_007f95bc
 	bool m_logout_dead = false;  // LogoutNow's: DoMainLoop's way out saves nothing (a DeathTimer)
 	std::vector<ZonePoint> m_zone_points;
+	bool m_silenced = false;
 	std::vector<ZoneDoor> m_doors;
 	uint32_t m_zone_target = 0;
 	uint64_t m_zone_state_ms = 0; // when ZoneRequested or Departing began

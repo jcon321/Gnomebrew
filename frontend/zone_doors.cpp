@@ -537,7 +537,7 @@ bool ZoneDoors::PlayerFloor(uint8_t type, uint32_t zone_id)
 }
 
 int ZoneDoors::TouchedSwitch(const std::vector<std::pair<int, float>> &under, const render::Vec3 &from, float floor_z,
-	float height, uint32_t zone_id) const
+	float height, float radius, uint32_t zone_id) const
 {
 	int touched = -1;
 	float lowest = 0;
@@ -545,7 +545,7 @@ int ZoneDoors::TouchedSwitch(const std::vector<std::pair<int, float>> &under, co
 		auto found = std::find_if(m_doors.begin(), m_doors.end(), [&](const Door &door) { return door.scene == scene_door; });
 		if (found == m_doors.end())
 			continue;
-		if (!TouchesFloor(found->spawn.type, zone_id) || from.z - z >= height + 2 || z < floor_z - 0.01f)
+		if (!TouchesFloor(found->spawn.type, zone_id) || from.z - z >= TouchReach(height, radius) || z < floor_z - 0.01f)
 			continue;
 		if (touched < 0 || z < lowest) {
 			touched = scene_door;
@@ -556,7 +556,7 @@ int ZoneDoors::TouchedSwitch(const std::vector<std::pair<int, float>> &under, co
 }
 
 ZoneDoors::Touch ZoneDoors::Touching(int scene_door, uint16_t me, uint16_t cursor_item, const render::Vec3 &center,
-	float height, uint64_t now_ms, int percent)
+	float height, uint64_t now_ms, int percent, const std::vector<ZonePoint> &sent)
 {
 	Touch touch;
 	auto found = std::find_if(m_doors.begin(), m_doors.end(), [&](const Door &door) { return door.scene == scene_door; });
@@ -595,10 +595,9 @@ ZoneDoors::Touch ZoneDoors::Touching(int scene_door, uint16_t me, uint16_t curso
 		if (now_ms - m_touch_ms <= 2000)
 			return touch;
 		m_touch_ms = now_ms;
-		auto entry = std::find_if(m_teleports.begin(), m_teleports.end(),
-			[&](const TeleportEntry &e) { return e.id == door.spawn.param; });
+		const ZonePoint *entry = Teleport(door.spawn.param, sent);
 		// DoesZoneFileExist: the zone's <short name>.s3d in the folder.
-		std::string name = entry == m_teleports.end() ? "" : ShortZoneName(static_cast<uint32_t>(entry->zone));
+		std::string name = entry ? ShortZoneName(entry->zone) : "";
 		std::error_code ec;
 		if (name.empty() || !std::filesystem::exists(m_eq_dir + "/" + name + ".s3d", ec))
 			return touch;
@@ -648,15 +647,24 @@ void ZoneDoors::LoadTeleportTable(const std::string &eq_dir, const std::string &
 				start = i + 1;
 			}
 		fields.resize(6);
-		TeleportEntry e;
-		e.id = static_cast<int16_t>(std::atoi(fields[0].c_str()));
+		ZonePoint e;
+		e.index = static_cast<uint32_t>(std::atoi(fields[0].c_str()));
 		e.y = static_cast<float>(std::atof(fields[1].c_str()));
 		e.x = static_cast<float>(std::atof(fields[2].c_str()));
 		e.z = static_cast<float>(std::atof(fields[3].c_str()));
 		e.heading = static_cast<float>(std::atof(fields[4].c_str()));
-		e.zone = std::atoi(fields[5].c_str());
+		e.zone = static_cast<uint16_t>(std::atoi(fields[5].c_str()));
 		m_teleports.push_back(e);
 	}
+}
+
+const ZonePoint *ZoneDoors::Teleport(int index, const std::vector<ZonePoint> &sent) const
+{
+	const std::vector<ZonePoint> &table = sent.empty() || sent.size() >= 128 ? m_teleports : sent;
+	for (const ZonePoint &point : table)
+		if (static_cast<int16_t>(point.index) == index)
+			return &point;
+	return nullptr;
 }
 
 bool ZoneDoors::FirstTrap(float &y, float &x) const

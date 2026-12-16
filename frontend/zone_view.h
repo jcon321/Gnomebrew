@@ -232,8 +232,23 @@ public:
 	bool FirstTrap(float &y, float &x) const { return m_doors.FirstTrap(y, x); }
 	size_t DoorsShown() const { return m_doors.Shown(); }
 	// CDisplay::MovePlayer's EQPlayer::TouchingSwitch for us, after Move: the switch our floor check
-	// met this frame (none riding: MovePlayer moves the horse then), what touching it does.
-	ZoneDoors::Touch TouchSwitch(uint16_t me, uint16_t cursor_item, uint32_t zone_id, uint64_t now_ms, int percent);
+	// met this frame, what touching it does. Riding it's still us: RealRender_World runs MovePlayer
+	// on the horse (whose touches are dropped: only pinstLocalPlayer's count) and then on us, whose
+	// floor check looks down from our Position, the saddle. `sent`: OP_SendZonepoints' table.
+	ZoneDoors::Touch TouchSwitch(uint16_t me, uint16_t cursor_item, uint32_t zone_id, uint64_t now_ms, int percent,
+		const std::vector<ZonePoint> &sent);
+	// The teleport table's entry (ZoneDoors::Teleport); null for none.
+	const ZonePoint *Teleport(int index, const std::vector<ZonePoint> &sent) const { return m_doors.Teleport(index, sent); }
+	// Another spawn's Position as it is now (WLD axes, its center; a rider's, the saddle it's on);
+	// false when it isn't placed.
+	bool SpawnPosition(uint16_t id, render::Vec3 &position) const;
+	uint16_t VehicleOf(uint16_t id) const // another's AttachedEntity
+	{
+		auto it = m_actors.find(id);
+		return it != m_actors.end() ? it->second.actor.Vehicle() : 0;
+	}
+	const render::Vec3 &SaddleForTests() const { return m_touch_position; } // our own Position, riding or not
+	void Halt() { m_movement.Halt(); } // pinstCharSpawn's MovementSpeed 0: us, or our horse
 	// A left click on the window at (x, y), after Render: the door it's on, if any, and whether we
 	// can use it (EQSwitch::UseSwitch). `held` is what goes with the click (ZoneDoors::Held); `id`,
 	// `item` and `skill` are for OP_ClickDoor.
@@ -269,9 +284,9 @@ public:
 	// on one (us, and the others whose floor is one) goes along with it (vehicle.h).
 	void UpdateSpawns(const std::map<uint16_t, ZoneSpawn> &spawns, uint16_t my_id, uint64_t now_ms);
 
-	// The boats (vehicle.h). Our ActorInfo AttachedEntity: the boat under our feet, 0 none (riding,
-	// none).
-	uint16_t Vehicle() const { return m_placed && !m_horse ? m_movement.Vehicle() : 0; }
+	// The boats (vehicle.h). Our ActorInfo AttachedEntity: the boat under our feet, 0 none. Riding,
+	// our own floor check goes down past the horse to the same boat as its.
+	uint16_t Vehicle() const { return m_placed ? m_movement.Vehicle() : 0; }
 	// CEverQuest::DoMainLoop (@0053df6e) zoning in with the profile's boat: once we're placed and the
 	// boat's model is in, the profile's position (ZoneEnter: the server's x, y and z of our center,
 	// taken in the boat's own frame, as SavePC keeps it on a boat) and heading go out from the boat
@@ -552,6 +567,7 @@ public:
 		bool drawn = false;
 		float camera_distance = 0;
 		render::Vec3 feet; // world space
+		float heading = 0; // 512ths
 		render::Environment body_environment = render::Environment::Dry;
 	};
 	// The animation a spawn's model is playing (ActorInfo's Animation), -1 when it has no actor.
@@ -666,6 +682,7 @@ private:
 	void ResolveModel(SpawnView &view, const ZoneSpawn &spawn);
 	// The horse's <tag>RIDER_DAG where it's posed now (world space); false without one.
 	bool RiderDag(const SpawnView &horse, render::Transform &out) const;
+	void SitOnHorse(const SpawnView &horse); // our model on our horse's RIDER_DAG
 	// PlayAnimationTrack2's riding animation for a horse going `speed` with run speed `run`.
 	static int RidingAnimation(float speed, float run);
 	static std::string SpawnModelKey(const ZoneSpawn &spawn);
@@ -779,6 +796,7 @@ private:
 	uint16_t m_view_actor = 0;             // SetViewActor: 0 ourselves
 	std::vector<std::pair<int, float>> m_doors_under; // the doors under us after the last Move
 	render::Vec3 m_touch_from;
+	render::Vec3 m_touch_position; // our Position then (the saddle, riding)
 	bool m_touch_probed = false;
 	bool m_blind = false;                  // SetBlind
 	bool m_dead = false;
@@ -816,6 +834,7 @@ private:
 		// A rider on its horse: drawn at the horse's RIDER_DAG, `attach`, not on its feet.
 		bool attached = false;
 		render::Transform attach;
+		uint16_t rider = 0; // another's horse: who was on it last frame
 		const render::Vec3 &Feet() const { return actor.Feet(); }
 	};
 	std::vector<NameSprite> m_name_sprites;

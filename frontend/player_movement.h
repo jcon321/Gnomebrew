@@ -149,6 +149,7 @@ public:
 	// came down on, 0 none (DoFloorCheck clears it and GetPlayerFloorHeight's drop sets it).
 	uint16_t Vehicle() const { return m_vehicle; }
 	void ClearVehicle() { m_vehicle = 0; }
+	void Halt() { m_speed = 0; } // MovementSpeed 0: a horse, which slows by SetAccel, stops dead
 	// vehicle_premove and vehicle_postmove: our boat moved, and we go along, turned with it (our
 	// heading and motion too).
 	void Carry(const VehicleMove &move);

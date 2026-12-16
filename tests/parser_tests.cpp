@@ -24,6 +24,7 @@
 #include "pet_window.h"
 #include "pvp_rules.h"
 #include "vehicle.h"
+#include "zone_doors.h"
 #include "window_manager.h"
 #include "animations.h"
 #include "setup_panel.h"
@@ -957,6 +958,37 @@ TEST(BoatFrameRoundTrips)
 	CHECK(std::fabs(BoatLevitation::Sink(20, true, 1) - 0.1f) < 1e-6f);
 	CHECK(std::fabs(BoatLevitation::Sink(5, true, 1) - 0.1f) < 1e-6f);
 	CHECK(BoatLevitation::Sink(0.3f, true, 1) == 0);
+}
+
+TEST(TeleportTableIsTheZonesOrTheFiles)
+{
+	// DAT_007f7c80: `<zone>_tp.txt`'s until OP_SendZonepoints sends 1 to 127 entries; the first of an
+	// index, as a signed 16 bits, is the one.
+	ZoneDoors doors;
+	std::vector<ZonePoint> sent;
+	CHECK(doors.Teleport(1, sent) == nullptr);
+	WriteTemp("testzone_tp.txt", "header\n1^10^20^30^40^2\n5^1^2^3^4^9\n\n7^0^0^0^0^1\n");
+	doors.LoadTeleportTable(TempDir().string(), "testzone");
+	const ZonePoint *point = doors.Teleport(1, sent);
+	CHECK(point && point->y == 10 && point->x == 20 && point->z == 30 && point->heading == 40 && point->zone == 2);
+	CHECK(doors.Teleport(7, sent) == nullptr); // past the empty line
+	auto add = [&](uint32_t index, uint16_t zone) {
+		ZonePoint p;
+		p.index = index;
+		p.zone = zone;
+		sent.push_back(p);
+	};
+	add(98, 19);
+	add(98, 33);
+	add(0xffff, 12);
+	point = doors.Teleport(98, sent);
+	CHECK(point && point->zone == 19);
+	point = doors.Teleport(-1, sent);
+	CHECK(point && point->zone == 12);
+	CHECK(doors.Teleport(1, sent) == nullptr); // the file's are gone
+	while (sent.size() < 128)
+		add(200, 1);
+	CHECK(doors.Teleport(98, sent) == nullptr && doors.Teleport(1, sent)); // 128: not taken
 }
 
 TEST(PvpRules)

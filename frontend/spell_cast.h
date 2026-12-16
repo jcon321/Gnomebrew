@@ -10,7 +10,9 @@
 //   - A gem's left click (CCastSpellWnd::HandleSpellLeftClick @0040a4f5, /cast n): with its recast
 //     and the last spell's recovery past, and nothing being cast, CastSpell if the bar isn't waiting;
 //     otherwise a bard's song stops (StopSpellCast2), or "You haven't recovered yet..." (12029).
-//   - CastSpell's checks, each with its message: standing (12441), not casting already (12442), the
+//   - CastSpell's checks, each with its message: CEverQuest_IsOkToTransact (12440; nothing said for
+//     an item): not on a ship, nor with a merchant, bank, trade, loot... window up; standing
+//     (12441), not casting already (12442), the
 //     level (12443), seeing the target for a detrimental spell or a dispel (108, CastRay), on the deity
 //     teams' server no beneficial spell on a player of another team (210, not for a GM), standing
 //     again (213, a bard's song: conscious, 212), a recourse spell not on ourselves (210), the mana
@@ -32,7 +34,7 @@
 //     0..1000, emptying (EQType 7).
 // The cast time has the AAs' and the focus's modifiers (GetAACastingTimeModifier,
 // GetFocusCastingTimeModifier, spell_focus.h), the range the focus's (GetFocusRangeModifier).
-// Not done: CEverQuest_IsOkToTransact (trading and the like), our invisibility and sneaking ending
+// Not done: our invisibility and sneaking ending
 // as we cast, Modulation and Mystical Transvergance's checks (items and abilities, not gems), and
 // the spell_crc (the zone ignores it).
 //   - Our own interrupt (StopSpellCast 1, only from msg_stat_change's SpawnAppearance 0x12 clearing
@@ -80,6 +82,7 @@ public:
 		// trainer's, the ground's, a poison's, an ability's): DAT_007d0254's and DAT_007d0258's.
 		std::function<bool()> others_busy;
 		std::function<bool()> others_waiting;
+		std::function<bool()> ok_to_transact; // CEverQuest_IsOkToTransact
 	};
 	static constexpr int AbilityGem = 9; // CastSpell's gem for Lay on Hands and Harm Touch
 
@@ -117,15 +120,20 @@ public:
 	bool Waiting() const { return m_waiting != 0; }
 	// DAT_007d0254 as a whole, ours and the other windows': no memorizing, scribing or forgetting.
 	bool Busy() const { return m_waiting != 0 || (m_host.others_busy && m_host.others_busy()); }
+	// DAT_007d0254 or DAT_007d0258 not 0, ours or the other windows': no gem cast, no transaction.
+	bool AnyWait() const { return Busy() || m_casts != 0 || (m_host.others_waiting && m_host.others_waiting()); }
 	void Wait() { ++m_waiting; }
 	void Answered() { m_waiting = m_waiting > 0 ? m_waiting - 1 : 0; }
-	void ReleaseWaits() { m_waiting = 0; } // OP_ReturnClientControl: DAT_007d0254 at 0
+	void ReleaseWaits() { m_waiting = m_casts = 0; } // OP_ReturnClientControl: both at 0
 
 private:
 	const SpellInfo *Spell(int id) const;
 	void Say(uint32_t id, const std::string &fallback, int type);
 	bool BardSong(const SpellInfo *spell) const; // EQ_Character_BardCastBard: ours, a bard's
 	bool CastSpell(int gem, uint64_t now_ms);
+	// CastSpell's first check, CEverQuest_IsOkToTransact: "You are too distracted to cast a spell
+	// now!" (12440), an item's cast without a word. True when it stops the cast.
+	bool Distracted(bool item);
 	// CastSpell's checks after standing, for a gem and an item alike: divine aura (SPA 40, 174) and
 	// stunned (175), in 0x121. True when one stops the cast.
 	bool Incapacitated();

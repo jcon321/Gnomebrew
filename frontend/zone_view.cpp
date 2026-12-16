@@ -641,10 +641,13 @@ void ZoneView::UpdateRiding()
 
 void ZoneView::StartRiding(uint16_t horse)
 {
-	// MountEQPlayer: pinstCharSpawn is the horse, standing where it is, and our speeds are 0.
+	// MountEQPlayer: pinstCharSpawn is the horse, standing where it is, and our speeds are 0. On a
+	// boat (our AttachedEntity) the horse comes to where we are instead: the zone put it where we
+	// were in the world, which the boat has left.
 	SpawnView &view = m_actors[horse];
 	m_horse = horse;
-	m_feet = view.Feet();
+	if (!m_movement.Vehicle())
+		m_feet = view.Feet();
 	m_heading = view.actor.Heading();
 	ConfigureHorse();
 	m_pose.clear();
@@ -698,8 +701,13 @@ void ZoneView::DriveHorse(uint64_t now_ms)
 	ResolveModel(view, spawn);
 	if (view.model)
 		view.actor.Animate(spawn, *view.model, ms, now_ms);
+	SitOnHorse(view);
+}
+
+void ZoneView::SitOnHorse(const SpawnView &horse)
+{
 	render::Transform dag;
-	m_rider_attached = RiderDag(view, dag);
+	m_rider_attached = RiderDag(horse, dag);
 	if (m_rider_attached)
 		m_rider_placement = {dag.rotation, dag.translation, 1};
 }
@@ -707,7 +715,17 @@ void ZoneView::DriveHorse(uint64_t now_ms)
 void ZoneView::UpdateBoatShapes(const std::map<uint16_t, ZoneSpawn> &spawns, uint16_t my_id)
 {
 	// CDisplay_IsCollisionValid: a boat's actor is solid. Those within reach of us (and of the boat
-	// we steer, which may be farther off than the camera), posed as they're drawn.
+	// we steer, which may be farther off than the camera), and those farther off with someone by
+	// them, whose floor check is run this near the camera (PoseSpawn): they stand on it and go with
+	// it. Posed as they're drawn.
+	const float moved = FarPlane() + 50;
+	auto anyone_by = [&](uint16_t boat, const render::Vec3 &at, float reach) {
+		for (const auto &[id, view] : m_actors)
+			if (id != boat && !IsBoatRace(view.race) && view.actor.Placed() && render::Length(view.Feet() - at) <= reach &&
+				render::Length(view.Feet() - m_camera_position) < moved)
+				return true;
+		return false;
+	};
 	for (const auto &[id, spawn] : spawns) {
 		if (id == my_id || !IsBoatRace(spawn.race))
 			continue;
@@ -719,7 +737,8 @@ void ZoneView::UpdateBoatShapes(const std::map<uint16_t, ZoneSpawn> &spawns, uin
 		SpawnView &view = it->second;
 		const render::CharacterModel &model = *view.model;
 		float reach = model.BoundingRadius() + 100;
-		if (id != m_driven && id != m_vehicle_pending && render::Length(view.Feet() - m_feet) > reach) {
+		if (id != m_driven && id != m_vehicle_pending && render::Length(view.Feet() - m_feet) > reach &&
+			!anyone_by(id, view.Feet(), model.BoundingRadius() + 20)) {
 			m_zone.RemoveActor(id);
 			continue;
 		}
@@ -1084,13 +1103,6 @@ bool ZoneView::Move(const MoveControls &controls, uint64_t now_ms, bool looking)
 	bool jumped = m_movement.Step(swim, ms, m_zone);
 	m_feet = m_movement.Feet();
 	m_heading = m_movement.Heading();
-	// GetPlayerFloorHeight's sweep (from half a unit over the lifted center) meets the switches
-	// under us: CDisplay_IsCollisionValid records one within our Height + 2 (TouchSwitch).
-	m_touch_probed = !m_horse;
-	if (m_touch_probed) {
-		m_touch_from = m_movement.SphereCenter() + render::Vec3{0, 0, 0.5f};
-		m_zone.DoorsUnder(m_touch_from, m_height + 2, m_doors_under);
-	}
 	// Riding, the horse's x and y and its floor plus our ModelHeightOffset (DoMainLoop's update for a
 	// pinstCharSpawn with a Rider): the same, the horse being as tall as we are.
 	m_server_position = {m_feet.y, m_feet.x, m_feet.z + MyCenter()};
@@ -1101,6 +1113,16 @@ bool ZoneView::Move(const MoveControls &controls, uint64_t now_ms, bool looking)
 			m_horse_head_changed = true;
 		}
 	}
+	// GetPlayerFloorHeight's sweep (from half a unit over the lifted center) meets the switches
+	// under us: CDisplay_IsCollisionValid records one it reaches within our Height + 2 (TouchSwitch;
+	// the sphere's radius is our ModelHeightOffset / 4, riding or not). On a horse
+	// our Position is the RIDER_DAG (process_physics; without one the horse's, up its
+	// ModelHeightOffset and 1), and MovePlayer doesn't lift the center of anyone with a Mount.
+	m_touch_position = m_rider_attached ? m_rider_placement.translation
+	                                    : m_feet + render::Vec3{0, 0, m_horse ? MyCenter() * 2 + 1 : MyCenter()};
+	m_touch_from = (m_horse ? m_touch_position : m_movement.SphereCenter()) + render::Vec3{0, 0, 0.5f};
+	m_zone.DoorsUnder(m_touch_from, ZoneDoors::TouchReach(m_height, MyCenter() * 0.25f), m_doors_under);
+	m_touch_probed = true;
 	// The chase camera drifts back behind us as we move, unless the mouse is holding it.
 	if (m_movement.Speed() != 0 && !looking && m_cam->view == CameraView::Chase) {
 		m_orbit = std::fmod(m_orbit, 512.0f);
@@ -1562,6 +1584,7 @@ bool ZoneView::SpawnStats(uint16_t id, SpawnDebug &out) const
 	out.drawn = view.drawn;
 	out.camera_distance = view.distance;
 	out.feet = view.Feet();
+	out.heading = view.actor.Heading();
 	out.body_environment = view.actor.BodyEnvironment();
 	return true;
 }
@@ -1905,16 +1928,26 @@ uint16_t ZoneView::PickSpawn(int x, int y, uint16_t me) const
 	return Pick(x, y, me).spawn;
 }
 
-ZoneDoors::Touch ZoneView::TouchSwitch(uint16_t me, uint16_t cursor_item, uint32_t zone_id, uint64_t now_ms, int percent)
+bool ZoneView::SpawnPosition(uint16_t id, render::Vec3 &position) const
+{
+	auto it = m_actors.find(id);
+	if (it == m_actors.end() || !it->second.actor.Placed())
+		return false;
+	const SpawnView &view = it->second;
+	position = view.attached ? view.attach.translation : view.Feet() + render::Vec3{0, 0, view.center_height};
+	return true;
+}
+
+ZoneDoors::Touch ZoneView::TouchSwitch(uint16_t me, uint16_t cursor_item, uint32_t zone_id, uint64_t now_ms, int percent,
+	const std::vector<ZonePoint> &sent)
 {
 	if (!m_touch_probed)
 		return {};
 	m_touch_probed = false;
-	int door = m_doors.TouchedSwitch(m_doors_under, m_touch_from, m_feet.z, m_height, zone_id);
+	int door = m_doors.TouchedSwitch(m_doors_under, m_touch_from, m_feet.z, m_height, MyCenter() * 0.25f, zone_id);
 	if (door < 0)
 		return {};
-	return m_doors.Touching(door, me, cursor_item, MyFeet() + render::Vec3{0, 0, MyCenter()}, m_height, now_ms,
-		percent);
+	return m_doors.Touching(door, me, cursor_item, m_touch_position, m_height, now_ms, percent, sent);
 }
 
 ZoneDoors::Use ZoneView::ClickDoor(int x, int y, const ZoneDoors::Held &held, uint8_t &id, uint16_t &item, int16_t &skill) const
@@ -2749,7 +2782,14 @@ void ZoneView::UpdateSpawns(const std::map<uint16_t, ZoneSpawn> &spawns, uint16_
 			// ChangeHeight carries a rider's new height on to its horse (SetHeights, its scale).
 			if (view.resolved && SpawnModelKey(moved) != view.model_key)
 				view.resolved = false;
+			if (uint16_t boat = view.actor.Vehicle(); boat && boat_moves.count(boat))
+				view.actor.Carry(boat_moves[boat]);
 			PoseSpawn(view, moved, now_ms);
+			// MountEQPlayer: just got on, and on a boat: the horse comes to where its rider is.
+			if (view.rider != rider->second)
+				if (auto by_view = m_actors.find(rider->second); by_view != m_actors.end() && by_view->second.actor.Vehicle())
+					view.actor.PutAt(by_view->second.Feet());
+			view.rider = rider->second;
 		}
 		else if (IsBoatRace(spawn.race)) {
 			VehicleMove move;
@@ -2771,6 +2811,7 @@ void ZoneView::UpdateSpawns(const std::map<uint16_t, ZoneSpawn> &spawns, uint16_
 				boat_moves[id] = move;
 		}
 		else {
+			view.rider = 0;
 			if (uint16_t boat = view.actor.Vehicle(); boat && boat_moves.count(boat))
 				view.actor.Carry(boat_moves[boat]);
 			PoseSpawn(view, spawn, now_ms);
@@ -2788,13 +2829,17 @@ void ZoneView::UpdateSpawns(const std::map<uint16_t, ZoneSpawn> &spawns, uint16_
 			if (id != my_id && id != 0 && IsBoatRace(spawn.race) == (pass == 0))
 				pose(id, spawn);
 		if (pass == 0) {
-			// Us on our boat; then the boats are solid where they are now.
-			if (m_placed && !m_horse) {
+			// Us on our boat (on our horse, it and we); then the boats are solid where they are now.
+			if (m_placed) {
 				auto move = boat_moves.find(m_movement.Vehicle());
 				if (move != boat_moves.end()) {
 					m_movement.Carry(move->second);
 					m_feet = m_movement.Feet();
 					m_heading = m_movement.Heading();
+					if (auto horse = m_actors.find(m_horse); m_horse && horse != m_actors.end()) {
+						horse->second.actor.Carry(move->second);
+						SitOnHorse(horse->second);
+					}
 				}
 			}
 			UpdateBoatShapes(spawns, my_id);

@@ -77,6 +77,12 @@ public:
 	// frame found it (MovementSpeedZ 0) through process_physics and MovePlayer.
 	void HoldAsOurBoat(bool on) { m_attached_to_us = on; }
 	void Carry(const VehicleMove &move);
+	// Put somewhere else as it is (MountEQPlayer's horse, under a rider on a boat).
+	void PutAt(const render::Vec3 &feet)
+	{
+		m_feet = feet;
+		m_settled = false;
+	}
 	bool Placed() const { return m_placed; }
 
 	const render::Vec3 &Feet() const { return m_feet; }

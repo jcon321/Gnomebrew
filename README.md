@@ -576,13 +576,13 @@ eqgame's `OP_MoveItem`.
 - **Socials** (`CEverQuest_send_social` @00532ddd): 88 of them, numbered in its switch from /smile
   (0) to /flex (87); /gesture, /flipoff, /bird and /finger are /rude's handler. `/smile [name]
   [text]`: the first word picks who it's at (`EQPlayer_get_player_partial_name`; nothing, or eqstr
-  12295, the target), not ourselves, and not past 60 ("I don't see anyone by that name around
-  here...", 12296 or 12321). Each social has an eqstr pair for what's sent (12500 on: with no target,
-  then with one) and another 200 on for our own echo, with its own arguments: our name (sent as
-  "", since the zone puts our name in front), the target's name, and our or the target's
-  he/him/his (12209..12211, 12297..12301 by gender; "You", "you", "your" in the echo). Anything
-  typed after the name replaces the text: sent as `" text."`, echoed as "You emote 'text'". A
-  full stop goes after a final letter or digit, the text goes out as `OP_Emote` (its first u16
+  12295, the target), not ourselves, and not past 60 across the ground ("I don't see anyone by that
+  name around here...", 12296 or 12321). Each social has an eqstr pair for what's sent (12500 on:
+  with no target, then with one) and another 200 on for our own echo, with its own arguments: our
+  name (sent as "", since the zone puts our name in front), the target's name, and our or the
+  target's he/him/his (12209..12211, 12297..12301 by gender; "You", "you", "your" in the echo).
+  Anything typed after the name replaces the text: sent as `" text."`, echoed as "You emote 'text'".
+  A full stop goes after a final letter or digit, the text goes out as `OP_Emote` (its first u16
   0xffff, where `/emote` sends 0; the zone ignores it), and the echo is
   printed in the emote color (`0x107`). A social with an animation (`PlayAnimationTrack` id, e.g.
   77 for /smile) plays it on us and sends `OP_Animation {u16 us, pad, i32 id, float 1}`, but only
@@ -591,6 +591,12 @@ eqgame's `OP_MoveItem`.
   exe's two switches: the sent one Ghidra recovers; the echo's jump table (0x535d63) it doesn't.
   `DoPercentConvert` runs on the built text after the full stop, before it's sent; the name
   typed after the social is looked up first, so `/smile %t` finds no one.
+- **Silenced** (`DAT_007985f1`, `ZoneSession::Silenced`): a GM's MSG_SILENCE_SET (0x4079, a name) that
+  names us, until MSG_SILENCE_CLEAR (0x40c7) or the game's entered again (`SetDefaultGameValues`).
+  `send_social`, `CEverQuest::Emote`, `send_chat`, `send_shout`, `send_ooc`, `send_auction`,
+  `send_gsay`, `GuildSay`, `CRaid_SendRaidChat` and `send_tell` do nothing, with nothing said.
+  `do_say` (@004f8172) to an NPC in sight goes to `SendNewText` itself, so that's still heard.
+  EQMacEmu never sends either.
 - **DoPercentConvert** (@00538110, `FrontEnd::PercentConvert`): a `%` at a line's first or second
   character, or after a space or an apostrophe, followed by t, m, s, o, p or r (either case) is
   replaced: `%t` the target's `stripName` (@00537e4b: up to an apostrophe, no digits or '#',
@@ -1027,17 +1033,22 @@ qeynos2`), `wait MS`, `skill N` (`UseSkill`), `item SLOT` (the right button on i
 corpse, the zone told too), `goto D [n|s|e|w]` (that far from the target, facing it), `chase MS`
 (kept beside the target), `fwd MS` (W held), `attack`, `shore R` (the nearest spot within R a cast
 lands in water from), `hook` (FishingHook 16..32 ahead), `zoneto ID` (`MoveToZone`), `group` (the
-members and their gauges), `state` and `snap NAME`; each wait prints the chat and every change of
-our stance, fatigue (ours and the last `OP_Stamina`'s), HP, hiding, horse, held hand, auto attack
-and old spell effects, then it sits and camps. `create` instead makes an Erudite wizard from the first empty slot,
-snapshots every creation screen and the face picker, submits it, and deletes it again (Yes in the
-confirmation dialog). `createluclin` does the same with every Luclin model on, as a dwarf warrior
-whose face picker steps through each feature, printing the rows shown and what the model takes,
-then what's sent and what the server lists. `explore` goes into explore mode, turns to the chase
-camera, prints the name tags, clicks the other character, walks forward, works the wheel, then
-Autorun, Look up held, Center view and Zoom out held by their keys, and leaves with Escape. Logging
-in, each run snapshots the startup loading screen (`6b-loading`) with its bar's percent and line,
-and entering a zone prints the zone's bar as it goes. It's for
+members and their gauges), `rclick` (the right button on the target), `close` (Escape),
+`casts` (a gem's, an ability's and an item's cast tried: whether `CastSpell` lets each go), `where` (us,
+our horse and saddle, the boats and who they carry), `ship [NAME]` (onto the nearest ship), `aboard
+MS` (us against the boat under us, each half second), `doors` (the zone's door models and its
+teleport table), `door TYPE PARAM [NAME]` (one under our feet, ours alone, and what touching it
+asks), `state` and `snap NAME`; `target` also takes `merchant` and `banker`; each wait prints the
+chat and every change of our stance, fatigue (ours and the last `OP_Stamina`'s), HP, hiding, horse,
+held hand, auto attack and old spell effects, then it sits and camps. `create` instead makes an
+Erudite wizard from the first empty slot, snapshots every creation screen and the face picker,
+submits it, and deletes it again (Yes in the confirmation dialog). `createluclin` does the same with
+every Luclin model on, as a dwarf warrior whose face picker steps through each feature, printing the
+rows shown and what the model takes, then what's sent and what the server lists. `explore` goes into
+explore mode, turns to the chase camera, prints the name tags, clicks the other character, walks
+forward, works the wheel, then Autorun, Look up held, Center view and Zoom out held by their keys,
+and leaves with Escape. Logging in, each run snapshots the startup loading screen (`6b-loading`)
+with its bar's percent and line, and entering a zone prints the zone's bar as it goes. It's for
 checking layout and flow without Windows. `--replay` plays a packet log back instead (no server;
 `settings` after SECONDS reads `OUTDIR/Gnomebrew.ini` first, such as its `[Filters]`;
 `help` opens the help window as we entered, prints its page, history and links, scrolls to the
@@ -1103,14 +1114,15 @@ NPC's death) and types /hidecorpses and /corpse, counting the corpses drawn; `gm
 zone answers or does to a GM, types /zone (each answer) and /becomenpc, and is kicked last; `boats` prints, every 2 s for SECONDS, the
 boat under us, where we and the boats within 300 are, the profile's boat and our model (an
 illusion's); off a boat, it first
-puts us on the nearest ship as zoning in with its name does, and on a race 141 boat it takes the
-helm, holds forward 3 s and turns left 2 s, printing the boat and us each half second; `cameras`
-snapshots the loading screen as it starts and part way (printing the bar's percent, its line and
-when), then each of F9's views in turn, user camera 1 after Raise camera and Tether-slide right
-held a second, and the lost connection's screen, printing whether the quit followed; `packets`
-sends any recording's zone the packets that change our state and prints what they did:
-`OP_LevelUpdate` up, the same and down, `OP_DeleteCharge` on a stack of five put in a free slot
-(one, three, its last, the empty slot), `OP_Reward`'s coins from an NPC and from nobody,
+puts us on the nearest ship as zoning in with its name does, a ship is then sailed and turned by an
+injected update, printing us (and our horse, with `$GB_LUCLIN` set) against it, and on a race 141
+boat it takes the helm, holds forward 3 s and turns left 2 s, printing the boat and us each half
+second; `cameras` snapshots the loading screen as it starts and part way (printing the bar's
+percent, its line and when), then each of F9's views in turn, user camera 1 after Raise camera and
+Tether-slide right held a second, and the lost connection's screen, printing whether the quit
+followed; `packets` sends any recording's zone the packets that change our state and prints what
+they did: `OP_LevelUpdate` up, the same and down, `OP_DeleteCharge` on a stack of five put in a free
+slot (one, three, its last, the empty slot), `OP_Reward`'s coins from an NPC and from nobody,
 `OP_ResetSkill` on a skill just used (0 seconds, then past its reuse), `OP_Disarm`'s two answers,
 and `OP_FreezeClientControl` (another's name, ours, the forward key held), `OP_UnfreezeClientControl`
 and `OP_ReturnClientControl`; `pvp` puts another player beside us and prints what the PvP rules say
@@ -1662,7 +1674,11 @@ it; the client puts the rider on it. Ported in `frontend/mounts.*` (who's on wha
   have both the Horse Models and your current Luclin Character Model enabled to ride a horse."
   (eqstr 5524, color 13) and the SPA 113 buff off, which tells the zone (it takes the horse away).
   Done, the rider's `Mount` and the horse's `Rider` are set, and for us `pinstCharSpawn` is the
-  horse, both speeds 0, and `CameraHeightOffset` x 0.85.
+  horse, both speeds 0, and `CameraHeightOffset` x 0.85. A rider on a boat (`AttachedEntity`) has the
+  horse brought to where they are, as the zone put it where they were in the world
+  (`ZoneView::StartRiding`, and `UpdateSpawns` for others'). Something that isn't race 216 would be
+  hung from its `DagRightPoint` with no change of `pinstCharSpawn`; nothing is: every mount a TAKP
+  spell summons is a 216.
 - **Unseen horses** (`CDisplay::UpdatePlayerVisibility` @004af894, `msg_eq_netplayer`'s
   `ForceInvisible`): an untextured horse, and a horse whose `Rider` has an old model. Ours aren't
   drawn (`ZoneView::SetHiddenSpawns`), so they have no name, take no click and aren't in view for
@@ -1765,7 +1781,9 @@ of a Lake Rathetear rowboat and a Stormbreaker spawned with `#npctypespawn 770`.
   its ActorInfo `AttachedEntity` (+0x190). `DoFloorCheck` clears that before each floor check
   (`GetPlayerFloorHeight`'s drop), so `AttachedEntity` is the boat under our feet. Our sweep and
   floor drop meet the boats' triangles (`ZoneScene::SetActor`, posed each frame for the boats
-  within their bounding radius + 100 of us); a boat's own floor check leaves them out.
+  within their bounding radius + 100 of us, and for those farther off with a spawn by them that's
+  near enough the camera to be moved); a boat's own floor check leaves them out. A rider's floor
+  check goes down past the horse to the deck, so it has the boat too, as its horse has.
 - **Carried** (`vehicle_premove` @0054d664, `vehicle_postmove` @0054d7a9): around every move of a
   boat (`process_physics`, `ProcessUpdateStats`' `unpack_physics` of its update, `MovePlayer`),
   whatever has it as `AttachedEntity` goes into the boat's frame (minus its position, turned back
@@ -2170,8 +2188,13 @@ the rejection).
   not.
   - **Walking onto one:** `GetPlayerFloorHeight`'s sweep calls `CDisplay_IsCollisionValid` for what
     it meets; a switch of type 8..59 or 78 and up (70 only in zone 59) whose contact is under our
-    Height + 2 goes in ActorInfo+0x1c4, the last one met. `CDisplay::MovePlayer` then calls
-    `EQPlayer::TouchingSwitch` (@0050b7ac) for us (never riding: it moves the horse then) with
+    Height + 2 goes in ActorInfo+0x1c4, the last one met. What's compared is how far the sphere's
+    center goes before it touches (`detectSphereCollision`'s length times the fraction), so a floor
+    can be the sphere's radius (`ModelHeightOffset` / 4) farther down than that.
+    `CDisplay::MovePlayer` then calls `EQPlayer::TouchingSwitch` (@0050b7ac) for us alone, riding
+    too: `RealRender_World` moves the horse (whose touched switch is dropped) and then us, from the
+    saddle (`process_physics` puts a rider's `Position` on the horse's RIDER_DAG), which that radius
+    just brings within reach of the ground. It has
     ActorInfo+0x164+8 as the last touch's time: a trap that's gone off (state 4) does nothing; type
     35 a second after the last, 49 times in 100, `UseSwitch(0, 0, 0)` (no spawn, so no reach
     check, item 0); a teleporter (57) two seconds after the last, as a player, `UseSwitch(us, the
@@ -2183,11 +2206,16 @@ the rejection).
     12, 28, 29), hiding and sneaking: the zone does the damage. Ours: `ZoneScene::DoorsUnder` from
     half a unit over our sphere, the lowest qualifying surface at or over our floor
     (`ZoneDoors::TouchedSwitch`, `Touching`, `FrontEnd::SwitchTouched`).
-  - **The teleport table:** `msg_teleport_index` (@004f1e5b, from `StartWorldDisplay`) reads
-    `<zone>_tp.txt` from the EQ folder: a header line, then `id^y^x^z^heading^zone` lines (fields
-    split by `^`, `copyStringUntilDelimiter`) to the first empty one. Missing, it sleeps a second and
-    keeps the last table (ours keeps it without the sleep); empty, eqgame exits. TAKP's folder has
-    no `_tp.txt` file, so its teleporters never go by touch: clicking them is the zone's.
+  - **The teleport table** (`DAT_007f7c80`, `ZoneDoors::Teleport`) is one for the zone lines of zone
+    255 (`GetTPCoordsFromIndex` @0052459f) and the teleporters (`GetTeleportTableEntryByID`
+    @004f2afa), each taking the first entry of an index (a signed 16 bits). `OP_SendZonepoints` of
+    1 to 127 entries replaces it (@00524560), so a teleporter whose parameter is one of the zone's
+    points goes by touch. Before that, `msg_teleport_index` (@004f1e5b, from `StartWorldDisplay`)
+    reads `<zone>_tp.txt` from the EQ folder: a header line, then `id^y^x^z^heading^zone` lines
+    (fields split by `^`, `copyStringUntilDelimiter`) to the first empty one. Missing, it sleeps a
+    second and keeps the last table (ours keeps it without the sleep); empty, eqgame exits. TAKP's
+    folder has no `_tp.txt` file: its table is the zone's. Character select's own two entries
+    (`CCharacterSelect::Activate`) aren't ours.
   - **The particle switches** (53, no actor): `EQSwitch_UpdateDoorStates` first sets the state by
     the hour (`UpdateDoorStateBasedOnWorldTime` @004a3023, from the incline, EQSwitch+0x30: 1 open
     from 5 to 18, 2 shut then and open otherwise; its +0xcf check on the 2's isn't known), then an
@@ -2785,7 +2813,13 @@ details and the nearest spawns at the top left and the radar at the top right.
   (`HandleSpellLeftClick`, @0040a4f5) `DAT_007d0258` too.
 - **Gems:** the spell's `A_SpellGems` icon on the background ring in its target type's color,
   dimmed until it can be cast (`RefreshSpellGemButtons`, `setGaugeColor`).
-- **Casting** (`frontend/spell_cast.*`, `CastSpell`): a gem click or `/cast 1-8` runs eqgame's checks
+- **Casting** (`frontend/spell_cast.*`, `CastSpell`): nothing is cast unless
+  `CEverQuest_IsOkToTransact` (with the new UI): "You are too distracted to cast a spell now!"
+  (12440), an item's click without a word. So never on a ship, a launch or the ghost ship, always on
+  a rowboat, and elsewhere not with a merchant, bank, trade, loot, trainer, bazaar, spellbook or
+  world container window up, nor while camping or waiting on the zone. The old UI asked only its own
+  `CanTransact`, and let bards by.
+  A gem click or `/cast 1-8` then runs eqgame's checks
   and messages (standing, level, line of sight, mana, target type, range, body type, pet spells),
   sends `OP_CastSpell` and shows the casting window's gauge. The zone answers with
   `OP_MemorizeSpell` 3 for the recast and recovery, `OP_ManaChange` to end the cast, and
@@ -4467,14 +4501,16 @@ details and the nearest spawns at the top left and the radar at the top right.
 - **Bank** (`frontend/bank_window.*`, `CBankWnd`): `CEverQuest::RightClickedOnPlayer` (the right
   button let go within 500 ms of going down on the world, `CEverQuest::RMouseUp`) opens it on a
   banker (class 16) within 20 (`CDisplay::PlayerDistance`, 3D) when `CEverQuest_IsOkToTransact`
-  (no camp, combine, world container, spellbook, trainer, bazaar, trade, bank, merchant or loot
-  window). Anything else it doesn't handle is `_consider` with nothing typed, which considers our
-  target, not who was clicked. `Activate` says eqstr 1465 ("%1 tells you, 'Welcome to my bank!'"),
-  puts the banker's name on `BW_BankerName` and opens the inventory too if it was closed.
-  `OnProcessFrame` leaves the bank when the banker is over 20 away, checked every 500 ms.
-  `Deactivate` (Done, Escape right after the item display and quantity windows, walking away)
-  says 12143 ("Come back soon!"), closes the inventory if the bank opened it and closes every bag
-  window.
+  (@0054825c: no camp, combine, world container, spellbook, trainer, bazaar, trade, bank, merchant or
+  loot window, our DeathTimer not running and our deity not 20000; but on a boat, `AttachedEntity`,
+  none of that: a race 141 rowboat is always fine, and a ship, a launch or the ghost ship never,
+  so nothing's bought, traded or right clicked aboard). Anything else it doesn't handle is
+  `_consider` with nothing typed, which considers our target, not who was clicked. `Activate` says
+  eqstr 1465 ("%1 tells you, 'Welcome to my bank!'"), puts the banker's name on `BW_BankerName` and
+  opens the inventory too if it was closed. `OnProcessFrame` leaves the bank when the banker is over
+  20 away, checked every 500 ms. `Deactivate` (Done, Escape right after the item display and
+  quantity windows, walking away) says 12143 ("Come back soon!"), closes the inventory if the bank
+  opened it and closes every bag window.
 - **Merchants** (`frontend/merchant_window.*`, `CMerchantWnd`): the right button on a merchant
   (class 32) within 20 sends `OP_ShopRequest` (0x400b, 12 bytes: merchant, us) and waits
   (`DAT_007d0258`, part of `IsOkToTransact`). The answer (`msg_req_merchantitems`: command @4, 1
@@ -4737,15 +4773,34 @@ details and the nearest spawns at the top left and the radar at the top right.
   (anonymous) and 5025 (`"%T1[%2 %3] %4 (%5) %6 %7 %8 %9"`) in color 10, the zone's short name
   (EQWorldData::GetZoneNameFromIndex; the long name only in the Japanese client), and the closing
   line (5028..5036).
+- **`allowslashcommand`** (@004f3cbb, `FrontEnd::AllowSlashCommand`): asked first by /assist, /attack,
+  /book, /camp, /cast, /disband, /doability, /invite, /shield, /sit, /stand and /target, and by
+  `ExecuteCmd`'s spellbook and sit keys (not by the Actions window's buttons, the Camp key or the
+  Disband key, which call `CEverQuest::Camp` and the like themselves). It refuses, saying why
+  (0x111), under /safelock (12095), frozen (stance 0x66, 12368), casting anything but a bard's song
+  (12938), and with the merchant, loot, trade or bank window up (`IsNoSlashWndActive` @00545bbd,
+  12084). /assist and /shield also do nothing with a merchant, guildmaster or banker active. `/sit
+  off` only stands us up. Checked live at a merchant.
+- **Distances** (`CDisplay::PlayerDistance` @004b1f80, `CDisplay_TrueDistance` @004b1ed3): the last
+  argument divides the height difference, and 0 leaves it out: across the ground (/follow, socials,
+  the merchant window's check), 1 the whole 3D distance, 1.2 a corpse's.
 - **/follow** (@004fc259): a group member targeted (13225, 13226), not rooted (13227), in control of
   ourselves and not linkdead (13228), standing (13229); then 13230 and the two red warnings.
   `FollowPlayerAI` (@00507b08) runs from ProcessControls each frame we stand or crouch: they're dead
-  (stance 120: 12692) or over 200 away (12693) ends it; seen (CastRay), within 20 we face them
+  (stance 120: 12692) or over 200 away across the ground (12693) ends it, as being rooted does
+  (`eqspa_movement_rate`); seen (CastRay, from them, 1 higher for races 8, 11 and 12), within 20 we
+  face them
   straight, further we turn toward them the short way at most 4 a frame (9 past a quarter turn);
   within both ModelHeightOffsets + 15 we stop (autorun off), within + 30 and they're slower or we're
   still we walk (`DAT_0079856d` 0), else run, autorun on. `get_bearing` is atan2 of the x and y
   differences in degrees times 511.5/360. Move back, turning and strafing call
-  `TurnOffAutoFollow` (12694, autorun off, run on); their spawn going stops it silently.
+  `TurnOffAutoFollow` (12694, autorun off, run on); their spawn going stops it silently. Riding,
+  `ProcessControls` copies our `Following` to the horse and runs it on the horse: its place, its
+  ModelHeightOffset and its speed, which is put to 0 at the stop rather than slowed by `SetAccel`.
+  Following a rider, /follow sets the rider's `Mount` too, but that copy undoes it: it's the rider on
+  the saddle who's followed, and `process_physics` keeps a rider's own `MovementSpeed` at 0, so
+  from + 30 in we walk. Steering anything else (a boat, the Eye of Zomm), nobody follows. Checked
+  live, riding and on foot.
 - **The right button on an item** (`CInvSlot::HandleRButtonUp` @00422804): with no Shift, Ctrl or
   Alt, nothing waited on and nothing cast (a bard's song aside): a bag opens or closes, a book or
   note in a slot under 1000 is read, a common item in slots 0..30 goes to

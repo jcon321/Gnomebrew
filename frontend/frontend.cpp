@@ -1765,6 +1765,7 @@ void FrontEnd::HandleWorldEvents(const std::vector<WorldSession::Event> &events)
 			m_entering_world = false;
 			if (!m_zoning) {
 				m_guild.EnteringGame(); // SetDefaultGameValues
+				m_zone.ClearSilence();
 				m_net_status = true;
 			}
 			m_zone.SetGuilds(m_world.Guilds());
@@ -3293,6 +3294,7 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 	cast_host.others_waiting = [this] {
 		return m_merchant.Waiting() || m_train.Waiting() || m_loot.Waiting() || m_ground.Waiting() || m_poison_waiting;
 	};
+	cast_host.ok_to_transact = [this] { return IsOkToTransact(); };
 	m_spell_cast.Attach(m_windows, m_zone, m_ui.spells, m_ui.eqstr, std::move(cast_host));
 	m_buffs.Attach(m_zone, m_ui.spells, m_ui.eqstr, [this](const std::string &text, int type) { ChatOut(text, type); });
 	m_buffs.effects = [this](const SpellInfo &spell, int slot, int level, bool landed) {
@@ -4142,7 +4144,7 @@ void FrontEnd::ActionsClick(const std::string &control)
 		return;
 	// The Actions window's main page: what the slash commands do.
 	if (control == "AMP_CampButton")
-		InterpretCommand("/camp");
+		StartCamp(); // CEverQuest::Camp itself: none of /camp's allowslashcommand
 	else if (control == "AMP_SitButton" || control == "AMP_StandButton")
 		Sit();
 	else if (control == "AMP_RunButton" || control == "AMP_WalkButton") {
@@ -4566,7 +4568,8 @@ void FrontEnd::SwitchTouched(uint64_t now_ms)
 	auto held = m_zone.Items().find(Inventory::Cursor);
 	uint16_t cursor = held != m_zone.Items().end() ? held->second.id : 0xffff;
 	ZoneDoors::Touch touch =
-		m_zone_view->TouchSwitch(m_zone.MySpawnId(), cursor, m_zone.Profile().zone_id, now_ms, std::rand() % 100 + 1);
+		m_zone_view->TouchSwitch(m_zone.MySpawnId(), cursor, m_zone.Profile().zone_id, now_ms, std::rand() % 100 + 1,
+			m_zone.ZonePoints());
 	switch (touch.kind) {
 	case ZoneDoors::Touch::Kind::Ask:
 		m_zone.ClickDoor(touch.id, touch.item, touch.skill, touch.spawn);
@@ -5852,15 +5855,22 @@ void FrontEnd::FollowPlayerAI()
 	if (them.stance == 120) {
 		ChatOut(FormatEqString(m_ui.eqstr, 12692, "%1 is dead, cancelling auto-follow.", {them.name}), ChatType::Default);
 		TurnOffAutoFollow();
+		m_zone_view->Halt();
 		return;
 	}
+	// `this` is pinstCharSpawn: us, or the horse we ride (Movement is either's), which
+	// ProcessControls hands our Following. Theirs, riding, is still them, on the saddle (/follow's own
+	// Mount as Following doesn't last: ours is the one copied).
 	ZoneMovement me = m_zone_view->Movement();
-	float dx = them.x - me.x, dy = them.y - me.y, dz = them.z - me.z;
-	float distance = std::sqrt(dx * dx + dy * dy + dz * dz); // CDisplay_TrueDistance
+	render::Vec3 at{them.y, them.x, them.z}; // WLD x is the server's y
+	m_zone_view->SpawnPosition(them.id, at);
+	float dx = at.y - me.x, dy = at.x - me.y;
+	float distance = std::hypot(dx, dy); // CDisplay_TrueDistance, its last argument 0: across the ground
 	if (distance > 200) {
 		ChatOut(FormatEqString(m_ui.eqstr, 12693, "%1 is too far away, cancelling auto-follow.", {them.DisplayName()}),
 			ChatType::Default);
 		TurnOffAutoFollow();
+		m_zone_view->Halt();
 		return;
 	}
 	float lift = m_zone_view->CenterHeight(them.id) + m_zone_view->CenterHeight(m_zone.MySpawnId());
@@ -5869,7 +5879,10 @@ void FrontEnd::FollowPlayerAI()
 	if (degrees < 0)
 		degrees += 360;
 	float bearing = degrees * 511.5f / 360.0f;
-	if (CanSee(them.id)) { // CastRay from them to us
+	// CastRay from them (1 higher for races 8, 11 and 12) to us, or to our horse.
+	if (them.race == 8 || them.race == 11 || them.race == 12)
+		at.z += 1;
+	if (m_zone_view->CanSee(at, {me.y, me.x, me.z})) {
 		float heading = me.heading, turned = bearing;
 		if (distance >= 20) {
 			// CDisplay_HeadingDiff: the way round that's shorter, at most 4 a frame (9 past a quarter turn).
@@ -5895,10 +5908,13 @@ void FrontEnd::FollowPlayerAI()
 	}
 	if (distance < lift + 15) {
 		m_autorun = false;
+		m_zone_view->Halt();
 		return;
 	}
 	const ZoneMovement now = m_zone_view->Movement();
-	if (distance < lift + 30 && (them.speed < now.speed || now.speed == 0))
+	// process_physics keeps a rider's own MovementSpeed at 0: the horse has it.
+	const float their_speed = m_mounts.MountOf(them.id) ? 0 : them.speed;
+	if (distance < lift + 30 && (their_speed < now.speed || now.speed == 0))
 		m_run = false;
 	else
 		m_run = true;
@@ -5992,8 +6008,11 @@ bool FrontEnd::CanSee(uint16_t spawn) const
 	auto it = m_zone.Spawns().find(spawn);
 	if (!m_zone_view || it == m_zone.Spawns().end())
 		return true; // ourselves, or nothing to look through yet
+	// From them, 1 higher for a dwarf, a halfling or a gnome, to us.
 	const ZoneProfile &me = m_zone.Profile();
-	return m_zone_view->CanSee({me.y, me.x, me.z}, {it->second.y, it->second.x, it->second.z});
+	const ZoneSpawn &them = it->second;
+	float up = them.race == 8 || them.race == 11 || them.race == 12 ? 1.0f : 0.0f;
+	return m_zone_view->CanSee({them.y, them.x, them.z + up}, {me.y, me.x, me.z});
 }
 
 void FrontEnd::ChangeStance(uint8_t stance)
@@ -6141,15 +6160,21 @@ void FrontEnd::FacePoint(float x, float y)
 
 bool FrontEnd::IsOkToTransact() const
 {
-	// Not camping, no combine, buy or sell waiting (DAT_007d0254), no merchant asked
-	// (DAT_007d0258, a guildmaster's too), no world container (pWorldItems), spellbook, bank,
-	// merchant, trainer, corpse, trade or bazaar window.
-	return m_zone.CampRemainingMs() == 0 && !m_containers.Combining() && !m_spell_book.Activated() && !m_bank.Active() &&
-	       !m_bazaar.Active() &&
-	       !m_merchant.Active() && !m_merchant.Waiting() && !m_merchant.Busy() && !m_train.Active() &&
-	       !m_train.Waiting() && !m_loot.Active() &&
-	       !m_loot.Waiting() && !m_loot.Busy() && !m_trade.Active() && !m_ground.Busy() && !m_ground.Waiting() &&
-	       !m_containers.WorldOpen();
+	// On a boat (ActorInfo's AttachedEntity) that's the whole of it: a rowboat (race 141) is fine
+	// whatever else goes on, a ship, a launch or the ghost ship never is.
+	if (uint16_t boat = m_zone_view ? m_zone_view->Vehicle() : 0) {
+		auto it = m_zone.Spawns().find(boat);
+		return it != m_zone.Spawns().end() && it->second.race == 141;
+	}
+	// Our DeathTimer not running and our deity not 20000.
+	if (DeathTimerRunning() || m_zone.Profile().deity == 20000)
+		return false;
+	// Not camping, nothing waited on from the zone by any window, a spell or an ability (DAT_007d0254,
+	// DAT_007d0258), no world container (pWorldItems), spellbook, bank, merchant, trainer, corpse,
+	// trade or bazaar window.
+	return m_zone.CampRemainingMs() == 0 && !m_spell_cast.AnyWait() && !m_spell_book.Activated() &&
+	       !m_bank.Active() && !m_bazaar.Active() && !m_merchant.Active() && !m_train.Active() &&
+	       !m_loot.Active() && !m_trade.Active() && !m_containers.WorldOpen();
 }
 
 void FrontEnd::RightClickedOnPlayer(uint16_t spawn)
@@ -7867,15 +7892,12 @@ void FrontEnd::HandleZoneLine(const std::string &type)
 bool FrontEnd::DoTeleport(uint32_t zone, float y, float x, float z, float heading, const std::string &what)
 {
 	// CDisplay_DoTeleport's own part: zone 255 makes the y an index into the zone's teleport table
-	// (OP_SendZonepoints, GetTPCoordsFromIndex); one not there, false.
+	// (GetTPCoordsFromIndex, ZoneDoors::Teleport); one not there, false.
 	if (!m_zone_view || m_zone.GetState() != ZoneSession::State::InZone)
 		return false;
 	if (zone == 255) {
 		int index = static_cast<int>(y);
-		const ZonePoint *point = nullptr;
-		for (const auto &p : m_zone.ZonePoints())
-			if (static_cast<int>(p.index) == index)
-				point = &p;
+		const ZonePoint *point = m_zone_view->Teleport(index, m_zone.ZonePoints());
 		if (!point) {
 			Log(what + ": index " + std::to_string(index) + " is not in the teleport table");
 			return false;
@@ -8412,7 +8434,8 @@ void FrontEnd::ExecuteCmd(int cmd, bool down, int typed)
 		StartCamp();
 		break;
 	case KeyMap::SitStand:
-		Sit();
+		if (AllowSlashCommand())
+			Sit();
 		break;
 	case KeyMap::NetStat:
 		if (InControl())
@@ -8477,6 +8500,8 @@ void FrontEnd::ExecuteCmd(int cmd, bool down, int typed)
 	}
 	case KeyMap::SpellBook:
 		// The book opened, or closed when it's open (DeactivateSpellBook through the window's 0x88).
+		if (!AllowSlashCommand())
+			break;
 		if (m_spell_book.Activated())
 			m_spell_book.Deactivate();
 		else
@@ -8765,7 +8790,11 @@ MoveControls FrontEnd::ZoneControls()
 	// back and the turn (or strafe) keys end it.
 	if (m_following && (m_keys.back || m_keys.left || m_keys.right))
 		TurnOffAutoFollow();
-	if (can_move && (stance == 100 || stance == 111) && !m_stunned)
+	// eqspa_movement_rate: rooted, it ends too.
+	if (m_following && m_buffs.SpeedModifier(m_zone.Self().run_speed) < -1000)
+		TurnOffAutoFollow();
+	// Nor while we steer something else (a boat, the Eye of Zomm): only us or our horse follows.
+	if (can_move && (stance == 100 || stance == 111) && !m_stunned && m_zone_view && m_zone_view->Steered() == 0)
 		FollowPlayerAI();
 	if (can_move) {
 		// ProcessControls: forward with the key, autorun, or both mouse buttons.

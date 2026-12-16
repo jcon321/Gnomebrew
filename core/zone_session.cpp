@@ -3029,6 +3029,12 @@ void ZoneSession::HandlePacket(uint16_t opcode, std::vector<uint8_t> &data, std:
 		events.push_back(Event{Event::Type::DoorsSpawned});
 		break;
 	}
+	case ZoneOp::SilenceSet:
+	case ZoneOp::SilenceClear:
+		// HandleWorldMessage: strcmp with our name.
+		if (CString(data, 0, data.size()) == m_self.name)
+			m_silenced = opcode == ZoneOp::SilenceSet;
+		break;
 	case ZoneOp::YellForHelp:
 		if (data.size() >= 2) {
 			Event e(Event::Type::Yelled);

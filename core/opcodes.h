@@ -327,6 +327,10 @@ namespace ZoneOp
 	// names set), and /find's answer (success @128, the zone and where); /goto's, 0x406e, EQMacEmu
 	// answers with a teleport.
 	constexpr uint16_t GMFind = 0x4069;
+	// MSG_SILENCE_SET and MSG_SILENCE_CLEAR ({char name[]}): naming us, nothing we say goes out
+	// (DAT_007985f1). EQMacEmu has no name for them and never sends them.
+	constexpr uint16_t SilenceSet = 0x4079;
+	constexpr uint16_t SilenceClear = 0x40c7;
 	constexpr uint16_t GMGoto = 0x406e;
 	// GMKill_Struct's: /kick (and from the zone, us kicked: the game ends) and /delcorpse.
 	constexpr uint16_t GMKick = 0x406d;
@@ -716,6 +720,8 @@ inline const OpcodeEntry ZoneOpcodes[] = {
 	{ZoneOp::GMLastName, "OP_GMLastName"},
 	{ZoneOp::GMNameChange, "OP_GMNameChange"},
 	{ZoneOp::GMFind, "OP_GMFind"},
+	{ZoneOp::SilenceSet, "0x4079 (silence set)"},
+	{ZoneOp::SilenceClear, "0x40c7 (silence clear)"},
 	{ZoneOp::GMGoto, "OP_GMGoto"},
 	{ZoneOp::GMKick, "OP_GMKick"},
 	{ZoneOp::GMDelCorpse, "OP_GMDelCorpse"},

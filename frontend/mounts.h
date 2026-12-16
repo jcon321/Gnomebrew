@@ -37,8 +37,9 @@
 //     MakeRiderMountUp puts it back on, which MountEQPlayer may refuse the new form).
 // Riding itself (the rider on the horse's RIDER_DAG, our horse under our controls) is ZoneView's
 // (SetMounts) and PlayerMovement's (SetMounted). MountEQPlayer's levitation (SetNoGrav on the horse)
-// is FrontEnd's m_horse_levitating. Not yet: MountEQPlayer onto something not a horse (its
-// DagRightPoint), and a mount following its rider's visibility.
+// is FrontEnd's m_horse_levitating, and its boat branch (a horse got onto aboard one comes to its
+// rider) ZoneView's. MountEQPlayer onto something not a horse (its DagRightPoint) never happens:
+// MakeRiderMountUp wants race 216, and every mount a TAKP spell summons is one.
 
 #include <cstdint>
 #include <functional>

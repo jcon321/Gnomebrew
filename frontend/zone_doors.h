@@ -87,7 +87,7 @@ public:
 	// our floor check met (ActorInfo+0x1c4, CDisplay_IsCollisionValid): its scene door, or -1.
 	//   - type 35: 1 s after the last touch, 49 times in 100 UseSwitch(0, 0, 0) (no one, nothing held)
 	//   - type 57 (a teleporter): 2 s after, as a player, UseSwitch(us, the cursor's item) when its
-	//     parameter's table entry (`<zone>_tp.txt`, msg_teleport_index) names a zone we have
+	//     parameter's entry in the teleport table (Teleport, below) names a zone we have
 	//   - type 50 (a pressure plate), as a player: shut, UseSwitch(us, none); open longer than its
 	//     GetSwitchStateChangeTime since the last touch, shut here (nothing sent)
 	//   - 115 and up (a trap): 1 s (0.4 s for one that closes in under 1 s) after the last touch of
@@ -109,21 +109,29 @@ public:
 		uint16_t spawn = 0;
 	};
 	Touch Touching(int scene_door, uint16_t me, uint16_t cursor_item, const render::Vec3 &center, float height,
-		uint64_t now_ms, int percent);
+		uint64_t now_ms, int percent, const std::vector<ZonePoint> &sent);
 	// Which switch CDisplay_IsCollisionValid lets our floor check touch, of the doors under us
 	// (ZoneScene::DoorsUnder from `from`, the floor at `floor_z`): one of type 8..59 or 78 and up (70
-	// only in zone 59) whose surface is under Height + 2 below `from`, at or over the floor; the last
-	// the sweep meets, the lowest. -1 none.
+	// only in zone 59) whose surface, at or over the floor, is met before the sweep has come down
+	// Height + 2; the last it meets, the lowest. -1 none. What's compared is how far the sphere's
+	// center goes to touch it (s3dCollideSphereWithWorld's hit, its length times the fraction), so
+	// the surface can be TouchReach below `from`: a `radius` (ModelHeightOffset / 4) more.
 	int TouchedSwitch(const std::vector<std::pair<int, float>> &under, const render::Vec3 &from, float floor_z, float height,
-		uint32_t zone_id) const;
+		float radius, uint32_t zone_id) const;
+	static float TouchReach(float height, float radius) { return height + 2 + radius; }
 	// CDisplay_IsCollisionValid for a switch of `type` met by the player's floor check: recorded as
 	// touched (8..59 and 78 up, 70 only in zone 59), and solid underfoot (those under 115 but the
 	// plates, 50 and 51). The rest (the swinging doors 0..7, 60..77, the traps) the drop passes.
 	static bool TouchesFloor(uint8_t type, uint32_t zone_id);
 	static bool PlayerFloor(uint8_t type, uint32_t zone_id);
 	// msg_teleport_index (@004f1e5b), as the zone starts: `<eq_dir>/<zone>_tp.txt`, a header line,
-	// then id^y^x^z^heading^zone lines (GetTeleportTableEntryByID's). TAKP's folder has none.
+	// then id^y^x^z^heading^zone lines. TAKP's folder has none.
 	void LoadTeleportTable(const std::string &eq_dir, const std::string &zone);
+	// The teleport table (DAT_007f7c80), the zone lines' (GetTPCoordsFromIndex @0052459f) and the
+	// teleporters' (GetTeleportTableEntryByID @004f2afa) alike: the file's, until OP_SendZonepoints
+	// (`sent`) of 1 to 127 entries takes its place (@00524560). The first entry of that index, a
+	// signed 16 bits; null for none.
+	const ZonePoint *Teleport(int index, const std::vector<ZonePoint> &sent) const;
 
 	size_t Count() const { return m_doors.size(); }
 	// HitBySpell's SPA 51: the first switch in pinstSwitchManager's list (each new one goes at its
@@ -170,13 +178,7 @@ private:
 	bool Slide(Door &door, bool finish, float ticks, uint64_t now_ms) const; // EQSwitch_UpdateDoorPosition
 
 	std::vector<Door> m_doors;
-	struct TeleportEntry
-	{
-		int16_t id = 0;
-		float y = 0, x = 0, z = 0, heading = 0;
-		int32_t zone = 0;
-	};
-	std::vector<TeleportEntry> m_teleports;
+	std::vector<ZonePoint> m_teleports; // `<zone>_tp.txt`'s
 	std::string m_eq_dir;
 	uint64_t m_touch_ms = 0;   // ActorInfo+0x164+8: the last switch touched
 	int m_last_trap = -1;      // DAT_007912a0

@@ -284,6 +284,7 @@ public:
 	void SetAirForTests(int air) { m_air = air; }
 	// RightClickedOnPlayer, as the right button on a spawn in the world does.
 	void RightClickForTests(uint16_t spawn) { RightClickedOnPlayer(spawn); }
+	bool OkToTransactForTests() const { return IsOkToTransact(); }
 	const LoadingScreen &Loading() const { return m_loading; }
 	bool ZoneLoadingShown() const { return ZoneLoading(); } // the zone's loading screen is up
 	bool LostConnectionShown() const { return m_lost.shown; }
@@ -623,6 +624,9 @@ private:
 	// `direct`: what eqgame calls the command's handler for itself (the Hail key's _hail, a tap's
 	// _say and send_social), past InterpretCmd's interface lock.
 	void InterpretCommand(const std::string &line, bool direct = false);
+	// allowslashcommand (@004f3cbb), what the commands and keys that call it ask first; false once
+	// it's said why not.
+	bool AllowSlashCommand();
 	// CEverQuest_Consider and PrintConsiderAssessment (@0052d0e6): the zone's answer to /consider.
 	void PrintConsider(const ZoneConsider &consider);
 	// Our target, and the zone told (OP_TargetMouse, or OP_TargetCommand for /target).
@@ -861,7 +865,7 @@ private:
 	// EQPlayer::ChangeStance for us (100 standing, 110 sitting): the zone told, our model, and the
 	// spellbook closing as we get up (DeacSpellScreen).
 	void ChangeStance(uint8_t stance);
-	bool CanSee(uint16_t spawn) const; // CastRay from us to a spawn, through the zone
+	bool CanSee(uint16_t spawn) const; // CastRay (@004f20db) from a spawn to us, through the zone
 	void Sit(); // CEverQuest_Sit: /sit and the Actions window's Sit and Stand
 	// _EverQuestinfo_SetAutoAttack: on or off, the combat music with it (when /combatmusic is on).
 	// DoPassageOfTime tells the zone once it's changed.

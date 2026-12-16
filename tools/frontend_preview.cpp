@@ -890,6 +890,44 @@ namespace
 		return 0;
 	}
 
+	// Minor Healing (200) on ourselves from a gem, as an ability (gem 9) and as an item's click, as a
+	// level 60 cleric with nothing waited on: whether CastSpell lets each go (IsOkToTransact).
+	void TryCasts(FrontEnd &frontend, const char *when)
+	{
+		ZoneProfile &me = frontend.ZoneForTests().EditProfile();
+		const ZoneProfile was = me;
+		SpellCast &cast = frontend.SpellCastForTests();
+		size_t seen = frontend.Chat().Lines().size();
+		me.class_id = 2;
+		me.level = 60;
+		me.mana = 1000;
+		me.mem_spells[0] = 200;
+		ZoneItem item;
+		item.name = "Test Clicky";
+		item.effect2 = 200;
+		item.effect_type = item.effect_type2 = 1;
+		item.stackable = 3;
+		item.charges = 5;
+		uint64_t now = frontend.NowForTests();
+		uint16_t target = frontend.Target();
+		frontend.SetTargetForTests(frontend.Zone().MySpawnId());
+		printf("[preview] %s: merchant window %s, transactions %s\n", when, frontend.Windows().Shown("MerchantWnd") ? "up" : "down",
+			frontend.OkToTransactForTests() ? "fine" : "refused");
+		auto attempt = [&](const char *what, auto go) {
+			cast.Reset();
+			go();
+			printf("[preview] %s, %s: %s\n", when, what, cast.AnyWait() ? "cast" : "not cast");
+			for (; seen < frontend.Chat().Lines().size(); ++seen)
+				printf("[preview]   chat: %s\n", frontend.Chat().Lines()[seen].text.c_str());
+		};
+		attempt("a gem", [&] { cast.GemClicked(0, now); });
+		attempt("an ability", [&] { cast.CastAbility(200, now); });
+		attempt("an item", [&] { cast.CastItem(item, 1, now); });
+		cast.Reset();
+		frontend.SetTargetForTests(target);
+		me = was;
+	}
+
 	// Live, as $GB_CHAR, the steps in $GB_STEPS ('|' between them), each printing the chat it brings:
 	//   say TEXT       typed into the chat line (a slash command, or a GM's #command)
 	//   wait MS        the front end run that long, printing changes: our stance, fatigue (ours and
@@ -898,13 +936,23 @@ namespace
 	//   skill N        UseSkill(N)
 	//   item SLOT      the right button on the inventory item there
 	//   range          the Range button (on our target)
-	//   target WHO     "npc" the nearest NPC, "self", or the nearest spawn whose name starts with WHO
+	//   target WHO     "npc", "merchant" or "banker" the nearest such NPC, "self", or the nearest spawn whose name starts with WHO
 	//   goto           to just south of our target, facing north
 	//   fwd MS         W held that long
 	//   attack         auto attack toggled
+	//   rclick         the right button on our target (RightClickedOnPlayer)
+	//   close          Escape
+	//   casts          a spell from a gem, an ability and an item: whether CastSpell lets each go
 	//   state          the state printed
 	//   answer yes|no  the confirmation dialog's button
 	//   snap NAME      a snapshot
+	//   where          our position, speed, the boat under us, our horse and where its saddle is, and
+	//                  the boats with who stands on them
+	//   ship [NAME]    onto the nearest ship (whose name starts so), as zoning in with its name does
+	//   aboard MS      that long on the boat under us, printing us against it each half second
+	//   door TYPE PARAM [NAME]  a copy of the zone's door of model NAME (else its first), of that type
+	//                  and parameter, under our feet (in our scene only) for 2.5 s: what touching it
+	//                  asks the zone; `doors` lists the models
 	int VerifyTest(FrontEnd &frontend, Harness &h, const std::string &steps)
 	{
 		ZoneSession &zone = frontend.ZoneForTests();
@@ -959,7 +1007,10 @@ namespace
 			for (const auto &[id, spawn] : zone.Spawns()) {
 				if (id == zone.MySpawnId())
 					continue;
-				bool match = who == "npc" ? spawn.npc == 1 : spawn.name.rfind(who, 0) == 0 && spawn.npc < 2; // no corpses
+				bool match = who == "npc"        ? spawn.npc == 1
+				             : who == "merchant" ? spawn.npc == 1 && spawn.class_id == 32
+				             : who == "banker"   ? spawn.npc == 1 && spawn.class_id == 16
+				                                 : spawn.name.rfind(who, 0) == 0 && spawn.npc < 2; // no corpses
 				if (!match)
 					continue;
 				float d = std::hypot(spawn.x - me.x, spawn.y - me.y);
@@ -1106,6 +1157,16 @@ namespace
 				frontend.OnEvent(key);
 				run(300);
 			}
+			else if (verb == "rclick") {
+				frontend.RightClickForTests(frontend.Target());
+				run(2000);
+			}
+			else if (verb == "casts")
+				TryCasts(frontend, "here");
+			else if (verb == "close") {
+				h.Key(InputEvent::Key::Escape);
+				run(500);
+			}
 			else if (verb == "attack") {
 				h.Key(InputEvent::Key::Enter);
 				h.Type("/attack");
@@ -1130,6 +1191,116 @@ namespace
 			}
 			else if (verb == "state")
 				state(true);
+			else if (verb == "where") {
+				const ZoneView *view = frontend.ZoneScene();
+				if (!view)
+					continue;
+				auto name = [&](uint16_t id) {
+					auto it = zone.Spawns().find(id);
+					return it != zone.Spawns().end() ? it->second.name : std::string("-");
+				};
+				ZoneMovement m = view->Movement();
+				uint16_t horse = frontend.MountState().MountOf(zone.MySpawnId());
+				printf("[preview] at %.1f, %.1f, %.1f heading %.0f speed %.3f, on '%s', profile boat '%s', our horse '%s'\n", m.y, m.x,
+					m.z, m.heading, m.speed, name(view->Vehicle()).c_str(), zone.Profile().boat.c_str(), name(horse).c_str());
+				render::Vec3 at;
+				if (horse && view->SpawnPosition(horse, at))
+					printf("[preview]   horse at %.1f, %.1f, %.1f, our saddle %.1f, %.1f, %.1f\n", at.x, at.y, at.z, view->SaddleForTests().x,
+						view->SaddleForTests().y, view->SaddleForTests().z);
+				for (const auto &[id, spawn] : zone.Spawns()) {
+					if ((spawn.race != 72 && spawn.race != 73 && spawn.race != 114 && spawn.race != 141) || !view->SpawnPosition(id, at))
+						continue;
+					float away = std::hypot(at.x - m.y, at.y - m.x);
+					if (away > 20000)
+						continue;
+					printf("[preview]   boat '%s' at %.1f, %.1f, %.1f, %.0f away, carrying", spawn.name.c_str(), at.x, at.y, at.z, away);
+					for (const auto &[other, who] : zone.Spawns())
+						if (view->VehicleOf(other) == id) {
+							render::Vec3 on;
+							view->SpawnPosition(other, on);
+							printf(" '%s' (%.1f, %.1f, %.1f from its center)", who.name.c_str(), on.x - at.x, on.y - at.y, on.z - at.z);
+						}
+					printf("\n");
+				}
+			}
+			else if (verb == "ship") {
+				uint16_t nearest = 0;
+				float best_d = 1e30f;
+				const ZoneProfile &me = zone.Profile();
+				for (const auto &[id, spawn] : zone.Spawns())
+					if ((spawn.race == 72 || spawn.race == 73 || spawn.race == 114) && spawn.name.rfind(arg == verb ? "" : arg, 0) == 0) {
+						float d = std::hypot(spawn.x - me.x, spawn.y - me.y);
+						if (d < best_d) {
+							best_d = d;
+							nearest = id;
+						}
+					}
+				printf("[preview] onto %u\n", nearest);
+				if (nearest && frontend.ZoneScene())
+					frontend.ZoneScene()->PutOnVehicle(nearest, me.x, me.y, me.z, me.heading);
+				run(1000);
+			}
+			else if (verb == "aboard") {
+				ZoneView *view = frontend.ZoneScene();
+				uint16_t boat = view ? view->Vehicle() : 0;
+				render::Vec3 at;
+				if (!boat || !view->SpawnPosition(boat, at)) {
+					printf("[preview] not on a boat\n");
+					continue;
+				}
+				int ms = std::atoi(arg.c_str());
+				for (int t = 0; t < ms; t += 500) {
+					run(500);
+					ZoneMovement m = view->Movement();
+					view->SpawnPosition(boat, at);
+					render::Vec3 saddle = view->SaddleForTests();
+					ZoneView::SpawnDebug debug;
+					view->SpawnStats(boat, debug);
+					printf("[preview]   boat at %.1f, %.1f, %.1f heading %.0f; we're %.2f across and %.1f up from it, heading %.0f, "
+					       "our Position %.2f across from our feet, on '%s'\n",
+						at.x, at.y, at.z, debug.heading, std::hypot(m.y - at.x, m.x - at.y), m.z - at.z, m.heading,
+						std::hypot(saddle.x - m.y, saddle.y - m.x), view->Vehicle() ? zone.Spawns().at(view->Vehicle()).name.c_str() : "-");
+				}
+			}
+			else if (verb == "doors") {
+				std::set<std::string> kinds;
+				for (const ZoneDoor &d : zone.Doors())
+					kinds.insert(d.name + "/" + std::to_string(d.type) + "/" + std::to_string(d.param));
+				for (const std::string &k : kinds)
+					printf("[preview] zone door %s\n", k.c_str());
+				for (const ZonePoint &p : zone.ZonePoints())
+					printf("[preview] zone point %u to zone %u\n", p.index, p.zone);
+			}
+			else if (verb == "door") {
+				ZoneView *view = frontend.ZoneScene();
+				if (!view || zone.Doors().empty()) {
+					printf("[preview] no doors here\n");
+					continue;
+				}
+				ZoneMovement m = view->Movement();
+				std::vector<ZoneDoor> doors = zone.Doors();
+				int type = 0, param = 0;
+				char model[32] = "";
+				std::sscanf(arg.c_str(), "%d %d %31s", &type, &param, model);
+				ZoneDoor door = doors.front();
+				for (const ZoneDoor &d : doors)
+					if (d.name == model)
+						door = d;
+				door.id = 250;
+				door.type = static_cast<uint8_t>(type);
+				door.param = static_cast<int16_t>(param);
+				door.x = m.x;
+				door.y = m.y;
+				door.z = m.z - view->CenterHeight(zone.MySpawnId());
+				door.incline = 0;
+				door.open = 0;
+				doors.push_back(door);
+				printf("[preview] door %s type %u parameter %d under us\n", door.name.c_str(), door.type, door.param);
+				view->SetDoors(doors, NowMs());
+				run(2500);
+				view->SetDoors(zone.Doors(), NowMs());
+				run(200);
+			}
 			else if (verb == "snap")
 				h.Snapshot(arg);
 			else
@@ -1231,9 +1402,10 @@ namespace
 			ZoneMovement me = view->Movement();
 			uint16_t on = view->Vehicle();
 			auto stats = view->Stats();
-			printf("[preview] %s: at %.1f, %.1f, %.1f heading %.0f, floor %s%.1f, on %u '%s', profile boat '%s', model '%s'\n",
+			printf("[preview] %s: at %.1f, %.1f, %.1f heading %.0f, floor %s%.1f, on %u '%s' (transactions %s), profile boat '%s', model '%s'\n",
 				when, me.y, me.x, me.z, me.heading, stats.have_floor ? "" : "none ", stats.floor_z, on,
-				zone.Spawns().count(on) ? zone.Spawns().at(on).name.c_str() : "", zone.Profile().boat.c_str(),
+				zone.Spawns().count(on) ? zone.Spawns().at(on).name.c_str() : "", frontend.OkToTransactForTests() ? "fine" : "refused",
+				zone.Profile().boat.c_str(),
 				view->Model() ? (view->Model()->Code() + " " + std::to_string(view->Model()->MaxZ() - view->Model()->MinZ()) + " tall").c_str() : "");
 			for (const auto &[id, spawn] : zone.Spawns()) {
 				if (spawn.race != 72 && spawn.race != 73 && spawn.race != 114 && spawn.race != 141)
@@ -1249,6 +1421,7 @@ namespace
 			}
 		};
 		report("in");
+		TryCasts(frontend, view->Vehicle() ? "on a boat" : "ashore");
 		h.Snapshot("b0-in");
 		// Not on one: onto the nearest ship as DoMainLoop does zoning in with its name in the profile
 		// (our position, the world's, taken in the boat's frame misses it: then its center 25 up).
@@ -1271,6 +1444,7 @@ namespace
 				view->PutOnVehicle(nearest, p.x, p.y, p.z, p.heading);
 				h.RunUntil([] { return false; }, 300);
 				report("put on");
+				TryCasts(frontend, "on the ship");
 				h.Snapshot("b0-put-on");
 			}
 		}
@@ -1282,6 +1456,47 @@ namespace
 		}
 		h.Snapshot("b1-later");
 		uint16_t on = view->Vehicle();
+		// A ship given the update of one sailing (then turning as it goes, then stopped): we, and our
+		// horse when the recording has us on one, stay where we were on it.
+		if (on && zone.Spawns().count(on) && zone.Spawns().at(on).race != 141) {
+			ZoneSession &inject_to = frontend.ZoneForTests();
+			auto sail = [&](float speed, int turn, int halves) {
+				ZoneView::SpawnDebug debug;
+				render::Vec3 at;
+				if (!view->SpawnStats(on, debug) || !view->SpawnPosition(on, at))
+					return;
+				uint8_t body[19] = {1}; // a count, then SpawnPositionUpdate_Struct
+				int16_t y = static_cast<int16_t>(at.x), x = static_cast<int16_t>(at.y), z = static_cast<int16_t>(at.z * 10);
+				memcpy(body + 4, &on, 2);
+				body[6] = static_cast<uint8_t>(static_cast<int8_t>(speed * 10));
+				body[7] = static_cast<uint8_t>(static_cast<int>(debug.heading / 2) & 0xff);
+				body[8] = static_cast<uint8_t>(static_cast<int8_t>(turn));
+				memcpy(body + 9, &y, 2);
+				memcpy(body + 11, &x, 2);
+				memcpy(body + 13, &z, 2);
+				inject_to.InjectReplayPacket(ZoneOp::MobUpdate, body, sizeof(body));
+				uint16_t horse = frontend.MountState().MountOf(zone.MySpawnId());
+				for (int i = 0; i < halves; ++i) {
+					h.RunUntil([] { return false; }, 500);
+					ZoneMovement m = view->Movement();
+					view->SpawnStats(on, debug);
+					view->SpawnPosition(on, at);
+					render::Vec3 saddle = view->SaddleForTests(), steed = saddle;
+					if (horse)
+						view->SpawnPosition(horse, steed);
+					printf("[preview]   ship at %.1f, %.1f heading %.0f; our feet %.2f across from it, %.2f up, heading %.0f off its; "
+					       "%s our Position %.2f across from our horse; on %u\n",
+						at.x, at.y, debug.heading, std::hypot(m.y - at.x, m.x - at.y), m.z - at.z,
+						std::fmod(m.heading - debug.heading + 1024, 512.0), horse ? "riding," : "on foot,",
+						std::hypot(saddle.x - steed.x, saddle.y - steed.y), view->Vehicle());
+				}
+			};
+			printf("[preview] sailing %u\n", on);
+			sail(1, 0, 6);
+			sail(1, 3, 6);
+			h.Snapshot("b2-sailing");
+			sail(0, 0, 2);
+		}
 		if (on && zone.Spawns().count(on) && zone.Spawns().at(on).race == 141) {
 			view->Steer(on); // HandleWorldMessage's 0x4126 yes
 			printf("[preview] steering %u\n", view->Steered());
@@ -4054,6 +4269,22 @@ namespace
 		};
 		run(500);
 
+		// MSG_SILENCE_SET naming someone else, then us (nothing goes out or is echoed but what's said to
+		// an NPC in sight, /shout to /smile), then cleared.
+		auto silence = [&](uint16_t opcode, const std::string &name) {
+			printf("[preview] %04x '%s'\n", opcode, name.c_str());
+			zone.InjectReplayPacket(opcode, name.c_str(), name.size() + 1);
+			run(300);
+			printf("[preview] silenced %d\n", zone.Silenced() ? 1 : 0);
+		};
+		silence(ZoneOp::SilenceSet, "Somebody");
+		type("/ooc heard");
+		silence(ZoneOp::SilenceSet, zone.Self().name);
+		for (const char *line : {"/say one", "/shout two", "/ooc three", "/auction four", "/gu five", "/tell Somebody six", "/emote seven", "/smile"})
+			type(line);
+		silence(ZoneOp::SilenceClear, zone.Self().name);
+		type("/smile");
+
 		// /discipline: each class with nothing, a word it has and one it hasn't, then under the level,
 		// and without the expansions.
 		ZoneProfile &me = zone.EditProfile();
@@ -6642,8 +6873,8 @@ int main(int argc, char **argv)
 		config.luclin_models.use[render::LuclinModels::Index(1)][1] = true;
 		config.luclin_models.elementals = std::string(argv[6]) == "mountshorse";
 	}
-	// verify with $GB_LUCLIN set: the human Luclin models and the horses' (riding a horse).
-	if (argc == 7 && std::string(argv[6]) == "verify" && std::getenv("GB_LUCLIN")) {
+	// verify and boats with $GB_LUCLIN set: the human Luclin models and the horses' (riding a horse).
+	if (argc == 7 && (std::string(argv[6]) == "verify" || std::string(argv[6]) == "boats") && std::getenv("GB_LUCLIN")) {
 		config.luclin_models.use[render::LuclinModels::Index(1)][0] = true;
 		config.luclin_models.use[render::LuclinModels::Index(1)][1] = true;
 		config.luclin_models.elementals = true;

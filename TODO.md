@@ -387,7 +387,7 @@ rules of its own.
        up to date by OP_SkillUpdate. A press on a row selects it (CListWnd's own), none selected as
        it opens (UpdateAll's DeleteAll).
      - **Not checked:** a racial skill live (the test characters are human).
-   - **[UNCHECKED]** **Spellbook and spell gems** (`frontend/spell_book.*`, eqgame's CSpellBookWnd
+   - **[PARTLY]** **Spellbook and spell gems** (`frontend/spell_book.*`, eqgame's CSpellBookWnd
      and CCastSpellWnd).
      - **Done:** the book opens from the gems' book button or /book (casters only, sitting us down),
        pages and page keys, a scroll on the cursor scribed into an empty slot, a book spell dragged
@@ -414,6 +414,13 @@ rules of its own.
        attack off (12371) even on a horse, a bard's AA 0x7b doubles memorizing, and every window's
        wait for the zone stops a gem's cast, memorizing, scribing and forgetting (`SpellCast::Busy`,
        its host's `others_busy` and `others_waiting`).
+     - **Done:** CastSpell's first check, `CEverQuest_IsOkToTransact` (12440, nothing said for an
+       item's; `SpellCast::Distracted`): no gem, ability or item cast on a ship, a launch or the
+       ghost ship, nor with a merchant, bank, trade, loot, trainer, bazaar or world container window
+       up. Checked live with a merchant and on replays of a ship (`... boats`, verify's `casts`).
+     - **To do:** CastSpell taking off our invisibility (SPAs 0x5e, 0xc, 0x1c, 0x1d, VisibilityState
+       0 and SpawnAppearance 3) and our sneaking and hiding (`CEverQuest_CancelSneakHide`) once it's
+       past the standing, divine aura and stun checks.
      - **Not checked:** the book's auto attack, the bard's AA 0x7b and the windows' waits: none
        checked live.
      - **Left out:** spellsets and memorizing a whole page are later eras (the default UI's "Mem.
@@ -530,12 +537,12 @@ rules of its own.
        LFG, guild or name, and our corpses, in the spawn list's order: pinstSpawnList from its head,
        newest first by `ZoneSpawn::created`, us last; `all` through OP_WhoAllRequest and
        msg_who_response's lines), /whotarget, the Who key and button, and /follow (FollowPlayerAI's
-       turning, running, walking and stopping, TurnOffAutoFollow on Move back and the turn keys),
-       and /who all friends (29).
-     - **To do:** /follow on a horse or of a rider (ProcessControls hands FollowPlayerAI's Following
-       to pinstCharSpawn, the horse; not checked riding) and its line of sight from them to us
-       (CastRay is ours, from us).
-     - **Not checked:** /who's order with other players in the zone.
+       turning, running, walking and stopping, TurnOffAutoFollow on Move back, the turn keys and
+       being rooted; on a horse it's the horse that follows, stopping dead, and a rider is followed
+       on the saddle; across the ground, seen from them to us; checked live riding and on foot), and
+       /who all friends (29).
+     - **Not checked:** /who's order with other players in the zone. /follow of someone riding, and
+       a root ending it, live.
    - **[PARTLY]** **DoPercentConvert** (@00538110, `FrontEnd::PercentConvert`).
      - **Done:** %t, %m, %s, %o, %p and %r at a line's start or after a space or apostrophe, eleven
        at most (then '@'), on every line printed (`ChatOut`, as print_chat_dsp_chat) and on what's
@@ -555,11 +562,14 @@ rules of its own.
        IsGameMaster).
      - **To do:** /afk: the chat server's "/afk on silent" (CEverQuest::ChatServerMessage), which
        waits on a chat server (35).
-     - **To do:** allowslashcommand's other checks (the windows that block commands: IsNoSlashWnd
-       and eqstr 12084), for /assist, /attack and the other commands that call it.
-     - **To do:** socials: the 60 unit check is our 3D SpawnDistance (eqgame's
-       CDisplay::PlayerDistance with its last argument 0, not checked to be the same), DAT_007985f1
-       (a flag that stops them all) isn't known.
+     - **Done:** allowslashcommand whole (`FrontEnd::AllowSlashCommand`: frozen, casting, and the
+       merchant, loot, trade and bank windows, 12084) for the twelve commands that ask it and the
+       spellbook and sit keys; checked live at a merchant. Socials' 60 is across the ground.
+       DAT_007985f1 is a GM's silence (MSG_SILENCE_SET and MSG_SILENCE_CLEAR, 0x4079 and 0x40c7,
+       `ZoneSession::Silenced`): socials, emotes, tells and every channel stop; checked on replay
+       (`frontend_preview ... slash`), as EQMacEmu never sends them.
+     - **To do:** do_say (@004f8172) and do_hail (@004f7ddd) name their target only when CastRay sees
+       it (ours always), and do_say's NPC line isn't echoed under SPA 0x4b.
 4. **[PARTLY]** **Cursor and dragging.** EQ's own cursors. (An item on the cursor follows it:
    `DrawCursorAttachment`.)
    - **[UNCHECKED]** **Tooltips** (`WindowManager::DrawTooltip`, eqgame's DrawWindows and
@@ -1077,8 +1087,11 @@ rules of its own.
     - **Done:** every InvSlot's picture tinted 0xc0c0c0, white under the mouse
       (`InitializeInventorySlotWindow`'s 0x128 and 0x124), the bazaar window's set over them.
     - **Not checked:** the column widths kept, live.
-    - **To do:** IsOkToTransact's deity 20000 and mount checks. (`msg_snd_trader_eq`, 0x4217, is the
-      old UI's: 46.)
+    - **Done:** `CEverQuest_IsOkToTransact` whole: our DeathTimer, deity 20000, and on a boat only
+      that it's a rowboat (race 141), whatever else is up (there's no mount check); every wait on
+      the zone counts, a spell's too (`SpellCast::AnyWait`). Checked on a replay of a ship
+      (`frontend_preview ... boats`).
+    - **Notes:** `msg_snd_trader_eq`, 0x4217, is the old UI's: 46.
     - **Not checked:** a trader's stack's count in the merchant window's slot (ours shows 1), and
       Request Item and the right button on a result live.
     - **Notes:** EQMacEmu builds `OP_MoneyUpdate` for a sale but never sends it: the trader's coins
@@ -1536,7 +1549,7 @@ rules of its own.
         so the ladder's own mesh stops the push. `ProcessAnimation`'s climb (23 by MovementSpeedZ
         while 6) is never reached: still, the idle branch comes first; moving, the state is gone.
 
-38. **[PARTLY]** **Mounts** (`frontend/mounts.*`, `ZoneView::SetMounts`,
+38. **[UNCHECKED]** **Mounts** (`frontend/mounts.*`, `ZoneView::SetMounts`,
     `PlayerMovement::SetMounted`, `SpawnActor::Ride` and `Drive`).
     - **Done:** the zone's horse (race 216, `<rider>`s_Mount00`) taken by its rider
       (`MakeRiderMountUp` @0051fcf5, ProcessAffects' SPA 113 retry), `MountEQPlayer` (@0051fd83)
@@ -1554,19 +1567,26 @@ rules of its own.
       again at the rider's new size).
     - **Done:** MountEQPlayer's levitation (`SetNoGrav` on our horse: FrontEnd's
       `m_horse_levitating`).
-    - **To do:** MountEQPlayer onto something not a horse (its `DagRightPoint`), and a boat's
-      `AttachedEntity` branch.
+    - **Done:** MountEQPlayer's `AttachedEntity` branch (a horse got onto aboard a boat comes to its
+      rider), and the boat carrying a horse and its rider, ours and others' (`ZoneView::UpdateSpawns`),
+      with our own `AttachedEntity` riding. Checked live on a docked ship (mounting, riding, getting
+      off) and on replay with it sailing and turning (`frontend_preview ... boats`, `$GB_LUCLIN`).
+    - **Not checked:** another player riding on a boat, and taking a rowboat's helm from the saddle
+      (eqgame's `RightClickedOnPlayer` goes by our `AttachedEntity` alone, so it lets us).
     - **Not checked:** a rider's visibility and height carried to its horse, live.
     - **Done:** the horse's swim: level (`process_physics` zeroes an NPC's `Pitch`), swim-jumping
       forward as with `PlayAnimationTrack2`'s `Pitch` 64; the swim skill's speed counts for it.
       `IsCharacterMeditating` (`FrontEnd::IsCharacterMeditating`, for `DoMeditation`).
     - **Not checked:** the horse's swim and swim jump live.
+    - **Left out:** MountEQPlayer onto something not race 216 (its `DagRightPoint`):
+      `MakeRiderMountUp` wants a 216, and every mount in TAKP's `spells_en.txt` is one in the
+      server repo's `horses` SQL.
     - **Notes:** the right button on a horse is any NPC's (`RMouseUp`, `RightClickedOnPlayer`: no
       horse branch). `PlayAnimationTrack2`'s -25 pitch clamp is for a pitched horse actor, which ours
       never is. The riding skill's `EQ_PC_CheckSkillImprove` is empty in this eqgame.
     - **Not checked:** against the real client: how high the rider sits (the rider's model root on
       the `RIDER_DAG`, scale 1) and the camera there (our eye 0.85 up from under the saddle).
-39. **[PARTLY]** **Boats** (`frontend/vehicle.h`, `ZoneView::UpdateSpawns`, `UpdateBoatShapes`,
+39. **[UNCHECKED]** **Boats** (`frontend/vehicle.h`, `ZoneView::UpdateSpawns`, `UpdateBoatShapes`,
     `PlaceOnVehicle`, `SteerBoat`, `PlayerMovement::Vehicle` and `Carry`, `SpawnActor::Carry`,
     `ZoneScene::SetActor`, `CharacterModels::BuildStatic`, `FrontEnd::VehiclePassageOfTime` and
     `FindMyVehicle`).
@@ -1599,7 +1619,9 @@ rules of its own.
       walk) or has a Rider (our horse, which is our movement); a boat we steer has nothing under it.
     - **Done:** `RealRender_World` runs `pinstCharSpawn`'s `AttachedEntity` first, every frame, and
       holds its z (all but race 141; `SpawnActor::HoldAsOurBoat`).
-    - **To do:** the spawns on a boat out of our reach (no shape there) aren't carried.
+    - **Done:** the spawns on a boat out of our reach are carried: it's solid too while any spawn near
+      enough the camera to be moved is by it (`ZoneView::UpdateBoatShapes`). Checked live (a kerran
+      in a rowboat 900 away in Erud's Crossing).
     - **Done:** `CreatePlayerActor`'s stand-in when the world hasn't the race's actor:
       `HUF_ACTORDEF` for a woman, else `HUM_ACTORDEF` (`StandInTag`; race 75 is only the Luclin
       elementals' own fallback), so a gender 0 launch (`LAUNCHM`) is a human, as in eqgame.
@@ -1617,12 +1639,15 @@ rules of its own.
       `CDisplay_IsCollisionValid`'s floors for our floor drop (`ZoneDoors::PlayerFloor`: not 0..7,
       the swinging doors, which swing through us, nor 60..77, portcullises and gates, nor plates and
       traps; the lifts are 54 and 59).
-    - **To do:** riding a horse, nothing's touched (MovePlayer moves the horse); not checked whether
-      eqgame's MovePlayer for us runs too then.
-    - **To do:** `GetTPCoordsFromIndex` (@0052459f), what reads the table's coordinates.
+    - **Done:** riding, switches are touched as on foot (`RealRender_World` runs MovePlayer on the
+      horse, then on us, from the saddle), the reach counting the sweep's radius. The teleport table
+      is one for the zone lines (`GetTPCoordsFromIndex` @0052459f) and the teleporters, and
+      `OP_SendZonepoints` fills it (`ZoneDoors::Teleport`), so teleporters go by touch. Checked live,
+      riding and on foot, with a plate and teleporters put under us (`frontend_preview ... verify`,
+      `door`).
     - **To do:** the particle switches at character select (23's `CRATEG`), and
       `EQSwitch::InitializeSwitchColors` (@005214f2, from the door loading code).
-    - **Not checked:** the plate checked on replay (`frontend_preview ... switches`), none live.
+    - **Not checked:** one of the zone's own plates or teleporters walked onto live.
     - **Left out:** type 56's 0x410f (MSG_REQ_HOUSELOCK) is Sony's housing: nothing to do.
 42. **[PARTLY]** **Scenery and model odds and ends**, found in the decompile and not ours:
     - **[DONE]** **`CDisplay::ReplaceSpecialCloakMaterials`** (@004a0d05, from

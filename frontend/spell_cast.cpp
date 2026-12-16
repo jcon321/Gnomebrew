@@ -88,7 +88,7 @@ void SpellCast::GemClicked(int gem, uint64_t now_ms)
 		return;
 	if (m_recast_ms[gem] < now_ms && m_fizzle_ms < now_ms && !Casting()) {
 		// Nothing waited on from the zone, by us or any other window (DAT_007d0254, DAT_007d0258).
-		if (!Busy() && m_casts == 0 && !(m_host.others_waiting && m_host.others_waiting()))
+		if (!AnyWait())
 			CastSpell(gem, now_ms);
 	}
 	else if (BardSong(Spell(m_spell))) // EQ_Character_IsBardCastingSpell_or_StopSpellCast
@@ -109,6 +109,15 @@ void SpellCast::Interrupted()
 		StopSpellCast(1, m_spell);
 }
 
+bool SpellCast::Distracted(bool item)
+{
+	if (!m_host.ok_to_transact || m_host.ok_to_transact())
+		return false;
+	if (!item)
+		Say(12440, "You are too distracted to cast a spell now!", ChatType::SpellFailure);
+	return true;
+}
+
 bool SpellCast::Incapacitated()
 {
 	if (m_host.total && m_host.total(40) > 0) {
@@ -124,6 +133,8 @@ bool SpellCast::Incapacitated()
 
 bool SpellCast::CastSpell(int gem, uint64_t now_ms)
 {
+	if (Distracted(false))
+		return false;
 	const ZoneProfile &me = m_zone->Profile();
 	uint8_t stance = m_zone->Self().stance;
 	if (stance != Standing) {
@@ -159,6 +170,8 @@ bool SpellCast::CastAbility(int spell, uint64_t now_ms)
 	// CastSpell(9, spell) from UseSkill's Lay on Hands and Harm Touch: no gem, no level check.
 	if (!m_zone)
 		return false;
+	if (Distracted(false))
+		return false;
 	const ZoneProfile &me = m_zone->Profile();
 	uint8_t stance = m_zone->Self().stance;
 	if (stance != Standing) {
@@ -182,6 +195,8 @@ bool SpellCast::CastAbility(int spell, uint64_t now_ms)
 bool SpellCast::CastItem(const ZoneItem &item, int16_t slot, uint64_t now_ms)
 {
 	if (!m_zone)
+		return false;
+	if (Distracted(true))
 		return false;
 	const ZoneProfile &me = m_zone->Profile();
 	uint8_t stance = m_zone->Self().stance;
