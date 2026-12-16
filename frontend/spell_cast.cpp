@@ -145,6 +145,8 @@ bool SpellCast::CastSpell(int gem, uint64_t now_ms)
 	}
 	if (Incapacitated())
 		return false;
+	if (m_host.end_invisibility)
+		m_host.end_invisibility();
 	if (m_spell != -1 && me.class_id != Bard) {
 		Say(12442, "You are already casting a spell!", ChatType::SpellFailure);
 		return false;
@@ -182,6 +184,8 @@ bool SpellCast::CastAbility(int spell, uint64_t now_ms)
 	}
 	if (Incapacitated())
 		return false;
+	if (m_host.end_invisibility)
+		m_host.end_invisibility();
 	if (m_spell != -1 && me.class_id != Bard) {
 		Say(12442, "You are already casting a spell!", ChatType::SpellFailure);
 		return false;
@@ -208,6 +212,8 @@ bool SpellCast::CastItem(const ZoneItem &item, int16_t slot, uint64_t now_ms)
 	}
 	if (Incapacitated())
 		return false;
+	if (m_host.end_invisibility)
+		m_host.end_invisibility();
 	if (item.item_class != 0 || item.item_type == 20)
 		return false;
 	if (Casting() && !BardSong(Spell(m_spell)))

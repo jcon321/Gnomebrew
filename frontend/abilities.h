@@ -74,6 +74,7 @@ public:
 		std::function<float()> heading;                     // ours, 0..512
 		std::function<void()> sense_heading;                // CCompassWnd::SenseHeading
 		std::function<void(int)> remove_affect;             // GetPCSpellAffect + RemovePCAffect of an SPA
+		std::function<void(int)> remove_affect_notify;      // the same, then NotifyPCAffectChange(slot, 1)
 		std::function<int(int)> total;                      // TotalSpellAffects of an SPA
 		std::function<int(int)> skill;                      // EQ_Character::Skill (GameValues::Skill)
 		std::function<void(uint8_t)> change_stance;         // EQPlayer::ChangeStance for us
@@ -141,6 +142,9 @@ public:
 	void Hit();
 	// EQ_Character::MakeMeVisible: visible again, and CancelSneakHide.
 	void MakeMeVisible();
+	// What EQ_Character::CastSpell does about it: the invisibility buffs (and SPA 94, gone in combat)
+	// off, then while we're still invisible visible again, the zone told; and CancelSneakHide.
+	void CastEndsInvisibility();
 	// CEverQuest_CancelSneakHide (@00537dc9): hiding and sneaking end, each said; also the zone's
 	// OP_CancelSneakHide.
 	void CancelSneakHide();

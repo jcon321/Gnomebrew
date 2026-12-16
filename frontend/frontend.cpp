@@ -3024,6 +3024,7 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 	abilities_host.heading = [this] { return m_zone.Profile().heading; };
 	abilities_host.sense_heading = [this] { m_compass.SenseHeading(); };
 	abilities_host.remove_affect = [this](int spa) { m_buffs.RemoveAffect(spa); };
+	abilities_host.remove_affect_notify = [this](int spa) { m_buffs.RemoveAffect(spa, true); };
 	abilities_host.total = [this](int spa) { return m_buffs.Total(spa, true); };
 	abilities_host.skill = [this](int skill) { return m_game_values.Skill(skill); };
 	abilities_host.mounted = [this] { return m_mounts.Mounted(); };
@@ -3295,6 +3296,7 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 		return m_merchant.Waiting() || m_train.Waiting() || m_loot.Waiting() || m_ground.Waiting() || m_poison_waiting;
 	};
 	cast_host.ok_to_transact = [this] { return IsOkToTransact(); };
+	cast_host.end_invisibility = [this] { m_abilities.CastEndsInvisibility(); };
 	m_spell_cast.Attach(m_windows, m_zone, m_ui.spells, m_ui.eqstr, std::move(cast_host));
 	m_buffs.Attach(m_zone, m_ui.spells, m_ui.eqstr, [this](const std::string &text, int type) { ChatOut(text, type); });
 	m_buffs.effects = [this](const SpellInfo &spell, int slot, int level, bool landed) {

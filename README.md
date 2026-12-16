@@ -2818,7 +2818,12 @@ details and the nearest spawns at the top left and the radar at the top right.
   (12440), an item's click without a word. So never on a ship, a launch or the ghost ship, always on
   a rowboat, and elsewhere not with a merchant, bank, trade, loot, trainer, bazaar, spellbook or
   world container window up, nor while camping or waiting on the zone. The old UI asked only its own
-  `CanTransact`, and let bards by.
+  `CanTransact`, and let bards by. Then standing (12441), divine aura (SPA 40, 174) and stunned
+  (175). Past those our invisibility ends, whether or not the cast gets any further and whatever is
+  cast: the first buff with each of SPA 94, 12, 28 and 29 goes, and if VisibilityState still isn't 0
+  (hidden, a second buff, a GM's) it's set, the next ones go too and the zone is told
+  (`OP_SpawnAppearance {us, 3, 0}`), then `CEverQuest_CancelSneakHide` (12337, 12338;
+  `Abilities::CastEndsInvisibility`).
   A gem click or `/cast 1-8` then runs eqgame's checks
   and messages (standing, level, line of sight, mana, target type, range, body type, pet spells),
   sends `OP_CastSpell` and shows the casting window's gauge. The zone answers with

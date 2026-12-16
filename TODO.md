@@ -418,9 +418,12 @@ rules of its own.
        item's; `SpellCast::Distracted`): no gem, ability or item cast on a ship, a launch or the
        ghost ship, nor with a merchant, bank, trade, loot, trainer, bazaar or world container window
        up. Checked live with a merchant and on replays of a ship (`... boats`, verify's `casts`).
-     - **To do:** CastSpell taking off our invisibility (SPAs 0x5e, 0xc, 0x1c, 0x1d, VisibilityState
-       0 and SpawnAppearance 3) and our sneaking and hiding (`CEverQuest_CancelSneakHide`) once it's
-       past the standing, divine aura and stun checks.
+     - **Done:** CastSpell ending our invisibility (the SPA 94, 12, 28 and 29 buffs, VisibilityState
+       0), hiding and sneaking (`CEverQuest_CancelSneakHide`) once past the standing, divine aura and
+       stun checks, for a gem, an ability and an item (`Abilities::CastEndsInvisibility`). Checked
+       live (an invisibility buff, hiding, sneaking) and on a replay (`... spells`).
+     - **To do:** CastSpell's checks for Modulation (1502) and Mystical Transvergance (2716): 263 when
+       their first effect's base would take all our HpMax, 236 within 300 s of the last.
      - **Not checked:** the book's auto attack, the bard's AA 0x7b and the windows' waits: none
        checked live.
      - **Left out:** spellsets and memorizing a whole page are later eras (the default UI's "Mem.

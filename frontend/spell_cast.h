@@ -34,8 +34,9 @@
 //     0..1000, emptying (EQType 7).
 // The cast time has the AAs' and the focus's modifiers (GetAACastingTimeModifier,
 // GetFocusCastingTimeModifier, spell_focus.h), the range the focus's (GetFocusRangeModifier).
-// Not done: our invisibility and sneaking ending
-// as we cast, Modulation and Mystical Transvergance's checks (items and abilities, not gems), and
+// Past the standing, divine aura and stun checks our invisibility, hiding and sneaking end, whether
+// or not the cast gets any further (Abilities::CastEndsInvisibility).
+// Not done: Modulation and Mystical Transvergance's checks (items and abilities, not gems), and
 // the spell_crc (the zone ignores it).
 //   - Our own interrupt (StopSpellCast 1, only from msg_stat_change's SpawnAppearance 0x12 clearing
 //     our link death): a spell, not a song, says "Your spell is interrupted." (439, 0x121) and
@@ -83,6 +84,7 @@ public:
 		std::function<bool()> others_busy;
 		std::function<bool()> others_waiting;
 		std::function<bool()> ok_to_transact; // CEverQuest_IsOkToTransact
+		std::function<void()> end_invisibility; // Abilities::CastEndsInvisibility
 	};
 	static constexpr int AbilityGem = 9; // CastSpell's gem for Lay on Hands and Harm Touch
 

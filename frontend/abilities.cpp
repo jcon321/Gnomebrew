@@ -1012,6 +1012,24 @@ void Abilities::CancelSneakHide()
 	}
 }
 
+void Abilities::CastEndsInvisibility()
+{
+	if (!m_zone)
+		return;
+	if (m_host.remove_affect)
+		for (int spa : {94, 12, 28, 29})
+			m_host.remove_affect(spa);
+	// Still invisible: hidden, a second buff, or one that isn't ours (a GM's).
+	if (m_zone->Self().invis != 0) {
+		m_zone->EditSelf().invis = 0;
+		if (m_host.remove_affect_notify)
+			for (int spa : {12, 94, 28, 29})
+				m_host.remove_affect_notify(spa);
+		m_zone->SendAppearance(AppearanceInvis, 0);
+	}
+	CancelSneakHide();
+}
+
 void Abilities::MakeMeVisible()
 {
 	if (!m_zone || m_zone->Self().invis == 0)

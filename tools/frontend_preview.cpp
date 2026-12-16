@@ -891,8 +891,9 @@ namespace
 	}
 
 	// Minor Healing (200) on ourselves from a gem, as an ability (gem 9) and as an item's click, as a
-	// level 60 cleric with nothing waited on: whether CastSpell lets each go (IsOkToTransact).
-	void TryCasts(FrontEnd &frontend, const char *when)
+	// level 60 cleric with nothing waited on: whether CastSpell lets each go (IsOkToTransact), and
+	// what it leaves of our invisibility, hiding and sneaking. `prepare` runs before each.
+	void TryCasts(FrontEnd &frontend, const char *when, const std::function<void()> &prepare = {})
 	{
 		ZoneProfile &me = frontend.ZoneForTests().EditProfile();
 		const ZoneProfile was = me;
@@ -914,9 +915,18 @@ namespace
 		printf("[preview] %s: merchant window %s, transactions %s\n", when, frontend.Windows().Shown("MerchantWnd") ? "up" : "down",
 			frontend.OkToTransactForTests() ? "fine" : "refused");
 		auto attempt = [&](const char *what, auto go) {
+			if (prepare)
+				prepare();
+			auto seen_state = [&] {
+				const ZoneSpawn &self = frontend.Zone().Self();
+				return "invis " + std::to_string(self.invis) + " buff " + std::to_string(frontend.BuffsForTests().AffectSlot(12)) +
+				       " hidden " + std::to_string(frontend.Skills().Hidden()) + " sneaking " + std::to_string(self.sneaking);
+			};
+			std::string before = seen_state();
 			cast.Reset();
 			go();
-			printf("[preview] %s, %s: %s\n", when, what, cast.AnyWait() ? "cast" : "not cast");
+			printf("[preview] %s, %s: %s; %s, then %s\n", when, what, cast.AnyWait() ? "cast" : "not cast", before.c_str(),
+				seen_state().c_str());
 			for (; seen < frontend.Chat().Lines().size(); ++seen)
 				printf("[preview]   chat: %s\n", frontend.Chat().Lines()[seen].text.c_str());
 		};
@@ -1109,8 +1119,10 @@ namespace
 				run(300);
 			}
 			else if (verb == "target") {
-				if (arg == "self")
+				if (arg == "self") {
 					frontend.SetTargetForTests(zone.MySpawnId());
+					zone.SetTarget(zone.MySpawnId());
+				}
 				else if (const ZoneSpawn *s = find(arg)) {
 					frontend.SetTargetForTests(s->id);
 					zone.SetTarget(s->id); // the zone's too (OP_TargetMouse), for a GM's #summon
@@ -3392,6 +3404,18 @@ namespace
 			if (npc == 0 && spawn.npc == 1)
 				npc = id;
 		where("start");
+		// Invisibility (42) and sneaking, ended by each way of casting; then kept, with a spell refused
+		// for sitting.
+		auto unseen = [&] {
+			land(42, me);
+			inject_to.SendAppearance(3, 1); // UpdateMyVisibleStatus's, whatever the recording had
+			inject_to.EditSelf().sneaking = 1;
+		};
+		TryCasts(frontend, "invisible", unseen);
+		uint8_t stance = zone.Self().stance;
+		inject_to.EditSelf().stance = 110;
+		TryCasts(frontend, "invisible, sitting", unseen);
+		inject_to.EditSelf().stance = stance;
 		land(35, me); // Bind Affinity, ours (South Qeynos: time type 2, a city)
 		where("bind affinity (ours)");
 		land(35, npc);
