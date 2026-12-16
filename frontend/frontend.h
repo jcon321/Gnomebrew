@@ -865,7 +865,11 @@ private:
 	// EQPlayer::ChangeStance for us (100 standing, 110 sitting): the zone told, our model, and the
 	// spellbook closing as we get up (DeacSpellScreen).
 	void ChangeStance(uint8_t stance);
-	bool CanSee(uint16_t spawn) const; // CastRay (@004f20db) from a spawn to us, through the zone
+	// CastRay (@004f20db) as CastSpell and CanIHit call it, from us (1 higher for our race 8, 11 or 12)
+	// to a spawn's center.
+	bool CanSee(uint16_t spawn) const;
+	// do_say's and do_hail's CastRay, from us to our target: each end 1 higher for races 8, 11 and 12.
+	bool SeesTarget() const;
 	void Sit(); // CEverQuest_Sit: /sit and the Actions window's Sit and Stand
 	// _EverQuestinfo_SetAutoAttack: on or off, the combat music with it (when /combatmusic is on).
 	// DoPassageOfTime tells the zone once it's changed.

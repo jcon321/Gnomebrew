@@ -597,6 +597,13 @@ eqgame's `OP_MoveItem`.
   `send_gsay`, `GuildSay`, `CRaid_SendRaidChat` and `send_tell` do nothing, with nothing said.
   `do_say` (@004f8172) to an NPC in sight goes to `SendNewText` itself, so that's still heard.
   EQMacEmu never sends either.
+- **/say and /hail** (`do_say` @004f8172, `do_hail` @004f7ddd) look for the target with `CastRay`, from
+  us to it, each end 1 higher for races 8, 11 and 12 (`FrontEnd::SeesTarget`). An NPC (`Type` 1) in
+  sight is named in `/say`'s `OP_ChannelMessage`, and the line isn't echoed while SPA 0x4b (Voice
+  Graft) has a total. With our own pet targeted and a Voice Graft buff, `SendNewText` (@00538a4f)
+  gives the pet's name as the sender (EQMacEmu goes by the buff, not the name). Anyone else's `/say`, and every `/hail`, goes through `send_chat`, which names
+  nobody: the zone goes by our target. `/hail` is "Hail, %1" (13085) for a target in sight, ours
+  included, NPC or not, else "Hail" (13084). Checked live: an NPC at 8, 60 and 150, and ourselves.
 - **DoPercentConvert** (@00538110, `FrontEnd::PercentConvert`): a `%` at a line's first or second
   character, or after a space or an apostrophe, followed by t, m, s, o, p or r (either case) is
   replaced: `%t` the target's `stripName` (@00537e4b: up to an apostrophe, no digits or '#',
@@ -1034,7 +1041,9 @@ corpse, the zone told too), `goto D [n|s|e|w]` (that far from the target, facing
 (kept beside the target), `fwd MS` (W held), `attack`, `shore R` (the nearest spot within R a cast
 lands in water from), `hook` (FishingHook 16..32 ahead), `zoneto ID` (`MoveToZone`), `group` (the
 members and their gauges), `rclick` (the right button on the target), `close` (Escape),
-`casts` (a gem's, an ability's and an item's cast tried: whether `CastSpell` lets each go), `where` (us,
+`casts` (a gem's, an ability's and an item's cast tried: whether `CastSpell` lets each go), `drop
+[MODEL]` (the cursor's item where we stand, or a model in our view alone) and `pickup` (the nearest within 20), printing what's on the
+ground and how much of it is solid, `where` (us,
 our horse and saddle, the boats and who they carry), `ship [NAME]` (onto the nearest ship), `aboard
 MS` (us against the boat under us, each half second), `doors` (the zone's door models and its
 teleport table), `door TYPE PARAM [NAME]` (one under our feet, ours alone, and what touching it
@@ -1186,7 +1195,7 @@ the in-zone view with a character standing at a server position (`--fog` and `--
 the zone's `OP_NewZone`). In that mode `--walk MS` runs forward first (and `--turn`), `--npc RACE
 GENDER SIZE X Y Z HEADING` stands spawns around (each followed by any of `--npc-look TEXTURE HELM`,
 `--npc-equip M,M,...` (the nine equipment slots as the server sends them), `--npc-move SPEED TURN`, `--npc-stance S` and `--npc-fly F`), `--spawn-ms MS` runs them that long first
-and prints what they do, `--time HOUR MINUTE` sets the time of day, and `--debug-draw` turns on the
+and prints what they do (at character select, runs its particle switches that long), `--time HOUR MINUTE` sets the time of day, and `--debug-draw` turns on the
 debug menu's render toggles (`noculling` too), `--vision` the race's vision, and `--spell-effect`
 plays a `SpellsNew.eff` stage on the caster and target spawns. `--missile` lets an `OP_Projectile` go from
 one `--npc` at another as the server fills it for a bolt (`28 0 IT68` is its own; `9 SPELL MODEL` a
@@ -1448,7 +1457,12 @@ does the same, from these decompiled functions:
   reads them: the id at 0xc, the name at 0xd, the type at 0x1c and state at 0x1d, y, x, z, heading
   and incline (floats) at 0x34, inverted at 0x48, size at 0x60 and parameter at 0x62. It keeps those
   with a model and the particle effects (type 53): load2 has one door (`LOADDOOR300`, type 27, in
-  the rogue's room) and eight `CRATEG` effects.
+  the rogue's room) and eight `CRATEG` effects: smoke in the magician's pavilions
+  (spells.eff records 101 and 102) and over the shaman's cauldron (103), faint as `tsmoke.bmp` is
+  nearly black, and sparks (120, 122) in the enchanter's room.
+  All rest open (inverted 1), so each starts within a few frames, by the same rules as a zone's (In
+  the zone, the particle switches). Ours are drawn by the view's own `SpellEffects`
+  (`CharacterSelectView::UpdateSwitches`).
 - **The old load zone** (`SetCharacterPositionInSelectScreen`, without load2): `IsSpecialLocationRequired`
   (@0040f511: Dark Elves, Trolls, Ogres, Iksar, shadow knights, necromancers, deities 1, 3, 4, 201,
   203, 206) stand at y 0, x -315, z 6 with the yon at 400; the rest at 0, 0, 7 with it at 140.
@@ -1602,7 +1616,11 @@ functions):
   every part, `<tag><part><material><face><piece>_MDF` (`CDisplay_SwapMaterial`'s `%02d%01d1_MDF`), and
   its tail (`TA`) goes with the legs, else `TA00`; both its models. A robe (10..16) on a Luclin model
   is its chest material, and `CDisplay::HandleMaterialEx` puts it on the arms and wrists too, in the
-  chest's color; there's no robed body or `CLK` cloth.
+  chest's color; there's no robed body or `CLK` cloth. A material of 200 and up (`HandleMaterialEx`
+  @004a2a7a) is plate's (3) on either kind of model, and on a Luclin one `CDisplay_UpdateItemSlot2`
+  hangs `IT<material>` too, with no race's offset and no tint; but that returns before `ChangeDag`
+  for every slot over 1 but the hands', so only the chest's shows (`CHEST_POINT_DAG`).
+  `CDisplay_SetDefaultITAttachments` has no tunic, shoulders, gauntlets or boots for one.
 - **Eyes** (`CDisplay_SetEyeMaterial`, `FindDefaultEyeMaterialIndexes`): `<tag>L_EYE_MDF` and
   `R_EYE` (a halfling man's `R_01`) become `CHR_EYE%03d_MDF` (lgequip), the color + 20 for a Dark Elf,
   100 Troll, 80 Ogre, 40 Iksar, 60 Vah Shir. `SwapFace` makes the right eye the left's (1 for 0 or
@@ -2223,7 +2241,12 @@ the rejection).
     record param, pinstLocalPlayer, 0, 0, at the switch, 0, 43200000)` (emitters only, no sprites;
     kind 0 still goes on our hands, as `DoParticleEffect` binds those to the actor whatever the
     place), and a shut one's are destroyed (1000 ms; ours stop making particles,
-    `SpellEffects::StopTagged`). It tries again each frame until our actor is in.
+    `SpellEffects::StopTagged`). It tries again each frame until our actor is in. Then, as any switch
+    (`CDisplay_ProcessSwitches`), one out of its resting state goes back after
+    `GetSwitchStateChangeTime`, 1 ms here, or never with EQSwitch+0x4a set; on its way open or shut
+    (2, 3) it's there at once. It keeps the state it comes with (no `ResetSwitchPosition`).
+  - `EQSwitch::InitializeSwitchColors` (@005214f2) runs only for a switch made from nothing (neither
+    a record nor a packet), which nothing in eqgame does: not for the zone's or a `_switches.dat`'s.
 - **Position updates:** `OP_ClientUpdate` as `pack_physics` packs it (the speed * 10, the heading in
   256ths, its change per tick, y/x/z*10, and the velocities in 16ths per tick). `ProcessControls` flags an
   update when the heading moves 2 or the speed 0.2, `DoPassageOfTime` every second, and `DoMainLoop` sends
@@ -2824,6 +2847,13 @@ details and the nearest spawns at the top left and the radar at the top right.
   (hidden, a second buff, a GM's) it's set, the next ones go too and the zone is told
   (`OP_SpawnAppearance {us, 3, 0}`), then `CEverQuest_CancelSneakHide` (12337, 12338;
   `Abilities::CastEndsInvisibility`).
+  Modulation (1502) and Mystical Transvergance (2716), from a gem or an item, are checked before the
+  line of sight: "Your spell did not take hold." (263) when the first effect's base (-225, -450) would
+  take all our HpMax (not our HP), then "Spell recast time not yet met." (236) within 300 s of the last,
+  by `time()`. Passing sets the last to now, though a later check may still refuse the cast. It's
+  EQ_Character+0x1a3c, the profile's `LastModulated` (@6720), one for both spells; EQMacEmu keeps it
+  for 1502 alone, so a relog clears 2716's (`SpellCast::Modulated`, `ZoneProfile::last_modulated`).
+  Checked live with both rods.
   A gem click or `/cast 1-8` then runs eqgame's checks
   and messages (standing, level, line of sight, mana, target type, range, body type, pet spells),
   sends `OP_CastSpell` and shows the casting window's gauge. The zone answers with
@@ -3783,9 +3813,12 @@ details and the nearest spawns at the top left and the radar at the top right.
   (`HandleSpecialPCAffects`), and `PlayAnimationTrack` plays 0x47 on `pinstLocalPlayer`, whoever
   changed. The particle system's emitters on the old actor go to the new one, on its root
   (`t3dParticleSystemReplaceEmitterBinding`: each emitter's actor replaced and its dag cleared),
-  before the old actor's deleted. EQMacEmu sends texture 0 for our own spawn at zone entry, so our
+  before the old actor's deleted. Its old (spells.eff) clouds and blood go with it: they're bound to
+  its skeleton's dags (`t3dBindParticleCloudSpawn`), and `t3dDestroyActor` ->
+  `t3dDestroyHierarchicalSprite` destroys what's bound there. Clouds set down on the floor and the
+  sprites (an EQEffect's own actors) stay. EQMacEmu sends texture 0 for our own spawn at zone entry, so our
   model takes the texture and helm only in a race that isn't a player's. `ZoneSession::ApplyIllusion`,
-  `FrontEnd::ChangeForm`, `SpellEffects::MoveToRoot`.
+  `FrontEnd::ChangeForm`, `SpellEffects::ChangeForm`.
 - **Minor Illusion and Tree (races 142, 143)** wear a zone object's actor. `SpriteCallBack`
   (@0049c251) types each zone object's actor as the zone loads (`t3dSetActorUserData`): a name
   starting `LADDER` 6, `ISLANDPALM` 8, else 7 when its definition's bounding radius
@@ -5110,7 +5143,19 @@ details and the nearest spawns at the top left and the radar at the top right.
   at 0.8; elsewhere IT66, IT69 and IT73 at 1.5 and IT74 at 1.3; `BBBOARD*` at 1.5. The server's
   `object` table is all `IT<n>` but one `CHEST1` in oasis (which oasis_obj.s3d doesn't have, so
   it's a bag there too); `ground_spawns` has a few bad names (`IT`, `ORD`, `63`) that show as bags.
-  Ours doesn't search the zone's `_obj.s3d`. **Clicks** (`CDisplay::GetClickedActor` @004b008a,
+  Ours looks in the same places (`CharacterModels::BuildGroundItem`; IT76, IT145 and IT230 have a mesh but no actor, so they can be
+  held and on the ground are a bag), but for `RED_BLOB_ACTORDEF`:
+  it's in gequip.s3d with IT63, so it never comes to that. `CreateActor`'s last argument isn't a
+  light but which collision volume the actor gets: its definition's (flag 0x80 is type 0x2e, its
+  sprite's own; without it none), or for IT66, IT69, IT70, IT73, IT74 and IT76 always type 0x2e. A
+  mesh's own is its polygons (type 0x52) with flag 0x10000, else none, and the passable ones (0x10)
+  don't count (`processCollisionWithObject` @10002480). The containers' meshes have no such flag, so
+  a forge is walked through in eqgame too. 28 of gequip's item models are solid, from gequip3.s3d
+  on (IT10300, IT10650...), and the zone objects (`CHEST1`): in our way and underfoot
+  (`CDisplay_IsActorCollidable`, `CDisplay_IsCollisionValid`: an actor with no user data), through
+  `ZoneScene::SetGroundItem`. EQMacEmu cuts a dropped item's actor name to 15 characters, so one
+  with a five digit model (`IT10650_ACTORDE`) is a bag, here and in eqgame. No actor definition carries a light (`createAIObject`
+  leaves +0x54 0), so nothing on the ground lights anything. **Clicks** (`CDisplay::GetClickedActor` @004b008a,
   eqgfx `s3dPickObjectOnScreen` @10008530 with its last argument 1): a ray from the camera through
   the pixel, out to the far clip, against the zone and the actors, nearest first, in two passes.
   First the actor whose triangles it hits first (`collideRayWithEntity`): spawns, our own model

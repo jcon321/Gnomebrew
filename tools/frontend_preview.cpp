@@ -1175,6 +1175,35 @@ namespace
 			}
 			else if (verb == "casts")
 				TryCasts(frontend, "here");
+			else if (verb == "drop" || verb == "pickup") {
+				// The cursor's item onto the ground under us, or the nearest thing there picked up.
+				ZoneSession &session = frontend.ZoneForTests();
+				if (verb == "drop" && !arg.empty()) {
+					// "drop MODEL": one of that model under us, in our view alone.
+					const ZoneProfile &me = zone.Profile();
+					if (ZoneView *scene = frontend.ZoneScene())
+						scene->AddGroundItem(0x7fff0000, arg, me.x, me.y, me.z, 0);
+					h.Snapshot("dropped"); // drawn, so put on the floor
+				}
+				else if (verb == "drop")
+					session.DropCursorItem();
+				else {
+					uint32_t nearest = 0;
+					float best = 20;
+					const ZoneProfile &me = zone.Profile();
+					for (const auto &[id, item] : zone.GroundItems())
+						if (float d = std::hypot(item.x - me.x, item.y - me.y); d < best) {
+							best = d;
+							nearest = id;
+						}
+					if (nearest)
+						session.PickUp(nearest);
+				}
+				run(1500);
+				const ZoneView *view = frontend.ZoneScene();
+				printf("[preview] %s: %zu on the ground, %zu drawn, %zu solid\n", verb.c_str(), zone.GroundItems().size(),
+					view ? view->GroundItemsShown() : 0, view ? view->SolidGroundItems() : 0);
+			}
 			else if (verb == "close") {
 				h.Key(InputEvent::Key::Escape);
 				run(500);

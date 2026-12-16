@@ -157,7 +157,7 @@ namespace
 	}
 
 	int CharacterSelect(const std::string &eq_dir, const std::string &out, const render::CharacterAppearance &appearance,
-		uint8_t class_id, float camera_heading, int frames, int Width, int Height, bool velious)
+		uint8_t class_id, float camera_heading, int frames, int Width, int Height, bool velious, int run_ms)
 	{
 		auto t0 = std::chrono::steady_clock::now();
 		CharacterSelectView view(eq_dir);
@@ -178,10 +178,15 @@ namespace
 		view.SetRotate(false);
 		view.SetCharacter(&appearance, class_id);
 		double total = 0;
+		// --spawn-ms first: time for the particle switches' clouds to grow.
+		for (int ms = 0; ms < run_ms; ms += 33) {
+			view.SetCameraHeading(camera_heading);
+			view.Render(canvas, 1000 + ms);
+		}
 		for (int f = 0; f < frames; ++f) {
 			view.SetCameraHeading(camera_heading);
 			auto start = std::chrono::steady_clock::now();
-			view.Render(canvas, 1000 + f);
+			view.Render(canvas, 1000 + run_ms + f);
 			total += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 			if (f == 0 && view.Model())
 				printf("model %s: %zu triangles, z %.2f..%.2f, head %.2f, %zu emitters\n", view.Model()->Code().c_str(),
@@ -189,6 +194,7 @@ namespace
 					view.Model()->Emitters().size());
 		}
 		printf("%zu triangles drawn, %.1f ms per frame\n", view.TrianglesDrawn(), total / frames);
+		printf("%zu switches, %zu clouds, %zu particles\n", view.DoorCount(), view.CloudCount(), view.ParticleCount());
 		if (!WritePng(out, pixels, Width, Height)) {
 			fprintf(stderr, "couldn't write %s\n", out.c_str());
 			return 1;
@@ -731,7 +737,7 @@ int main(int argc, char **argv)
 		return result;
 	}
 	if (character)
-		return CharacterSelect(eq_dir, out, appearance, static_cast<uint8_t>(class_id), camera_heading, frames, width, height, velious);
+		return CharacterSelect(eq_dir, out, appearance, static_cast<uint8_t>(class_id), camera_heading, frames, width, height, velious, spawn_ms);
 
 	auto t0 = std::chrono::steady_clock::now();
 	render::ZoneScene scene;

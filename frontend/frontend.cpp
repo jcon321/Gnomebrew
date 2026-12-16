@@ -6010,11 +6010,22 @@ bool FrontEnd::CanSee(uint16_t spawn) const
 	auto it = m_zone.Spawns().find(spawn);
 	if (!m_zone_view || it == m_zone.Spawns().end())
 		return true; // ourselves, or nothing to look through yet
-	// From them, 1 higher for a dwarf, a halfling or a gnome, to us.
 	const ZoneProfile &me = m_zone.Profile();
 	const ZoneSpawn &them = it->second;
-	float up = them.race == 8 || them.race == 11 || them.race == 12 ? 1.0f : 0.0f;
-	return m_zone_view->CanSee({them.y, them.x, them.z + up}, {me.y, me.x, me.z});
+	uint16_t race = m_zone.Self().race;
+	float up = race == 8 || race == 11 || race == 12 ? 1.0f : 0.0f;
+	return m_zone_view->CanSee({me.y, me.x, me.z + up}, {them.y, them.x, them.z});
+}
+
+bool FrontEnd::SeesTarget() const
+{
+	auto it = m_zone.Spawns().find(Target());
+	if (!m_zone_view || it == m_zone.Spawns().end())
+		return true; // ourselves, or nothing to look through yet
+	auto up = [](uint16_t race) { return race == 8 || race == 11 || race == 12 ? 1.0f : 0.0f; };
+	const ZoneProfile &me = m_zone.Profile();
+	const ZoneSpawn &them = it->second;
+	return m_zone_view->CanSee({me.y, me.x, me.z + up(m_zone.Self().race)}, {them.y, them.x, them.z + up(them.race)});
 }
 
 void FrontEnd::ChangeStance(uint8_t stance)

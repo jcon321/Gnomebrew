@@ -214,6 +214,11 @@ public:
 	// A material (0x30) by name, e.g. "GNNCH0201_MDF"; false when there's none.
 	bool FindMaterial(const std::string &name, WldMaterial &material) const;
 	// Meshes reached from an actor definition (0x14) through its 0x2d references.
+	// What eqgfx's collision goes by (processCollisionWithObject @10002480): a 0x14 actor definition
+	// that's as solid as its sprite (flag 0x80, volume 0x2e), and a 0x36 mesh that is by its
+	// polygons (flag 0x10000, volume 0x52). Solid takes both.
+	bool ActorCollides(int actor_index) const;
+	bool MeshCollides(int mesh_index) const;
 	std::vector<int> ActorMeshes(int actor_index) const;
 	// The skeleton (0x10) an actor definition uses through its 0x11 reference, or -1.
 	int ActorSkeleton(int actor_index) const;

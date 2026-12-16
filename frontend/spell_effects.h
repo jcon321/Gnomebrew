@@ -151,9 +151,11 @@ public:
 	void Clear();
 	// EQPlayer::do_change_form's t3dParticleSystemReplaceEmitterBinding(old actor, new actor): a
 	// spawn's emitters stay on it as its model changes, each on the new actor's root (its dag
-	// cleared), not the bone it was on. The spells.eff clouds and sprites aren't the particle
-	// system's and stay as they are.
-	void MoveToRoot(uint16_t spawn);
+	// cleared), not the bone it was on. The clouds on its bones (spells.eff's, the blood's:
+	// t3dBindParticleCloudSpawn) are the old actor's skeleton's, and go with it (t3dDestroyActor ->
+	// t3dDestroyHierarchicalSprite -> t3dDestroyParticleCloud); those set down where it stands and
+	// the sprites (an EQEffect's own actors) stay.
+	void ChangeForm(uint16_t spawn);
 	// ShowSpellEffects (DAT_007cf290, DoSpellEffect): off, the old spells.eff effects aren't drawn but a
 	// missile's stage and the dragon breaths (effects 61..64); their sounds still play.
 	void SetShowOld(bool on) { m_show_old = on; }

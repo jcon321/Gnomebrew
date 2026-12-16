@@ -103,6 +103,9 @@ struct ZoneProfile
 	// +0xd00, profile int 3332 (in the block EQMacEmu leaves 0): EQPlayer::DoAttack refuses any
 	// attack while it's set. Nothing in eqgame sets it but the profile (EQ_PC's constructor clears it).
 	int32_t attack_block = 0;
+	// EQ_Character+0x1a3c (the profile's LastModulated @6720, a time_t): when Modulation or Mystical
+	// Transvergance was last cast. CastSpell checks it and sets it.
+	uint32_t last_modulated = 0;
 	bool autosplit = false;      // IsAutoSplitEnabled: our share of a corpse's coins split with the group
 	// EQ_Character+0xcb4 (the profile @3256): the boat we're on, by its spawn name; empty none.
 	// DoPassageOfTime keeps it (the boat under us, cleared two seconds off one), and zoning in with
@@ -384,6 +387,7 @@ struct ZoneDoor
 	uint8_t type = 0;        // the open type: how it moves (EQSwitch_UpdateDoorStates)
 	uint8_t open = 0;        // doorIsOpen
 	uint8_t inverted = 0;    // open is its resting state
+	uint8_t stays = 0;       // EQSwitch+0x4a (a _switches.dat's): a particle switch never goes back by itself
 	int16_t param = 0;       // how far lifts move, a teleporter's destination...
 };
 
@@ -801,7 +805,9 @@ public:
 	// CEverQuest::SendNewText: OP_ChannelMessage on a channel (0 guild, 2 group, 3 shout, 4 auction,
 	// 5 ooc, 7 tell, 8 say), to `target` (a tell's recipient; for a say, the NPC we're talking to).
 	// `drunk` false: our skill in the language whole, as msg_new_text's /afk answer sends it.
-	bool SendChannel(uint16_t channel, const std::string &target, const std::string &text, bool drunk = true);
+	// `sender`: who it's from, when not us (SendNewText's pet under Voice Graft).
+	bool SendChannel(uint16_t channel, const std::string &target, const std::string &text, bool drunk = true,
+		const std::string &sender = {});
 	// The chat window's language (CChatWindow+0x188, /language): an index into the languages we
 	// know (skill not 0), which SendChannel speaks in (CEverQuest_GetCurrentLanguage).
 	void SetChatLanguage(int index) { m_chat_language = index; }
@@ -828,6 +834,7 @@ public:
 	void ControlBoat(uint16_t boat, bool take);
 	void LocateVehicle(const std::string &name);
 	void SetBoat(const std::string &name) { m_profile.boat = name; } // EQ_Character+0xcb4
+	void SetModulated(uint32_t when) { m_profile.last_modulated = when; } // EQ_Character+0x1a3c
 	// IFoundMyVehicle's wait (DAT_007ce44d): SavePC and SavePCForce leave ZoneEnter as it came.
 	void SetLocatingVehicle(bool on) { m_locating_vehicle = on; }
 	// HitBySpell's Bind Affinity: ZoneBoundId and ZoneBoundX, Y and Z (the server's, our center).

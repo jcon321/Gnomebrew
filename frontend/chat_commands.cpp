@@ -1053,32 +1053,41 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 		return;
 	}
 
+	// SendNewText (@00538a4f): a say with our pet targeted (an NPC, no GM) while we've a Voice Graft
+	// buff (SPA 0x4b) is from the pet.
+	const bool through_pet = npc_target && target->second.gm == 0 && target->second.pet_owner == m_zone.MySpawnId() &&
+	                         m_buffs.AffectSlot(0x4b) >= 0;
+	const std::string say_from = through_pet ? target->second.name : std::string();
 	// CEverQuest::send_chat and the like: sent, and printed in the echo color for that channel.
 	auto send = [&](uint16_t channel, const std::string &to, const std::string &text, uint32_t echo, const char *echo_text, int type) {
 		if (text.empty() || m_zone.Silenced())
 			return;
 		// SendNewText sends it through DoPercentConvert, and the echo's print_chat_dsp_chat too.
 		std::string sent = PercentConvert(text);
-		m_zone.SendChannel(channel, to, sent);
+		m_zone.SendChannel(channel, to, sent, true, channel == 8 ? say_from : std::string());
 		ChatOut(format(echo, echo_text, {sent}), type);
 	};
 	switch (command) {
 	case Command::Say:
-		// To the NPC we have targeted, if there is one (so it hears us); otherwise to whoever's near.
-		// do_say (@004f8172) hands that to SendNewText itself when it's in sight, silenced or not.
-		if (m_zone.Silenced() && npc_target && !args.empty() && CanSee(target->first)) {
+		// do_say (@004f8172): to the NPC we have targeted when it's in sight, through SendNewText
+		// itself (silenced or not), and not echoed while we speak through a pet (Voice Graft, SPA
+		// 0x4b: TotalSpellAffects, worn items too); otherwise send_chat, to nobody by name.
+		if (npc_target && !args.empty() && SeesTarget()) {
 			std::string sent = PercentConvert(args);
-			m_zone.SendChannel(8, target->second.name, sent);
-			ChatOut(format(12344, "You say, '%1'", {sent}), ChatType::EchoSay);
+			m_zone.SendChannel(8, target->second.name, sent, true, say_from);
+			if (m_buffs.Total(0x4b, true) == 0)
+				ChatOut(format(12344, "You say, '%1'", {sent}), ChatType::EchoSay);
 			break;
 		}
-		send(8, npc_target ? target->second.name : "", args, 12344, "You say, '%1'", ChatType::EchoSay);
+		send(8, "", args, 12344, "You say, '%1'", ChatType::EchoSay);
 		break;
 	case Command::Hail: {
-		std::string hail = target != spawns.end()
-		                       ? format(13085, "Hail, %1", {target->second.DisplayName()})
-		                       : format(13084, "Hail", {});
-		send(8, npc_target ? target->second.name : "", hail, 12344, "You say, '%1'", ChatType::EchoSay);
+		// do_hail (@004f7ddd): the target's name (ours too) only when it's in sight, and send_chat,
+		// which sends it to nobody by name (the zone goes by our target).
+		const ZoneSpawn *hailed = target != spawns.end() ? &target->second
+		                          : Target() != 0 && Target() == m_zone.MySpawnId() ? &m_zone.Self() : nullptr;
+		std::string hail = hailed && SeesTarget() ? format(13085, "Hail, %1", {hailed->DisplayName()}) : format(13084, "Hail", {});
+		send(8, "", hail, 12344, "You say, '%1'", ChatType::EchoSay);
 		break;
 	}
 	case Command::Group:

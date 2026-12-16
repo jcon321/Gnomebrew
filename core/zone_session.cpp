@@ -681,7 +681,8 @@ bool ZoneSession::RequestZoneChange(uint32_t zone_id, int32_t reason)
 	return Send(ZoneOp::ZoneChange, body, sizeof(body), "OP_ZoneChange " + std::to_string(zone_id));
 }
 
-bool ZoneSession::SendChannel(uint16_t channel, const std::string &target, const std::string &text, bool drunk)
+bool ZoneSession::SendChannel(uint16_t channel, const std::string &target, const std::string &text, bool drunk,
+	const std::string &sender)
 {
 	if (m_state != State::InZone || text.empty())
 		return false;
@@ -690,7 +691,8 @@ bool ZoneSession::SendChannel(uint16_t channel, const std::string &target, const
 	std::string message = text.substr(0, 2000);
 	std::vector<uint8_t> body(141 + message.size(), 0);
 	memcpy(&body[0], target.c_str(), std::min<size_t>(target.size(), 63));
-	memcpy(&body[64], m_profile.name.c_str(), std::min<size_t>(m_profile.name.size(), 63));
+	const std::string &from = sender.empty() ? m_profile.name : sender;
+	memcpy(&body[64], from.c_str(), std::min<size_t>(from.size(), 63));
 	// CEverQuest_GetCurrentLanguage: the chat window's choice among the languages we know (an
 	// out of range one is -1); our skill in it less Drunkness / 4, no less than 0, and a GM's 100.
 	int16_t language = -1;
@@ -710,7 +712,8 @@ bool ZoneSession::SendChannel(uint16_t channel, const std::string &target, const
 	memcpy(&body[134], &skill16, 2);
 	memcpy(&body[136], message.c_str(), message.size());
 	return Send(ZoneOp::ChannelMessage, body.data(), body.size(),
-		"OP_ChannelMessage " + std::to_string(channel) + (target.empty() ? "" : " to " + target) + ": " + message);
+		"OP_ChannelMessage " + std::to_string(channel) + (target.empty() ? "" : " to " + target) +
+			(sender.empty() ? "" : " from " + sender) + ": " + message);
 }
 
 bool ZoneSession::Emote(const std::string &text, uint16_t first)
@@ -1079,7 +1082,7 @@ bool ZoneSession::DropCursorItem()
 	std::memcpy(body + 148, &m_profile.x, 4);
 	std::memcpy(body + 152, &m_profile.y, 4);
 	std::string model = item.idfile + "_ACTORDEF";
-	std::memcpy(body + 156, model.c_str(), std::min<size_t>(model.size(), 15));
+	std::memcpy(body + 156, model.c_str(), std::min<size_t>(model.size(), 29)); // up to the contents @186: "IT10650_ACTORDEF" is 16
 	if (item.item_class == 0)
 		body[24] = static_cast<uint8_t>(item.charges);
 	for (int n = 0; n < 10; ++n) {
@@ -2800,6 +2803,7 @@ void ZoneSession::HandlePacket(uint16_t opcode, std::vector<uint8_t> &data, std:
 		p.autosplit = Read<uint8_t>(data, 3348) != 0;
 		p.become_npc = data[3352] != 0;
 		p.attack_block = Read<int32_t>(data, 3332);
+		p.last_modulated = Read<uint32_t>(data, 6720);
 		{
 			const char *boat = reinterpret_cast<const char *>(data.data() + 3256);
 			p.boat.assign(boat, strnlen(boat, 32));
@@ -3640,7 +3644,7 @@ void ZoneSession::HandlePacket(uint16_t opcode, std::vector<uint8_t> &data, std:
 		item.z = Read<float>(data, 144);
 		item.x = Read<float>(data, 148);
 		item.y = Read<float>(data, 152);
-		item.model = CString(data, 156, 16);
+		item.model = CString(data, 156, 30);
 		for (int n = 0; n < 10; ++n)
 			item.contents[n] = Read<int16_t>(data, 186 + n * 2);
 		item.object_type = Read<uint32_t>(data, 212);

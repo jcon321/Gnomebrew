@@ -23,6 +23,7 @@
 #include "point_lights.h"
 #include "rasterizer.h"
 #include "sky.h"
+#include "spell_effects.h"
 #include "zone_scene.h"
 
 #include <atomic>
@@ -120,6 +121,8 @@ public:
 
 	const render::Vec3 &Position() const { return m_position; } // the character's feet (preview tool)
 	size_t DoorCount() const { return m_doors.Count(); }
+	size_t CloudCount() const { return m_effects.OldCount(); }         // the particle switches' going
+	size_t ParticleCount() const { return m_effects.ParticleCount(); }
 	// For the preview tool: the model actually shown and the triangles drawn last frame.
 	const render::CharacterModel *Model() const { return m_model.get(); }
 	size_t TrianglesDrawn() const { return m_triangles_drawn; }
@@ -132,6 +135,7 @@ private:
 	// DoClassRandomAnimation's pick for a model of a race and class (ours: socials too).
 	int PickAnimation(const render::CharacterModel &model, uint16_t race, uint8_t class_id);
 	void LoadSwitches(); // CEverQuest_LoadSwitchesNonAvatar: <zone>_switches.dat
+	void UpdateSwitches(uint64_t now_ms); // CDisplay_ProcessSwitches, with the particle ones' clouds
 	void PlaceOthers();  // CreateExplorationModePlayers
 	render::Camera ExploreCamera(float aspect) const;
 	void ChooseExploreAnimation(uint64_t now_ms);
@@ -158,6 +162,7 @@ private:
 	uint16_t m_deity = 0;
 	float m_yon = 0; // SetCharacterPositionInSelectScreen's SetYon in the old load zone (0: the fog's end)
 	ZoneDoors m_doors;
+	SpellEffects m_effects; // load2's particle switches' clouds (the zones have the world's own)
 	bool m_dirty = true;
 	std::unique_ptr<render::CharacterModel> m_model;
 	render::HeldParticles m_held; // a torch's flame and smoke

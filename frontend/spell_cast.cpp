@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <ctime>
 
 namespace
 {
@@ -17,6 +18,8 @@ namespace
 	constexpr int Bard = 8;
 	constexpr uint64_t AnswerMs = 10000; // the gems' wait for the zone's answer
 	constexpr uint8_t Standing = 100, Feigning = 102, Lying = 115, Dead = 120;
+	constexpr int Modulation = 1502, MysticalTransvergance = 2716;
+	constexpr uint32_t ModulationSeconds = 300;
 	constexpr int GoneOff = 0xff; // CastingSpellGemNumber once msg_launchspell_info's 3 came
 
 	bool Valid(int spell) { return spell >= 1 && spell <= 3999; } // IsValidSpellIndex
@@ -128,6 +131,23 @@ bool SpellCast::Incapacitated()
 		Say(175, "You can't cast spells while stunned!", ChatType::SpellFailure);
 		return true;
 	}
+	return false;
+}
+
+bool SpellCast::Modulated(int spell, const SpellInfo &info)
+{
+	if (spell != Modulation && spell != MysticalTransvergance)
+		return false;
+	if (info.base[0] + m_zone->MaxHp() < 1) {
+		Say(263, "Your spell did not take hold.", ChatType::SpellFailure);
+		return true;
+	}
+	uint32_t now = static_cast<uint32_t>(std::time(nullptr)), last = m_zone->Profile().last_modulated;
+	if (last <= now && now - last < ModulationSeconds) {
+		Say(236, "Spell recast time not yet met.", ChatType::SpellFailure);
+		return true;
+	}
+	m_zone->SetModulated(now);
 	return false;
 }
 
@@ -246,6 +266,8 @@ bool SpellCast::CastItem(const ZoneItem &item, int16_t slot, uint64_t now_ms)
 
 bool SpellCast::Cast(int gem, int spell, const SpellInfo &spell_info, const ZoneItem *item, int16_t slot, uint64_t now_ms)
 {
+	if (Modulated(spell, spell_info))
+		return false;
 	const ZoneProfile &me = m_zone->Profile();
 	uint8_t stance = m_zone->Self().stance;
 	const SpellInfo *info = &spell_info;

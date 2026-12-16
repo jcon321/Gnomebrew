@@ -139,7 +139,11 @@ private:
 	// CastSpell's checks after standing, for a gem and an item alike: divine aura (SPA 40, 174) and
 	// stunned (175), in 0x121. True when one stops the cast.
 	bool Incapacitated();
-	// What CastSpell does for a gem and an item alike, from the line of sight on; `item` null for a gem.
+	// CastSpell's check of Modulation and Mystical Transvergance: 263 when the first effect's base
+	// would take all our HpMax, 236 within 300 s of the last (by the clock, kept in the profile);
+	// else now is the last, whether or not the cast gets any further. True when it stops the cast.
+	bool Modulated(int spell, const SpellInfo &info);
+	// What CastSpell does for a gem and an item alike, from that check on; `item` null for a gem.
 	bool Cast(int gem, int spell, const SpellInfo &info, const ZoneItem *item, int16_t slot, uint64_t now_ms);
 	// What's in the way at `target` for target types that need one (LAB_004c50ba, LAB_004c5141):
 	// 0 nothing, or the message.

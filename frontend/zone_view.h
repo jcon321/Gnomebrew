@@ -204,8 +204,8 @@ public:
 	// spawn here.
 	bool NearestActorTag(uint16_t id, uint16_t race, std::string &tag) const;
 	// do_change_form's t3dParticleSystemReplaceEmitterBinding: spawn `id`'s spell emitters onto its
-	// new model's root.
-	void CarryParticles(uint16_t id) { m_spell_effects->MoveToRoot(id); }
+	// new model's root; its clouds go with the old one (SpellEffects::ChangeForm).
+	void CarryParticles(uint16_t id) { m_spell_effects->ChangeForm(id); }
 	// DoFishingEvent's hook `distance` ahead of us: the floor there (GetFloorHeight) 3 up in water
 	// (GetEnvironment not dry or lava) and its surface (FindZoneTopZ) within 30 of our height; the
 	// surface's point (WLD space) for the splash.
@@ -590,6 +590,7 @@ public:
 	// under a window pixel (not a spawn in front of it); false for none.
 	bool PickGroundItem(int x, int y, uint16_t me, uint32_t &drop_id) const;
 	size_t GroundItemsShown() const; // with a model
+	size_t SolidGroundItems() const { return m_loaded ? m_zone.SolidGroundItems() : 0; }
 	// Debug drawing: triangle outlines instead of the scene, no fog (out to the zone's max clip),
 	// no clip plane (no far plane or fog at all), collision walls near us outlined, a marker on
 	// the floor under our feet, none of the weather (its sound goes on), and the spells' old

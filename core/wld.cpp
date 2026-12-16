@@ -299,6 +299,18 @@ bool WldFile::ActorReferences(int index, size_t &refs, uint32_t &count) const
 	return count <= 64 && p + count * 4 <= f.offset + f.size;
 }
 
+bool WldFile::ActorCollides(int index) const
+{
+	return index >= 0 && index < static_cast<int>(m_fragments.size()) && m_fragments[index].type == 0x14 &&
+	       (Get<uint32_t>(m_fragments[index].offset) & 0x80) != 0;
+}
+
+bool WldFile::MeshCollides(int index) const
+{
+	return index >= 0 && index < static_cast<int>(m_fragments.size()) && m_fragments[index].type == 0x36 &&
+	       (Get<uint32_t>(m_fragments[index].offset) & 0x10000) != 0;
+}
+
 std::vector<int> WldFile::ActorMeshes(int actor_index) const
 {
 	std::vector<int> meshes;

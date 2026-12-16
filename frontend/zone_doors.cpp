@@ -97,7 +97,8 @@ void ZoneDoors::Spawn(const std::vector<ZoneDoor> &doors, uint64_t now_ms, uint3
 		door.incline = door.rest_incline;
 		door.scale = (spawn.size == 255 || spawn.size < 1 ? 100 : spawn.size) * 0.01f;
 		// ResetSwitchPosition: one that comes open starts opening.
-		door.state = spawn.open == 1 ? 2 : spawn.open == 3 ? 0 : spawn.open;
+		// Not a particle switch (53), which keeps the state it came with.
+		door.state = spawn.type == 53 ? spawn.open : spawn.open == 1 ? 2 : spawn.open == 3 ? 0 : spawn.open;
 		door.visible = spawn.type != 53 && spawn.type != 50 && spawn.type != 54 && !(spawn.type == 57 && spawn.incline == 1);
 		door.changed_ms = now_ms;
 		m_doors.push_back(door);
@@ -451,6 +452,20 @@ void ZoneDoors::Update(render::ZoneScene &scene, uint64_t now_ms, int hour, bool
 				door.emitting = false;
 				m_particles.push_back({false, tag, 0, door.at});
 			}
+			// The rest of CDisplay_ProcessSwitches for one: out of its resting state over 1 ms
+			// (GetSwitchStateChangeTime's, never with +0x4a set or a parameter of -2 or -3) it goes back
+			// (RepopSwitch), a 4 after a minute; on its way open or shut, it's there.
+			uint64_t elapsed = now_ms - door.changed_ms;
+			if (door.state != door.spawn.inverted) {
+				if (door.state == 4) {
+					if (elapsed > 60000)
+						SetState(door, door.spawn.inverted, now_ms);
+				}
+				else if (door.spawn.stays == 0 && door.spawn.param != -2 && door.spawn.param != -3 && elapsed > 1)
+					Toggle(door);
+			}
+			if (door.state == 2 || door.state == 3)
+				SetState(door, door.state == 2 ? 1 : 0, now_ms);
 		}
 		render::Vec3 at = door.at;
 		float heading = door.heading, incline = door.incline;

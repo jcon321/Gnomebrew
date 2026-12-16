@@ -1593,6 +1593,8 @@ void ZoneView::AddGroundItem(uint32_t drop_id, const std::string &model, float x
 {
 	GroundItemView &view = m_ground_items[drop_id];
 	view = GroundItemView{};
+	if (m_loaded)
+		m_zone.RemoveGroundItem(drop_id);
 	view.model_name = model;
 	view.at = {y, x, z}; // WLD x/y are the server's y/x
 	view.heading = heading;
@@ -1618,6 +1620,7 @@ void ZoneView::AddGroundItem(uint32_t drop_id, const std::string &model, float x
 void ZoneView::RemoveGroundItem(uint32_t drop_id)
 {
 	m_ground_items.erase(drop_id);
+	m_zone.RemoveGroundItem(drop_id);
 }
 
 size_t ZoneView::GroundItemsShown() const
@@ -1637,13 +1640,16 @@ void ZoneView::DrawGroundItems(uint64_t now_ms)
 			// model that isn't there is IT63's (a bag), as CreateActor's fallback for these.
 			view.placed = true;
 			std::string error;
-			view.model = m_models->BuildItem(view.model_name, error);
-			if (!view.model)
-				view.model = m_models->BuildItem("IT63", error);
+			view.model = m_models->BuildGroundItem(view.model_name, error);
 			float floor_z;
 			view.feet = view.at;
 			if (m_zone.FloorBelow(view.at + render::Vec3{0, 0, 1}, 1000, floor_z))
 				view.feet.z = floor_z + 0.5f;
+			if (view.model && view.model->HasSolidTriangles()) {
+				std::vector<render::Vec3> triangles;
+				view.model->SolidTriangles(GroundItemPlacement(view), 0, "P01", true, triangles);
+				m_zone.SetGroundItem(id, std::move(triangles));
+			}
 		}
 		if (!view.model)
 			continue;

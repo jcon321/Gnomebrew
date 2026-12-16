@@ -387,7 +387,7 @@ rules of its own.
        up to date by OP_SkillUpdate. A press on a row selects it (CListWnd's own), none selected as
        it opens (UpdateAll's DeleteAll).
      - **Not checked:** a racial skill live (the test characters are human).
-   - **[PARTLY]** **Spellbook and spell gems** (`frontend/spell_book.*`, eqgame's CSpellBookWnd
+   - **[UNCHECKED]** **Spellbook and spell gems** (`frontend/spell_book.*`, eqgame's CSpellBookWnd
      and CCastSpellWnd).
      - **Done:** the book opens from the gems' book button or /book (casters only, sitting us down),
        pages and page keys, a scroll on the cursor scribed into an empty slot, a book spell dragged
@@ -422,8 +422,9 @@ rules of its own.
        0), hiding and sneaking (`CEverQuest_CancelSneakHide`) once past the standing, divine aura and
        stun checks, for a gem, an ability and an item (`Abilities::CastEndsInvisibility`). Checked
        live (an invisibility buff, hiding, sneaking) and on a replay (`... spells`).
-     - **To do:** CastSpell's checks for Modulation (1502) and Mystical Transvergance (2716): 263 when
-       their first effect's base would take all our HpMax, 236 within 300 s of the last.
+     - **Done:** CastSpell's checks for Modulation (1502) and Mystical Transvergance (2716): 263 when
+       their first effect's base would take all our HpMax, 236 within 300 s of the last
+       (`SpellCast::Modulated`, the profile's `LastModulated`). Checked live with both rods.
      - **Not checked:** the book's auto attack, the bard's AA 0x7b and the windows' waits: none
        checked live.
      - **Left out:** spellsets and memorizing a whole page are later eras (the default UI's "Mem.
@@ -571,8 +572,12 @@ rules of its own.
        DAT_007985f1 is a GM's silence (MSG_SILENCE_SET and MSG_SILENCE_CLEAR, 0x4079 and 0x40c7,
        `ZoneSession::Silenced`): socials, emotes, tells and every channel stop; checked on replay
        (`frontend_preview ... slash`), as EQMacEmu never sends them.
-     - **To do:** do_say (@004f8172) and do_hail (@004f7ddd) name their target only when CastRay sees
-       it (ours always), and do_say's NPC line isn't echoed under SPA 0x4b.
+     - **Done:** do_say (@004f8172) and do_hail (@004f7ddd) name their target only when CastRay sees
+       it (`FrontEnd::SeesTarget`), hail names nobody in its packet, and do_say's NPC line isn't echoed
+       under SPA 0x4b. Checked live in and out of sight.
+     - **Done:** under SPA 0x4b (Voice Graft) a say to our targeted pet is sent in its name
+       (SendNewText @00538a4f, `ZoneSession::SendChannel`'s `sender`).
+     - **Not checked:** the sender and the echo under SPA 0x4b, live.
 4. **[PARTLY]** **Cursor and dragging.** EQ's own cursors. (An item on the cursor follows it:
    `DrawCursorAttachment`.)
    - **[UNCHECKED]** **Tooltips** (`WindowManager::DrawTooltip`, eqgame's DrawWindows and
@@ -711,7 +716,8 @@ rules of its own.
       dialog with the buttons off while it's up and the option file deleted, Up and Down wrapping
       round, eqstr 1947 on empty slots, eqstr 1954 back from an unavailable zone, "Newbie" with
       nobody selected, the user light and the room's hour lighting the scene with the race's
-      infravision or ultravision, load2's switches, and the old load zone's places. Explore mode's
+      infravision or ultravision, load2's switches with their particle effects (type 53, `CRATEG`:
+      `CharacterSelectView::UpdateSwitches`), and the old load zone's places. Explore mode's
       others hold their torches' flames, and the wheel zooms its camera (ours). Character creation's
       messages are the confirmation dialog, the face picker cycles a Luclin model's hair, beard,
       eyes and woad (`CFacePick::CycleThroughFHEB`), sent in `OP_CharacterCreate`, and the random
@@ -720,8 +726,6 @@ rules of its own.
       (not all of `ProcessAnimation`: swimming, crouching, the shuffle turning on the spot), and
       there are no footsteps or clicking a door (`CEverQuest_ClickedSwitch`); what
       `CExploreModeWnd::Activate` does to EXW_ExploreModeWindow3 (`CXWnd::_`) isn't known.
-    - **To do:** load2's particle effects: its switches of type 53 (`CRATEG`, the parameter the
-      effect), which `ZoneDoors` doesn't do.
     - **To do:** at character creation the close-up is `CDisplay_SetCCreateCamera`'s for an old
       model whatever the model (the zone's has the Luclin distances), and /facepick's height goes by
       DoCamAi's 0..30.
@@ -1300,15 +1304,17 @@ rules of its own.
     - **[BLOCKED]** **Named in `patch_Mac.conf` and handled by eqgame, but EQMacEmu only receives
       them:** `OP_ShopEnd`, `OP_GroupDisband`, `OP_FeignDeath`, `OP_Consent`, `OP_CorpseDrag`,
       `OP_LogoutWorld` (0x4134) and `OP_ResetModulationTimer` (0x426a). Worth a look only if the server starts sending them.
-    - **[PARTLY]** **`OP_Illusion`'s leftovers:**
+    - **[UNCHECKED]** **`OP_Illusion`'s leftovers:**
       - **Done:** `GetNearestActorTag`'s list as `s3dGetWorldVisibleActorList` makes it: the place's
         region's PVS (0x22, `s3dDecodePVSForRegion`: `WldFile::ReadRegionMap`,
         `ZoneRegions::VisibleRegions`), the regions whose sphere reaches, the objects in them
         (`ZoneView::NearestActorTagAt`). `SetHeights`' `ModelHeightOffset` 0.1 for races 142 and
         143 (`render::ModelHeightOffset`): the server's z on the object's foot, ours, a spawn's and
         `PlayerMovement`'s.
-      - **To do:** `do_change_form`'s old (`spells.eff`) clouds and sprites on the spawn: whether
-        eqgfx keeps them on the deleted actor isn't known; ours stay on the spawn.
+      - **Done:** `do_change_form`'s old (`spells.eff`) clouds on the spawn's bones go with the old
+        actor (`t3dDestroyHierarchicalSprite`), the sprites and the clouds on the floor stay
+        (`SpellEffects::ChangeForm`, `parser_tests`' FormChangesTakeTheCloudsOnTheirBones).
+      - **Not checked:** an illusion taking an old effect's clouds, live.
       - **Not checked:** an illusion into a tree or a lantern live with the PVS and the new height.
       - **Notes:** an object is in the regions its bounding sphere touches (eqgfx's
         `updateRegionCollisions`); one with a collision mesh is put in the mesh's regions
@@ -1386,7 +1392,7 @@ rules of its own.
 10. **[DONE]** **Target indicator**, as eqgame does it.
     - **Done:** the target's name flashes from white back to its color.
     - **Notes:** the client of this era had no target ring and no hover highlighting.
-11. **[PARTLY]** **Ground spawns and dropped objects** (`frontend/ground_items.*`, `ZoneView`'s
+11. **[BLOCKED]** **Ground spawns and dropped objects** (`frontend/ground_items.*`, `ZoneView`'s
     ground items, `CharacterModels::BuildItem`).
     - **Done:** what's on the ground (OP_GroundSpawn's EQItemList) drawn from its item model on the
       floor under it (IT63 for a missing one, CreateActor's sizes for the tradeskill containers, its
@@ -1397,10 +1403,16 @@ rules of its own.
       opened and closed. /fastdrop sets whether a drop asks first (`FastDrop`). Clicks follow
       GetClickedActor (the nearest model triangle under the cursor) for spawns, our model, ground
       items and doors alike (`ZoneView::Pick`).
-    - **To do:** CreateActor's models from the zone's _obj.s3d and the `_chr` files (only gequip's
-      are found; the server's data has none that would show), `RED_BLOB_ACTORDEF` when even IT63 is
-      missing (a sprite), and CreateActor's light argument (whether a lit item on the ground lights
-      things).
+    - **Done:** CreateActor's models from the zone's _obj.s3d and the `_chr` files too
+      (`CharacterModels::BuildGroundItem`; the server's data has none that would show).
+    - **Done:** CreateActor's collision volume: an item or object is solid when its definition and mesh
+      say so (`WldFile::ActorCollides`, `MeshCollides`, `ZoneScene::SetGroundItem`). The tradeskill
+      containers' meshes have none, so they're walked through, as in eqgame. Checked by `parser_tests`
+      (GroundItemsAreAsSolidAsTheirModels) and in a zone with one put under us (`... verify`, `drop`).
+    - **Notes:** `RED_BLOB_ACTORDEF` is in gequip.s3d with IT63, so it's never needed. CreateActor has no
+      light argument, and no actor definition has a light: a lit item on the ground lights nothing.
+      EQMacEmu cuts a dropped item's actor name to 15 characters, so IT10000 and up show as bags and
+      none of the solid ones comes up there.
     - **[BLOCKED]** **Coins dropped on the ground** (DropHeldMoneyOnGround: OP 0x4007 with an
       EQMoneyList, which EQMacEmu has no handler for, so it waits on the server).
 12. **[PARTLY]** **Spell visuals** (`frontend/spell_casting.*`, `frontend/spell_effects.*`,
@@ -1509,9 +1521,10 @@ rules of its own.
       another speed; a skeleton's walk and run at half in variant A.
     - **Not checked:** the Luclin speeds against the TAKP client (unit tested only:
       `parser_tests`' AnimationRates).
-    - **To do:** a body slot's material of 200 and up on a Luclin model
-      (`CDisplay::HandleMaterialEx`: IT<material> on the slot's point through
-      `CDisplay_UpdateItemSlot2`, plate under it).
+    - **Done:** a body slot's material of 200 and up (`CDisplay::HandleMaterialEx`): plate, with
+      IT<material> on a Luclin model's chest (`CDisplay_UpdateItemSlot2` hangs no other slot's).
+      Checked by `parser_tests` (ItemsOverPlateAndOnTheGround).
+    - **Not checked:** one of those materials, live (nothing the test characters wear has one).
     - **To do:** turning the models on and off in game (an options page); only Gnomebrew.ini, read
       at start.
     - **To do:** `AllLuclinPcModelsOff` as InitWorld forces it under 129 MB, and the expansion flags
@@ -1631,7 +1644,7 @@ rules of its own.
     - **Not checked:** live: a ship sailing its grid with us on it (none were up on the test
       server), the trip's `MovePC` and coming in on the next zone's boat, and the zone's answer to
       taking a helm.
-41. **[PARTLY]** **Doors and switches** (`frontend/zone_doors.*`).
+41. **[UNCHECKED]** **Doors and switches** (`frontend/zone_doors.*`).
     - **Done:** clicking, moving, sounds, and keys and lockpicks on the cursor
       (`CEverQuest_ClickedSwitch` @00547034, `FrontEnd::WorldClick`), walking onto one
       (`EQPlayer::TouchingSwitch` from the floor check's `CDisplay_IsCollisionValid`: type 35's
@@ -1648,10 +1661,12 @@ rules of its own.
       `OP_SendZonepoints` fills it (`ZoneDoors::Teleport`), so teleporters go by touch. Checked live,
       riding and on foot, with a plate and teleporters put under us (`frontend_preview ... verify`,
       `door`).
-    - **To do:** the particle switches at character select (23's `CRATEG`), and
-      `EQSwitch::InitializeSwitchColors` (@005214f2, from the door loading code).
+    - **Done:** the particle switches go back to their resting state (`CDisplay_ProcessSwitches`),
+      which is what starts character select's (23).
     - **Not checked:** one of the zone's own plates or teleporters walked onto live.
     - **Left out:** type 56's 0x410f (MSG_REQ_HOUSELOCK) is Sony's housing: nothing to do.
+    - **Notes:** `EQSwitch::InitializeSwitchColors` (@005214f2) runs only for a switch made from
+      nothing, which nothing in eqgame does.
 42. **[PARTLY]** **Scenery and model odds and ends**, found in the decompile and not ours:
     - **[DONE]** **`CDisplay::ReplaceSpecialCloakMaterials`** (@004a0d05, from
       `CDisplay_SwapMaterial` as a robe comes off): `CLK??06`..`CLK??09` back to `CLK` + the

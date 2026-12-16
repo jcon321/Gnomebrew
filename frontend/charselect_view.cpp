@@ -133,6 +133,9 @@ void CharacterSelectView::Load()
 		fprintf(stderr, "[charselect] %s\n", error.c_str());
 	if (m_error.empty())
 		LoadSwitches();
+	// The particle switches' clouds are spells.eff's (InitWorld's).
+	if (m_doors.Count() != 0 && !m_effects.Load(m_eq_dir, error))
+		fprintf(stderr, "[charselect] spell effects: %s\n", error.c_str());
 	m_loaded = true;
 }
 
@@ -141,7 +144,7 @@ void CharacterSelectView::LoadSwitches()
 	// CCharacterSelect::Activate loads load2's switches (CEverQuest_LoadSwitchesNonAvatar @005472a3):
 	// <zone>_switches.dat, 0x90 bytes each as EQSwitch_DoorLoadingCode reads them: the id at 0xc,
 	// the name at 0xd, the type at 0x1c and state at 0x1d, the y, x, z, heading and incline at 0x34
-	// (floats), inverted at 0x48, the size at 0x60 and the parameter at 0x62. It keeps those with a
+	// (floats), inverted at 0x48, +0x4a, the size at 0x60 and the parameter at 0x62. It keeps those with a
 	// model, and the particle effects (type 53).
 	if (!m_alternate)
 		return;
@@ -166,6 +169,7 @@ void CharacterSelectView::LoadSwitches()
 		door.heading = f[3];
 		door.incline = static_cast<int16_t>(f[4]);
 		door.inverted = record[0x48];
+		door.stays = record[0x4a];
 		memcpy(&door.size, record + 0x60, 2);
 		memcpy(&door.param, record + 0x62, 2);
 		doors.push_back(door);
@@ -629,6 +633,29 @@ void CharacterSelectView::AddNameTag(int slot, const render::CharacterModel &mod
 	m_name_tags.push_back(tag);
 }
 
+void CharacterSelectView::UpdateSwitches(uint64_t now_ms)
+{
+	m_doors.Update(m_zone, now_ms, m_hour, m_effects.Loaded());
+	for (const ZoneDoors::Particles &p : m_doors.TakeParticles()) {
+		if (!p.start) {
+			m_effects.StopTagged(p.tag);
+			continue;
+		}
+		// DoParticleEffect(2, the parameter's spells.eff record, pinstLocalPlayer, at the switch, 12
+		// hours). The player only gives the level the later emitters go by; load2's have one each.
+		SpellEffects::Request request;
+		request.stage = 2;
+		request.old_effect = p.effect;
+		request.caster = 1;
+		request.at_point = true;
+		request.point = p.at;
+		request.emitters_only = true;
+		request.cloud_ms = 43200000;
+		request.tag = p.tag;
+		m_effects.Start(request, [](uint16_t, SpellEffects::Actor &) { return true; });
+	}
+}
+
 void CharacterSelectView::Render(Canvas &canvas, uint64_t now_ms)
 {
 	if (!m_loaded || !m_error.empty()) {
@@ -645,7 +672,7 @@ void CharacterSelectView::Render(Canvas &canvas, uint64_t now_ms)
 	Animate(now_ms);
 	// Render_MinWorld: the doors move (EQSwitch_UpdateDoorStates), and everyone else plays
 	// DoClassRandomAnimation's picks.
-	m_doors.Update(m_zone, now_ms);
+	UpdateSwitches(now_ms);
 	for (Other &other : m_others) {
 		if (!other.model)
 			continue;
@@ -763,6 +790,8 @@ void CharacterSelectView::Render(Canvas &canvas, uint64_t now_ms)
 		m_held.Draw(*m_renderer, *m_model, placement, time_ms, animation, loop, now_ms, lighting.ambient);
 		AddNameTag(-1, *m_model, placement, time_ms, animation, loop);
 	}
+	m_effects.Update(now_ms, camera.position, [this](uint16_t, SpellEffects::Actor &) { return true; });
+	m_effects.Draw(*m_renderer);
 	// The sky, around the camera, wherever the zone leaves the screen open, dimmed by the day
 	// period as in a zone (ProcessSky).
 	bool sky = m_sky.Loaded();

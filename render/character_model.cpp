@@ -578,6 +578,15 @@ namespace render
 		if (appearance.texture == 0xff)
 			for (int slot = 1; slot <= 6; ++slot)
 				appearance.equip[slot] = BodyMaterial(appearance.equip[slot], appearance.class_id, m_velious_textures);
+		// CDisplay::HandleMaterialEx (@004a2a7a): a body slot's material of 200 and up is an item model
+		// over plate (material 3); `hung` keeps it for a Luclin model's points (below).
+		unsigned hung[7] = {};
+		if (appearance.texture == 0xff)
+			for (int slot = 1; slot <= 6; ++slot)
+				if (appearance.equip[slot] >= 200) {
+					hung[slot] = appearance.equip[slot];
+					appearance.equip[slot] = 3;
+				}
 
 		// CDisplay::CreatePlayerActor: the race's actor, or HUF_ACTORDEF (a woman) or HUM_ACTORDEF when
 		// the world doesn't have it.
@@ -1066,7 +1075,17 @@ namespace render
 			else
 				helm_it = 5000 + head;
 			bool helmed = attach(helm_it, "HEAD_POINT_DAG", slot_tint(0));
-			unsigned type = appearance.equip[1];
+			// A slot's armor type (GetArmorType) is what it wears, its plate aside: one of 200 and up
+			// has none of these (the belt's number has no model).
+			auto worn = [&](int slot) { return hung[slot] ? hung[slot] : appearance.equip[slot]; };
+			unsigned type = worn(1);
+			// CDisplay_UpdateItemSlot2 hangs IT<material> for the chest alone (CHEST_POINT_DAG, no
+			// race's offset, no tint): it returns before ChangeDag for the arms to the feet.
+			if (hung[1]) {
+				int bone = bone_named(code + "CHEST_POINT_DAG");
+				if (bone >= 0)
+					append_item(hung[1], bone);
+			}
 			if (type <= 3) {
 				attach(type == 3 ? 6000 : 0, "CHEST_POINT_DAG", slot_tint(1));
 				if (!(race == 12 && appearance.gender == 1 && type == 1))
@@ -1084,13 +1103,13 @@ namespace render
 				} pairs[] = {{2, 7000, "SHOULDR_POINT_DAG", "SHOULDL_POINT_DAG"}, {3, 8000, "GAUNTR_POINT_DAG", "GAUNTL_POINT_DAG"},
 					{6, 9000, "LEGL_POINT_DAG", "LEGR_POINT_DAG"}};
 				for (const auto &pair : pairs) {
-					unsigned t = appearance.equip[pair.slot];
+					unsigned t = worn(pair.slot);
 					if (t > 3)
 						continue;
 					attach(pair.base + t * 2, pair.first, slot_tint(pair.slot));
 					attach(pair.base + t * 2 + 1, pair.second, slot_tint(pair.slot));
 				}
-				attach(4020 + appearance.equip[5], "PELVIS_POINT_DAG", slot_tint(5));
+				attach(4020 + worn(5), "PELVIS_POINT_DAG", slot_tint(5));
 			}
 			// SetHairOrBeard: hair IT1000 + style, beard IT2000 + style. A Vah Shir has them only with
 			// face 7 (its mane, under a helm too); anyone else's hair is gone under a helm.
@@ -1238,7 +1257,7 @@ namespace render
 		}
 	}
 
-	bool CharacterModels::AppendItem(CharacterModel &model, const std::string &tag, unsigned it, uint16_t point)
+	bool CharacterModels::AppendItem(CharacterModel &model, const std::string &tag, unsigned it, uint16_t point, bool solid)
 	{
 		// CDisplay::ChangeDag hangs an item's skeleton (<tag>_HS_DEF, here in its base pose) on the
 		// point, else its mesh (<tag>_DMSPRITEDEF), from gequip*.s3d and then the models' files.
@@ -1286,7 +1305,7 @@ namespace render
 			int index = from->wld.Find(name);
 			WldMesh item;
 			if (index >= 0 && from->wld.Fragments()[index].type == 0x36 && from->wld.ReadMesh(index, item)) {
-				AppendItemMesh(model, item, *from, point);
+				AppendItemMesh(model, item, *from, point, 0xffffff, solid && from->wld.MeshCollides(index));
 				return true;
 			}
 		}
@@ -1380,7 +1399,21 @@ namespace render
 		static const auto no_animations = std::make_shared<const std::map<std::string, SkeletonAnimation>>();
 		model->m_animations = no_animations;
 		unsigned it = tag.size() > 2 && tag.compare(0, 2, "IT") == 0 ? static_cast<unsigned>(std::strtoul(tag.c_str() + 2, nullptr, 10)) : 0;
-		if (!AppendItem(*model, tag, it, 0) || model->m_positions.empty()) {
+		// CDisplay::CreateActor's collision volume: the tradeskill containers (and IT76) get the sprite's
+		// own (0x2e), anything else its definition's. None of the containers' meshes has one, so nothing
+		// stops at a forge; a skeleton's (flag 0x20000) no item has.
+		bool solid = it == 66 || it == 69 || it == 70 || it == 73 || it == 74 || it == 76;
+		for (const auto *list : {&m_items, &m_sources}) {
+			int definition = -1;
+			for (const auto &from : *list)
+				if ((definition = from->wld.Find(tag + "_ACTORDEF")) >= 0) {
+					solid = solid || from->wld.ActorCollides(definition);
+					break;
+				}
+			if (definition >= 0)
+				break;
+		}
+		if (!AppendItem(*model, tag, it, 0, solid) || model->m_positions.empty()) {
 			error = "no model " + tag;
 			return nullptr;
 		}
@@ -1402,11 +1435,38 @@ namespace render
 			if (!m_zone.empty() && AddSource(found, m_eq_dir, m_zone + "_obj"))
 				m_objects = std::move(found.front());
 		}
+		if (!m_objects) {
+			error = "no object " + actor;
+			return nullptr;
+		}
+		return BuildActor(*m_objects, actor, error);
+	}
+
+	std::unique_ptr<CharacterModel> CharacterModels::BuildGroundItem(const std::string &actor, std::string &error)
+	{
+		// By its actor: a mesh alone (IT76, IT145, IT230) is held, but not found here.
 		std::string tag = Upper(actor);
 		if (tag.size() <= 9 || tag.compare(tag.size() - 9, 9, "_ACTORDEF") != 0)
 			tag += "_ACTORDEF";
-		int index = m_objects ? m_objects->wld.Find(tag) : -1;
-		if (index < 0 || m_objects->wld.Fragments()[index].type != 0x14) {
+		if (std::any_of(m_items.begin(), m_items.end(), [&](const auto &from) { return from->wld.Find(tag) >= 0; }))
+			if (auto item = BuildItem(actor, error))
+				return item;
+		if (auto object = BuildObject(actor, error))
+			return object;
+		for (auto &from : m_sources)
+			if (auto model = BuildActor(*from, actor, error))
+				return model;
+		// RED_BLOB_ACTORDEF, CreateActor's last resort, is in gequip.s3d with IT63: never reached.
+		return BuildItem("IT63", error);
+	}
+
+	std::unique_ptr<CharacterModel> CharacterModels::BuildActor(Source &from, const std::string &actor, std::string &error)
+	{
+		std::string tag = Upper(actor);
+		if (tag.size() <= 9 || tag.compare(tag.size() - 9, 9, "_ACTORDEF") != 0)
+			tag += "_ACTORDEF";
+		int index = from.wld.Find(tag);
+		if (index < 0 || from.wld.Fragments()[index].type != 0x14) {
 			error = "no object " + tag;
 			return nullptr;
 		}
@@ -1418,11 +1478,11 @@ namespace render
 		model->m_animations = no_animations;
 		// As the zone draws its objects (ZoneScene::ObjectMeshes): the actor's meshes, and its
 		// skeleton's in their rest pose.
-		const WldFile &wld = m_objects->wld;
+		const WldFile &wld = from.wld;
 		WldMesh mesh;
 		for (int part : wld.ActorMeshes(index))
 			if (wld.ReadMesh(part, mesh))
-				AppendItemMesh(*model, mesh, *m_objects, 0);
+				AppendItemMesh(*model, mesh, from, 0, 0xffffff, wld.ActorCollides(index) && wld.MeshCollides(part));
 		int skeleton_index = wld.ActorSkeleton(index);
 		WldSkeleton skeleton;
 		if (skeleton_index >= 0 && wld.ReadSkeleton(skeleton_index, skeleton)) {
@@ -1430,7 +1490,7 @@ namespace render
 			for (int part : skeleton.meshes)
 				if (wld.ReadMesh(part, mesh)) {
 					SkinMesh(mesh, pose);
-					AppendItemMesh(*model, mesh, *m_objects, 0);
+					AppendItemMesh(*model, mesh, from, 0);
 				}
 		}
 		if (model->m_positions.empty()) {

@@ -25,6 +25,10 @@
 #include "pvp_rules.h"
 #include "vehicle.h"
 #include "zone_doors.h"
+#include "zone_scene.h"
+#include "character_model.h"
+#include "spell_effects.h"
+#include "player_movement.h"
 #include "window_manager.h"
 #include "animations.h"
 #include "setup_panel.h"
@@ -958,6 +962,215 @@ TEST(BoatFrameRoundTrips)
 	CHECK(std::fabs(BoatLevitation::Sink(20, true, 1) - 0.1f) < 1e-6f);
 	CHECK(std::fabs(BoatLevitation::Sink(5, true, 1) - 0.1f) < 1e-6f);
 	CHECK(BoatLevitation::Sink(0.3f, true, 1) == 0);
+}
+
+TEST(ParticleSwitchesGoToTheirRestingState)
+{
+	// CDisplay_ProcessSwitches for type 53: shut but resting open (load2's) it opens by itself in a few
+	// frames and its effect starts, once; +0x4a set it never does; one on its way shut is shut.
+	ZoneDoor spawn;
+	spawn.type = 53;
+	spawn.param = 101;
+	std::vector<ZoneDoor> spawns;
+	auto add = [&](uint8_t id, uint8_t open, uint8_t inverted, uint8_t stays, int16_t incline) {
+		spawn.id = id;
+		spawn.open = open;
+		spawn.inverted = inverted;
+		spawn.stays = stays;
+		spawn.incline = incline;
+		spawns.push_back(spawn);
+	};
+	add(1, 0, 1, 0, 0);
+	add(2, 0, 1, 1, 0); // stays shut
+	add(3, 3, 1, 0, 0); // closing, resting open
+	add(4, 0, 0, 0, 0); // resting shut
+	add(5, 0, 0, 0, 1); // by the hour: 5 to 18
+	ZoneDoors doors;
+	render::ZoneScene scene;
+	doors.Spawn(spawns, 1000);
+	std::vector<int> started, stopped;
+	auto run = [&](uint64_t from, int hour) {
+		started.clear();
+		stopped.clear();
+		for (uint64_t ms = from; ms < from + 500; ms += 20) {
+			doors.Update(scene, ms, hour);
+			for (const ZoneDoors::Particles &p : doors.TakeParticles())
+				(p.start ? started : stopped).push_back(p.tag & 0xff);
+		}
+		std::sort(started.begin(), started.end());
+	};
+	run(1000, 12);
+	CHECK((started == std::vector<int>{1, 3, 5}));
+	CHECK(stopped.empty());
+	run(2000, 12);
+	CHECK(started.empty() && stopped.empty());
+	run(3000, 22);
+	CHECK(started.empty() && (stopped == std::vector<int>{5}));
+}
+
+TEST(ItemsOverPlateAndOnTheGround)
+{
+	const char *eq_dir = std::getenv("MYCLIENT_EQDIR");
+	if (!eq_dir) {
+		printf("  (MYCLIENT_EQDIR not set: skipped)\n");
+		return;
+	}
+	std::string error;
+	render::LuclinModels luclin;
+	for (auto &race : luclin.use)
+		race[0] = race[1] = true;
+	// HandleMaterialEx: a body material of 200 and up is plate, with IT<material> on a Luclin chest.
+	auto triangles = [&](render::CharacterModels &models, int slot, uint32_t material) {
+		render::CharacterAppearance look;
+		look.race = 1;
+		look.texture = 0xff;
+		look.equip[slot] = material;
+		auto model = models.Build(look, error);
+		return model ? model->TriangleCount() : size_t{0};
+	};
+	render::CharacterModels old_models, new_models;
+	CHECK(old_models.Open(eq_dir, error));
+	CHECK(new_models.Open(eq_dir, error, false, true, luclin));
+	auto item = new_models.BuildItem("IT63", error);
+	CHECK(item != nullptr);
+	CHECK(triangles(old_models, 1, 3) != 0);
+	CHECK(triangles(old_models, 1, 10063) == triangles(old_models, 1, 3));
+	// An IT of 200 and up that's there.
+	unsigned it = 200;
+	while (it < 300 && !new_models.HasItemModel(it))
+		++it;
+	CHECK(it < 300);
+	auto hung = new_models.BuildItem("IT" + std::to_string(it), error);
+	CHECK(hung != nullptr);
+	size_t with_item = triangles(new_models, 1, it), without = triangles(new_models, 1, 65000);
+	CHECK(without != 0 && hung && with_item == without + hung->TriangleCount());
+	CHECK(triangles(new_models, 2, it) == triangles(new_models, 2, 65000)); // the chest's alone
+
+	// CreateActor: an item, the zone's object, the models' files, else a bag.
+	CHECK(old_models.AddZone(eq_dir, "qeynos"));
+	auto bag = old_models.BuildGroundItem("IT63_ACTORDEF", error);
+	auto chest = old_models.BuildGroundItem("CHEST1_ACTORDEF", error);
+	auto missing = old_models.BuildGroundItem("NOSUCH_ACTORDEF", error);
+	auto creature = old_models.BuildGroundItem("HUM_ACTORDEF", error);
+	CHECK(bag && bag->Code() == "IT63");
+	CHECK(chest && chest->Code() == "CHEST1" && chest->TriangleCount() != 0);
+	CHECK(missing && missing->Code() == "IT63");
+	auto held_only = old_models.BuildGroundItem("IT76_ACTORDEF", error); // a mesh with no actor
+	CHECK(held_only && held_only->Code() == "IT63");
+	CHECK(creature && creature->Code() == "HUM" && creature->TriangleCount() != 0);
+}
+
+TEST(GroundItemsAreAsSolidAsTheirModels)
+{
+	const char *eq_dir = std::getenv("MYCLIENT_EQDIR");
+	if (!eq_dir) {
+		printf("  (MYCLIENT_EQDIR not set: skipped)\n");
+		return;
+	}
+	std::string error;
+	render::CharacterModels models;
+	CHECK(models.Open(eq_dir, error, true));
+	CHECK(models.AddZone(eq_dir, "qeynos"));
+	auto solid = [&](const std::string &name) {
+		auto model = models.BuildGroundItem(name, error);
+		return model && model->HasSolidTriangles();
+	};
+	// The actor definition's flag 0x80 and its mesh's 0x10000: the tradeskill containers' meshes have
+	// none, whatever volume CreateActor gives them.
+	for (const char *name : {"IT63", "IT66", "IT69", "IT70", "IT73", "IT74", "IT128", "IT403"})
+		CHECK(!solid(name));
+	CHECK(solid("CHEST1"));
+
+	// A floor with each solid item dropped at our feet: in the way and a floor, but never a trap.
+	const float W = 500;
+	std::vector<render::Vec3> ground{{-W, -W, 0}, {W, -W, 0}, {W, W, 0}, {-W, -W, 0}, {W, W, 0}, {-W, W, 0}};
+	int count = 0, stuck = 0;
+	for (int it = 1; it < 12000; ++it) {
+		if (!models.HasItemModel(static_cast<unsigned>(it)))
+			continue;
+		auto model = models.BuildItem("IT" + std::to_string(it), error);
+		if (!model || !model->HasSolidTriangles())
+			continue;
+		++count;
+		render::ZoneScene scene;
+		scene.SetActor(1, ground);
+		render::Transform at;
+		at.translation = {0, 0, 0.5f};
+		std::vector<render::Vec3> triangles;
+		model->SolidTriangles(at, 0, "P01", true, triangles);
+		float top = 0, z = 0;
+		for (const render::Vec3 &p : triangles)
+			top = std::max(top, p.z);
+		scene.SetGroundItem(7, triangles);
+		CHECK(scene.SolidGroundItems() == 1);
+		render::Vec3 middle = (triangles[0] + triangles[1] + triangles[2]) * (1.0f / 3);
+		CHECK(scene.FloorBelow({middle.x, middle.y, top + 5}, 100, z) && z > 0);
+		// One way out at least is open, whichever way we face.
+		int out = 0;
+		for (int way = 0; way < 8; ++way) {
+			PlayerMovement me;
+			me.Place({0, 0, 0}, way * 64.0f, 6, 0.46f, 0.7f, 0.4f);
+			MoveControls keys;
+			keys.forward = true;
+			for (int ms = 0; ms < 3000; ms += 33)
+				me.Step(keys, 33, scene);
+			out += std::hypot(me.Feet().x, me.Feet().y) > 10 ? 1 : 0;
+		}
+		if (out < 8) {
+			printf("  IT%d: out %d of 8 ways (top %.1f)\n", it, out, top);
+			stuck += out == 0;
+		}
+		scene.RemoveGroundItem(7);
+		CHECK(scene.FloorBelow({middle.x, middle.y, top + 5}, 100, z) && z == 0);
+	}
+	printf("  %d solid item models\n", count);
+	CHECK(count > 0 && stuck == 0);
+}
+
+TEST(FormChangesTakeTheCloudsOnTheirBones)
+{
+	const char *eq_dir = std::getenv("MYCLIENT_EQDIR");
+	if (!eq_dir) {
+		printf("  (MYCLIENT_EQDIR not set: skipped)\n");
+		return;
+	}
+	// do_change_form: the old actor's skeleton takes the clouds bound to it; another spawn's, and one
+	// set down at a spot, stay.
+	std::string error;
+	render::CharacterModels models;
+	SpellEffects effects;
+	CHECK(models.Open(eq_dir, error));
+	CHECK(effects.Load(eq_dir, error));
+	render::CharacterAppearance look;
+	look.race = 1;
+	auto model = models.Build(look, error);
+	CHECK(model != nullptr);
+	auto find = [&](uint16_t, SpellEffects::Actor &actor) {
+		actor.model = model.get();
+		return true;
+	};
+	SpellEffects::Request request;
+	request.stage = 2;
+	request.old_effect = 101; // one cloud, on a bone
+	request.emitters_only = true;
+	request.cloud_ms = 60000;
+	request.tag = 1;
+	for (uint16_t spawn : {7, 8}) {
+		request.caster = spawn;
+		effects.Start(request, find);
+	}
+	request.caster = 7;
+	request.at_point = true;
+	effects.Start(request, find);
+	CHECK(effects.OldCount() == 3);
+	effects.ChangeForm(9);
+	CHECK(effects.OldCount() == 3);
+	effects.ChangeForm(7);
+	CHECK(effects.OldCount() == 2);
+	effects.ChangeForm(7);
+	CHECK(effects.OldCount() == 2);
+	effects.ChangeForm(8);
+	CHECK(effects.OldCount() == 1);
 }
 
 TEST(TeleportTableIsTheZonesOrTheFiles)

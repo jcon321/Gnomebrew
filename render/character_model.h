@@ -243,6 +243,10 @@ namespace render
 		// (SetHeights' scale factor 1.0 for those races) and its origin on the feet (their
 		// ModelHeightOffset 0). Null when the zone's objects haven't the actor.
 		std::unique_ptr<CharacterModel> BuildObject(const std::string &actor, std::string &error);
+		// Something on the ground, as CDisplay::CreateActor looks its actor up in all the world has: an
+		// item's model (BuildItem), the zone's object (BuildObject), an actor of the models' files in
+		// its rest pose, else IT63's, a bag.
+		std::unique_ptr<CharacterModel> BuildGroundItem(const std::string &actor, std::string &error);
 
 		// What CFacePick asks of a race's model, as CDisplay::SetFHEB and SetFHEB_Color find it out:
 		// whether it's a Luclin one (ActorInfo's model, +0x3b0), whether it has a point bone
@@ -272,7 +276,7 @@ namespace render
 		bool AddSource(std::vector<std::unique_ptr<Source>> &to, const std::string &eq_dir, const std::string &name);
 		// A held item's model (<tag>_HS_DEF or <tag>_DMSPRITEDEF) onto the model, on bone `point`;
 		// `it` its number for its particle clouds. False when there's none.
-		bool AppendItem(CharacterModel &model, const std::string &tag, unsigned it, uint16_t point);
+		bool AppendItem(CharacterModel &model, const std::string &tag, unsigned it, uint16_t point, bool solid = false);
 		// `solid`: its polygons without the passable flag collide too (CharacterModel::SolidTriangles).
 		static void AppendItemMesh(CharacterModel &model, const WldMesh &mesh, Source &from, uint16_t point,
 			uint32_t tint = 0xffffff, bool solid = false);
@@ -281,6 +285,8 @@ namespace render
 		// Null when there's no such actor.
 		std::unique_ptr<CharacterModel> BuildStatic(const std::string &tag, const CharacterAppearance &appearance,
 			std::string &error);
+		// The actor "<tag>_ACTORDEF" of one file as BuildObject has it; null when the file hasn't it.
+		std::unique_ptr<CharacterModel> BuildActor(Source &from, const std::string &actor, std::string &error);
 		// A Luclin model's item (<tag>_HS_DEF, "IT4370") hung on bone `point` of `skeleton` as
 		// CDisplay::ChangeDag hangs it: its bones join the skeleton, each playing the body bone of
 		// the same name's animation, and its meshes go on them in `tint`. Else its mesh

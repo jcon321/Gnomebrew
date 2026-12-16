@@ -121,6 +121,12 @@ namespace render
 		void SetActor(uint16_t id, std::vector<Vec3> triangles);
 		void RemoveActor(uint16_t id) { m_actor_shapes.erase(id); }
 		bool HasActor(uint16_t id) const { return m_actor_shapes.count(id) != 0; }
+		// Things on the ground that are solid (CDisplay_IsCollisionValid takes an actor with no user
+		// data), by drop id, where they lie: in the way wherever the doors are, and a floor, though not
+		// the one a light's exposure is asked of. Nobody's on board one, as on a spawn.
+		void SetGroundItem(uint32_t id, std::vector<Vec3> triangles);
+		void RemoveGroundItem(uint32_t id) { m_item_shapes.erase(id); }
+		size_t SolidGroundItems() const { return m_item_shapes.size(); }
 
 		// Doors and other switches (CDisplay::CreateActor's "<name>_ACTORDEF" from the zone's
 		// _obj.s3d), drawn and solid where they are, lit like the zone's objects where they're
@@ -204,6 +210,8 @@ namespace render
 			Vec3 low, high;
 		};
 		std::map<uint16_t, ActorShape> m_actor_shapes;
+		std::map<uint32_t, ActorShape> m_item_shapes;
+		static ActorShape Shape(std::vector<Vec3> triangles); // with its bounds
 		TextureCache m_textures;
 		// The detail palettes' pixels, by file.
 		struct DetailPalette

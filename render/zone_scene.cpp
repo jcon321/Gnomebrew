@@ -840,6 +840,11 @@ namespace render
 			for (size_t t = 0; t * 3 < door.placed_collision.size(); ++t)
 				test(&door.placed_collision[t * 3], t < door.exposure.size() ? door.exposure[t] : 1);
 		}
+		if (!exposure)
+			for (const auto &[id, shape] : m_item_shapes)
+				if (BoxesMeet(low, high, shape.low, shape.high))
+					for (size_t t = 0; t * 3 + 2 < shape.triangles.size(); ++t)
+						test(&shape.triangles[t * 3], 1);
 		for (const auto &[id, shape] : m_actor_shapes) {
 			if (!actors || !BoxesMeet(low, high, shape.low, shape.high))
 				continue;
@@ -854,7 +859,17 @@ namespace render
 
 	void ZoneScene::SetActor(uint16_t id, std::vector<Vec3> triangles)
 	{
-		ActorShape &shape = m_actor_shapes[id];
+		m_actor_shapes[id] = Shape(std::move(triangles));
+	}
+
+	void ZoneScene::SetGroundItem(uint32_t id, std::vector<Vec3> triangles)
+	{
+		m_item_shapes[id] = Shape(std::move(triangles));
+	}
+
+	ZoneScene::ActorShape ZoneScene::Shape(std::vector<Vec3> triangles)
+	{
+		ActorShape shape;
 		shape.low = {1e30f, 1e30f, 1e30f};
 		shape.high = {-1e30f, -1e30f, -1e30f};
 		for (const Vec3 &p : triangles) {
@@ -862,6 +877,7 @@ namespace render
 			shape.high = {std::max(shape.high.x, p.x), std::max(shape.high.y, p.y), std::max(shape.high.z, p.z)};
 		}
 		shape.triangles = std::move(triangles);
+		return shape;
 	}
 
 	bool ZoneScene::SegmentHit(const Vec3 &from, const Vec3 &to, float &fraction, Vec3 *normal, bool doors) const
@@ -892,13 +908,18 @@ namespace render
 		};
 		for (uint32_t triangle : nearby)
 			test(&m_collision[triangle * 3]);
-		if (doors)
+		if (doors) {
 			for (const Door &door : m_doors) {
 				if (door.hidden || !BoxesMeet(low, high, door.low, door.high))
 					continue;
 				for (size_t t = 0; t * 3 < door.placed_collision.size(); ++t)
 					test(&door.placed_collision[t * 3]);
 			}
+			for (const auto &[id, shape] : m_item_shapes)
+				if (BoxesMeet(low, high, shape.low, shape.high))
+					for (size_t t = 0; t * 3 + 2 < shape.triangles.size(); ++t)
+						test(&shape.triangles[t * 3]);
+		}
 		return found;
 	}
 
@@ -938,6 +959,10 @@ namespace render
 				for (size_t t = 0; t * 3 < door.placed_collision.size(); ++t)
 					test(&door.placed_collision[t * 3]);
 			}
+			for (const auto &[id, shape] : m_item_shapes)
+				if (BoxesMeet(low, high, shape.low, shape.high))
+					for (size_t t = 0; t * 3 + 2 < shape.triangles.size(); ++t)
+						test(&shape.triangles[t * 3]);
 			for (const auto &[id, shape] : m_actor_shapes) {
 				if (!BoxesMeet(low, high, shape.low, shape.high))
 					continue;
