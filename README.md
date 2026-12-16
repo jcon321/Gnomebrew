@@ -758,6 +758,8 @@ additions of ours, or ones taken from TAKP's eqgame.dll or Zeal rather than stoc
   eqmain's dialog, whose `dialogmedium.bmp` holds far less. The setup panel and it share
   `frontend/panel_style.*` (26/20/17 px type, wrapping that breaks long paths).
 
+- **Particles on dropped items:** an item on the ground has its model's particle clouds (a wand's
+  flames, an orb's sparkles), as in a hand. eqgame draws them only on held ones (see The ground).
 - **Settings in `Gnomebrew.ini`:** nothing is read from or written to `eqclient.ini`, and the login
   server is `[Login] Server`, not `eqhost.txt`, so the live TAKP server can't be reached by accident.
 - **Renderer:** Direct3D 11 by default, or our software rasterizer (`Renderer=d3d11|software`, with a
@@ -5135,7 +5137,13 @@ details and the nearest spawns at the top left and the radar at the top right.
   the object type @212 (a tradeskill container's bag type). HandleWorldMessage keeps it in the
   EQItemList and `CreateActor`s it at `GetFloorHeight` from 1 over it, plus 0.5; ours is the item's
   model (`CharacterModels::BuildItem`: `IT<n>_HS_DEF` or `IT<n>_DMSPRITEDEF` from gequip*.s3d on a
-  one-bone model), with its particle clouds (a torch's flame and smoke, as a held one's).
+  one-bone model), with its particle clouds (ours, see Custom changes). eqgame draws none on the
+  ground: the files' own skeletons are made with `t3dCreateHierarchicalSprite`'s argument 2, which
+  flags their clouds 0x40 (`createHierarchicalSpriteFromFileContext` @1002ce40), and
+  `t3dRenderPartialScene` passes those over. `t3dCreateActorEx` (@1000c0d0) copies the skeleton only
+  for a definition some file places (0x4000000, `createActorFromFileContext`), which no item's is,
+  so a dropped item shares the flagged one. `CDisplay::ChangeDag` makes a held one its own
+  (argument 0), and its clouds show. Checked on TAKP: IT10503 and IT10510 have none on the ground.
   `CDisplay::CreateActor` (@004b0120) looks `<name>_ACTORDEF` up in everything the world has loaded
   (gequip*.s3d, the zone's `_obj.s3d`, the `_chr` files); for a ground spawn a missing one is
   `IT63_ACTORDEF` (a bag), then `RED_BLOB_ACTORDEF` (a sprite in gequip.s3d). It sizes the
@@ -5153,9 +5161,10 @@ details and the nearest spawns at the top left and the radar at the top right.
   a forge is walked through in eqgame too. 28 of gequip's item models are solid, from gequip3.s3d
   on (IT10300, IT10650...), and the zone objects (`CHEST1`): in our way and underfoot
   (`CDisplay_IsActorCollidable`, `CDisplay_IsCollisionValid`: an actor with no user data), through
-  `ZoneScene::SetGroundItem`. EQMacEmu cuts a dropped item's actor name to 15 characters, so one
-  with a five digit model (`IT10650_ACTORDE`) is a bag, here and in eqgame. No actor definition carries a light (`createAIObject`
-  leaves +0x54 0), so nothing on the ground lights anything. **Clicks** (`CDisplay::GetClickedActor` @004b008a,
+  `ZoneScene::SetGroundItem`. An EQMacEmu whose `Object_Struct` has `object_name[16]` cuts a dropped
+  item's actor name to 15 characters, so one with a five digit model (`IT10650_ACTORDE`) is a bag,
+  here and in eqgame; my-eqmac-server's is 30, up to the contents @186. No actor definition carries a
+  light (`createAIObject` leaves +0x54 0), so nothing on the ground lights anything. **Clicks** (`CDisplay::GetClickedActor` @004b008a,
   eqgfx `s3dPickObjectOnScreen` @10008530 with its last argument 1): a ray from the camera through
   the pixel, out to the far clip, against the zone and the actors, nearest first, in two passes.
   First the actor whose triangles it hits first (`collideRayWithEntity`): spawns, our own model

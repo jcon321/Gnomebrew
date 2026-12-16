@@ -1395,8 +1395,8 @@ rules of its own.
 11. **[BLOCKED]** **Ground spawns and dropped objects** (`frontend/ground_items.*`, `ZoneView`'s
     ground items, `CharacterModels::BuildItem`).
     - **Done:** what's on the ground (OP_GroundSpawn's EQItemList) drawn from its item model on the
-      floor under it (IT63 for a missing one, CreateActor's sizes for the tradeskill containers, its
-      particle clouds), a click on it within 20 picking it up (OP_ClickObject) or opening a
+      floor under it (IT63 for a missing one, CreateActor's sizes for the tradeskill containers; its
+      particle clouds are ours, kept on purpose: README's Custom changes), a click on it within 20 picking it up (OP_ClickObject) or opening a
       tradeskill container (OP_ClickObjectAction), an item on the cursor clicked onto the ground
       dropped (the confirmation dialog, DropHeldItemOnGround), and what the zone takes away (its
       OP_ClickObject). Checked live: the zone's ground spawns and forges drawn, a drop, the forge
@@ -1412,7 +1412,7 @@ rules of its own.
     - **Notes:** `RED_BLOB_ACTORDEF` is in gequip.s3d with IT63, so it's never needed. CreateActor has no
       light argument, and no actor definition has a light: a lit item on the ground lights nothing.
       EQMacEmu cuts a dropped item's actor name to 15 characters, so IT10000 and up show as bags and
-      none of the solid ones comes up there.
+      none of the solid ones comes up there. my-eqmac-server sends it whole.
     - **[BLOCKED]** **Coins dropped on the ground** (DropHeldMoneyOnGround: OP 0x4007 with an
       EQMoneyList, which EQMacEmu has no handler for, so it waits on the server).
 12. **[PARTLY]** **Spell visuals** (`frontend/spell_casting.*`, `frontend/spell_effects.*`,
