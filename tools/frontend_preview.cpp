@@ -2846,6 +2846,76 @@ namespace
 		}
 		h.Render();
 		h.Snapshot("help-popup");
+		// A modded help page: a table wider than the box, cut there until the skin gives the box
+		// Style_HScroll, and a background of the skin's, which every box with its template then draws.
+		for (const char *name : {"StmlWnd", "StmlWnd2"})
+			if (windows.Find(name))
+				windows.Show(name, false);
+		windows.Raise(HelpWindow::Screen);
+		std::string wide = "<body background=\"%s\"><table><tr>";
+		for (int i = 1; i <= 12; ++i)
+			wide += "<td>Column number " + std::to_string(i) + "</td>";
+		wide += "</tr><tr><td colspan=\"11\">Left</td><td><a href=\"file:///help/moving.html\">Moving</a></td></tr></table>";
+		for (int i = 0; i < 30; ++i)
+			wide += "Line " + std::to_string(i) + "<br>";
+		auto set_page = [&](const std::string &background) {
+			std::string text = wide;
+			text.replace(text.find("%s"), 2, background);
+			d->SetStml(text);
+			h.Render();
+		};
+		set_page("nosuchtexture.tga");
+		printf("[preview] wide table, a texture no skin lists: background %s\n", d->frame->background.c_str());
+		auto scroll = [&](const char *what) {
+			h.Render();
+			printf("[preview] %s: across %d of %d, down %d of %d, %zu link hits\n", what, d->hscroll_pos, d->hscroll_max, d->scroll_pos,
+				d->scroll_max, d->stml_hits.size());
+		};
+		scroll("wide table, no Style_HScroll");
+		h.Snapshot("help-wide-cut");
+		SidlPiece with_bar = *d->def;
+		with_bar.hscroll = true;
+		const SidlPiece *without_bar = d->def;
+		d->def = &with_bar;
+		scroll("wide table, Style_HScroll");
+		h.Snapshot("help-wide");
+		set_page("wnd_bg_light_rock.tga");
+		printf("[preview] one it lists: background %s\n", d->frame->background.c_str());
+		// The bottom bar, 12 high, its arrows 22 wide; the vertical one 12 wide.
+		const Rect box = d->client;
+		const int bar_y = area.y + box.Bottom() - 6, left_x = area.x + box.x + 5, right_x = area.x + box.Right() - 12 - 5;
+		auto hold = [&](int px, int ms) {
+			frontend.OnEvent({InputEvent::Type::MouseMove, px, bar_y});
+			frontend.OnEvent({InputEvent::Type::MouseDown, px, bar_y});
+			if (ms)
+				h.RunUntil([] { return false; }, ms);
+			frontend.OnEvent({InputEvent::Type::MouseUp, px, bar_y});
+		};
+		hold(right_x, 0);
+		scroll("right arrow pressed");
+		hold(right_x, 300);
+		scroll("right arrow held 300 ms");
+		hold(right_x - 30, 0);
+		scroll("gutter right of the thumb");
+		hold(left_x, 0);
+		scroll("left arrow pressed");
+		// The thumb dragged to the end.
+		d->hscroll_pos = 0;
+		h.Render();
+		frontend.OnEvent({InputEvent::Type::MouseMove, left_x + 30, bar_y});
+		frontend.OnEvent({InputEvent::Type::MouseDown, left_x + 30, bar_y});
+		frontend.OnEvent({InputEvent::Type::MouseMove, left_x + 900, bar_y});
+		frontend.OnEvent({InputEvent::Type::MouseUp, left_x + 900, bar_y});
+		scroll("thumb dragged to the right");
+		h.Snapshot("help-wide-right");
+		if (!d->stml_hits.empty()) {
+			Rect link = d->stml_hits[0].rect;
+			click_at(area.x + link.x + link.w / 2, area.y + link.y + link.h / 2);
+			scroll("the table's link clicked");
+			state("the table's link");
+		}
+		h.Snapshot("help-background");
+		d->def = without_bar;
 		// DrawColumnSeparators: the AA window's lists, whose columns can be sized.
 		windows.Show(HelpWindow::Screen, false);
 		windows.Show("AAWindow", true);

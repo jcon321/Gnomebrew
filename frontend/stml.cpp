@@ -338,6 +338,8 @@ namespace
 						ParseColor(value, m_doc.alink_color);
 					else if (attribute == "MLINK")
 						ParseColor(value, m_doc.mlink_color);
+					else if (attribute == "BACKGROUND")
+						m_doc.background = value;
 				}
 				block = Block{};
 				at.runs.clear();

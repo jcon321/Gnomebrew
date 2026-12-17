@@ -75,6 +75,7 @@ namespace Stml
 		std::vector<Link> links;
 		// ResetStmlWindowState's (@00582450) until <BODY> sets them. VLINK's is read and never used.
 		uint32_t link_color = 0x00ffff, mlink_color = 0x0000ff, alink_color = 0x000080;
+		std::string background; // <BODY>'s BACKGROUND: a texture of the skin's (a TextureInfo), or ""
 	};
 
 	// `color` and `font` the box's own, `width` what it wraps to.

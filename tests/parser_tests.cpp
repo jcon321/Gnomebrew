@@ -560,6 +560,7 @@ TEST(StmlIsLaidOutAsCStmlWnd)
 	d = layout(page);
 	CHECK(Rows(d.body) == "hi|" && d.body.lines[0].runs[0].color == 0x00ff00 && d.link_color == 0x010203 && d.mlink_color == 0x000080);
 	CHECK(Stml::Title(page) == "A Page" && Stml::Title("<title>x</title>").empty());
+	CHECK(d.background.empty() && layout("<body BackGround=\"Note01.tga\" text=\"red\">a").background == "Note01.tga");
 	// Links.
 	d = layout("<a href=\"file:///help/Main.html\" target=\"_blank\">p</a><a wndnotify=\"27,ab\">n</a><a sovreport=\"x\">s</a><a href=\"http://x\">h</a>.");
 	CHECK(d.links.size() == 4);
@@ -590,6 +591,9 @@ TEST(StmlTables)
 	CHECK(found);
 	CHECK(Stml::Layout("<table><tr><td rowspan=\"99999999\" colspan=\"99999999\">a", 0xffffff, 3, 1000, text).tables.size() == 1);
 	CHECK(Stml::Layout("<table></table><table><td>a", 0xffffff, 3, 1000, text).tables.size() == 2);
+	// A cell isn't wrapped, so the table, and the text with it, is wider than the box.
+	d = Stml::Layout("aaa bbb<table><tr><td>cccccccccc</td></tr></table>", 0xffffff, 3, 65, text);
+	CHECK(Rows(d.body) == "aaa |bbb|[table]|" && d.tables[0].width == 108 && d.body.width == 108);
 }
 
 // InitNewUI: a GM's EQUI_GUIDE.xml only from the skin's own folder; a skin that doesn't load falls

@@ -200,6 +200,7 @@ bool SidlDefinitions::Load(const std::string &ui_dir, std::string &error)
 	m_files = IndexFolder(ui_dir);
 	m_default_files.clear();
 	m_animations.clear();
+	m_texture_infos.clear();
 	m_window_templates.clear();
 	m_frame_templates.clear();
 	m_slider_templates.clear();
@@ -245,6 +246,7 @@ bool SidlDefinitions::Load(const std::string &skin_dir, const std::string &defau
 	m_files = IndexFolder(skin_dir);
 	m_default_files = IndexFolder(default_dir);
 	m_animations.clear();
+	m_texture_infos.clear();
 	m_window_templates.clear();
 	m_frame_templates.clear();
 	m_slider_templates.clear();
@@ -404,6 +406,11 @@ void SidlDefinitions::ReadElement(const XmlNode &node)
 		return;
 	}
 
+	if (node.name == "TextureInfo") {
+		m_texture_infos.insert(item);
+		return;
+	}
+
 	if (node.name == "WindowDrawTemplate") {
 		SidlWindowTemplate t;
 		t.background = node.ChildText("Background");
@@ -415,20 +422,25 @@ void SidlDefinitions::ReadElement(const XmlNode &node)
 			t.title_middle = title->ChildText("Middle");
 			t.title_right = title->ChildText("Right");
 		}
-		if (const XmlNode *vsb = node.Child("VSBTemplate")) {
-			if (const XmlNode *up = vsb->Child("UpButton"))
-				t.vscroll.up = ReadButtonTemplate(*up);
-			if (const XmlNode *down = vsb->Child("DownButton"))
-				t.vscroll.down = ReadButtonTemplate(*down);
-			if (const XmlNode *thumb = vsb->Child("Thumb")) {
-				t.vscroll.thumb_top = thumb->ChildText("Top");
-				t.vscroll.thumb_middle = thumb->ChildText("Middle");
-				t.vscroll.thumb_bottom = thumb->ChildText("Bottom");
+		auto scrollbar = [&](const char *name, SidlScrollbarTemplate &bar, const char *first, const char *last) {
+			const XmlNode *sb = node.Child(name);
+			if (!sb)
+				return;
+			if (const XmlNode *up = sb->Child("UpButton"))
+				bar.up = ReadButtonTemplate(*up);
+			if (const XmlNode *down = sb->Child("DownButton"))
+				bar.down = ReadButtonTemplate(*down);
+			if (const XmlNode *thumb = sb->Child("Thumb")) {
+				bar.thumb_top = thumb->ChildText(first);
+				bar.thumb_middle = thumb->ChildText("Middle");
+				bar.thumb_bottom = thumb->ChildText(last);
 			}
-			t.vscroll.gutter = vsb->ChildText("MiddleTextureInfo");
-			if (const XmlNode *tint = vsb->Child("MiddleTint"))
-				t.vscroll.gutter_tint = ReadColor(*tint);
-		}
+			bar.gutter = sb->ChildText("MiddleTextureInfo");
+			if (const XmlNode *tint = sb->Child("MiddleTint"))
+				bar.gutter_tint = ReadColor(*tint);
+		};
+		scrollbar("VSBTemplate", t.vscroll, "Top", "Bottom");
+		scrollbar("HSBTemplate", t.hscroll, "Left", "Right");
 		if (const XmlNode *box = node.Child("CloseBox"))
 			t.close_box = ReadButtonTemplate(*box);
 		if (const XmlNode *box = node.Child("MinimizeBox"))
@@ -565,6 +577,7 @@ void SidlDefinitions::ReadElement(const XmlNode &node)
 	for (const XmlNode *page : node.Children("Pages"))
 		p.pages.push_back(page->text);
 	p.vscroll = node.ChildBool("Style_VScroll", false);
+	p.hscroll = node.ChildBool("Style_HScroll", false);
 	p.draw_template = node.ChildText("DrawTemplate");
 	p.style_border = node.ChildBool("Style_Border", false);
 	for (const XmlNode *piece : node.Children("Pieces"))
@@ -582,6 +595,12 @@ const SidlButtonTemplate *SidlDefinitions::ButtonTemplate(const std::string &nam
 {
 	auto it = m_button_templates.find(name);
 	return it != m_button_templates.end() ? &it->second : nullptr;
+}
+
+void SidlDefinitions::SetBackground(const SidlWindowTemplate &frame, const std::string &texture) const
+{
+	if (m_texture_infos.count(texture))
+		frame.background = texture;
 }
 
 const SidlWindowTemplate *SidlDefinitions::WindowTemplate(const std::string &name) const
@@ -635,7 +654,10 @@ int SidlWindow::Add(const SidlPiece &piece, int parent)
 	Control control;
 	control.def = &piece;
 	control.parent = parent;
-	control.text = piece.text;
+	// An STML box's Text is only its window text (CXWnd::SetWindowText @0059cb30), which it doesn't
+	// draw: it's empty until SetSTMLText.
+	if (piece.type != "STMLbox")
+		control.text = piece.text;
 	control.tooltip = piece.tooltip;
 	control.text_color = piece.text_color;
 	control.columns = piece.columns;
@@ -803,6 +825,8 @@ Rect SidlWindow::ContentRect(const Control &control) const
 	Rect r = control.client;
 	if (HasScrollbar(control))
 		r.w -= LayoutScrollbar(control).bar.w;
+	if (HasScrollbar(control, true))
+		r.h -= LayoutScrollbar(control, true).bar.h;
 	return r;
 }
 
@@ -926,8 +950,9 @@ bool SidlWindow::InteractiveAt(int x, int y) const
 			return true;
 		if (type == "Combobox" && control.list_open && ComboListRect(control).Contains(x, y))
 			return true;
-		if (HasScrollbar(control) && LayoutScrollbar(control).bar.Contains(x, y) && HitTest(control, x, y))
-			return true;
+		for (bool across : {false, true})
+			if (HasScrollbar(control, across) && LayoutScrollbar(control, across).bar.Contains(x, y) && HitTest(control, x, y))
+				return true;
 		if (type == "TabBox" && HitTest(control, x, y) && TabAt(control, x, y) >= 0)
 			return true;
 		if (type == "STMLbox" && Shown(control))
@@ -1306,6 +1331,15 @@ int SidlWindow::BorderPieceAt(int x, int y) const
 	return -1;
 }
 
+void SidlWindow::Tile(Canvas &canvas, const Image &image, const Rect &dest, uint32_t tint) const
+{
+	for (int y = dest.y; y < dest.Bottom(); y += image.height)
+		for (int x = dest.x; x < dest.Right(); x += image.width) {
+			Rect part{0, 0, std::min(image.width, dest.Right() - x), std::min(image.height, dest.Bottom() - y)};
+			canvas.Stretch(image, part, {x, y, part.w, part.h}, tint, canvas.Clip());
+		}
+}
+
 void SidlWindow::DrawFrame(const Control &control, Canvas &canvas, SidlTextures &textures, uint64_t now_ms) const
 {
 	const SidlWindowTemplate *frame = control.frame;
@@ -1317,14 +1351,8 @@ void SidlWindow::DrawFrame(const Control &control, Canvas &canvas, SidlTextures 
 		uint32_t tint = &control == &m_controls.front() ? m_bg_tint : 0xffffff;
 		if (&control == &m_controls.front() && !m_bg_texture)
 			canvas.FillFaded(control.client, tint); // DoAllDrawing's colored rect, at the UI alpha
-		else if (const Image *background = textures.Get(frame->background)) {
-			const Rect &dest = control.client;
-			for (int y = dest.y; y < dest.Bottom(); y += background->height)
-				for (int x = dest.x; x < dest.Right(); x += background->width) {
-					Rect part{0, 0, std::min(background->width, dest.Right() - x), std::min(background->height, dest.Bottom() - y)};
-					canvas.Stretch(*background, part, {x, y, part.w, part.h}, tint, canvas.Clip());
-				}
-		}
+		else if (const Image *background = textures.Get(frame->background))
+			Tile(canvas, *background, control.client, tint);
 	}
 	if (!control.def->style_border)
 		return;
@@ -1389,6 +1417,9 @@ void SidlWindow::DrawControl(int index, Canvas &canvas, TextRenderer &text, Sidl
 	const SidlPiece &def = *control.def;
 	int height = SidlFontHeight(def.font), weight = SidlFontWeight(def.font);
 	bool minimized = index == 0 && m_minimized;
+	// CStmlWnd parses its text before it's drawn (ProcessStmlWindowUpdate @00586a80).
+	if (def.type == "STMLbox" && !control.draw_content)
+		LayoutStml(control, text);
 	// CXWnd::DoAllDrawing: the frame and title bar inside the control's rect, the rest inside its
 	// client area, both cut to the parent's client area (GetScreenClipRect, GetClientClipRect).
 	// Its children are cut to the same client area, so nothing spills out of its parent.
@@ -1572,8 +1603,17 @@ void SidlWindow::DrawControl(int index, Canvas &canvas, TextRenderer &text, Sidl
 		DrawStml(control, canvas, text);
 	}
 
-	if (HasScrollbar(control))
+	// DrawNC (@005723b0): the bars, and with both the background in the corner between them.
+	const bool down = HasScrollbar(control), across = HasScrollbar(control, true);
+	if (down)
 		DrawScrollbar(control, canvas, textures, now_ms);
+	if (across)
+		DrawScrollbar(control, canvas, textures, now_ms, -1, true);
+	if (down && across)
+		if (const Image *background = textures.Get(control.frame->background)) {
+			Rect v = LayoutScrollbar(control).bar, h = LayoutScrollbar(control, true).bar;
+			Tile(canvas, *background, {v.x, h.y, v.w, h.h}, 0xffffff);
+		}
 
 	// Static animations go under the other pieces (the creation screen lists its city buttons
 	// before the maps they sit on; the spellbook its page art before the spells); otherwise
@@ -1708,12 +1748,13 @@ std::string SidlWindow::Press(const InputEvent &event)
 			ScrollPart part = ScrollPartAt(view, event.x, event.y);
 			m_scroll_hover = part != ScrollPart::None ? id : -1;
 			m_scroll_hover_part = part;
+			m_scroll_hover_across = false;
 			if (m_scroll_control == id) {
 				if (event.type == InputEvent::Type::MouseMove && m_scroll_part == ScrollPart::Thumb) {
 					ScrollLayout layout = LayoutScrollbar(view);
 					int travel = layout.track.h - layout.thumb.h;
 					if (travel > 0)
-						combo.list_scroll = std::clamp(m_scroll_grab_pos + (event.y - m_scroll_grab_y) * view.scroll_max / travel,
+						combo.list_scroll = std::clamp(m_scroll_grab_pos + (event.y - m_scroll_grab) * view.scroll_max / travel,
 							0, view.scroll_max);
 				}
 				if (event.type == InputEvent::Type::MouseUp) {
@@ -1725,6 +1766,7 @@ std::string SidlWindow::Press(const InputEvent &event)
 			if (press && part != ScrollPart::None) {
 				m_scroll_control = id;
 				m_scroll_part = part;
+				m_scroll_across = false;
 				int page = std::max(view.scroll_page, 1);
 				switch (part) {
 				case ScrollPart::Up: ScrollComboList(combo, -ScrollStep); break;
@@ -1732,7 +1774,7 @@ std::string SidlWindow::Press(const InputEvent &event)
 				case ScrollPart::PageUp: ScrollComboList(combo, -page); break;
 				case ScrollPart::PageDown: ScrollComboList(combo, page); break;
 				default:
-					m_scroll_grab_y = event.y;
+					m_scroll_grab = event.y;
 					m_scroll_grab_pos = view.scroll_pos;
 					break;
 				}
@@ -1762,45 +1804,47 @@ std::string SidlWindow::Press(const InputEvent &event)
 			}
 		}
 
-	// Scrollbars (adjustScrollPosition @005744d0, in pixels): a press on an arrow steps 2 (OnVScroll 0
-	// and 2), on the gutter a page of the client area's height (5 and 6), and the thumb drags (4);
-	// held, the arrows and gutter go on every frame (ScrollHeld).
+	// Scrollbars (adjustScrollPosition @005744d0, and @005745c0 across; in pixels): a press on an arrow
+	// steps 2 (OnVScroll 0 and 2), on the gutter a page of the client area (5 and 6), and the thumb
+	// drags (4); held, the arrows and gutter go on every frame (ScrollHeld).
 	m_scroll_hover = -1;
 	m_scroll_hover_part = ScrollPart::None;
 	for (int i = 0; i < static_cast<int>(m_controls.size()); ++i) {
 		Control &control = m_controls[i];
-		if (!HasScrollbar(control) || !Shown(control))
-			continue;
-		ScrollPart part = ScrollPartAt(control, event.x, event.y);
-		if (part != ScrollPart::None) {
+		for (bool across : {false, true}) {
+			if (!HasScrollbar(control, across) || !Shown(control))
+				continue;
+			ScrollPart part = ScrollPartAt(control, event.x, event.y, across);
+			if (part == ScrollPart::None)
+				continue;
 			m_scroll_hover = i;
 			m_scroll_hover_part = part;
-		}
-		if ((event.type == InputEvent::Type::MouseDown || event.type == InputEvent::Type::DoubleClick) && part != ScrollPart::None) {
-			m_scroll_control = i;
-			m_scroll_part = part;
-			int page = std::max(control.scroll_page, 1);
-			switch (part) {
-			case ScrollPart::Up: ScrollBy(control, -ScrollStep); break;
-			case ScrollPart::Down: ScrollBy(control, ScrollStep); break;
-			case ScrollPart::PageUp: ScrollBy(control, -page); break;
-			case ScrollPart::PageDown: ScrollBy(control, page); break;
-			default:
-				m_scroll_grab_y = event.y;
-				m_scroll_grab_pos = control.scroll_pos;
-				break;
+			m_scroll_hover_across = across;
+			if (event.type == InputEvent::Type::MouseDown || event.type == InputEvent::Type::DoubleClick) {
+				m_scroll_control = i;
+				m_scroll_part = part;
+				m_scroll_across = across;
+				if (part == ScrollPart::Thumb) {
+					m_scroll_grab = across ? event.x : event.y;
+					m_scroll_grab_pos = across ? control.hscroll_pos : control.scroll_pos;
+				}
+				else
+					ScrollStepBy(control, part, across);
+				return "";
 			}
-			return "";
 		}
 	}
 	if (m_scroll_control >= 0) {
 		Control &control = m_controls[m_scroll_control];
-		if (event.type == InputEvent::Type::MouseMove && m_scroll_part == ScrollPart::Thumb) {
-			ScrollLayout layout = LayoutScrollbar(control);
-			int travel = layout.track.h - layout.thumb.h;
+		if (event.type == InputEvent::Type::MouseMove && m_scroll_part == ScrollPart::Thumb && HasScrollbar(control, m_scroll_across)) {
+			const bool across = m_scroll_across;
+			ScrollLayout layout = LayoutScrollbar(control, across);
+			int travel = across ? layout.track.w - layout.thumb.w : layout.track.h - layout.thumb.h;
 			if (travel > 0) {
-				control.scroll_pos = std::clamp(m_scroll_grab_pos + (event.y - m_scroll_grab_y) * control.scroll_max / travel, 0,
-					control.scroll_max);
+				int &pos = across ? control.hscroll_pos : control.scroll_pos;
+				int max = across ? control.hscroll_max : control.scroll_max;
+				int moved = (across ? event.x : event.y) - m_scroll_grab;
+				pos = std::clamp(m_scroll_grab_pos + moved * max / travel, 0, max);
 				Scrolled(control);
 			}
 		}
@@ -2043,21 +2087,28 @@ void SidlWindow::ScrollHeld(int mouse_x, int mouse_y)
 	if (m_scroll_control < 0 || m_scroll_control >= static_cast<int>(m_controls.size()) || m_scroll_part == ScrollPart::Thumb)
 		return;
 	Control &control = m_controls[m_scroll_control];
-	if (!Shown(control) || ScrollPartAt(control, mouse_x, mouse_y) != m_scroll_part)
+	if (!Shown(control) || !HasScrollbar(control, m_scroll_across) ||
+	    ScrollPartAt(control, mouse_x, mouse_y, m_scroll_across) != m_scroll_part)
 		return;
-	int page = std::max(control.scroll_page, 1);
-	switch (m_scroll_part) {
-	case ScrollPart::Up: ScrollBy(control, -ScrollStep); break;
-	case ScrollPart::Down: ScrollBy(control, ScrollStep); break;
-	case ScrollPart::PageUp: ScrollBy(control, -page); break;
-	case ScrollPart::PageDown: ScrollBy(control, page); break;
+	ScrollStepBy(control, m_scroll_part, m_scroll_across);
+}
+
+void SidlWindow::ScrollStepBy(Control &control, ScrollPart part, bool across)
+{
+	int page = std::max(across ? control.hscroll_page : control.scroll_page, 1);
+	switch (part) {
+	case ScrollPart::Up: ScrollBy(control, -ScrollStep, across); break;
+	case ScrollPart::Down: ScrollBy(control, ScrollStep, across); break;
+	case ScrollPart::PageUp: ScrollBy(control, -page, across); break;
+	case ScrollPart::PageDown: ScrollBy(control, page, across); break;
 	default: break;
 	}
 }
 
-void SidlWindow::ScrollBy(Control &control, int amount)
+void SidlWindow::ScrollBy(Control &control, int amount, bool across)
 {
-	control.scroll_pos = std::clamp(control.scroll_pos + amount, 0, std::max(control.scroll_max, 0));
+	int &pos = across ? control.hscroll_pos : control.scroll_pos;
+	pos = std::clamp(pos + amount, 0, std::max(across ? control.hscroll_max : control.scroll_max, 0));
 	Scrolled(control);
 }
 
@@ -2212,32 +2263,44 @@ void SidlWindow::DrawStmlBlock(const Control &control, const Stml::Block &block,
 	}
 }
 
+void SidlWindow::LayoutStml(const Control &control, TextRenderer &text) const
+{
+	// CompleteParse (@00586c00): the text laid out in the box, 2 pixels in, again only when the text,
+	// the width or the color changes.
+	const SidlPiece &def = *control.def;
+	int width = control.client.w - (HasScrollbar(control) ? LayoutScrollbar(control).bar.w : 0) - 4;
+	uint32_t color = def.has_text_color ? control.text_color : 0xffffff;
+	if (control.stml_text != control.text || control.stml_width != width || control.stml_color != color) {
+		control.stml_text = control.text;
+		control.stml_width = width;
+		control.stml_color = color;
+		control.stml = Stml::Layout(control.text, color, def.font, width, text);
+		if (control.frame && !control.stml.background.empty())
+			m_defs->SetBackground(*control.frame, control.stml.background);
+	}
+	// UpdateHorizontalScrollPosition (@00586a20): only a table, never wrapped, is wider than the box.
+	control.hscroll_page = std::max(width, 1);
+	control.hscroll_max = std::max(control.stml.body.width - width, 0);
+	// UpdateVerticalScrollPosition (@005869c0): VScrollMax is the text's height past the box's.
+	int height = ContentRect(control).h - 4;
+	control.scroll_unit = SidlFontHeight(def.font) + 2;
+	control.scroll_page = std::max(height, 1);
+	control.scroll_max = std::max(control.stml.body.height - height, 0);
+}
+
 void SidlWindow::DrawStml(const Control &control, Canvas &canvas, TextRenderer &text) const
 {
-	// CStmlWnd: the text laid out in the box, 2 pixels in, scrolled up by VScrollPos pixels and cut at
-	// the box (DrawInRect); laid out again only when the text, the width or the color changes.
-	const SidlPiece &def = *control.def;
+	// DrawInRect: up by VScrollPos pixels, left by HScrollPos, and cut at the box.
 	Rect content = ContentRect(control);
 	Rect area{content.x + 2, content.y + 2, content.w - 4, content.h - 4};
-	uint32_t color = def.has_text_color ? control.text_color : 0xffffff;
-	if (control.stml_text != control.text || control.stml_width != area.w || control.stml_color != color) {
-		control.stml_text = control.text;
-		control.stml_width = area.w;
-		control.stml_color = color;
-		control.stml = Stml::Layout(control.text, color, def.font, area.w, text);
-	}
-	// UpdateVerticalScrollPosition (@005869c0): VScrollMax is the text's height past the box's.
-	control.scroll_unit = SidlFontHeight(def.font) + 2;
-	control.scroll_page = std::max(area.h, 1);
-	control.scroll_max = std::max(control.stml.body.height - area.h, 0);
-	int pos = std::clamp(control.scroll_pos, 0, control.scroll_max);
+	int down = std::clamp(control.scroll_pos, 0, control.scroll_max), across = std::clamp(control.hscroll_pos, 0, control.hscroll_max);
 	control.stml_hits.clear();
 	const Rect saved = canvas.Clip();
 	int cx = std::max(area.x, saved.x), cy = std::max(area.y, saved.y);
 	Rect cut{cx, cy, std::max(std::min(area.Right(), saved.Right()) - cx, 0),
 		std::max(std::min(area.Bottom(), saved.Bottom()) - cy, 0)};
 	canvas.SetClip(cut);
-	DrawStmlBlock(control, control.stml.body, area.x, area.y - pos, area, canvas, text);
+	DrawStmlBlock(control, control.stml.body, area.x - across, area.y - down, area, canvas, text);
 	canvas.SetClip(saved);
 }
 
@@ -2517,85 +2580,120 @@ void SidlWindow::DrawComboList(const Control &combo, Canvas &canvas, TextRendere
 
 // ---------------------------------------------------------------- scrollbars
 
-bool SidlWindow::HasScrollbar(const Control &control) const
+bool SidlWindow::HasScrollbar(const Control &control, bool across) const
 {
-	return control.def->vscroll && control.frame && !control.frame->vscroll.up.normal.empty();
+	if (!control.frame)
+		return false;
+	if (!across)
+		return control.def->vscroll && !control.frame->vscroll.up.normal.empty();
+	return control.def->type == "STMLbox" && control.def->hscroll && !control.frame->hscroll.up.normal.empty();
 }
 
-SidlWindow::ScrollLayout SidlWindow::LayoutScrollbar(const Control &control) const
+SidlWindow::ScrollLayout SidlWindow::LayoutScrollbar(const Control &control, bool across) const
 {
-	// Down the right of the client area: the arrows at its ends, the thumb in the track between,
-	// as long as a page is of the whole (no shorter than its end pieces), filling it when there's
-	// nothing to scroll.
-	const SidlScrollbarTemplate &t = control.frame->vscroll;
+	// Down the right of the client area, or along the bottom (GetHitTestRect @00571540, 7 to 0xb and
+	// 0xc to 0x10), neither in the corner between the two: the arrows at its ends, the thumb in the
+	// track between, as long as a page is of the whole (no shorter than its end pieces), filling it
+	// when there's nothing to scroll.
+	const SidlScrollbarTemplate &t = across ? control.frame->hscroll : control.frame->vscroll;
 	Rect up = AnimationSize(t.up.normal), down = AnimationSize(t.down.normal);
 	const Rect &c = control.client;
+	const int max = across ? control.hscroll_max : control.scroll_max, pos = across ? control.hscroll_pos : control.scroll_pos;
+	const int page = std::max(across ? control.hscroll_page : control.scroll_page, 1);
+	auto thumb = [&](int track, int ends, int &length, int &from) {
+		length = std::max(static_cast<int>(static_cast<int64_t>(track) * page / (max + page)), ends + 2);
+		length = std::min(length, track);
+		from = static_cast<int>(static_cast<int64_t>(track - length) * std::clamp(pos, 0, max) / max);
+	};
 	ScrollLayout l;
-	l.bar = {c.Right() - up.w, c.y, up.w, c.h};
+	if (across) {
+		int right = c.Right() - (HasScrollbar(control) ? AnimationSize(control.frame->vscroll.up.normal).w : 0);
+		l.bar = {c.x, c.Bottom() - up.h, std::max(right - c.x, 0), up.h};
+		l.up = {l.bar.x, l.bar.y, up.w, up.h};
+		l.down = {l.bar.Right() - down.w, l.bar.y, down.w, down.h};
+		l.track = {l.up.Right(), l.bar.y, std::max(l.down.x - l.up.Right(), 0), l.bar.h};
+		l.thumb = l.track;
+		if (max > 0) {
+			int from = 0;
+			thumb(l.track.w, AnimationSize(t.thumb_top).w + AnimationSize(t.thumb_bottom).w, l.thumb.w, from);
+			l.thumb.x += from;
+		}
+		return l;
+	}
+	int bottom = c.Bottom() - (HasScrollbar(control, true) ? AnimationSize(control.frame->hscroll.up.normal).h : 0);
+	l.bar = {c.Right() - up.w, c.y, up.w, std::max(bottom - c.y, 0)};
 	l.up = {l.bar.x, c.y, up.w, up.h};
-	l.down = {l.bar.x, c.Bottom() - down.h, down.w, down.h};
+	l.down = {l.bar.x, bottom - down.h, down.w, down.h};
 	l.track = {l.bar.x, l.up.Bottom(), l.bar.w, std::max(l.down.y - l.up.Bottom(), 0)};
 	l.thumb = l.track;
-	if (control.scroll_max > 0) {
-		int ends = AnimationSize(t.thumb_top).h + AnimationSize(t.thumb_bottom).h;
-		int page = std::max(control.scroll_page, 1);
-		int h = std::max(static_cast<int>(static_cast<int64_t>(l.track.h) * page / (control.scroll_max + page)), ends + 2);
-		h = std::min(h, l.track.h);
-		l.thumb.h = h;
-		l.thumb.y = l.track.y + static_cast<int>(static_cast<int64_t>(l.track.h - h) * control.scroll_pos / control.scroll_max);
+	if (max > 0) {
+		int from = 0;
+		thumb(l.track.h, AnimationSize(t.thumb_top).h + AnimationSize(t.thumb_bottom).h, l.thumb.h, from);
+		l.thumb.y += from;
 	}
 	return l;
 }
 
-SidlWindow::ScrollPart SidlWindow::ScrollPartAt(const Control &control, int x, int y) const
+SidlWindow::ScrollPart SidlWindow::ScrollPartAt(const Control &control, int x, int y, bool across) const
 {
-	ScrollLayout l = LayoutScrollbar(control);
+	ScrollLayout l = LayoutScrollbar(control, across);
 	if (!l.bar.Contains(x, y))
 		return ScrollPart::None;
 	if (l.up.Contains(x, y))
 		return ScrollPart::Up;
 	if (l.down.Contains(x, y))
 		return ScrollPart::Down;
-	if (control.scroll_max <= 0)
+	if ((across ? control.hscroll_max : control.scroll_max) <= 0)
 		return ScrollPart::Thumb;
-	if (y < l.thumb.y)
+	if (across ? x < l.thumb.x : y < l.thumb.y)
 		return ScrollPart::PageUp;
-	if (y >= l.thumb.Bottom())
+	if (across ? x >= l.thumb.Right() : y >= l.thumb.Bottom())
 		return ScrollPart::PageDown;
 	return ScrollPart::Thumb;
 }
 
-void SidlWindow::DrawScrollbar(const Control &control, Canvas &canvas, SidlTextures &textures, uint64_t now_ms, int index) const
+void SidlWindow::DrawScrollbar(const Control &control, Canvas &canvas, SidlTextures &textures, uint64_t now_ms, int index,
+	bool across) const
 {
-	const SidlScrollbarTemplate &t = control.frame->vscroll;
-	ScrollLayout l = LayoutScrollbar(control);
+	const SidlScrollbarTemplate &t = across ? control.frame->hscroll : control.frame->vscroll;
+	const int max = across ? control.hscroll_max : control.scroll_max;
+	ScrollLayout l = LayoutScrollbar(control, across);
 	if (index == -1)
 		index = static_cast<int>(&control - m_controls.data());
 
-	// The gutter: its texture repeated down the track, tinted.
+	// The gutter: its texture repeated along the track, tinted.
 	if (const Image *gutter = textures.Get(t.gutter)) {
-		Rect source{0, 0, gutter->width, gutter->height};
-		for (int y = l.track.y; y < l.track.Bottom(); y += source.h) {
-			Rect part{l.track.x, y, l.track.w, std::min(source.h, l.track.Bottom() - y)};
-			canvas.Stretch(*gutter, {0, 0, source.w, part.h}, part, t.gutter_tint, part);
+		const int step = std::max(across ? gutter->width : gutter->height, 1);
+		for (int at = 0, length = across ? l.track.w : l.track.h; at < length; at += step) {
+			int part = std::min(step, length - at);
+			Rect source = across ? Rect{0, 0, part, gutter->height} : Rect{0, 0, gutter->width, part};
+			Rect dest = across ? Rect{l.track.x + at, l.track.y, part, l.track.h} : Rect{l.track.x, l.track.y + at, l.track.w, part};
+			canvas.Stretch(*gutter, source, dest, t.gutter_tint, dest);
 		}
 	}
 	auto button = [&](const SidlButtonTemplate &look, ScrollPart part, const Rect &r) {
-		bool hover = m_scroll_hover == index && m_scroll_hover_part == part;
-		bool pressed = m_scroll_control == index && m_scroll_part == part;
-		std::string name = control.scroll_max <= 0 ? look.disabled
-		                   : pressed && hover      ? (look.pressed_flyby.empty() ? look.pressed : look.pressed_flyby)
-		                   : pressed               ? look.pressed
-		                   : hover                 ? look.flyby
-		                                           : look.normal;
+		bool hover = m_scroll_hover == index && m_scroll_hover_part == part && m_scroll_hover_across == across;
+		bool pressed = m_scroll_control == index && m_scroll_part == part && m_scroll_across == across;
+		std::string name = max <= 0           ? look.disabled
+		                   : pressed && hover ? (look.pressed_flyby.empty() ? look.pressed : look.pressed_flyby)
+		                   : pressed          ? look.pressed
+		                   : hover            ? look.flyby
+		                                      : look.normal;
 		DrawAnimation(canvas, textures, name.empty() ? look.normal : name, r, now_ms);
 	};
 	button(t.up, ScrollPart::Up, l.up);
 	button(t.down, ScrollPart::Down, l.down);
-	if (control.scroll_max <= 0 || l.thumb.h <= 0)
+	const Rect &b = l.thumb;
+	if (max <= 0 || b.h <= 0 || b.w <= 0)
 		return;
-	Rect top = AnimationSize(t.thumb_top), bottom = AnimationSize(t.thumb_bottom);
-	DrawAnimation(canvas, textures, t.thumb_top, {l.thumb.x, l.thumb.y, l.thumb.w, top.h}, now_ms);
-	DrawAnimation(canvas, textures, t.thumb_middle, {l.thumb.x, l.thumb.y + top.h, l.thumb.w, l.thumb.h - top.h - bottom.h}, now_ms);
-	DrawAnimation(canvas, textures, t.thumb_bottom, {l.thumb.x, l.thumb.Bottom() - bottom.h, l.thumb.w, bottom.h}, now_ms);
+	Rect first = AnimationSize(t.thumb_top), last = AnimationSize(t.thumb_bottom);
+	if (across) {
+		DrawAnimation(canvas, textures, t.thumb_top, {b.x, b.y, first.w, b.h}, now_ms);
+		DrawAnimation(canvas, textures, t.thumb_middle, {b.x + first.w, b.y, b.w - first.w - last.w, b.h}, now_ms);
+		DrawAnimation(canvas, textures, t.thumb_bottom, {b.Right() - last.w, b.y, last.w, b.h}, now_ms);
+		return;
+	}
+	DrawAnimation(canvas, textures, t.thumb_top, {b.x, b.y, b.w, first.h}, now_ms);
+	DrawAnimation(canvas, textures, t.thumb_middle, {b.x, b.y + first.h, b.w, b.h - first.h - last.h}, now_ms);
+	DrawAnimation(canvas, textures, t.thumb_bottom, {b.x, b.Bottom() - last.h, b.w, last.h}, now_ms);
 }

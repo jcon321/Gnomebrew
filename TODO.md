@@ -81,13 +81,14 @@ rules of its own.
        its style (0x20000), so no box in eqgame has it.
      - **Left out:** the IME: an English client never makes a `CIMEManager` (README's Left out).
      - **Notes:** `processClipboardText` is voice dictation: eqgame has no paste.
-   - **[PARTLY]** **STML boxes** (`CStmlWnd`).
+   - **[UNCHECKED]** **STML boxes** (`CStmlWnd`).
      - **Done:** `frontend/stml.*`: ParseSTML's tags, fonts, colors, entities and line breaking,
        tables, `<HEAD>`'s `<TITLE>`, and every kind of link with its target (`HandleStmlAction`,
-       `frontend/stml_window.*`: `_BLANK`'s window). Checked by `parser_tests` and
-       `frontend_preview ... help`.
-     - **To do:** the horizontal scroll (`UpdateHorizontalScrollPosition` @00586a20) of a table wider
-       than its box, and `<BODY>`'s `BACKGROUND`. No page shipped needs either.
+       `frontend/stml_window.*`: `_BLANK`'s window). `<BODY>`'s `BACKGROUND`
+       (`SidlDefinitions::SetBackground`), and the horizontal scroll of a table wider than its box
+       (`UpdateHorizontalScrollPosition` @00586a20), with the skin's `Style_HScroll`. Checked by
+       `parser_tests` and `frontend_preview ... help`.
+     - **Not checked:** modded help files on Windows.
      - **Notes:** VLINK, BGCOLOR and a table's alignment, borders and sizes are read by eqgame and never
        used. The chat window (an STML box in eqgame) wraps on its own: there the rows of one wrapped
        line are 2 pixels further apart than ours, separate lines not (`AppendSTML` @00587090).

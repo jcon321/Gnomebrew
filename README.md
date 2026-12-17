@@ -1309,8 +1309,10 @@ loads the same files:
   - `<BODY>` clears what came before it. Its `TEXT`, `LINK`, `VLINK`, `ALINK`, `MLINK` and `BGCOLOR` set
     +0x164..+0x174 and +0x160, which `ResetStmlWindowState` (@00582450) starts as white, cyan, magenta,
     navy, blue and black: a link draws in LINK's color, MLINK's under the mouse, ALINK's while pressed
-    there. `VLINK` and `BGCOLOR` are kept and never used, so no link shows as visited. `BACKGROUND` swaps
-    the box's `DrawTemplate`'s texture, and with it that of every box of the template (not ours).
+    there. `VLINK` and `BGCOLOR` are kept and never used, so no link shows as visited. `BACKGROUND`
+    names a texture the skin lists (a `TextureInfo`, its name in the same case; any other does nothing) and
+    puts it in the box's `DrawTemplate` (`SidlDefinitions::SetBackground`): every window and box with that
+    template draws it, on later pages too, until the skin is next loaded.
   - `<HEAD>` is skipped but for `<TITLE>`, the box's window text (`ParseHtmlTitle` @00584220).
   - `<TABLE>` (`ParseSTMLTable` @00584540) has a line to itself. `<TR>`, `<TD>` and `<TH>` (the same) with
     `ROWSPAN` and `COLSPAN`; a cell is laid out on its own, never wrapped, its column as wide as its widest
@@ -1326,8 +1328,13 @@ loads the same files:
     link does nothing.
   - The box scrolls by pixels: `DrawInRect` (@005862d0) draws each line at its place less `VScrollPos`, cut
     at the box, and `UpdateVerticalScrollPosition` (@005869c0) makes `VScrollMax` the text's height past
-    the box's (0, and the place 0, when it fits); `SetVScrollPos` keeps a place in 0..`VScrollMax`. Not
-    yet: the horizontal scroll, for a table wider than its box.
+    the box's (0, and the place 0, when it fits); `SetVScrollPos` keeps a place in 0..`VScrollMax`. The
+    same across (`UpdateHorizontalScrollPosition` @00586a20, `HScrollPos`, `HScrollMax`, `OnHScroll`'s
+    @005745c0) for a table wider than the box. The bar, the template's `HSBTemplate` along the bottom, is
+    there only with the box's `Style_HScroll` (none of the skins here sets it, so a table is cut at the box),
+    with the corner between the two bars in the background (`DrawNC` @005723b0). The wheel only scrolls
+    down and up.
+  - An `STMLbox`'s `Text` in the XML ("Test text") is only its window text, which it doesn't draw.
 - **Scrolling** is in pixels for every kind of control (`VScrollPos`, ours `scroll_pos`).
   `adjustScrollPosition` (@005744d0) is `OnVScroll`'s: codes 0 and 1 step up 2, 2 and 3 down 2,
   5 and 6 a page of the client area's height, 4 sets the place (the thumb), all kept in

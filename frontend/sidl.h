@@ -15,6 +15,7 @@
 
 #include <functional>
 #include <map>
+#include <set>
 #include <memory>
 #include <string>
 #include <vector>
@@ -68,8 +69,10 @@ struct SidlScrollbarTemplate
 
 struct SidlWindowTemplate
 {
-	std::string background; // texture, tiled over the client area
-	SidlScrollbarTemplate vscroll; // VSBTemplate
+	// The texture tiled over the client area. A page's <BODY BACKGROUND> puts another in its box's
+	// template, which every window and box with that template draws (SidlDefinitions::SetBackground).
+	mutable std::string background;
+	SidlScrollbarTemplate vscroll, hscroll; // VSBTemplate, HSBTemplate (up its left, down its right)
 	std::string border[BorderPieceCount];
 	std::string title_left, title_middle, title_right; // Titlebar, under the top border
 	SidlButtonTemplate close_box, minimize_box;        // the title bar's buttons
@@ -176,6 +179,7 @@ struct SidlPiece
 	bool minimizebox = false;
 	bool sizable = false;     // Style_Sizable: the border edges resize it
 	bool vscroll = false;     // Style_VScroll: the template's vertical scrollbar down the right
+	bool hscroll = false;     // Style_HScroll: the horizontal one along the bottom (STML boxes' only)
 	std::vector<std::string> pieces;
 };
 
@@ -230,6 +234,10 @@ public:
 	const SidlSliderTemplate *SliderTemplate(const std::string &name) const;
 	const SidlButtonTemplate *ButtonTemplate(const std::string &name) const; // a named ButtonDrawTemplate
 	const SidlPiece *Piece(const std::string &item) const;
+	// ParseSTML's BACKGROUND: the template's background made `texture`, when the skin lists it
+	// (ResourceManager_findResourceByStringId @0059b8e0: a TextureInfo of just that name), until the
+	// skin is next loaded.
+	void SetBackground(const SidlWindowTemplate &frame, const std::string &texture) const;
 	const std::string &Directory() const { return m_dir; }
 	void SetGuide(bool on) { m_guide = on; } // before Load: LoadSidlSkin's `guide`
 	const std::vector<std::string> &Warnings() const { return m_warnings; }
@@ -245,6 +253,7 @@ private:
 	std::map<std::string, std::string> m_files, m_default_files; // lowercase -> path
 	bool m_guide = false;
 	std::map<std::string, SidlAnimation> m_animations;
+	std::set<std::string> m_texture_infos; // the TextureInfos' names
 	std::map<std::string, SidlWindowTemplate> m_window_templates;
 	std::map<std::string, SidlFrameTemplate> m_frame_templates;
 	std::map<std::string, SidlSliderTemplate> m_slider_templates;
@@ -450,6 +459,9 @@ public:
 		// whoever goes by rows.
 		int scroll_pos = 0;
 		mutable int scroll_max = 0, scroll_page = 1, scroll_unit = 1;
+		// An STMLbox's the other way (HScrollPos, HScrollMax), for a table wider than it.
+		int hscroll_pos = 0;
+		mutable int hscroll_max = 0, hscroll_page = 1;
 		// STMLbox: its text laid out (stml.h), for the text, width and color it was laid out for.
 		mutable Stml::Document stml;
 		mutable std::string stml_text;
@@ -461,7 +473,7 @@ public:
 		void SetStml(const std::string &text_)
 		{
 			text = text_;
-			scroll_pos = 0;
+			scroll_pos = hscroll_pos = 0;
 			link_hover = link_pressed = -1;
 		}
 		// The link last clicked (HandleMouseClickOnText, then HandleStmlAction: stml_window.h): the
@@ -526,7 +538,7 @@ public:
 	void Focus(const std::string &screen_id); // "" (or a missing one): nothing
 	bool Focused(const std::string &screen_id) const;
 	bool Typing() const; // a shown, enabled edit box has the focus, and OnKey goes to it
-	// Where a control's content goes: its client area, less the scrollbar.
+	// Where a control's content goes: its client area, less the scrollbars.
 	Rect ContentRect(const Control &control) const;
 	// A list box's scroll range and page, from its rows and size; whoever fills it calls this.
 	void UpdateListScroll(Control &control) const;
@@ -633,6 +645,7 @@ private:
 	void ScrollComboList(Control &combo, int amount); // pixels, kept in its range
 	// m_scroll_control and m_scroll_hover for the scrollbar of combo box `index`'s list.
 	static int ComboScrollId(int index) { return -2 - index; }
+	void LayoutStml(const Control &control, TextRenderer &text) const; // its text, scroll ranges and background
 	void DrawStml(const Control &control, Canvas &canvas, TextRenderer &text) const;
 	void DrawStmlBlock(const Control &control, const Stml::Block &block, int x, int y, const Rect &area, Canvas &canvas,
 		TextRenderer &text) const;
@@ -651,18 +664,23 @@ private:
 	void DrawSlider(const Control &slider, Canvas &canvas, SidlTextures &textures, uint64_t now_ms) const;
 	void SlideTo(Control &slider, int x); // the value at x on the bar
 
-	// The vertical scrollbar's parts, for a control that has one.
+	// A scrollbar's parts, for a control that has one; `across` the horizontal one, its Up the left
+	// arrow and its Down the right.
 	enum class ScrollPart { None, Up, Down, PageUp, PageDown, Thumb };
 	struct ScrollLayout
 	{
 		Rect bar, up, down, track, thumb;
 	};
-	bool HasScrollbar(const Control &control) const;
-	ScrollLayout LayoutScrollbar(const Control &control) const;
-	ScrollPart ScrollPartAt(const Control &control, int x, int y) const;
+	bool HasScrollbar(const Control &control, bool across = false) const;
+	ScrollLayout LayoutScrollbar(const Control &control, bool across = false) const;
+	ScrollPart ScrollPartAt(const Control &control, int x, int y, bool across = false) const;
 	// `index` is whose hover and press it shows (ComboScrollId for a combo box's list), -1 the control's own.
-	void DrawScrollbar(const Control &control, Canvas &canvas, SidlTextures &textures, uint64_t now_ms, int index = -1) const;
-	void ScrollBy(Control &control, int amount); // pixels, kept in 0..scroll_max
+	void DrawScrollbar(const Control &control, Canvas &canvas, SidlTextures &textures, uint64_t now_ms, int index = -1,
+		bool across = false) const;
+	void ScrollBy(Control &control, int amount, bool across = false); // pixels, kept in 0..scroll_max
+	void ScrollStepBy(Control &control, ScrollPart part, bool across); // what a press on an arrow or the gutter does
+	// The texture at its size over dest, as CTextureAnimation tiles a background.
+	void Tile(Canvas &canvas, const Image &image, const Rect &dest, uint32_t tint) const;
 	void Scrolled(Control &control); // its scroll position changed
 
 
@@ -674,7 +692,8 @@ private:
 	// A scrollbar part held down: which control, which part; for the thumb, where it was grabbed.
 	int m_scroll_control = -1;
 	ScrollPart m_scroll_part = ScrollPart::None;
-	int m_scroll_grab_y = 0, m_scroll_grab_pos = 0;
+	bool m_scroll_across = false, m_scroll_hover_across = false; // the horizontal bar's
+	int m_scroll_grab = 0, m_scroll_grab_pos = 0; // the mouse's place along the bar, and the bar's
 	int m_scroll_hover = -1;
 	int m_slider = -1; // a slider being moved
 	int m_tab_changed = -1; // a TabBox whose page a press changed, told as the button comes up
