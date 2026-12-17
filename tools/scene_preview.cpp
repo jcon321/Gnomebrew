@@ -4,7 +4,7 @@
 //   scene_preview EQDIR OUT.png [--zone NAME] [--at X Y Z] [--heading H] [--pitch P] [--frames N] [--size WxH]
 //   scene_preview EQDIR OUT.png --char RACE GENDER CLASS [--face F] [--equip M,M,...] [--camera H] [--frames N] [--size WxH]
 //   scene_preview EQDIR OUT.png --player RACE GENDER --zone NAME --at X Y Z [--heading H] [--face F] [--equip M,M,...]
-//                 [--orbit H] [--pitch P] [--first-person] [--zoom NOTCHES] [--walk MS [--turn -1|1]]
+//                 [--orbit H] [--pitch P] [--first-person] [--view N] [--zoom NOTCHES] [--walk MS [--turn -1|1]]
 //                 [--fog START END RRGGBB] [--sky N] [--frames N] [--size WxH]
 //
 // The first form flies a free camera through a zone: X Y Z are server
@@ -12,7 +12,8 @@
 // character select scene for a race/gender/class, with the camera at heading H.
 // The third is the in-zone view (ZoneView): that character standing at X Y Z
 // (the server's position, model center height) with the chase camera turned
-// --orbit from behind them, or first person. --fog and --sky stand in for
+// --orbit from behind them, first person, or F9's view N (--view 0..4: 1 overhead, 3 and 4 the user
+// cameras). --fog and --sky stand in for
 // OP_NewZone (default: the client's fallback fog, 500 to 600 in grey, sky 1).
 // --walk runs forward that long first (turning left -1 or right 1 with --turn). --npc RACE GENDER
 // SIZE X Y Z HEADING (repeatable) stands a spawn there; after it, --npc-look TEXTURE HELM gives it an
@@ -96,6 +97,7 @@ namespace
 	render::LuclinModels g_luclin; // --luclin
 	bool g_pick_count = false;     // --pick-count
 	bool g_grass = true; // --grass
+	int g_view = static_cast<int>(ZoneView::CameraView::Chase); // --view
 	bool g_details = true; // --details
 
 	struct WeatherOption
@@ -233,8 +235,7 @@ namespace
 		if (game_hour > 0)
 			view.SetGameTime(game_hour, game_minute);
 		view.UpdateSpawns(spawns, PreviewMyId, 1000);
-		if (first_person)
-			view.SetCameraView(ZoneView::CameraView::FirstPerson);
+		view.SetCameraView(first_person ? ZoneView::CameraView::FirstPerson : static_cast<ZoneView::CameraView>(g_view));
 		view.Orbit(orbit);
 		view.Pitch(pitch);
 		uint64_t now = 1000; // Move's clock
@@ -625,6 +626,8 @@ int main(int argc, char **argv)
 			turn = atoi(argv[++i]);
 		else if (arg == "--zoom" && i + 1 < argc)
 			zoom = atoi(argv[++i]);
+		else if (arg == "--view" && i + 1 < argc)
+			g_view = std::clamp(atoi(argv[++i]), 0, ZoneView::CameraViews - 1);
 		else if (arg == "--first-person")
 			first_person = true;
 		else if (arg == "--fog" && i + 3 < argc) {

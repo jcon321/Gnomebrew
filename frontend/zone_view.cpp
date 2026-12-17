@@ -74,7 +74,7 @@ ZoneView::DayLight ZoneView::Lighting() const
 	ApplyVision(light, CurrentVision(), m_vision_exposure, m_infravision_glow, m_info.short_name == "vexthal");
 
 	// A thunder clap's frame: the ambient light at 0.99, infravision off.
-	if (WeatherShown() && m_weather.flash) {
+	if (Flashing()) {
 		light.ambient = {0.99f, 0.99f, 0.99f};
 		light.special = {};
 		light.glow = {};
@@ -309,7 +309,7 @@ bool ZoneView::ToggleView(int drunkenness, int magnification)
 	cam.default_view = cam.view;
 	// Ours: our chase camera starts behind us again, and first person level.
 	m_orbit = 0;
-	m_pitch = cam.view == CameraView::Chase ? -12.0f : 0.0f;
+	m_pitch = cam.view == CameraView::Chase ? ChasePitch : 0.0f;
 	return save;
 }
 
@@ -318,7 +318,7 @@ void ZoneView::SetCameraView(CameraView view)
 	m_cam->view = m_cam->default_view = view;
 	m_cam->angle = m_cam->Current().angle;
 	m_orbit = 0;
-	m_pitch = view == CameraView::Chase ? -12.0f : 0.0f;
+	m_pitch = view == CameraView::Chase ? ChasePitch : 0.0f;
 }
 
 void ZoneView::DrunkView(int drunkenness)
@@ -349,7 +349,7 @@ void ZoneView::CenterView()
 		m_pitch = 0;
 		break;
 	case CameraView::Chase:
-		m_pitch = -12.0f; // as ToggleView starts it
+		m_pitch = ChasePitch; // as ToggleView starts it
 		break;
 	case CameraView::Overhead:
 		m_cam->Current().pitch = -100;
@@ -467,7 +467,7 @@ float ZoneView::ClampPitch(float pitch) const
 {
 	// ProcessControls and procMouse: the player's Pitch no further than 128 either way (a
 	// quarter turn), counted from where the view starts out.
-	float base = m_cam->view == CameraView::Chase ? -12.0f : 0.0f;
+	float base = m_cam->view == CameraView::Chase ? ChasePitch : 0.0f;
 	return std::clamp(pitch, base - 90.0f, base + 90.0f);
 }
 
@@ -478,12 +478,12 @@ void ZoneView::Pitch(float degrees)
 
 float ZoneView::PlayerPitch() const
 {
-	return (m_pitch - (m_cam->view == CameraView::Chase ? -12.0f : 0.0f)) * 512 / 360;
+	return (m_pitch - (m_cam->view == CameraView::Chase ? ChasePitch : 0.0f)) * 512 / 360;
 }
 
 void ZoneView::SetPlayerPitch(float pitch)
 {
-	float base = m_cam->view == CameraView::Chase ? -12.0f : 0.0f;
+	float base = m_cam->view == CameraView::Chase ? ChasePitch : 0.0f;
 	m_pitch = ClampPitch(base + pitch * 360 / 512);
 }
 
@@ -500,6 +500,8 @@ void ZoneView::Zoom(int notches)
 			m_cam->view = CameraView::Chase;
 			m_zoom_target = std::clamp(m_zoom_target, Nearest, Farthest);
 			m_distance = m_zoom_target;
+			if (m_pitch == 0)
+				m_pitch = ChasePitch; // level: a little above, as F9 starts it
 		}
 		else if (m_zoom_target < Farthest)
 			m_zoom_target = std::min(m_zoom_target + Step, Farthest);
@@ -718,7 +720,7 @@ void ZoneView::UpdateBoatShapes(const std::map<uint16_t, ZoneSpawn> &spawns, uin
 	// we steer, which may be farther off than the camera), and those farther off with someone by
 	// them, whose floor check is run this near the camera (PoseSpawn): they stand on it and go with
 	// it. Posed as they're drawn.
-	const float moved = FarPlane() + 50;
+	const float moved = FarPlane(false) + 50;
 	auto anyone_by = [&](uint16_t boat, const render::Vec3 &at, float reach) {
 		for (const auto &[id, view] : m_actors)
 			if (id != boat && !IsBoatRace(view.race) && view.actor.Placed() && render::Length(view.Feet() - at) <= reach &&
@@ -2008,7 +2010,7 @@ int ZoneView::GetOnLadder(const render::ZoneObject &ladder)
 		m_server_position = {m_feet.y, m_feet.x, m_feet.z + MyCenter()};
 	}
 	if (result == 0) // Pitch -75: a 512th's units, from where the camera starts out
-		m_pitch = ClampPitch((m_cam->view == CameraView::Chase ? -12.0f : 0.0f) - 75.0f * 360 / 512);
+		m_pitch = ClampPitch((m_cam->view == CameraView::Chase ? ChasePitch : 0.0f) - 75.0f * 360 / 512);
 	return result;
 }
 
@@ -2067,22 +2069,6 @@ render::Camera ZoneView::MakeCamera(float &distance) const
 	// The lens SetViewAngle last set (F9's, the drunk's), widened for the screen (render::LensFov).
 	camera.horizontal_fov = render::LensFov(m_cam->angle, m_aspect);
 	camera.near_plane = 0.3f;
-	// CDisplay::SetFog: the yon is the fog's end; everything past it is the sky or the fog color.
-	camera.far_plane = FarPlane();
-	camera.fog = !m_debug_draw.no_fog && !m_debug_draw.no_clip;
-	FogRange(camera.fog_start, camera.fog_end);
-	// The fog darkens with the light (at night it fades into the dark, not into daylight grey).
-	DayLight light = Lighting();
-	float level = std::clamp((light.ambient.x + light.ambient.y + light.ambient.z) / 3 / 0.9f, 0.12f, 1.0f);
-	camera.fog_color = ScaleColor(m_info.fog_color, {level, level, level});
-	if (WeatherShown() && m_weather.flash) {
-		// SetAmbientLight's flash: no channel of the fog darker than our floor's exposure.
-		uint32_t least = static_cast<uint32_t>(std::clamp(ExposureAt(m_feet + render::Vec3{0, 0, MyCenter()}), 0.0f, 1.0f) * 255);
-		uint32_t flashed = 0;
-		for (int shift : {16, 8, 0})
-			flashed |= std::max((camera.fog_color >> shift) & 0xff, least) << shift;
-		camera.fog_color = flashed;
-	}
 	distance = 0;
 	if (m_cam->view == CameraView::FirstPerson) {
 		camera.position = feet + render::Vec3{0, 0, eye - eye_drop * 1.05f};
@@ -2103,12 +2089,11 @@ render::Camera ZoneView::MakeCamera(float &distance) const
 			feet.z + eye + v.height};
 		render::Vec3 offset = target - center;
 		float length = render::Length(offset);
-		const float margin = 1;
 		camera.position = target;
-		float fraction = 1;
-		if (length > 0 && m_zone.SegmentHit(center, center + offset * ((length + margin) / length), fraction)) {
-			float reach = std::max(0.0f, fraction * (length + margin) - margin);
-			camera.position = center + offset * (std::min(reach, length) / length);
+		if (length > 0) {
+			render::Vec3 out = offset * (1 / length);
+			render::Vec3 side = std::hypot(out.x, out.y) > 0.001f ? render::Normalize({out.y, -out.x, 0}) : look_right;
+			camera.position = center + out * CameraReach(center, out, length, side, render::Cross(side, out));
 		}
 		float facing = render::HeadingToRadians(heading);
 		render::Vec3 to_us = center - camera.position;
@@ -2142,6 +2127,67 @@ render::Camera ZoneView::MakeCamera(float &distance) const
 		camera.up = look_up;
 	}
 	return camera;
+}
+
+float ZoneView::CameraReach(const render::Vec3 &from, const render::Vec3 &direction, float length, const render::Vec3 &right,
+	const render::Vec3 &up) const
+{
+	const float margin = 1, half_width = 0.8f, half_height = 0.6f;
+	const render::Vec3 along = direction * (length + margin);
+	const render::Vec3 lines[5] = {{0, 0, 0}, right * half_width + up * half_height, right * half_width - up * half_height,
+		right * -half_width + up * half_height, right * -half_width - up * half_height};
+	float nearest = 1;
+	for (const auto &line : lines) {
+		float fraction;
+		if (render::Length(line) > 0 && m_zone.SegmentHit(from, from + line, fraction))
+			continue; // it would start inside the wall beside us
+		if (m_zone.SegmentHit(from + line, from + line + along, fraction))
+			nearest = std::min(nearest, fraction);
+	}
+	return std::clamp(nearest * (length + margin) - margin, 0.0f, length);
+}
+
+void ZoneView::SetCameraFog(render::Camera &camera)
+{
+	// DoCamAi: the environment of the camera's region, kept when it's in none.
+	const render::ZoneRegions &regions = m_zone.Regions();
+	if (regions.Empty())
+		m_camera_environment = render::Environment::Dry;
+	else if (regions.RegionAt(camera.position) >= 0)
+		m_camera_environment = regions.EnvironmentAt(camera.position);
+
+	// CDisplay::SetFog: the yon is the fog's end; everything past it is the sky or the fog color.
+	camera.far_plane = FarPlane();
+	camera.fog = !m_debug_draw.no_fog && !m_debug_draw.no_clip;
+	FogRange(camera.fog_start, camera.fog_end);
+	// The fog darkens with the light (at night it fades into the dark, not into daylight grey).
+	DayLight light = Lighting();
+	float level = std::clamp((light.ambient.x + light.ambient.y + light.ambient.z) / 3 / 0.9f, 0.12f, 1.0f);
+	camera.fog_color = ScaleColor(m_info.fog_color, {level, level, level});
+	LiquidFog liquid;
+	if (CameraFog(liquid)) {
+		camera.fog_start = liquid.start;
+		camera.fog_end = liquid.end;
+		camera.fog_color = liquid.color;
+	}
+	if (Flashing()) {
+		// SetAmbientLight's flash: no channel of the fog darker than our floor's exposure, and its
+		// range water's to 90, W2's and W3's the zone's.
+		if (m_camera_environment == render::Environment::Water)
+			camera.fog_end = 90;
+		else if (m_camera_environment != render::Environment::Slime)
+			FogRange(camera.fog_start, camera.fog_end);
+		uint32_t least = static_cast<uint32_t>(std::clamp(ExposureAt(m_feet + render::Vec3{0, 0, MyCenter()}), 0.0f, 1.0f) * 255);
+		uint32_t flashed = 0;
+		for (int shift : {16, 8, 0})
+			flashed |= std::max((camera.fog_color >> shift) & 0xff, least) << shift;
+		camera.fog_color = flashed;
+	}
+}
+
+bool ZoneView::CameraFog(LiquidFog &fog) const
+{
+	return FogInLiquid(m_camera_environment, Lighting(), CurrentVision(), m_vision_exposure, fog);
 }
 
 void ZoneView::PrepareTextures()
@@ -2203,6 +2249,7 @@ void ZoneView::Render(Canvas &canvas, uint64_t now_ms)
 	m_aspect = static_cast<float>(m_view.w) / m_view.h;
 	float distance;
 	render::Camera camera = MakeCamera(distance);
+	SetCameraFog(camera);
 	m_renderer->Begin(m_view.w, m_view.h, camera);
 	// SetAmbientLight follows our floor's exposure 0.01 a frame (here 0.6 a second), and turns
 	// infravision's glow on when the sky's light falls under 0.53, off when it's over 0.7.
@@ -2273,8 +2320,11 @@ void ZoneView::Render(Canvas &canvas, uint64_t now_ms)
 	m_times.models = since(start);
 	start = Clock::now();
 	// The sky dims with the day period, toward a deep blue at night. RealRender_World draws none
-	// while there's weather: the fog's color is all past it.
-	bool sky = m_sky.Loaded() && m_sky_mode != 0 && !(WeatherShown() && m_weather.active);
+	// while there's weather, nor (SetFog) in a liquid whose fog ends within 101: the fog's color is
+	// all past it.
+	LiquidFog liquid;
+	bool sky = m_sky.Loaded() && m_sky_mode != 0 && !(WeatherShown() && m_weather.active) &&
+	           !(camera.fog && CameraFog(liquid) && liquid.end < 101);
 	render::Vec3 sky_tint{light.sky + 0.03f * (1 - light.sky), light.sky + 0.04f * (1 - light.sky), light.sky + 0.10f * (1 - light.sky)};
 	if (sky) {
 		m_renderer->BeginBackground();
@@ -2319,12 +2369,15 @@ void ZoneView::ZoneFog(float &start, float &end) const
 	}
 }
 
-float ZoneView::FarPlane() const
+float ZoneView::FarPlane(bool liquid) const
 {
 	if (m_debug_draw.no_clip)
 		return NoClipFarPlane;
 	float fog_start, fog_end;
 	FogRange(fog_start, fog_end);
+	LiquidFog fog;
+	if (liquid && CameraFog(fog))
+		fog_end = fog.end;
 	float far_plane = std::max(fog_end, 50.0f);
 	return m_debug_draw.no_fog ? std::max(far_plane, m_info.max_clip) : far_plane;
 }
@@ -3005,7 +3058,7 @@ void ZoneView::PoseSpawn(SpawnView &view, const ZoneSpawn &spawn, uint64_t now_m
 	view.size = size;
 
 	// Up close they move with the floor and the water under them; far off they just carry on.
-	float range = FarPlane() + 50;
+	float range = FarPlane(false) + 50;
 	bool near = render::Length(view.Feet() - m_camera_position) < range;
 	view.actor.Step(m_zone, ms, near, now_ms);
 	ResolveModel(view, spawn);

@@ -47,6 +47,7 @@ public:
 	// mouse).
 	enum class CameraView { FirstPerson, Overhead, Chase, User1, User2 };
 	static constexpr int CameraViews = 5;
+	static constexpr float ChasePitch = -12; // degrees: where our chase camera starts out
 	// CDisplay_default_camera's table, 7 floats a view from 0x799688 (Zeal's camera info), with
 	// the view (Zeal_camera_view), F9's last (DAT_0063b8ec) and the lens (CDisplay+0x2890,
 	// SetViewAngle's). They're eqgame's globals, so the front end keeps one from zone to zone.
@@ -64,8 +65,8 @@ public:
 		};
 		static constexpr float LookAtUs = 0.001f; // a bearing or pitch that looks at us
 		View views[CameraViews];
-		CameraView view = CameraView::Chase;
-		CameraView default_view = CameraView::Chase;
+		CameraView view = CameraView::FirstPerson;
+		CameraView default_view = CameraView::FirstPerson;
 		float angle = 90; // the lens now; character select's 90 until something sets it
 		CameraSetup();    // CDisplay_default_camera (English: DAT_00799770 0)
 		View &Current() { return views[static_cast<int>(view)]; }
@@ -73,7 +74,11 @@ public:
 	};
 	// The front end's setup, kept from zone to zone; without one the view has its own.
 	float CurrentCameraPitch() const { return m_cam->Current().pitch; } // the view's own (the preview)
-	void SetCameraSetup(CameraSetup *setup) { m_cam = setup ? setup : &m_own_camera; }
+	void SetCameraSetup(CameraSetup *setup)
+	{
+		m_cam = setup ? setup : &m_own_camera;
+		m_pitch = m_cam->view == CameraView::Chase ? ChasePitch : 0;
+	}
 	using Vision = ::Vision; // day_light.h
 	static Vision RaceVision(uint16_t race) { return ::RaceVision(race); }
 
@@ -724,12 +729,30 @@ private:
 	render::ModelLighting ModelLightingAt(const render::Vec3 &center, bool warm = true);
 	// The floor's exposure under `center` (s3dGetActorScaledAmbient), 1 where there's none.
 	float ExposureAt(const render::Vec3 &center) const;
-	// The fog drawn: the weather's while it's on, else the zone's.
+	// The fog without a liquid's: the weather's while it's on, else the zone's.
 	void FogRange(float &start, float &end) const;
+	// The environment the camera's in (DoCamAi's GetEnvironment) and the fog and far plane with it.
+	void SetCameraFog(render::Camera &camera);
+	bool CameraFog(LiquidFog &fog) const; // the liquid's the camera is in; false when it's in none
+	render::Environment m_camera_environment = render::Environment::Dry; // DAT_0063b7c8
+	// A thunder clap's frame, which SetAmbientLight passes over with the camera in lava or VWater.
+	bool Flashing() const
+	{
+		return WeatherShown() && m_weather.flash && m_camera_environment != render::Environment::Lava &&
+		       m_camera_environment != render::Environment::VWater;
+	}
+	// Views 1, 3 and 4's s3dCollideSphereWithWorld, ours: how far out of `length` the camera may go
+	// from `from` along `direction` (a unit vector) before a wall or the floor. Five lines side by side,
+	// the middle and a box's corners `right` and `up` of it, so a surface it passes or backs into at a
+	// shallow angle stays clear of the near plane.
+	float CameraReach(const render::Vec3 &from, const render::Vec3 &direction, float length, const render::Vec3 &right,
+		const render::Vec3 &up) const;
 	bool WeatherShown() const { return !m_debug_draw.no_weather; }
 	// The weather's particle clouds (CDisplay's do_rain and do_snow), moved on and drawn.
 	void DrawWeather(uint64_t now_ms);
-	float FarPlane() const; // the fog's end, at least the zone's max clip with no fog, unbounded with no clip
+	// The fog's end, at least the zone's max clip with no fog, unbounded with no clip. `liquid` false:
+	// as with the camera out of any liquid (how far off the spawns are kept on their floors).
+	float FarPlane(bool liquid = true) const;
 	void DrawDebugOverlays(Canvas &canvas) const;
 	void ChooseAnimation(float ms);
 	// The sounds: the doors' (EQSwitch::ChangeState), ours and a spawn's (actor_sound.h).
@@ -932,7 +955,7 @@ private:
 	bool m_has_viewport = false;
 	float m_aspect = 4.0f / 3; // the last Render's width over height, for the lens
 	float m_orbit = 0;      // chase camera heading relative to the character's
-	float m_pitch = -12;    // degrees, negative looks down
+	float m_pitch = 0;      // degrees, negative looks down
 	float m_distance = 0;   // chase camera distance; 0 = from the character's height
 	float m_zoom_target = 0; // where the wheel has the chase camera headed (Zeal's desired_zoom)
 	void GlideZoom(float ms);

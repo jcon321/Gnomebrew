@@ -24,6 +24,7 @@
 #include "pet_window.h"
 #include "pvp_rules.h"
 #include "vehicle.h"
+#include "day_light.h"
 #include "zone_doors.h"
 #include "zone_scene.h"
 #include "character_model.h"
@@ -1344,6 +1345,31 @@ TEST(PvpRules)
 	CHECK(swing(none));
 	us.npc_max_level = them.level - 1;
 	CHECK(!swing(none));
+}
+
+// SetAmbientLight's and SetTimedFog's fog with the camera in a liquid (FogInLiquid).
+TEST(FogInsideLiquids)
+{
+	using render::Environment;
+	DayLight noon;
+	noon.ambient = {0.757f, 0.757f, 0.757f};
+	LiquidFog fog;
+	CHECK(!FogInLiquid(Environment::Dry, noon, Vision::None, 1, fog));
+	// trunc(24 * .757) * .757, trunc(57 * .757) * .757, and no blue, which is 1 at the least.
+	CHECK(FogInLiquid(Environment::Water, noon, Vision::None, 1, fog));
+	CHECK(fog.start == 0 && fog.end == 100 && fog.color == 0x0d2001);
+	CHECK(FogInLiquid(Environment::Slime, noon, Vision::None, 1, fog) && fog.end == 50 && fog.color == 0x202001);
+	CHECK(FogInLiquid(Environment::Lava, noon, Vision::None, 1, fog) && fog.end == 50 && fog.color == 0x920101);
+	CHECK(FogInLiquid(Environment::VWater, noon, Vision::None, 1, fog) && fog.end == 50 && fog.color == 0x010147);
+	CHECK(FogInLiquid(Environment::Water2, noon, Vision::None, 1, fog) && fog.start == 90 && fog.end == 100 && fog.color == 0x720101);
+	CHECK(FogInLiquid(Environment::Water3, noon, Vision::None, 1, fog) && fog.start == 0 && fog.end == 400 && fog.color == 0x666e81);
+	// Under a roof (no exposure) it's as dark as it goes, but for what infravision or ultravision sees.
+	CHECK(FogInLiquid(Environment::Lava, noon, Vision::None, 0, fog) && fog.color == 0x010101);
+	DayLight seen = noon;
+	ApplyVision(seen, Vision::Ultravision, 0, false);
+	CHECK(FogInLiquid(Environment::VWater, seen, Vision::Ultravision, 0, fog) && fog.color == 0x01011f);
+	CHECK(FogInLiquid(Environment::Water, noon, Vision::Infravision, 1, fog) && fog.color == 0x0d2015);
+	CHECK(FogInLiquid(Environment::Water2, noon, Vision::Infravision, 1, fog) && fog.color == 0x1c1d22);
 }
 
 int main()

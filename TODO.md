@@ -1454,17 +1454,21 @@ rules of its own.
       `ProcessControls`' zoom and six camera keys; `CEverQuest_procMouse` in those views;
       `SetViewAngle`'s lens per view (F9, the drunk's, `PrepareForRepop`), widened past 4:3
       (`render::LensFov`). SPA 87's lens as it lands (`HitBySpell`), back to the view's own as it
-      fades (`RemovePCAffectex`), and its total as F9 comes back round to view 0.
+      fades (`RemovePCAffectex`), and its total as F9 comes back round to view 0. Views 1, 3 and 4
+      kept out of walls by five lines side by side (`ZoneView::CameraReach`) for
+      `s3dCollideSphereWithWorld`'s sphere. Both views start at 0.
+    - **Done:** `DoCamAi`'s `GetEnvironment` of the camera's region (`DAT_0063b7c8`) and the fog in
+      water, lava and slime it gives `SetAmbientLight` and `SetTimedFog` (`FogInLiquid` in
+      `frontend/day_light.*`, `ZoneView::SetCameraFog`).
+    - **Not checked:** the fog in each liquid against the TAKP client (its numbers are the
+      disassembly's, checked by `parser_tests`' FogInsideLiquids and drawn in `scene_preview`).
     - **To do:** our chase camera isn't eqgame's view 2 (`DoCamAi`: the distance plus
       `ModelHeightOffset` behind along our heading, the eye plus the height, the table's pitch;
       `procMouse`'s up and down moving its height and looking at us; the camera keys on it;
-      `HandleMouseWheelZoom`'s 2 off view 2's bearing as it zooms in), and we start in it, where
-      eqgame starts in view 0. The wheel is Zeal's gliding zoom (`ZoneView::Zoom`) on purpose, not
-      eqgame's instant 3 a frame; Zeal's pulling the target back in when the camera would be in a
-      wall isn't (ours stops the camera at the wall and goes on out when it's clear).
-    - **To do:** `s3dCollideSphereWithWorld` for views 1, 3 and 4 (ours: a segment from our center,
-      1 short of what it hits), and `DoCamAi`'s `GetEnvironment` of the camera's region
-      (`DAT_0063b7c8`).
+      `HandleMouseWheelZoom`'s 2 off view 2's bearing as it zooms in). The wheel is Zeal's gliding
+      zoom (`ZoneView::Zoom`) on purpose, not eqgame's instant 3 a frame; Zeal's pulling the target
+      back in when the camera would be in a wall isn't (ours stops the camera at the wall and goes on
+      out when it's clear).
     - **To do:** mouse look's own rates in views 0 to 2 (`procMouse`: a count is 1 of 512 pitched,
       and a heading speed of 1 turned; ours 0.25 degrees and 0.6 of a 512th a pixel, with eqgame's
       limits), by the frame rather than the mouse message, and its 8 and 3 on a horse and a steered

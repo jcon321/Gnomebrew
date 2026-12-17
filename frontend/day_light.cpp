@@ -96,3 +96,56 @@ void ApplyVision(DayLight &light, Vision vision, float exposure, bool glow, bool
 	if (vision == Vision::Infravision && glow)
 		light.glow = {100 / 256.0f, 0, 0};
 }
+
+bool FogInLiquid(render::Environment environment, const DayLight &light, Vision vision, float exposure, LiquidFog &fog)
+{
+	using render::Environment;
+	// SetAmbientLight's color for each liquid, which isn't the same with infravision or ultravision
+	// (its other branch) for water and W2.
+	bool sees = vision != Vision::None;
+	render::Vec3 color;
+	fog.start = 0;
+	switch (environment) {
+	case Environment::Water:
+		color = {24, 57, sees ? 37.0f : 0.0f};
+		fog.end = 100;
+		break;
+	case Environment::Slime:
+		color = {57, 57, 0};
+		fog.end = 50;
+		break;
+	case Environment::Lava:
+		color = {255, 0, 0};
+		fog.end = 50;
+		break;
+	case Environment::VWater:
+		color = {0, 0, 125};
+		fog.end = 50;
+		break;
+	case Environment::Water2:
+		color = sees ? render::Vec3{49, 52, 62} : render::Vec3{200, 0, 0};
+		fog.start = 90;
+		fog.end = 100;
+		break;
+	case Environment::Water3:
+		color = {179, 193, 227};
+		fog.end = 400;
+		break;
+	default:
+		return false;
+	}
+	// Each channel times the ambient's, the floor's exposure and the ambient's average, cut to a whole
+	// number on the way; with vision, no less than the same of the special ambient (which has the
+	// exposure in it already). SetTimedFog keeps it 1..254.
+	float ambient = (light.ambient.x + light.ambient.y + light.ambient.z) / 3;
+	float special = (light.special.x + light.special.y + light.special.z) / 3;
+	auto channel = [&](float base, float lit, float seen) {
+		int value = static_cast<int>(std::trunc(base * lit) * exposure * ambient);
+		if (sees)
+			value = std::max(value, static_cast<int>(std::trunc(base * seen) * special));
+		return static_cast<uint32_t>(std::clamp(value, 1, 254));
+	};
+	fog.color = channel(color.x, light.ambient.x, light.special.x) << 16 | channel(color.y, light.ambient.y, light.special.y) << 8 |
+	            channel(color.z, light.ambient.z, light.special.z);
+	return true;
+}

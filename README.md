@@ -1183,7 +1183,7 @@ build/scene_preview EQDIR OUT.png --char RACE GENDER CLASS [--face F] [--equip M
                     [--luclin all|RACE:GENDER,...] [--old-skeletons 0|1] [--hair STYLE COLOR] [--beard STYLE COLOR] [--eyes COLOR]
 build/scene_preview EQDIR OUT.png [--zone NAME] [--at X Y Z] [--heading H] [--pitch P] [--frames N] [--size WxH]
 build/scene_preview EQDIR OUT.png --player RACE GENDER --zone NAME --at X Y Z [--heading H] [--face F] [--equip M,M,...]
-                    [--orbit H] [--pitch P] [--first-person] [--zoom N] [--walk MS [--turn -1|1]] [--npc ...]
+                    [--orbit H] [--pitch P] [--first-person] [--view 0..4] [--zoom N] [--walk MS [--turn -1|1]] [--npc ...]
                     [--time HOUR MINUTE] [--time-type T] [--fog START END RRGGBB] [--sky N] [--frames N] [--size WxH]
                     [--debug-draw wireframe,nofog,walls,floor,noculling,noclip] [--door NAME TYPE X Y Z HEADING INCLINE SIZE PARAM]
                     [--door-open MS] [--click X Y] [--pick-count] [--jump MS] [--sound OUT.wav] [--weather rain|snow MS]
@@ -1194,7 +1194,7 @@ build/scene_preview EQDIR OUT.png --player RACE GENDER --zone NAME --at X Y Z [-
 `scene_preview` renders the 3D view to a PNG: the character select scene for any race, gender,
 class, face and armor, a free camera anywhere in a zone (server coordinates, heading 0..512), or
 the in-zone view with a character standing at a server position (`--fog` and `--sky` stand in for
-the zone's `OP_NewZone`). In that mode `--walk MS` runs forward first (and `--turn`), `--npc RACE
+the zone's `OP_NewZone`, and `--view` picks F9's view, the chase camera without it). In that mode `--walk MS` runs forward first (and `--turn`), `--npc RACE
 GENDER SIZE X Y Z HEADING` stands spawns around (each followed by any of `--npc-look TEXTURE HELM`,
 `--npc-equip M,M,...` (the nine equipment slots as the server sends them), `--npc-move SPEED TURN`, `--npc-stance S` and `--npc-fly F`), `--spawn-ms MS` runs them that long first
 and prints what they do (at character select, runs its particle switches that long), `--time HOUR MINUTE` sets the time of day, and `--debug-draw` turns on the
@@ -1939,6 +1939,18 @@ the rejection).
   zone without fog gets grey fog from 500 to 600, and the clip range is at least 50.
   `CEverQuest::SetTimedFog` and `CDisplay::SetFog` use `fog_minclip[0]` to `fog_maxclip[0]` in the zone's
   fog color, and the yon (far plane) is the fog's end. Past it you see the sky, or the fog color.
+- **The fog in water, lava and slime** (`FogInLiquid` in `frontend/day_light.*`, `ZoneView::SetCameraFog`):
+  `DoCamAi` keeps the environment of the camera's region (`GetEnvironment`, `DAT_0063b7c8`; the camera's,
+  not our head's), and in one `SetTimedFog` puts its own range in place of the zone's and the weather's,
+  with no Clip Plane in it: water (5) 0 to 100, slime (6), lava (7) and VWater (8) 0 to 50, W2 (9) 90 to
+  100, W3 (10) 0 to 400. `SetAmbientLight` (@004b234b) makes the color: the liquid's, each channel times
+  the ambient's, the exposure of the floor under us (followed, as vision's) and the ambient's average,
+  held to 1..254. Water is (24, 57, 0), slime (57, 57, 0), lava (255, 0, 0), VWater (0, 0, 125), W2 (200, 0,
+  0) and W3 (179, 193, 227); with infravision or ultravision water is (24, 57, 37) and W2 (49, 52, 62), and
+  no channel is under the same made of the world's special ambient. So it's dark green in water by day,
+  and all but black at night, under a roof or in a zone with no time of day. The ambient light itself
+  doesn't change. There's no sky when it ends within 101 (all but W3). A thunder clap's flash takes
+  water's end to 90 and W2's and W3's range to the zone's, and is passed over in lava and VWater.
 - **Sky:** only when the zone's `sky` isn't 0 and the yon is at least 101, as `RealRender_World` checks
   (`sky.s3d` `LAYER<sky>1` / `LAYER<sky>3`). It dims with the time of day (below).
 - **Our character:** dressed from `OP_ZoneEntry` (`ServerZoneEntry_Struct`, 356 bytes, not encrypted):
@@ -1958,7 +1970,8 @@ the rejection).
   `CEverQuest_loadOptions` reads views 3 and 4 from `eqOptions1.opt` (ours: `[Camera]`), and
   `CEverQuest_saveOptions` writes them, which F9 does as it leaves either. The view, F9's last
   (`DAT_0063b8ec`, which `CDisplay_SwitchToDefaultCameraMode` puts back) and the lens are globals,
-  kept from zone to zone (both views start at 0 in eqgame; ours at the chase camera).
+  kept from zone to zone; both views start at 0. The wheel doesn't change F9's last, so coming to,
+  going home dead and closing `/facepick` go back to F9's view, not the wheel's.
 - **Field of view:** `CDisplay::SetViewAngle` sets the lens (CDisplay+0x2890), which
   `t3dSetCameraLens` halves and eqgfx's `setupCameraTransformations` reads in 512ths of a turn, the
   tangent across the screen's width: 90 is 63.3 degrees across, 110 is 77.3 (widened past 4:3,
@@ -1986,7 +1999,8 @@ the rejection).
   in the game (GameState 5) it first keeps the view's distance 2..200 (0 stays 0) and its height
   0..30. The camera goes the distance out from our center along the view's heading (a world heading:
   turning doesn't move it), at our eye (`Position.z - ModelHeightOffset + CameraHeightOffset`) plus
-  the height, as far as `s3dCollideSphereWithWorld` lets it come from our center. It faces our
+  the height, as far as `s3dCollideSphereWithWorld` lets it come from our center (ours: five lines side
+  by side, the middle and the corners of a box 1.6 by 1.2, `ZoneView::CameraReach`). It faces our
   heading (bearing 0) or us (`get_bearing`), pitched by the view's pitch, or at our center for 0.001.
   View 1, distance 0 and height 25, is 25 straight up from the eye, facing our heading and 70°
   down. `ProcessControls` moves the view's table with the keys held, in frame units
@@ -2010,7 +2024,8 @@ the rejection).
   at 0 back to first person, each step at once. Ours is Zeal's camera zoom instead (`camera_mods`:
   `handle_mouse_wheel`, `update_desired_zoom`, `interpolate_zoom`): a notch moves where the chase
   camera is headed 5, from 5 to 100; out of first person it comes back where it was headed last;
-  in under 5 is first person; and the camera glides there, 0.3 of the way a 60th of a second
+  in under 5 is first person; out of a level first person it looks from a little above, as F9 starts
+  it; and the camera glides there, 0.3 of the way a 60th of a second
   (`ZoneView::Zoom`, `GlideZoom`).
 - **The options' Mouse page** (`InitKeyboardAssignments` @0042a82e, `MousePageWndNotification`
   @0042c2d6, `OptionsWindow::SyncMousePage`): Invert Y Axis (`DAT_00798b10`), Look Spring

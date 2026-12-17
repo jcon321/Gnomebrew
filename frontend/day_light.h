@@ -12,6 +12,7 @@
 // starts it at 1, which is what character select has.
 
 #include "math3d.h"
+#include "zone_regions.h"
 
 #include <cstdint>
 
@@ -40,3 +41,14 @@ Vision RaceVision(uint16_t race);
 // the less `exposure` (the camera's actor's, followed) there is. Infravision's glow (`glow`: on while
 // the sky's light is under 0.53, off over 0.7) is a constant red on the warm-blooded (CDisplay's 0x2e10).
 void ApplyVision(DayLight &light, Vision vision, float exposure, bool glow, bool vexthal = false);
+
+// The fog with the camera in a liquid (DoCamAi's GetEnvironment, DAT_0063b7c8), in place of the
+// zone's and the weather's: SetAmbientLight's color for it and CEverQuest::SetTimedFog's (@00543a14)
+// range.
+struct LiquidFog
+{
+	float start = 0, end = 0;
+	uint32_t color = 0; // 0xRRGGBB
+};
+// `light` after ApplyVision, `exposure` the one it was given. False when `environment` is dry.
+bool FogInLiquid(render::Environment environment, const DayLight &light, Vision vision, float exposure, LiquidFog &fog);
