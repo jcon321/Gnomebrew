@@ -53,6 +53,7 @@
 #include "bug_report.h"
 #include "alarm_window.h"
 #include "help_window.h"
+#include "stml_window.h"
 #include "loadskin_window.h"
 #include "file_selection.h"
 #include "music_player.h"
@@ -156,6 +157,8 @@ struct GameData
 	SetupPanel::Hooks setup;
 	bool eq_dir_fixed = false;
 	std::function<void()> restart;
+	// A message box (its title, its text) before the game ends on a UI that won't load.
+	std::function<void(const std::string &, const std::string &)> fatal;
 	// Ours: SINGLE PLAYER (the button's off without them).
 	SinglePlayerHooks single_player;
 };
@@ -276,6 +279,7 @@ public:
 	const TimeLeftWindow &TimeLeftForTests() const { return m_time_left; }
 	audio::EqSound *SoundForTests() { return m_sound.get(); }
 	HelpWindow &HelpForTests() { return m_help_window; }
+	const SidlDefinitions *DefinitionsForTests() const { return m_ui.definitions; }
 	LoadskinWindow &LoadskinForTests() { return m_loadskin; }
 	VideoModesWindow &VideoModesForTests() { return m_video_modes; }
 	Containers &ContainersForTests() { return m_containers; }
@@ -499,6 +503,7 @@ private:
 	// InitNewUI's skin: `name`'s files, or the default skin's when they don't load (the line why
 	// added to `message`). False, keeping the skin we have, when not even those load.
 	bool UseSkin(const std::string &name, std::string &message);
+	void LoadSkin(); // the UI ini's, checked (IsAllValid)
 	// The SIDL windows outside m_windows built again from the skin as they're next wanted.
 	void ForgetSkinWindows();
 	void HitsMode(const std::string &args); // /hitsmode (@00500373)
@@ -731,7 +736,8 @@ private:
 	// DoAttack's own check (@0050a0f8): stunned, "You can't attack while stunned!" (125); true when
 	// that stops the attack.
 	// EQPlayer::DoAttack's refusals before anything else: stunned (StunnedState 1, "You can't attack
-	// while stunned!"), and silently frozen (2), knocked out (3), dead (4) or the profile's +0xd00.
+	// while stunned!"), and silently frozen (2), knocked out (3), dead (4), the profile's +0xd00 or made
+	// harmless by a GM.
 	bool AttackRefused();
 	// CEverQuest::MoveToZone_2's checks before asking the zone (OP_ZoneChange); false when it isn't
 	// asked.
@@ -739,7 +745,10 @@ private:
 	// MoveToZone_2 when the zone (or the Paineel check) turns it down: `why` is IsZoneAvailable's.
 	void ZoneRefused(int32_t why);
 	void ProcessFatigue();
-	bool AttackHeld() const { return m_frozen || m_knocked_out || m_dead || m_zone.Profile().attack_block != 0; }
+	bool AttackHeld() const
+	{
+		return m_frozen || m_knocked_out || m_dead || m_zone.Profile().attack_block != 0 || m_zone.Harmless();
+	}
 	bool AutoEat(bool food);
 	// EQ_Note::SendTextRequestMsg (@004ce45d): the right button on a book or note closes its window,
 	// and asks for its text unless it was this one's (CNoteWnd::CheckNote, CBookWnd::CheckBook); the
@@ -1227,6 +1236,7 @@ private:
 	AlarmWindow m_alarm;      // CAlarmWnd and its alarm
 	FacePick m_face_pick;     // CFacePick in the zone (/facepick)
 	bool m_face_picking = false; // Activated
+	StmlWindows m_stml_windows; // the links in STML boxes, and the pages they open
 	HelpWindow m_help_window; // CHelpWnd and its pages
 	LoadskinWindow m_loadskin; // CLoadskinWnd
 	VideoModesWindow m_video_modes; // CVideoModesWnd

@@ -181,6 +181,17 @@ namespace
 	}
 }
 
+bool SidlDefinitions::ReadMain(std::string &text, std::string &error)
+{
+	// InitNewUI: a GM's EQUI_GUIDE.xml when the skin's own folder has it, else EQUI.xml.
+	auto guide = m_files.find("equi_guide.xml");
+	std::string path = m_guide && guide != m_files.end() ? guide->second : FilePath("EQUI.xml");
+	if (!path.empty() && ReadFile(path, text))
+		return true;
+	error = "Can't read EQUI.xml in " + m_dir + (m_default_dir.empty() ? "" : " or " + m_default_dir);
+	return false;
+}
+
 bool SidlDefinitions::Load(const std::string &ui_dir, std::string &error)
 {
 	// One folder: a file missing is a warning, not a failure (the default skin is the last resort).
@@ -197,11 +208,8 @@ bool SidlDefinitions::Load(const std::string &ui_dir, std::string &error)
 	m_warnings.clear();
 
 	std::string text;
-	std::string equi = FilePath("EQUI.xml");
-	if (equi.empty() || !ReadFile(equi, text)) {
-		error = "Can't read " + ui_dir + "/EQUI.xml";
+	if (!ReadMain(text, error))
 		return false;
-	}
 	auto root = ParseXml(text, error);
 	if (!root) {
 		error = "EQUI.xml: " + error;
@@ -246,11 +254,8 @@ bool SidlDefinitions::Load(const std::string &skin_dir, const std::string &defau
 
 	// processXmlIncludes: each <Include> read as EQUI.xml was, from the skin's folder or the default's.
 	std::string text;
-	std::string equi = FilePath("EQUI.xml");
-	if (equi.empty() || !ReadFile(equi, text)) {
-		error = "Can't read EQUI.xml in " + skin_dir + " or " + default_dir;
+	if (!ReadMain(text, error))
 		return false;
-	}
 	auto root = ParseXml(text, error);
 	if (!root) {
 		error = "EQUI.xml: " + error;
@@ -327,12 +332,14 @@ std::string SidlSkinDirectory(const std::string &eq_dir, const std::string &name
 	return find(find(eq_dir, "uifiles"), name);
 }
 
-bool LoadSidlSkin(const std::string &eq_dir, const std::string &name, SidlSkin &skin, std::string &message, std::string &error)
+bool LoadSidlSkin(const std::string &eq_dir, const std::string &name, SidlSkin &skin, std::string &message, std::string &error,
+	bool guide)
 {
 	std::string default_dir = SidlSkinDirectory(eq_dir, "default");
 	skin.name = name;
 	skin.fell_back = false;
 	skin.definitions = std::make_unique<SidlDefinitions>();
+	skin.definitions->SetGuide(guide);
 	std::string skin_dir = SidlSkinDirectory(eq_dir, name);
 	bool is_default = ToLowerCopy(name) == "default";
 	if (skin.definitions->Load(skin_dir, default_dir, error)) {
@@ -603,159 +610,10 @@ const SidlPiece *SidlDefinitions::Piece(const std::string &item) const
 
 // ---------------------------------------------------------------- windows
 
-namespace
-{
-	// A tag's attribute value: `name=` then a quoted or bare word, from the tag as written.
-	std::string StmlAttribute(const std::string &tag, const std::string &lower, const char *name)
-	{
-		std::string key = std::string(name) + "=";
-		size_t at = 0;
-		while ((at = lower.find(key, at)) != std::string::npos) {
-			if (at == 0 || lower[at - 1] == ' ' || lower[at - 1] == '\t')
-				break;
-			at += key.size();
-		}
-		if (at == std::string::npos)
-			return "";
-		at += key.size();
-		if (at < tag.size() && tag[at] == '"') {
-			size_t end = tag.find('"', at + 1);
-			return tag.substr(at + 1, end == std::string::npos ? std::string::npos : end - at - 1);
-		}
-		size_t end = tag.find_first_of(" \t", at);
-		return tag.substr(at, end == std::string::npos ? std::string::npos : end - at);
-	}
-
-	struct StmlLinks
-	{
-		std::vector<std::string> pages;
-		uint32_t link = 0x00ffff, mlink = 0x0000ff, alink = 0x000080;
-	};
-
-	// STML's lines (<BR> and <P> break them), each as runs of text in one color: <c "#RRGGBB">
-	// colors what follows until its </c>, <a href="..."> makes what follows until its </a> a
-	// link (ParseSTML's HREF: a FILE:/// one's page is the rest of it), and <body>'s TEXT, LINK,
-	// MLINK and ALINK set the colors ("#RRGGBB" only). Other tags are dropped. As
-	// CStmlWnd::ParseSTML (@005826a0), a run of whitespace is one space, and none starts a line.
-	std::vector<std::vector<SidlWindow::StmlRun>> ParseStml(const std::string &stml, uint32_t color, StmlLinks *links = nullptr)
-	{
-		std::vector<std::vector<SidlWindow::StmlRun>> lines(1);
-		std::vector<uint32_t> colors{color};
-		int link = -1;
-		bool after_space = false;
-		auto hex = [](const std::string &value, uint32_t fallback) {
-			return !value.empty() && value[0] == '#' ? static_cast<uint32_t>(strtoul(value.c_str() + 1, nullptr, 16) & 0xffffff) : fallback;
-		};
-		auto add = [&](const std::string &text) {
-			auto &line = lines.back();
-			if (!line.empty() && line.back().color == colors.back() && line.back().link == link)
-				line.back().text += text;
-			else
-				line.push_back({text, colors.back(), link});
-			after_space = false;
-		};
-		for (size_t i = 0; i < stml.size(); ++i) {
-			if (stml[i] == ' ' || stml[i] == '\t' || stml[i] == '\n' || stml[i] == '\r') {
-				if (!after_space && !lines.back().empty())
-					add(" ");
-				after_space = true;
-			}
-			else if (stml[i] == '<') {
-				size_t end = stml.find('>', i);
-				if (end == std::string::npos)
-					break;
-				std::string written = stml.substr(i + 1, end - i - 1);
-				std::string tag = ToLowerCopy(written);
-				if (tag == "br" || tag == "br/" || tag == "p")
-					lines.emplace_back();
-				else if (links && tag.size() > 2 && tag[0] == 'a' && (tag[1] == ' ' || tag[1] == '\t')) {
-					std::string href = StmlAttribute(written, tag, "href");
-					links->pages.push_back(ToLowerCopy(href.substr(0, 8)) == "file:///" ? href.substr(8) : std::string());
-					link = static_cast<int>(links->pages.size()) - 1;
-				}
-				else if (tag == "/a")
-					link = -1;
-				else if (tag.rfind("body", 0) == 0 && (tag.size() == 4 || tag[4] == ' ' || tag[4] == '\t')) {
-					if (std::string text = StmlAttribute(written, tag, "text"); !text.empty())
-						colors.front() = hex(text, colors.front());
-					if (links) {
-						links->link = hex(StmlAttribute(written, tag, "link"), links->link);
-						links->mlink = hex(StmlAttribute(written, tag, "mlink"), links->mlink);
-						links->alink = hex(StmlAttribute(written, tag, "alink"), links->alink);
-					}
-				}
-				else if (tag == "/c" && colors.size() > 1)
-					colors.pop_back();
-				else if (tag.size() > 2 && tag[0] == 'c' && tag[1] == ' ') {
-					size_t hash = tag.find('#');
-					colors.push_back(hash != std::string::npos ? strtoul(tag.c_str() + hash + 1, nullptr, 16) & 0xffffff
-					                                           : colors.back());
-				}
-				i = end;
-			}
-			else if (stml.compare(i, 4, "&lt;") == 0) {
-				add("<");
-				i += 3;
-			}
-			else if (stml.compare(i, 4, "&gt;") == 0) {
-				add(">");
-				i += 3;
-			}
-			else if (stml.compare(i, 5, "&amp;") == 0) {
-				add("&");
-				i += 4;
-			}
-			else
-				add(std::string(1, stml[i]));
-		}
-		return lines;
-	}
-
-	// A line wrapped into rows at spaces, as the chat window wraps; a word wider than a row has
-	// one to itself.
-	void WrapStml(TextRenderer &text, const std::vector<SidlWindow::StmlRun> &line, int width, int height, int weight,
-		std::vector<std::vector<SidlWindow::StmlRun>> &rows)
-	{
-		std::vector<SidlWindow::StmlRun> row, word;
-		int row_w = 0, word_w = 0;
-		auto flush = [&]() {
-			if (!row.empty() && row_w + word_w > width) {
-				rows.push_back(std::move(row));
-				row.clear();
-				row_w = 0;
-			}
-			for (auto &piece : word) {
-				if (!row.empty() && row.back().color == piece.color && row.back().link == piece.link)
-					row.back().text += piece.text;
-				else
-					row.push_back(std::move(piece));
-			}
-			row_w += word_w;
-			word.clear();
-			word_w = 0;
-		};
-		for (const auto &run : line)
-			for (size_t pos = 0; pos < run.text.size();) {
-				size_t space = run.text.find(' ', pos);
-				size_t end = space == std::string::npos ? run.text.size() : space + 1;
-				std::string piece = run.text.substr(pos, end - pos);
-				word_w += text.Measure(piece, height, weight).w;
-				word.push_back({piece, run.color, run.link});
-				pos = end;
-				if (space != std::string::npos)
-					flush();
-			}
-		flush();
-		rows.push_back(std::move(row));
-	}
-}
-
 bool SidlWindow::Build(const SidlDefinitions &defs, const std::string &screen_item, std::string &error)
 {
 	m_defs = &defs;
 	m_controls.clear();
-	m_valid = true;
-	m_missing_children.clear();
 	m_focus = -1;
 	m_scroll_control = m_scroll_hover = -1;
 	m_scroll_part = m_scroll_hover_part = ScrollPart::None;
@@ -894,7 +752,6 @@ SidlWindow::Control *SidlWindow::Find(const std::string &screen_id)
 	for (auto &control : m_controls)
 		if (control.def->screen_id == screen_id)
 			return &control;
-	Missing(screen_id);
 	return nullptr;
 }
 
@@ -903,17 +760,7 @@ const SidlWindow::Control *SidlWindow::Find(const std::string &screen_id) const
 	for (const auto &control : m_controls)
 		if (control.def->screen_id == screen_id)
 			return &control;
-	Missing(screen_id);
 	return nullptr;
-}
-
-void SidlWindow::Missing(const std::string &screen_id) const
-{
-	if (!m_checking)
-		return;
-	m_valid = false;
-	if (std::find(m_missing_children.begin(), m_missing_children.end(), screen_id) == m_missing_children.end())
-		m_missing_children.push_back(screen_id);
 }
 
 void SidlWindow::Move(const std::string &screen_id, const Rect &rect)
@@ -1788,7 +1635,7 @@ std::string SidlWindow::Press(const InputEvent &event)
 	// An STML box's links (HandleMouseClickOnText): the one under the mouse lit, a press on one
 	// held, and the button coming up on that same one clicks it.
 	for (Control &control : m_controls) {
-		if (control.def->type != "STMLbox" || control.stml_links.empty())
+		if (control.def->type != "STMLbox" || control.stml.links.empty())
 			continue;
 		int under = -1;
 		if (Shown(control) && !m_minimized)
@@ -1806,8 +1653,8 @@ std::string SidlWindow::Press(const InputEvent &event)
 		else if (event.type == InputEvent::Type::MouseUp && control.link_pressed >= 0) {
 			int pressed = control.link_pressed;
 			control.link_pressed = -1;
-			if (under == pressed && pressed < static_cast<int>(control.stml_links.size())) {
-				control.link_clicked = control.stml_links[pressed];
+			if (under == pressed && pressed < static_cast<int>(control.stml.links.size())) {
+				control.link_clicked = control.stml.links[pressed];
 				return control.def->screen_id;
 			}
 			return "";
@@ -2333,13 +2180,43 @@ void SidlWindow::UpdateListScroll(Control &control) const
 	control.scroll_pos = std::clamp(control.scroll_pos, 0, control.scroll_max);
 }
 
+void SidlWindow::DrawStmlBlock(const Control &control, const Stml::Block &block, int x, int y, const Rect &area, Canvas &canvas,
+	TextRenderer &text) const
+{
+	const Stml::Document &doc = control.stml;
+	for (const Stml::Line &line : block.lines) {
+		if (y + line.bottom <= area.y || y + line.top >= area.Bottom())
+			continue;
+		for (const Stml::Run &run : line.runs) {
+			if (run.table >= 0) {
+				for (const Stml::Cell &cell : doc.tables[run.table].cells)
+					DrawStmlBlock(control, cell.block, x + cell.x, y + line.top + cell.y, area, canvas, text);
+				continue;
+			}
+			int height = SidlFontHeight(run.font), weight = SidlFontWeight(run.font), top = y + line.bottom - height;
+			uint32_t rgb = run.color;
+			if (run.link >= 0) {
+				// A link in LINK's color (a WNDNOTIFY's in the item links'); under the mouse MLINK's,
+				// pressed there ALINK's.
+				const Stml::Link &link = doc.links[run.link];
+				rgb = run.link != control.link_hover ? (link.action == Stml::Link::Action::Notify ? control.link_color : doc.link_color)
+				      : run.link == control.link_pressed ? doc.alink_color
+				                                         : doc.mlink_color;
+				// Its hit is the part of it the box shows.
+				Rect hit = Intersect({x + run.x, top, text.Measure(run.text, height, weight).w, height}, area);
+				if (hit.w > 0 && hit.h > 0)
+					control.stml_hits.push_back({hit, run.link});
+			}
+			text.Draw(canvas, x + run.x, top, run.text, height, rgb, weight);
+		}
+	}
+}
+
 void SidlWindow::DrawStml(const Control &control, Canvas &canvas, TextRenderer &text) const
 {
-	// CStmlWnd: the text wrapped to the box, 2 pixels in, scrolled up by VScrollPos pixels and cut
-	// at the box (DrawInRect); its rows are worked out again only when the text or the width
-	// changes.
+	// CStmlWnd: the text laid out in the box, 2 pixels in, scrolled up by VScrollPos pixels and cut at
+	// the box (DrawInRect); laid out again only when the text, the width or the color changes.
 	const SidlPiece &def = *control.def;
-	int height = SidlFontHeight(def.font), weight = SidlFontWeight(def.font);
 	Rect content = ContentRect(control);
 	Rect area{content.x + 2, content.y + 2, content.w - 4, content.h - 4};
 	uint32_t color = def.has_text_color ? control.text_color : 0xffffff;
@@ -2347,22 +2224,12 @@ void SidlWindow::DrawStml(const Control &control, Canvas &canvas, TextRenderer &
 		control.stml_text = control.text;
 		control.stml_width = area.w;
 		control.stml_color = color;
-		control.stml_rows.clear();
-		StmlLinks links;
-		if (!control.text.empty())
-			for (const auto &line : ParseStml(control.text, color, &links))
-				WrapStml(text, line, area.w, height, weight, control.stml_rows);
-		control.stml_links = std::move(links.pages);
-		control.stml_link_rgb = links.link;
-		control.stml_mlink_rgb = links.mlink;
-		control.stml_alink_rgb = links.alink;
+		control.stml = Stml::Layout(control.text, color, def.font, area.w, text);
 	}
-	int row_h = std::max(text.Measure("Wg", height, weight).h, 1);
-	int rows = static_cast<int>(control.stml_rows.size());
 	// UpdateVerticalScrollPosition (@005869c0): VScrollMax is the text's height past the box's.
-	control.scroll_unit = row_h;
+	control.scroll_unit = SidlFontHeight(def.font) + 2;
 	control.scroll_page = std::max(area.h, 1);
-	control.scroll_max = std::max(rows * row_h - area.h, 0);
+	control.scroll_max = std::max(control.stml.body.height - area.h, 0);
 	int pos = std::clamp(control.scroll_pos, 0, control.scroll_max);
 	control.stml_hits.clear();
 	const Rect saved = canvas.Clip();
@@ -2370,25 +2237,7 @@ void SidlWindow::DrawStml(const Control &control, Canvas &canvas, TextRenderer &
 	Rect cut{cx, cy, std::max(std::min(area.Right(), saved.Right()) - cx, 0),
 		std::max(std::min(area.Bottom(), saved.Bottom()) - cy, 0)};
 	canvas.SetClip(cut);
-	int y = area.y - pos % row_h;
-	for (int i = pos / row_h; i < rows && y < area.Bottom(); ++i, y += row_h) {
-		int x = area.x;
-		for (const auto &run : control.stml_rows[i]) {
-			// A link in LINK's color; under the mouse MLINK's, pressed there ALINK's (DrawInRect).
-			uint32_t rgb = run.color;
-			if (run.link >= 0)
-				rgb = run.link == control.link_pressed && run.link == control.link_hover ? control.stml_alink_rgb
-				      : run.link == control.link_hover                                    ? control.stml_mlink_rgb
-				                                                                          : control.stml_link_rgb;
-			text.Draw(canvas, x, y, run.text, height, rgb, weight);
-			int w = text.Measure(run.text, height, weight).w;
-			// A link's hit is the part of it the box shows.
-			int top = std::max(y, area.y), bottom = std::min(y + row_h, area.Bottom());
-			if (run.link >= 0 && bottom > top)
-				control.stml_hits.push_back({{x, top, w, bottom - top}, run.link});
-			x += w;
-		}
-	}
+	DrawStmlBlock(control, control.stml.body, area.x, area.y - pos, area, canvas, text);
 	canvas.SetClip(saved);
 }
 
@@ -2464,6 +2313,16 @@ void SidlWindow::DrawListbox(const Control &control, Canvas &canvas, TextRendere
 		draw(column.heading, static_cast<int>(i), x, column.width, content.y, header, control.header_color);
 		x += column.width;
 	}
+	// DrawColumnSeparators (@0057abd0), on a list whose columns can be sized (+0x13c): 2 pixels down
+	// the middle of each separator.
+	if (control.column_sizing && header > 0)
+		for (int n = 0; n + 1 < static_cast<int>(control.columns.size()); ++n) {
+			Rect separator = SeparatorRect(control, n);
+			canvas.SetClip(Intersect(content, clip));
+			DrawAnimation(canvas, textures, "A_DividerVertical", {separator.x + separator.w / 2 - 1, separator.y, 2, separator.h},
+				now_ms);
+			canvas.SetClip(clip);
+		}
 	// The rows from CalculateFirstVisibleLine's (the first not wholly above VScrollPos), up by the
 	// rest of it, cut at the area under the header.
 	int row_height = ListRowHeight(control);

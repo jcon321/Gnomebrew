@@ -356,6 +356,9 @@ public:
 	// A spell's effect (DoSpellEffect's stage) on the spawns it names, our own id for us; once
 	// loaded. They follow the spawns from then on, drawn with the rest.
 	void StartSpellEffect(const SpellEffects::Request &request);
+	// MSG_SPELLWORNOFF: the Luclin emitters of `spell` on spawn `on` gone, particles and all.
+	void StopSpellEffects(uint16_t on, int spell) { m_spell_effects->StopSpell(on, spell); }
+	size_t SpellEmitters() const { return m_spell_effects->EmitterCount(); } // the preview's
 	// EQPlayer::PlaySoundA: wave `slot` from a spawn's center, or ours (our own id); false when it's
 	// not drawn.
 	bool PlayActorSound(uint16_t on, int slot);

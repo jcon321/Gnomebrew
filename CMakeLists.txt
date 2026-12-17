@@ -52,6 +52,7 @@ add_library(eqcore STATIC
     core/login_guard.cpp
     core/world_client.cpp
     core/zone_names.cpp
+    core/spawn_names.cpp
     core/zone_session.cpp
     core/packet_log.cpp
     core/ini_file.cpp
@@ -182,6 +183,9 @@ add_library(eqfrontend STATIC
     frontend/net_status.cpp
     frontend/alarm_window.cpp
     frontend/help_window.cpp
+    frontend/stml.cpp
+    frontend/stml_window.cpp
+    frontend/window_children.cpp
     frontend/loadskin_window.cpp
     frontend/video_modes_window.cpp
     frontend/file_selection.cpp

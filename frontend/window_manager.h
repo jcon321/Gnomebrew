@@ -90,14 +90,10 @@ public:
 	// [section] know it by: one screen can be up more than once (a bag window per bag,
 	// CContainerWnd's EnableIniStorage names: BagInv1...).
 	SidlWindow *Add(const std::string &screen, bool shown, std::string *error = nullptr, const std::string &name = "");
+	// A window that's no CSidlScreenWnd (a page's own, stml_window.h) keeps no layout.
+	void SetKept(const std::string &screen, bool kept);
 	SidlWindow *Find(const std::string &screen);
 	const SidlWindow *Find(const std::string &screen) const;
-	// While the windows' owners set them up (their constructors): GetChildItem's check on every
-	// window so far (SidlWindow::CheckChildren).
-	void CheckChildren(bool on);
-	// CXWndManager::IsAllValid: no window has asked for a child its screen hasn't. `missing` gets
-	// "<screen>: <child>" for each that was.
-	bool IsAllValid(std::vector<std::string> *missing = nullptr) const;
 	// What gauges and labels with an EQType show, for every window (kept across Reset).
 	void SetValues(SidlValues *values);
 
@@ -268,6 +264,7 @@ private:
 		Settings settings;
 		uint8_t resize_edges = ResizeAll;
 		bool lockable = true; // CXWnd's LockEnable (0x13)
+		bool kept = true;     // its layout written by Store
 		// The fade: alpha (AlphaTransparency) moving from fade_from to fade_target.
 		bool unfaded = true;
 		uint64_t hover_ms = 0; // when the mouse was last over it; 0 until its first frame

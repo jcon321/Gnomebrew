@@ -10,6 +10,7 @@
 #include "world_client.h"
 #include "zone_session.h"
 #include "mp3_player.h"
+#include "spawn_names.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -821,15 +822,9 @@ bool GameValues::Label(int eq_type, std::string &text, uint32_t &color)
 	case 29: // the target's HP percent; 0 without a living target, as eqgame prints it
 		text = std::to_string(spawn && spawn->npc < 2 ? std::clamp<int>(spawn->hp, 0, 100) : 0);
 		return true;
-	case 68: { // our pet's name (CEverQuest::stripName: up to an apostrophe)
-		text.clear();
-		if (const ZoneSpawn *pet = Pet())
-			for (char c : pet->name) {
-				if (c == '\'')
-					break;
-				if (!std::isdigit(static_cast<unsigned char>(c)) && c != '#')
-					text.push_back(c == '_' ? ' ' : c);
-			}
+	case 68: { // our pet's name
+		const ZoneSpawn *pet = Pet();
+		text = pet ? StripName(pet->name) : "";
 		return true;
 	}
 	case 75: // the music player's song, while one's playing or paused

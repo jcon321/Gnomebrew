@@ -16,6 +16,7 @@
 #include "item_display.h"
 #include "opcodes.h"
 #include "zone_names.h"
+#include "spawn_names.h"
 
 #include <algorithm>
 #include <cctype>
@@ -28,15 +29,6 @@ namespace
 	constexpr uint16_t AppearanceInvisible = 3, AppearanceHeight = 29; // SpawnAppearance types
 	constexpr uint64_t ZoneAnswerMs = 60000;       // do_switchzone's wait
 	constexpr uint64_t KillQuestionMs = 10000;     // CEverQuest_Kill's dialog
-
-	std::string TrimName(const std::string &name) // CEverQuest::trimName: '_' a space, the digits gone
-	{
-		std::string out;
-		for (char c : name)
-			if (!std::isdigit(static_cast<unsigned char>(c)))
-				out.push_back(c == '_' ? ' ' : c);
-		return out;
-	}
 
 	bool SameText(const std::string &a, const std::string &b) // stricmp
 	{

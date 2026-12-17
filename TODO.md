@@ -65,7 +65,7 @@ rules of its own.
        looks the scan code up again each time (DIMapLookupChar), so a Shift pressed or let go
        meanwhile changes it there. No gameplay difference, and a lookup per repeat (README's Left
        out).
-   - **[PARTLY]** **Edit boxes** (`CEditWnd`, @005a1ed0 on): the keys go to one of them (a chat
+   - **[DONE]** **Edit boxes** (`CEditWnd`, @005a1ed0 on): the keys go to one of them (a chat
      window's, the social editor's, the quantity window's, the color picker's, the friends window's
      and the text entry's: `FrontEnd`'s focus group).
      - **Done:** a single-line box's caret and selection (`frontend/edit_box.*`: HandleKeyboardMsg's
@@ -77,32 +77,34 @@ rules of its own.
        `EnsureCaretVisible`), and `SetEditable(false)` (the book's pages). FilterInputStr's
        AlphaNumericOnly (`edit_filter`: 1 and 2 letters, 3 digits, the Bazaar search's price boxes,
        4 letters and digits). The inspect window's bio and the player notes (29) are built.
-     - **To do:** masked text (`GetMaskedText`), the IME, and the windows with multi-line boxes to
-       type in that aren't built yet (the guild MOTD, the bug and feedback windows).
+     - **Done:** masked text (`GetMaskedText`, `Control::masked`), though no element of SIDL.xml sets
+       its style (0x20000), so no box in eqgame has it.
+     - **Left out:** the IME: an English client never makes a `CIMEManager` (README's Left out).
      - **Notes:** `processClipboardText` is voice dictation: eqgame has no paste.
-   - **[TODO]** **STML boxes** (`CStmlWnd`; ours take `<BR>`, `<P>`, `<c "#RRGGBB">`, `&lt;`,
-     `&gt;`, `&amp;`, `<a href="FILE:///...">` links and `<body>`'s TEXT, LINK, MLINK and ALINK).
-     - **To do:** tables (`ParseHtmlTable` @00584540), the other kinds of link (`HandleStmlAction`'s
-       3, 5 and 6: `_BLANK` targets open a new STML window, `WNDNOTIFY`, `SOVREPORT`), VLINK's
-       visited links, `<title>` (`ParseHtmlTitle` @00584220), the named colors and alignment of
-       `ParseColorValue` (@00581650) and `ParseAlignmentValue`, the other entities
-       (`InitializeHtmlEntityMappings` @00581b20).
-     - **Notes:** nothing we show needs them.
+   - **[PARTLY]** **STML boxes** (`CStmlWnd`).
+     - **Done:** `frontend/stml.*`: ParseSTML's tags, fonts, colors, entities and line breaking,
+       tables, `<HEAD>`'s `<TITLE>`, and every kind of link with its target (`HandleStmlAction`,
+       `frontend/stml_window.*`: `_BLANK`'s window). Checked by `parser_tests` and
+       `frontend_preview ... help`.
+     - **To do:** the horizontal scroll (`UpdateHorizontalScrollPosition` @00586a20) of a table wider
+       than its box, and `<BODY>`'s `BACKGROUND`. No page shipped needs either.
+     - **Notes:** VLINK, BGCOLOR and a table's alignment, borders and sizes are read by eqgame and never
+       used. The chat window (an STML box in eqgame) wraps on its own: there the rows of one wrapped
+       line are 2 pixels further apart than ours, separate lines not (`AppendSTML` @00587090).
    - **[PARTLY]** **Lists** (`CListWnd`).
      - **Done:** a column's separator dragged on the lists that allow it (+0x13c: the AA window's
        and the raid window's; `SidlWindow::Press`, `SeparatorRect`, ShiftColumnSeparator's 10 least,
        the resize cursor).
-     - **To do:** `DrawColumnSeparators` (each separator's 2-pixel line through the header,
-       CListWnd+0x174's animation, not traced), `Sort` and `Compare` as the list's own (ours sort in
-       each window), and, for a window that needs them, `ToggleSel` and `ExtendSel` with Shift and
-       Ctrl (HandleListItemClick @0057bff0) and editing a cell in place (`CloseAndUpdateEditWindow`
-       @0057c530).
+     - **Done:** `DrawColumnSeparators` (@0057abd0: `A_DividerVertical` down each separator of those).
+     - **To do:** `Sort` and `Compare` as the list's own (ours sort in each window), and, for a
+       window that needs them, `ToggleSel` and `ExtendSel` with Shift and Ctrl (HandleListItemClick
+       @0057bff0) and editing a cell in place (`CloseAndUpdateEditWindow` @0057c530).
      - **Notes:** `LoadIniListWnd` and `StoreIniListWnd` only ever run for the Bazaar search
        window's ItemList (`<window>` section, `ItemList_ColWidth_<n>`), whose +0x13c nothing sets,
        so no widths are ever kept. None of ours needs multi-select or editable cells: only the file
        picker's list is multi-select, style 0x20000, when its owner asks, which the music player
        doesn't; no list has an editable column, flag 1.
-   - **[PARTLY]** **UI skins** (`LoadSidlSkin` in `frontend/sidl.*`, `FrontEnd::UseSkin`,
+   - **[UNCHECKED]** **UI skins** (`LoadSidlSkin` in `frontend/sidl.*`, `FrontEnd::UseSkin`,
      `ReloadUI`, `DeactivateMainUI`, `BuildZoneWindows(reload, use_ini)`).
      - **Done:** `CDisplay::InitNewUI`'s skin, each file not in `uifiles/<skin>` from
        `uifiles/default` (`_XMLRead`, `getTextureRenderContext`), the default skin with "Error
@@ -111,15 +113,12 @@ rules of its own.
        `CDisplay::ReloadUI` (@004a1465) from DoPassageOfTime after /loadskin, with `DAT_0062a78c`'s
        Use INI and eqstr 3146 from `IsAllValid` (`SidlWindow::CheckChildren`, the windows'
        `GetChildItem`).
-     - **To do:** `IsAllValid` is checked over our windows' set-up lookups (their `Attach`), which
-       are near but not the same as eqgame's constructors' `GetChildItem` calls, and not over the
-       chat windows'.
-     - **To do:** InitNewUI's `EQUI_GUIDE.xml` for a GM when it's there
-       (`pinstCEverQuest[0x89].field_0x57a`).
-     - **To do:** a default skin that doesn't load keeps the skin we have, where InitNewUI says
-       "Error in your GUI XML files" and exits.
-     - **To do:** `ProcessGameLoop` reloads the UI at every main loop start (`ReloadUI(1)` unless a
-       merchant's up), ours only as the world's entered.
+     - **Done:** `IsAllValid` over the children eqgame's own constructors ask for
+       (`frontend/window_children.*`), the chat windows' too, as the world's entered and on a reload;
+       a GM's `EQUI_GUIDE.xml`; and a message box and the end of the game when not even the default
+       skin loads (`GameData::fatal`).
+     - **Not checked:** that message box on Windows; a GM's skin in the game (none of the skins here has
+       an `EQUI_GUIDE.xml`).
    - **[UNCHECKED]** **Cursors.**
      - **Done:** the resize and drag cursors are the SIDL ones, and the usual cursor on eqgame's
        screens (character select and creation, the zone) is `A_DefaultCursor`
@@ -531,10 +530,11 @@ rules of its own.
        /motd's text (`DAT_0079998a`) on the second one (EQMacEmu sends one with every zone), but the
        real client keeps the text; why isn't known.
      - **Not checked:** the PvP line live (the local server's ruleset isn't 4).
-   - **[TODO]** **`%R` in a string** (`orderedStringExpansion` @004f7ea2).
-     - **To do:** the grammar rules of `GrammarRulesClass::Resolve` (@0054bf5c; English's
-       `RuleEn1`..`RuleEn4` @0054c04c on, and the Korean, French and German ones), which
-       `EqStr::Format` leaves as it is.
+   - **[DONE]** **`%R` in a string** (`orderedStringExpansion` @004f7ea2, `EqStr::Expand`,
+     `EqStr::Resolve`).
+     - **Done:** English's four rules (`GrammarRulesClass::Resolve` @0054bf5c), arguments expanded in
+       their turn, and a string within itself emptying the line. Checked by `parser_tests`.
+     - **Left out:** the Korean, French and German rules, for those clients.
    - **[PARTLY]** **The commands that still say they aren't supported** (35).
    - **[PARTLY]** **/who and /follow**.
      - **Done:** /who (CEverQuest::Who: this zone's players filtered by class, race, levels, GM,
@@ -547,13 +547,13 @@ rules of its own.
        /who all friends (29).
      - **Not checked:** /who's order with other players in the zone. /follow of someone riding, and
        a root ending it, live.
-   - **[PARTLY]** **DoPercentConvert** (@00538110, `FrontEnd::PercentConvert`).
+   - **[DONE]** **DoPercentConvert** (@00538110, `FrontEnd::PercentConvert`).
      - **Done:** %t, %m, %s, %o, %p and %r at a line's start or after a space or apostrophe, eleven
        at most (then '@'), on every line printed (`ChatOut`, as print_chat_dsp_chat) and on what's
        said, told, sent to a channel, emoted and sent by socials (SendNewText, CEverQuest::Emote,
        send_social).
-     - **To do:** stripName's ConvertNameToLocal (another server's names), and the lines we print
-       through `AddZoneLog`.
+     - **Done:** `stripName`'s and `trimName`'s `ConvertNameToLocal` (`core/spawn_names.*`: the pets',
+       mounts' and corpses' names in the client's words), and the lines printed through `AddZoneLog`.
    - **[PARTLY]** **The commands in `chat_commands.cpp`**.
      - **Done:** /consider (OP_Consider, PrintConsiderAssessment's text and con color), /time
        (Norrath's date as EQWorldData::AdvanceTime carries it on, and Earth's), /played (with the
@@ -809,12 +809,13 @@ rules of its own.
         target). Checked live with a Short Bow and arrows: too close (12698), out of sight, a shot
         (OP_CombatAbility, OP_DeleteCharge of the ammo, the zone's OP_Projectile and miss) and the
         bow in hand.
-    - **[BLOCKED]** **DoAttack's other refusals** (`FrontEnd::AttackRefused`, `AttackHeld`).
+    - **[DONE]** **DoAttack's other refusals** (`FrontEnd::AttackRefused`, `AttackHeld`).
       - **Done:** stunned (1) says 125; frozen (2), knocked out (3), dead (4) and the profile's
         +0xd00 (`ZoneProfile::attack_block`, int 3332) refuse silently, for swings, shots and
         combat skills.
-      - **To do:** DAT_007985f0, set and cleared by MSG_HARMLESS_SET and MSG_HARMLESS_CLEAR
-        (0x4078, 0x40c9, naming us), which EQMacEmu doesn't send (37).
+      - **Done:** DAT_007985f0, set and cleared by MSG_HARMLESS_SET and MSG_HARMLESS_CLEAR (0x4078,
+        0x40c9, naming us: `ZoneSession::Harmless`). Checked on replay (`frontend_preview ... slash`):
+        EQMacEmu doesn't send them.
       - **Notes:** StunnedState 7 refuses too, but nothing in eqgame sets it. DAT_00798560 (CanIHit
         always passing, no missiles sent) is set by nothing online.
     - **[DONE]** **The tracking window** (`frontend/tracking.*`, `CTrackingWnd`).
@@ -1234,7 +1235,7 @@ rules of its own.
 37. **[PARTLY]** **What the zone sends that isn't handled yet.**
     - **Notes:** eqgame's dispatchers (`CEverQuest::HandleWorldMessage` @004e829f and its second
       half `FUN_004ebe1c`; Ghidra's split-off copies of the tail, `FUN_004e9eca` and its kin, add
-      none) take 254 opcodes; `ZoneSession` takes 159, 157 of them eqgame's.
+      none) take 254 opcodes; `ZoneSession` takes 164, 162 of them eqgame's.
     - **Done:** from earlier lists: `OP_ManaUpdate`, `OP_PlaySound`, `OP_DespawnDoor`,
       `OP_CancelSneakHide` (`CEverQuest_CancelSneakHide`), `OP_ShopEndConfirm` (the merchant
       window's Deactivate), `OP_BerserkStart` and `OP_BerserkEnd` (under 24), `OP_CorpsePosition`
@@ -1322,17 +1323,15 @@ rules of its own.
       - **Notes:** a dwarf's, halfling's or gnome's z + 1 going to another zone (`DoTeleportB`)
         isn't sent anywhere and isn't ours.
     - **[BLOCKED]** **Not sent by EQMacEmu** (no `OP_` name in `patch_Mac.conf`; their original
-      names from `../my-eqmac-server/server/utils/structs/opcodes.h`, byte-swapped): 80 more opcodes
-      eqgame's dispatchers handle. EQMacEmu does most of their jobs through other packets (MSG_GSAY,
-      MSG_SHOUT, MSG_CURHP, MSG_BUFF, MSG_ZONE_SKY); the rest are Sony's GM (36), housing, message board
-      and limbo features. Worth a look if the server ever sends them: MSG_SPELLWORNOFF (0x4265),
-      MSG_SPELLACTIVATEPARTICLES (0x4266, 0x4267), MSG_TRAP_LOCATION (0x41f4), MSG_NPC_SAY_TEXT
-      (0x425e, `msg_npc_say_text` @004e07b9: an NPC's say or shout with its language through
-      `HearBabel`, eqstr 1032, 1034, 1410, 1420), MSG_SND_CORPSE_CON
-      (0x4053) and its notes (2), MSG_DUST_CORPSE (0x404c), MSG_ADD_MLIST (0x4007, coins on the
-      ground), MSG_INVITE_OK (0x4042, group follow 2, under 2), the inventory's `msg_del_inventory`
-      (@004e7ab9), `msg_mod_inventory` (@004e7d13), `msg_delete_item` (@004e3c33) and its bank and
-      coin kin.
+      names from `../my-eqmac-server/server/utils/structs/opcodes.h`, byte-swapped): 75 more opcodes
+      eqgame's dispatchers handle. EQMacEmu does most of their jobs through other packets
+      (MSG_GSAY, MSG_SHOUT, MSG_CURHP, MSG_BUFF, MSG_ZONE_SKY); the rest are Sony's GM (36),
+      housing, message board and limbo features. Worth a look if the server ever sends them:
+      MSG_TRAP_LOCATION (0x41f4), MSG_NPC_SAY_TEXT (0x425e, `msg_npc_say_text` @004e07b9: an NPC's
+      say or shout with its language through `HearBabel`, eqstr 1032, 1034, 1410, 1420),
+      MSG_SND_CORPSE_CON (0x4053) and its notes (2), MSG_DUST_CORPSE (0x404c), MSG_INVITE_OK
+      (0x4042, group follow 2, under 2), the inventory's `msg_del_inventory` (@004e7ab9),
+      `msg_mod_inventory` (@004e7d13), `msg_delete_item` (@004e3c33) and its bank and coin kin.
 40. **[UNCHECKED]** **Camping** (`FrontEnd::StartCamp`, `CampPassageOfTime`, `ZoneSession::Camp` and
     `CancelCamp`).
     - **Done:** `CEverQuest_Camp` (@00530c7b)'s checks (frozen, mesmerized 12368, not sitting 12291,
@@ -1392,7 +1391,7 @@ rules of its own.
 10. **[DONE]** **Target indicator**, as eqgame does it.
     - **Done:** the target's name flashes from white back to its color.
     - **Notes:** the client of this era had no target ring and no hover highlighting.
-11. **[BLOCKED]** **Ground spawns and dropped objects** (`frontend/ground_items.*`, `ZoneView`'s
+11. **[DONE]** **Ground spawns and dropped objects** (`frontend/ground_items.*`, `ZoneView`'s
     ground items, `CharacterModels::BuildItem`).
     - **Done:** what's on the ground (OP_GroundSpawn's EQItemList) drawn from its item model on the
       floor under it (IT63 for a missing one, CreateActor's sizes for the tradeskill containers; its
@@ -1413,9 +1412,9 @@ rules of its own.
       light argument, and no actor definition has a light: a lit item on the ground lights nothing.
       EQMacEmu cuts a dropped item's actor name to 15 characters, so IT10000 and up show as bags and
       none of the solid ones comes up there. my-eqmac-server sends it whole.
-    - **[BLOCKED]** **Coins dropped on the ground** (DropHeldMoneyOnGround: OP 0x4007 with an
-      EQMoneyList, which EQMacEmu has no handler for, so it waits on the server).
-12. **[PARTLY]** **Spell visuals** (`frontend/spell_casting.*`, `frontend/spell_effects.*`,
+    - **[OUT]** **Coins dropped on the ground** (DropHeldMoneyOnGround: OP 0x4007 with an EQMoneyList,
+      which EQMacEmu has no handler for): not to be brought over (README's Left out).
+12. **[DONE]** **Spell visuals** (`frontend/spell_casting.*`, `frontend/spell_effects.*`,
     `render/spell_particles.*`).
     - **Done:** for anyone's casting as the zone shows it: OP_BeginCast's "begins to cast a spell"
       (CEverQuest_StartCasting), the caster's CastingAnim and the effect on the target from
@@ -1444,9 +1443,12 @@ rules of its own.
     - **Notes:** our own arrows and throws come back from the zone as OP_Projectile (EQMacEmu sends
       them to the shooter too); DoAttack's own EQMissile is only for a shot with no target, which
       `CanIHitTarget` stops online.
-    - **[BLOCKED]** **`DoParticleEffectNew`** (@004e8208) and
-      `t3dParticleSystemDestroyTaggedEmitters` (@004e81ef) for OP 0x4265 to 0x4267 (destroy or start
-      a cast's emitters; this server never sends them).
+    - **[DONE]** **The emitters the zone ends or starts** (OP 0x4265 to 0x4267, which this server never
+      sends).
+      - **Done:** 0x4265 ends a spell's on a spawn (`t3dParticleSystemDestroyTaggedEmitters` @004e81ef,
+        `SpellEffects::StopSpell`). Checked on replay (`frontend_preview ... slash`).
+      - **Left out:** 0x4266 and 0x4267 (`DoParticleEffectNew` @004e8208), which nothing in the effect
+        files can show (README's Left out).
 13. **[PARTLY]** **The other camera modes F9 cycles through** (`ZoneView::CameraSetup`,
     `ToggleView`, `CameraKeys`, `MouseLookCamera`; `FrontEnd::LoadCameras`, `SaveCameras`).
     - **Done:** `CDisplay_ToggleView`'s five views with `CDisplay_default_camera`'s table, kept from
@@ -1462,6 +1464,9 @@ rules of its own.
       `frontend/day_light.*`, `ZoneView::SetCameraFog`).
     - **Not checked:** the fog in each liquid against the TAKP client (its numbers are the
       disassembly's, checked by `parser_tests`' FogInsideLiquids and drawn in `scene_preview`).
+    - **Notes:** the chase camera, the wheel and mouse look look good as they are, and eqgame's view 2
+      isn't to be brought over. What could still change about them isn't settled, so the two entries
+      below stay as they are.
     - **To do:** our chase camera isn't eqgame's view 2 (`DoCamAi`: the distance plus
       `ModelHeightOffset` behind along our heading, the eye plus the height, the table's pitch;
       `procMouse`'s up and down moving its height and looking at us; the camera keys on it;

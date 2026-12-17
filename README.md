@@ -597,6 +597,9 @@ eqgame's `OP_MoveItem`.
   `send_gsay`, `GuildSay`, `CRaid_SendRaidChat` and `send_tell` do nothing, with nothing said.
   `do_say` (@004f8172) to an NPC in sight goes to `SendNewText` itself, so that's still heard.
   EQMacEmu never sends either.
+- **Harmless** (`DAT_007985f0`, `ZoneSession::Harmless`): MSG_HARMLESS_SET and MSG_HARMLESS_CLEAR (0x4078,
+  0x40c9) naming us, the same way: `DoAttack` does nothing meanwhile, with nothing said. EQMacEmu never
+  sends either.
 - **/say and /hail** (`do_say` @004f8172, `do_hail` @004f7ddd) look for the target with `CastRay`, from
   us to it, each end 1 higher for races 8, 11 and 12 (`FrontEnd::SeesTarget`). An NPC (`Type` 1) in
   sight is named in `/say`'s `OP_ChannelMessage`, and the line isn't echoed while SPA 0x4b (Voice
@@ -604,6 +607,11 @@ eqgame's `OP_MoveItem`.
   gives the pet's name as the sender (EQMacEmu goes by the buff, not the name). Anyone else's `/say`, and every `/hail`, goes through `send_chat`, which names
   nobody: the zone goes by our target. `/hail` is "Hail, %1" (13085) for a target in sight, ours
   included, NPC or not, else "Hail" (13084). Checked live: an NPC at 8, 60 and 150, and ourselves.
+- **Names** (`core/spawn_names.*`): `trimName` (@00537d39) drops a name's digits and '#' and makes '_' a
+  space; `stripName` (@00537e4b) does the same up to an apostrophe, and drops '+' and '-' too. Both end
+  in `ConvertNameToLocal` (@00537b23), which puts "`s familer", "`s Mount", "`s warder", " pet's
+  corpse", "'s corpse", " pet" and "Eye of " through eqstr 1220 to 1225, the same words in English but
+  for 1221's "`s familiar".
 - **DoPercentConvert** (@00538110, `FrontEnd::PercentConvert`): a `%` at a line's first or second
   character, or after a space or an apostrophe, followed by t, m, s, o, p or r (either case) is
   replaced: `%t` the target's `stripName` (@00537e4b: up to an apostrophe, no digits or '#',
@@ -660,7 +668,9 @@ eqgame's `OP_MoveItem`.
   middle, if that leaves it no narrower than its least (10, as `CreateXWndFromTemplate` adds the
   XML's columns); the next column keeps its width. `HandleLButtonDown` (vtable 0x34, @0057bff0)
   on a separator starts the drag and isn't a click; `HandleLButtonUp` (@0057c440) ends it;
-  `GetCursorToDisplay` (@0057d070) shows the resize cursor meanwhile. Every list with columns has
+  `GetCursorToDisplay` (@0057d070) shows the resize cursor meanwhile. Only these draw their
+  separators (`DrawColumnSeparators` @0057abd0): `A_DividerVertical`, 2 pixels down the middle of each,
+  as tall as the header. Every list with columns has
   style 0x200000, its header and separators. `LoadIniListWnd` and `StoreIniListWnd` (@00570440,
   @00570500: `%s_ColWidth_%d` in the window's section, for a list with +0x13c, and not while
   `DAT_0062a78c` is 0) only run for the Bazaar search window's ItemList, whose constructor sets
@@ -862,6 +872,15 @@ line, as every command without a handler does (`chat_commands.cpp`'s `Command::N
   changes the case of the letters still coming. Ours repeats the character the press typed
   (`FrontEnd::RepeatKeys`, the press's WM_CHAR): the same text for anyone not changing Shift
   mid-hold, with no keymap lookup per repeat.
+- **Coins dropped on the ground:** `CEverQuest_DropHeldMoneyOnGround` (@005313b3) sends the coins on the
+  cursor as an `EQMoneyList` (0x4007), which EQMacEmu has no handler for. Ours keeps them on the cursor.
+- **The IME:** `InitNewUI` makes a `CIMEManager` only for another locale than English (`DAT_00799770`),
+  and `EverQuest_wndproc` hands it messages only then, so an English client has none.
+- **The particles of a spell started by the zone:** MSG_SPELLACTIVATEPARTICLES and its array (0x4266,
+  0x4267) go to `DoParticleEffectNew` (@004e8208), which starts a spell's "stage 3" emitters that never
+  end. `SpellsNew.eff`'s records have stages 0 to 2, so it reads the next record's name for them, and no
+  definition in `spellsnew.edd` lasts over 14 s: nothing can show. (MSG_SPELLWORNOFF, 0x4265 {i16 spawn,
+  i16 spell}, is ours: `t3dParticleSystemDestroyTaggedEmitters` ends that spell's on that spawn at once.)
 - **Particle textures made as they first draw:** eqgfx's `renderParticleEffects` (@100584b0)
   makes a `spellsnew.edd` definition's texture (`loadTextureAndCreateDirect3DTexture`, eqgfx's
   D3DXCreateTextureFromFileEx on `SpellEffects\<name>`) the first time one of its emitters draws, a
@@ -1274,19 +1293,41 @@ loads the same files:
   when it's moved or resized. Static animations draw under the other pieces; otherwise pieces
   stack in the order they're listed.
 - Title bars (`Style_Titlebar`) use the template's `Titlebar` pieces, between the side borders.
-- STML (`CStmlWnd::ParseSTML` @005826a0): `<BR>` and `<P>` break the line, a run of whitespace
-  is one space, `<c "#RRGGBB">` colors what follows until `</c>`, `&lt;`, `&gt;` and `&amp;` are
-  their characters, and other tags are dropped. `<a HREF="...">` up to `</a>` is a link; an href
-  starting `FILE:///` (any case) is a page, the rest of it, which a click loads
-  (`HandleMouseClickOnText` @00587540 on the press, `HandleStmlAction`'s 0, `CStmlWnd_LoadPage`).
-  `<BODY>`'s `TEXT`, `LINK`, `VLINK`, `ALINK`, `MLINK` and `BGCOLOR` set +0x164..+0x174 and +0x160,
-  which `ResetStmlWindowState` (@00582450) starts as white, cyan, magenta, navy, blue and black: a
-  link draws in LINK's color, MLINK's under the mouse, ALINK's while pressed there (ours takes
-  `#RRGGBB` values; VLINK and BGCOLOR aren't used). The box scrolls by pixels: `DrawInRect`
-  draws each row at its place less `VScrollPos`, cut at the box, and
-  `UpdateVerticalScrollPosition` (@005869c0) makes `VScrollMax` the text's height past the box's
-  (0, and the place 0, when it fits); `SetVScrollPos` keeps a place in 0..`VScrollMax`. Ours
-  (`SidlWindow::DrawStml`) keep the place in pixels.
+- **STML** (`CStmlWnd::ParseSTML` @005826a0, `frontend/stml.*`), the HTML of an `STMLbox`:
+  - A run of whitespace is one space, and none starts a line. `<BR>` and `<P>` break the line. Lines are
+    2 pixels apart (+0x154), each as tall as its tallest font, the text on its bottom; a line that has
+    only a break is the box's font tall.
+  - A line breaks once a character's width would reach the box's, back after its last whitespace or tag,
+    or, with neither on the line, right there. Widths are the glyphs' advances.
+  - `<C "color">` to `</C>`, `<F "1".."7">` to `</F>` (one of the seven fonts) and `<FONT COLOR="" FACE="">`
+    to `</FONT>` share one stack. A color (`CStmlWnd_ParseTagColor` @00581650) is `#RRGGBB` or BLACK,
+    SILVER, GRAY, GREY, WHITE, MAROON, RED, PURPLE, FUCHSIA, GREEN, LIME, OLIVE, YELLOW, NAVY, BLUE, TEAL
+    or AQUA; another name keeps the style's own, black with none round it. Any face is Arial.
+  - `&LT;`, `&GT;`, `&AMP;`, `&NBSP;` (a space not run together with others), `&QUOT;` and `&PCT;` (%), in
+    either case; another is shown as it's written.
+  - `<B>`, `<U>` and any closing tag draw nothing. Any other tag is shown as it's written ("<i>").
+  - `<BODY>` clears what came before it. Its `TEXT`, `LINK`, `VLINK`, `ALINK`, `MLINK` and `BGCOLOR` set
+    +0x164..+0x174 and +0x160, which `ResetStmlWindowState` (@00582450) starts as white, cyan, magenta,
+    navy, blue and black: a link draws in LINK's color, MLINK's under the mouse, ALINK's while pressed
+    there. `VLINK` and `BGCOLOR` are kept and never used, so no link shows as visited. `BACKGROUND` swaps
+    the box's `DrawTemplate`'s texture, and with it that of every box of the template (not ours).
+  - `<HEAD>` is skipped but for `<TITLE>`, the box's window text (`ParseHtmlTitle` @00584220).
+  - `<TABLE>` (`ParseSTMLTable` @00584540) has a line to itself. `<TR>`, `<TD>` and `<TH>` (the same) with
+    `ROWSPAN` and `COLSPAN`; a cell is laid out on its own, never wrapped, its column as wide as its widest
+    and 8, its row as tall as its tallest and 2. `WIDTH`, `HEIGHT`, `ALIGN`, `BORDER`, `CELLSPACING`,
+    `CELLPADDING` and `BGCOLOR` are read and never used; `THEAD`, `TBODY`, `TFOOT`, `COL`, `COLGROUP` and
+    `CAPTION` are dropped.
+  - `<A>` to `</A>` is a link: `HREF="FILE:///page"` (any case), `WNDNOTIFY="id,text"` or `SOVREPORT=""`,
+    with `TARGET="_SELF"` or `"_BLANK"`. `HandleStmlAction` (@00588410, `frontend/stml_window.*`) on a
+    click: a page is loaded into the box (`CStmlWnd_LoadPage` @005889b0) or, `_BLANK`, a window of its
+    own, 200 square at (100, 100); a SOVREPORT empties the box or opens an empty window (the page it asks
+    `processSTMLPageReference` @005abac0 for never comes); a WNDNOTIFY goes to the box's window
+    (`WndNotification`), which only the chat's does anything with (item links, in color 0x146); any other
+    link does nothing.
+  - The box scrolls by pixels: `DrawInRect` (@005862d0) draws each line at its place less `VScrollPos`, cut
+    at the box, and `UpdateVerticalScrollPosition` (@005869c0) makes `VScrollMax` the text's height past
+    the box's (0, and the place 0, when it fits); `SetVScrollPos` keeps a place in 0..`VScrollMax`. Not
+    yet: the horizontal scroll, for a table wider than its box.
 - **Scrolling** is in pixels for every kind of control (`VScrollPos`, ours `scroll_pos`).
   `adjustScrollPosition` (@005744d0) is `OnVScroll`'s: codes 0 and 1 step up 2, 2 and 3 down 2,
   5 and 6 a page of the client area's height, 4 sets the place (the thumb), all kept in
@@ -1328,9 +1369,12 @@ loads the same files:
 - **A skin that doesn't load** (`LoadUIXMLData` fails: a file in neither folder, or XML that
   doesn't parse) and isn't `Default` (stricmp) is "Error loading skin "%s", attempting to load
   default." into `DAT_0063b3c4` and the default skin loaded instead; the default failing too is a
-  message box, "Error in your GUI XML files", and exit (ours keeps the skin it has).
+  message box, "Error in your GUI XML files.  Check UIErrors.txt.", and exit (ours names its own log;
+  at the start screen, ours says so as a server's picked and goes back to it).
+- **A GM's** (`IsGameMaster`) skin is read from its folder's `EQUI_GUIDE.xml` in place of `EQUI.xml`
+  when it has one (`SidlDefinitions::ReadMain`).
   `CDisplay_ActivateMainUI` puts `DAT_0063b3c4` in the chat in red (0xd) each time the game's UI
-  goes up; nothing clears it.
+  goes up; only the next `InitNewUI` clears it.
 - **/loadskin** (@004f8655), with the new UI: no word opens the Load UI Skin window; otherwise
   the first word (`CEverQuest_GrabFirstWord`) is the skin, saved as the UI ini's `[Main] UISkin`,
   eqstr 3125 "Reading UI data from UIFiles\%1 directory..." said, and `DAT_008092d9` set for
@@ -1350,8 +1394,11 @@ loads the same files:
   `CSidlScreenWnd::GetChildItem` (@00570320) clears when a window's constructor asks for a child its
   screen hasn't ("Error: Could not find child %s in %s"). Any such window is eqstr 3146 into
   `DAT_0063b3c4`. A screen that isn't there at all makes no children and asks for none, so it's
-  valid. Ours checks the lookups each window's owner makes as it's set up (`SidlWindow::CheckChildren`);
-  every skin in TAKP v2.1's `uifiles` passes.
+  valid, and a bag's window isn't made yet. Ours has every constructor's list of children
+  (`frontend/window_children.*`, read from the exe) and tries the skin for them
+  (`FrontEnd::LoadSkin`); every skin in TAKP v2.1's `uifiles` passes.
+- `ProcessGameLoop` runs `ReloadUI(1)` as the main loop begins only when there's no game UI yet
+  (`pinstCMerchantWnd` null: from character select), else `CDisplay_ActivateMainUI`.
 - **The Load UI Skin window** (`CLoadskinWnd`, screen `LoadskinWnd`): the constructor (@00425e1d)
   disables `LoadButton`, checks `INIButton` (Use INI) and gives `SkinList` `SetColors(white,
   yellow, gray)`, left-justified. `Activate` (@0042600d, the options' General page button and a
@@ -5248,7 +5295,14 @@ details and the nearest spawns at the top left and the radar at the top right.
 - **String expansion** (`orderedStringExpansion` @004f7ea2, `EqStr::Format`): `%1`..`%9` are the
   arguments, `%Tn` the string whose id is argument n expanded with the same arguments (the
   zone's 554 "%1 says '%T2'" for a merchant's welcome), `%#id` that string inline, `%%` a
-  percent sign; ten deep at most. `%R` (grammar rules) isn't ours yet.
+  percent sign. An argument is expanded too. Past ten deep, or a string or argument within itself, the
+  whole line is empty. `%Rn(a|b|c)` expands the rest of the text, then puts rule n of
+  `GrammarRulesClass::Resolve` (@0054bf5c) in place of the parentheses, ten parts at most: English's 1
+  "a" or "an" by the first letter (a vowel or an h takes "an"), 2 "A" or "An", 3 the second or third
+  part the same way, 4 the second part for the word "one" and the third for anything else, the number 1
+  included. Not a letter to go by, or another rule, is eqstr 2302, "Bad syntax in grammar rule %1".
+  Only four sample strings (2403 to 2406) use them in English. The Korean, French and German rules
+  are for those clients (`DAT_00799770`).
 - **Item display** (`frontend/item_display.*`, `CItemDisplayWnd`): alt+click (`CInvSlot::HandleLButtonUp`)
   or the right button held 750 ms (`HandleRButtonHeld`) shows it; letting go over a slot after the
   hold closes it. `SetItem`'s text shows the following:

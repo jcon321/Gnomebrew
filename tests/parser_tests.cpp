@@ -39,6 +39,10 @@
 #include "launcher.h"
 #include "pins.h"
 #include "sha256.h"
+#include "spawn_names.h"
+#include "stml.h"
+#include "window_children.h"
+#include "edit_box.h"
 #include "zip_reader.h"
 #endif
 
@@ -481,6 +485,175 @@ TEST(EqStrFormatsArguments)
 	CHECK(eqstr.Format(99, {"x"}) == "[string 99] x");
 }
 
+// %Rn (GrammarRulesClass), arguments within arguments, and a string within itself.
+TEST(EqStrGrammarRules)
+{
+	std::string path = WriteTemp("eqstr_rules.txt", "EQST0002\r\n0 11\r\n1 %R1(apple) apple, %R1(pear) pear.\r\n"
+	                                               "2 %R2(hill)|%R2(Pear)\r\n3 %R3(apple|a|an) apple, %R3(pear|a|an) pear.\r\n"
+	                                               "4 1 %R4(1|cat|cats), %R4(one|cat|cats), 2 %R4(2|cat|cats).\r\n"
+	                                               "5 You see %R1(%1) %1.\r\n6 a %#6 b\r\n7 [%1]\r\n8 x\r\n9 %R1(5)\r\n"
+	                                               "10 %R and 5% of it %t%0.\r\n2302 Bad syntax in grammar rule %1\r\n");
+	EqStr eqstr;
+	CHECK(eqstr.Load(path));
+	CHECK(eqstr.Format(1, {}) == "an apple, a pear.");
+	CHECK(eqstr.Format(2, {}) == "An|A"); // an h is a vowel to it
+	CHECK(eqstr.Format(3, {}) == "an apple, a pear.");
+	CHECK(eqstr.Format(4, {}) == "1 cats, cat, 2 cats."); // only the word "one" is one
+	CHECK(eqstr.Format(5, {"orc"}) == "You see an orc." && eqstr.Format(5, {"gnoll"}) == "You see a gnoll.");
+	CHECK(eqstr.Format(6, {}) == ""); // within itself: the whole line goes
+	CHECK(eqstr.Format(7, {"%#8"}) == "[x]" && eqstr.Format(7, {"%1"}) == "" && eqstr.Format(7, {"100%"}) == "[100%]");
+	CHECK(eqstr.Format(9, {}) == "Bad syntax in grammar rule 1");
+	CHECK(eqstr.Format(10, {}) == "%R and 5% of it %t.");
+}
+
+TEST(SpawnNamesAreCleaned)
+{
+	CHECK(TrimName("a_rat's_corpse12") == "a rat's corpse" && StripName("a_rat's_corpse12") == "a rat");
+	CHECK(TrimName("#Lord_Nagafen000") == "Lord Nagafen");
+	CHECK(TrimName("Bob`s_familer003") == "Bob`s familiar" && StripName("Bob`s_familer003") == "Bob`s familiar");
+	CHECK(TrimName("Bob`s_warder") == "Bob`s warder" && TrimName("`s_familer") == "`s familer");
+}
+
+namespace
+{
+	// Every character 10 wide.
+	struct TestText : TextRenderer
+	{
+		TextSize Measure(const std::string &s, int height, int) override { return {static_cast<int>(s.size()) * 10, height}; }
+		void Draw(Canvas &, int, int, const std::string &, int, uint32_t, int) override {}
+		void DrawWrapped(Canvas &, const Rect &, const std::string &, int, uint32_t, int) override {}
+	};
+	std::string Rows(const Stml::Block &block)
+	{
+		std::string out;
+		for (const Stml::Line &line : block.lines) {
+			for (const Stml::Run &run : line.runs)
+				out += run.table >= 0 ? "[table]" : run.text;
+			out += "|";
+		}
+		return out;
+	}
+}
+
+TEST(StmlIsLaidOutAsCStmlWnd)
+{
+	TestText text;
+	auto layout = [&](const std::string &stml, int width = 1000) { return Stml::Layout(stml, 0xffffff, 3, width, text); };
+	// Whitespace run together, none at a line's start; lines 2 apart, 15 high.
+	Stml::Document d = layout("  one \n two<BR>  three<p>");
+	CHECK(Rows(d.body) == "one two|three|" && d.body.lines[1].top == 17 && d.body.height == 32);
+	// Entities; an unknown one and an unknown tag as they're written.
+	CHECK(Rows(layout("a &lt;b&GT; &amp;&quot;&pct;&nbsp;&nbsp;c &foo; <i>d</i> <br/>").body) == "a <b> &\"%  c &foo; <i>d <br/>|");
+	// Colors: hex, names, an unknown one; fonts.
+	d = layout("a<c \"#ff8000\">b<c \"Teal\">c</c>d</c>e<font color=\"red\">f</font><f \"1\">g</f><c \"nope\">h");
+	std::vector<uint32_t> colors;
+	for (const Stml::Run &run : d.body.lines[0].runs)
+		colors.push_back(run.color);
+	CHECK((colors == std::vector<uint32_t>{0xffffff, 0xff8000, 0x008080, 0xff8000, 0xffffff, 0xff0000, 0xffffff, 0}));
+	CHECK(d.body.lines[0].runs[6].font == 0 && d.body.lines[0].runs[7].font == 3);
+	// Wrapping: back at the last space, and a word too long for a line cut where it is.
+	CHECK(Rows(layout("aaa bbb ccc", 65).body) == "aaa |bbb |ccc|");
+	CHECK(Rows(layout("abcdefghij", 45).body) == "abcd|efgh|ij|");
+	CHECK(Rows(layout("a", 5).body) == "a|" && Rows(layout("a", 3).body).empty());
+	// <BODY> clears what's before it and sets the colors; <HEAD>'s title.
+	std::string page = "<html><head><title>A Page</title></head><body text=\"lime\" link=\"#010203\" mlink=\"navy\">hi";
+	d = layout(page);
+	CHECK(Rows(d.body) == "hi|" && d.body.lines[0].runs[0].color == 0x00ff00 && d.link_color == 0x010203 && d.mlink_color == 0x000080);
+	CHECK(Stml::Title(page) == "A Page" && Stml::Title("<title>x</title>").empty());
+	// Links.
+	d = layout("<a href=\"file:///help/Main.html\" target=\"_blank\">p</a><a wndnotify=\"27,ab\">n</a><a sovreport=\"x\">s</a><a href=\"http://x\">h</a>.");
+	CHECK(d.links.size() == 4);
+	CHECK(d.links[0].action == Stml::Link::Action::Page && d.links[0].value == "help/Main.html" && d.links[0].blank);
+	CHECK(d.links[1].action == Stml::Link::Action::Notify && d.links[1].value == "27,ab" && !d.links[1].blank);
+	CHECK(d.links[2].action == Stml::Link::Action::SovReport && d.links[3].action == Stml::Link::Action::None);
+	CHECK(d.body.lines[0].runs.back().link == -1);
+}
+
+TEST(StmlTables)
+{
+	TestText text;
+	Stml::Document d = Stml::Layout("x<table border=\"1\"><tr><td>aa</td><th>b<br>b</th></tr> <tr><td>c</td><td><c \"red\">dddd</c></td></tr></table>y",
+		0xffffff, 3, 1000, text);
+	CHECK(Rows(d.body) == "x|[table]|y|" && d.tables.size() == 1);
+	// Columns 20 + 8 and 40 + 8; rows 32 + 2 and 15 + 2.
+	const Stml::Table &t = d.tables[0];
+	CHECK(t.cells.size() == 4 && t.width == 76 && t.height == 51);
+	CHECK(t.cells[3].x == 28 && t.cells[3].y == 34 && t.cells[3].block.lines[0].runs[0].color == 0xff0000);
+	CHECK(d.body.lines[1].top == 17 && d.body.lines[1].bottom == 68 && d.body.lines[2].top == 70);
+	// A cell that spans two rows pushes the next row's first cell along.
+	d = Stml::Layout("<table><tr><td rowspan=\"2\">a</td><td>b</td></tr><tr><td>c</td></tr></table>", 0xffffff, 3, 1000, text);
+	const Stml::Table &s = d.tables[0];
+	bool found = false;
+	for (const Stml::Cell &cell : s.cells)
+		if (Rows(cell.block) == "c|")
+			found = cell.x == 18 && cell.y == 17;
+	CHECK(found);
+	CHECK(Stml::Layout("<table><tr><td rowspan=\"99999999\" colspan=\"99999999\">a", 0xffffff, 3, 1000, text).tables.size() == 1);
+	CHECK(Stml::Layout("<table></table><table><td>a", 0xffffff, 3, 1000, text).tables.size() == 2);
+}
+
+// InitNewUI: a GM's EQUI_GUIDE.xml only from the skin's own folder; a skin that doesn't load falls
+// back on the default one, and with that broken too nothing does.
+TEST(SkinsLoadAsInitNewUI)
+{
+	namespace fs = std::filesystem;
+	fs::path eq = TempDir() / "skins";
+	auto write = [&](const char *file, const std::string &text) {
+		fs::path path = eq / "uifiles" / file;
+		fs::create_directories(path.parent_path());
+		std::ofstream(path, std::ios::binary) << text;
+	};
+	auto screen = [](const std::string &item) {
+		return "<?xml version=\"1.0\"?><XML><Screen item=\"" + item + "\"><ScreenID>" + item + "</ScreenID></Screen></XML>";
+	};
+	auto main = [](const std::string &file) { return "<?xml version=\"1.0\"?><XML><Composite><Include>" + file + "</Include></Composite></XML>"; };
+	write("default/EQUI.xml", main("a.xml"));
+	write("default/a.xml", screen("PlainWnd"));
+	write("default/g.xml", screen("GuideWnd"));
+	write("mine/EQUI_GUIDE.xml", main("g.xml"));
+	write("broken/EQUI.xml", "<?xml version=\"1.0\"?><XML><Oops");
+	auto has = [&](const char *skin, bool guide, const char *item, bool fell_back) {
+		SidlSkin loaded;
+		std::string line, error;
+		return LoadSidlSkin(eq.string(), skin, loaded, line, error, guide) && loaded.definitions->Piece(item) != nullptr &&
+		       loaded.fell_back == fell_back && line.empty() != fell_back;
+	};
+	CHECK(has("mine", false, "PlainWnd", false) && has("mine", true, "GuideWnd", false) && has("Default", true, "PlainWnd", false));
+	CHECK(has("broken", false, "PlainWnd", true));
+	// IsAllValid: a screen without a child its window asks for; one that isn't there asks for none.
+	write("default/a.xml", screen("PlayerWindow"));
+	SidlSkin bare;
+	std::string bare_line, bare_error;
+	CHECK(LoadSidlSkin(eq.string(), "Default", bare, bare_line, bare_error));
+	CHECK((MissingWindowChildren(*bare.definitions) == std::vector<std::string>{"Could not find child PetHP in PlayerWindow"}));
+	write("default/EQUI.xml", "nothing");
+	SidlSkin none;
+	std::string line, error;
+	CHECK(!LoadSidlSkin(eq.string(), "broken", none, line, error));
+}
+
+TEST(MaskedEditBoxShowsStars)
+{
+	struct : TestText
+	{
+		std::string drawn;
+		void Draw(Canvas &, int, int, const std::string &s, int, uint32_t, int) override { drawn += s; }
+	} text;
+	SidlPiece piece;
+	SidlWindow::Control box;
+	box.def = &piece;
+	box.client = {0, 0, 200, 20};
+	box.text = "secret";
+	std::vector<uint32_t> pixels(200 * 20);
+	Canvas canvas(pixels.data(), 200, 20, 200);
+	EditBox::Draw(box, canvas, text, 15, 100, false, 0);
+	CHECK(text.drawn == "secret");
+	text.drawn.clear();
+	box.masked = true;
+	EditBox::Draw(box, canvas, text, 15, 100, false, 0);
+	CHECK(text.drawn == "******" && box.text == "secret");
+}
+
 TEST(EqTextReadsQuotedStrings)
 {
 	std::string path = WriteTemp("eqtext.txt", "LOGIN_TITLE \"Log In\"\r\nWITH_ESCAPES \"Tab\\there\\n\\\"quoted\\\"\"\r\n");
@@ -631,6 +804,11 @@ TEST(RealFilesWhenThere)
 	}
 	EqStr eqstr;
 	CHECK(eqstr.Load(dir + "/eqstr_en.txt") && eqstr.Has(6682));
+	CHECK(eqstr.Format(2405, {}) == "English Rule 3: an apple, a pear.");
+	// The default skin has every child eqgame's windows ask for.
+	SidlSkin skin;
+	std::string skin_line, skin_error;
+	CHECK(LoadSidlSkin(dir, "Default", skin, skin_line, skin_error) && MissingWindowChildren(*skin.definitions).empty());
 	EqText text;
 	CHECK(text.Load(dir + "/eqtext.txt") && text.Count() > 100);
 	SpellFile spells;

@@ -29,8 +29,11 @@
 // Up and Down go to the window (notification 0x15, the chat's history), and Enter too (6): the
 // style that would type a '\n' (0x40000) isn't set on any box in this eqgame. A box that's not
 // editable (SetEditable(false): the book's pages) takes no focus, caret or keys.
-// Not here: GetMaskedText's password boxes (none in game), the IME, and a clipboard
-// (processClipboardText @005583fe is the voice dictation's text: eqgame has no paste).
+// A masked box (GetMaskedText @005a3890, CEditWnd's style 0x20000) shows a '*' a character. No
+// element of SIDL.xml sets that style, so no box in eqgame has it.
+// Not here: the IME, which an English client has none of (InitNewUI makes its CIMEManager only for
+// another locale, DAT_00799770, and the window procedure's messages go to one only then), and a
+// clipboard (processClipboardText @005583fe is the voice dictation's text: eqgame has no paste).
 
 #include "sidl.h"
 

@@ -70,6 +70,17 @@ namespace
 		return out;
 	}
 
+	// What a box draws: its text with its item tags as their names, or GetMaskedText's '*'s.
+	std::string Shown(const SidlWindow::Control &box, std::vector<ItemTag> *tags)
+	{
+		std::string shown = ShowItemTags(box.text, tags);
+		if (box.masked) {
+			shown.assign(shown.size(), '*');
+			tags->clear();
+		}
+		return shown;
+	}
+
 	void SetCaret(SidlWindow::Control &box, int at)
 	{
 		box.edit_start = box.edit_end = at;
@@ -461,7 +472,7 @@ namespace
 	{
 		const Rect &c = edit.client;
 		std::vector<ItemTag> tags;
-		std::string all = ShowItemTags(edit.text, &tags);
+		std::string all = Shown(edit, &tags);
 		const int length = static_cast<int>(all.size());
 		edit.edit_start = std::clamp(edit.edit_start, 0, length);
 		edit.edit_end = std::clamp(edit.edit_end, edit.edit_start, length);
@@ -540,7 +551,7 @@ void EditBox::Draw(const SidlWindow::Control &box, Canvas &canvas, TextRenderer 
 	}
 	const Rect &c = box.client;
 	std::vector<ItemTag> tags;
-	std::string all = ShowItemTags(box.text, &tags);
+	std::string all = Shown(box, &tags);
 	int length = static_cast<int>(all.size());
 	int caret = std::clamp(Caret(box), 0, length);
 	edit.edit_start = std::clamp(edit.edit_start, 0, length);

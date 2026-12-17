@@ -8,6 +8,7 @@
 #include "packet_log.h"
 #include "rdp_session.h"
 #include "spell_file.h"
+#include "spawn_names.h"
 
 #include <algorithm>
 #include <cctype>
@@ -389,15 +390,7 @@ uint16_t ZoneSession::PlayerByPartialName(const std::string &name) const
 
 std::string ZoneSpawn::DisplayName() const
 {
-	// The client's CleanName (CEverQuest::trimName): underscores become spaces, and the digits
-	// (NPC names end in them, before "'s_corpse" for their corpses) and '#' go.
-	std::string out;
-	for (char c : name) {
-		if (std::isdigit(static_cast<unsigned char>(c)) || c == '#')
-			continue;
-		out.push_back(c == '_' ? ' ' : c);
-	}
-	return out;
+	return TrimName(name);
 }
 
 GuildNames ParseGuildList(const std::vector<uint8_t> &data)
@@ -3038,6 +3031,24 @@ void ZoneSession::HandlePacket(uint16_t opcode, std::vector<uint8_t> &data, std:
 		// HandleWorldMessage: strcmp with our name.
 		if (CString(data, 0, data.size()) == m_self.name)
 			m_silenced = opcode == ZoneOp::SilenceSet;
+		break;
+	case ZoneOp::HarmlessSet:
+	case ZoneOp::HarmlessClear:
+		if (CString(data, 0, data.size()) == m_self.name)
+			m_harmless = opcode == ZoneOp::HarmlessSet;
+		break;
+	case ZoneOp::SpellWornOff:
+		// t3dParticleSystemDestroyTaggedEmitters (@004e81ef).
+		if (data.size() >= 4) {
+			Event e(Event::Type::SpellWornOff);
+			e.id = Read<uint16_t>(data, 0);
+			e.value = Read<uint16_t>(data, 2);
+			events.push_back(e);
+		}
+		break;
+	case ZoneOp::SpellActivateParticles:
+	case ZoneOp::SpellActivateParticlesArray:
+		// DoParticleEffectNew (@004e8208): nothing to see with the files there are (opcodes.h).
 		break;
 	case ZoneOp::YellForHelp:
 		if (data.size() >= 2) {

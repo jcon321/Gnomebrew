@@ -1,10 +1,7 @@
 #include "help_window.h"
 
+#include "stml_window.h"
 #include "window_manager.h"
-
-#include <algorithm>
-#include <fstream>
-#include <iterator>
 
 namespace
 {
@@ -35,16 +32,9 @@ void HelpWindow::SetFile(const std::string &file)
 
 void HelpWindow::LoadPage(const std::string &file)
 {
-	std::string path = file;
-	std::replace(path.begin(), path.end(), '\\', '/');
-	if (!m_eq_dir.empty())
-		path = m_eq_dir + "/" + path;
-	std::ifstream in(path, std::ios::binary);
-	if (!in)
+	std::string text;
+	if (!ReadStmlPage(m_eq_dir, file, text))
 		return;
-	std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-	if (text.size() >= 3 && text.compare(0, 3, "\xef\xbb\xbf") == 0)
-		text.erase(0, 3);
 	++m_place;
 	m_history.resize(static_cast<size_t>(m_place) + 1);
 	m_history[m_place] = text;
@@ -53,11 +43,8 @@ void HelpWindow::LoadPage(const std::string &file)
 
 void HelpWindow::Show(const std::string &stml)
 {
-	if (SidlWindow::Control *display = Child(m_windows, "Display")) {
-		display->text = stml;
-		display->scroll_pos = 0;
-		display->link_hover = display->link_pressed = -1;
-	}
+	if (SidlWindow::Control *display = Child(m_windows, "Display"))
+		display->SetStml(stml);
 }
 
 void HelpWindow::UpdateBack()
@@ -80,8 +67,11 @@ bool HelpWindow::Click(const std::string &window, const std::string &control)
 	else if (control == "Contents")
 		LoadPage(m_file);
 	else if (control == "Display") {
-		if (SidlWindow::Control *display = Child(m_windows, "Display"); display && !display->link_clicked.empty())
-			LoadPage(display->link_clicked);
+		if (SidlWindow::Control *display = Child(m_windows, "Display"); display && display->link_clicked.action == Stml::Link::Action::Page) {
+			std::string page = display->link_clicked.value;
+			display->link_clicked = {};
+			LoadPage(page);
+		}
 	}
 	return true;
 }

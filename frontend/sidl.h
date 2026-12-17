@@ -10,6 +10,7 @@
 
 #include "canvas.h"
 #include "text.h"
+#include "stml.h"
 #include "widgets.h"
 
 #include <functional>
@@ -230,16 +231,19 @@ public:
 	const SidlButtonTemplate *ButtonTemplate(const std::string &name) const; // a named ButtonDrawTemplate
 	const SidlPiece *Piece(const std::string &item) const;
 	const std::string &Directory() const { return m_dir; }
+	void SetGuide(bool on) { m_guide = on; } // before Load: LoadSidlSkin's `guide`
 	const std::vector<std::string> &Warnings() const { return m_warnings; }
 
 private:
 	bool LoadFile(const std::string &file, std::string &error);
+	bool ReadMain(std::string &text, std::string &error); // EQUI.xml, or a GM's EQUI_GUIDE.xml
 	bool LoadText(const std::string &xml, const std::string &name, std::string &error);
 	std::string FilePath(const std::string &file) const; // the skin's, else the default's; "" in neither
 	void ReadElement(const XmlNode &node);
 
 	std::string m_dir, m_default_dir;
 	std::map<std::string, std::string> m_files, m_default_files; // lowercase -> path
+	bool m_guide = false;
 	std::map<std::string, SidlAnimation> m_animations;
 	std::map<std::string, SidlWindowTemplate> m_window_templates;
 	std::map<std::string, SidlFrameTemplate> m_frame_templates;
@@ -265,7 +269,9 @@ std::string SidlSkinDirectory(const std::string &eq_dir, const std::string &name
 // (stricmp), the default skin's. False when even those don't. `message` gets the chat line eqgame
 // keeps for CDisplay_ActivateMainUI ("Error loading skin "%s", attempting to load default."),
 // `error` why the default didn't load.
-bool LoadSidlSkin(const std::string &eq_dir, const std::string &name, SidlSkin &skin, std::string &message, std::string &error);
+// `guide`: a GM's, whose skin may have an EQUI_GUIDE.xml to read in place of its EQUI.xml.
+bool LoadSidlSkin(const std::string &eq_dir, const std::string &name, SidlSkin &skin, std::string &message, std::string &error,
+	bool guide = false);
 // CLoadskinWnd::UpdateSkinList: every folder in uifiles (".\UIFiles\*.*") not starting with '.', in
 // the order FindNextFileA gives them (NTFS's: by name, case ignored).
 std::vector<std::string> SidlSkinNames(const std::string &eq_dir);
@@ -287,12 +293,6 @@ void SidlDrawButtonText(TextRenderer &text, Canvas &canvas, const Rect &rect, co
 class SidlWindow
 {
 public:
-	struct StmlRun
-	{
-		std::string text;
-		uint32_t color;
-		int link = -1; // the box's link it's part of (<a href>), or -1
-	};
 	// Where a link's run was drawn last, for the mouse.
 	struct StmlHit
 	{
@@ -309,8 +309,7 @@ public:
 		Rect title;  // the title bar, when it has one
 		int parent = -1;
 		std::vector<int> children;
-		// STMLbox: STML (<BR> line breaks, <c "#RRGGBB"> colors, <a href> links, <body>'s link
-		// colors; other tags are dropped)
+		// STMLbox: STML (stml.h)
 		std::string text;
 		// What shows when the mouse rests on it (CXWnd's ToolTipText): its TooltipReference to start
 		// with (CSidlManager_CreateXWndFromTemplate), and whatever the window sets (an item's name).
@@ -339,6 +338,7 @@ public:
 		bool edit_synced = false;
 		int edit_offset = 0;
 		mutable std::vector<int> edit_x;
+		bool masked = false;  // Editbox: GetMaskedText's '*'s (CEditWnd's style 0x20000; no XML sets it)
 		int edit_filter = 0;
 		// CEditWnd::SetEditable (its SomeFlag): false, a box that shows text only (a book's
 		// pages): no focus, caret or keys.
@@ -450,21 +450,23 @@ public:
 		// whoever goes by rows.
 		int scroll_pos = 0;
 		mutable int scroll_max = 0, scroll_page = 1, scroll_unit = 1;
-		// STMLbox: its text wrapped into rows, for the text, width and color they were wrapped for.
-		mutable std::vector<std::vector<StmlRun>> stml_rows;
+		// STMLbox: its text laid out (stml.h), for the text, width and color it was laid out for.
+		mutable Stml::Document stml;
 		mutable std::string stml_text;
 		mutable int stml_width = -1;
 		mutable uint32_t stml_color = 0;
-		// Its links as parsed: each one's page (an href's path after FILE:///, "" for any other),
-		// and <body>'s LINK, MLINK (under the mouse) and ALINK (pressed) colors, CStmlWnd's
-		// ResetStmlWindowState cyan, blue and navy until it sets them; where each link was drawn.
-		mutable std::vector<std::string> stml_links;
-		mutable uint32_t stml_link_rgb = 0x00ffff, stml_mlink_rgb = 0x0000ff, stml_alink_rgb = 0x000080;
 		mutable std::vector<StmlHit> stml_hits;
 		int link_hover = -1, link_pressed = -1;
-		// The page of the link last clicked (CStmlWnd::HandleMouseClickOnText, then
-		// HandleStmlAction's LoadPage): the box's ScreenID comes back as a click with it set.
-		std::string link_clicked;
+		// CStmlWnd::SetSTMLText: new text, from its top.
+		void SetStml(const std::string &text_)
+		{
+			text = text_;
+			scroll_pos = 0;
+			link_hover = link_pressed = -1;
+		}
+		// The link last clicked (HandleMouseClickOnText, then HandleStmlAction: stml_window.h): the
+		// box's ScreenID comes back as a click with it set.
+		Stml::Link link_clicked;
 		int tab = 0; // TabBox: the page showing (its children are its pages)
 		// Draws the content of a control the window doesn't fill itself (a chat window's text),
 		// inside ContentRect, after the frame and under the children.
@@ -510,13 +512,6 @@ public:
 	Control *Find(const std::string &screen_id);
 	Control &Item(int index) { return m_controls[index]; } // by index (a Control's children, parent)
 	const Control *Find(const std::string &screen_id) const;
-	// CSidlScreenWnd::GetChildItem's check, while its owner sets it up (the windows' constructors):
-	// a Find that comes back empty clears ValidCXWnd (+0xf8, CXWnd's vtable 0, which
-	// CXWndManager::IsAllValid asks of every window) and is logged ("Error: Could not find child
-	// %s in %s").
-	void CheckChildren(bool on) const { m_checking = on; }
-	bool Valid() const { return m_valid; }
-	const std::vector<std::string> &MissingChildren() const { return m_missing_children; }
 	// Radio group handling: checks this one, unchecks the rest of its group.
 	void Check(const std::string &screen_id);
 	// CTabWnd::SetActivePage: a TabBox shows its index'th page and hides the rest.
@@ -639,6 +634,8 @@ private:
 	// m_scroll_control and m_scroll_hover for the scrollbar of combo box `index`'s list.
 	static int ComboScrollId(int index) { return -2 - index; }
 	void DrawStml(const Control &control, Canvas &canvas, TextRenderer &text) const;
+	void DrawStmlBlock(const Control &control, const Stml::Block &block, int x, int y, const Rect &area, Canvas &canvas,
+		TextRenderer &text) const;
 	int ListHeaderHeight(const Control &control) const;
 	// CListWnd::GetSeparatorRect (@0057c7d0): column `n`'s right edge in the header, 3 each side.
 	Rect SeparatorRect(const Control &control, int n) const;
@@ -668,13 +665,10 @@ private:
 	void ScrollBy(Control &control, int amount); // pixels, kept in 0..scroll_max
 	void Scrolled(Control &control); // its scroll position changed
 
-	void Missing(const std::string &screen_id) const;
 
 	const SidlDefinitions *m_defs = nullptr;
 	SidlValues *m_values = nullptr;
 	std::vector<Control> m_controls;
-	mutable bool m_checking = false, m_valid = true;
-	mutable std::vector<std::string> m_missing_children;
 	bool m_edit_drag = false; // an edit box's selection being dragged
 	int m_focus = -1;
 	// A scrollbar part held down: which control, which part; for the thumb, where it was grabbed.

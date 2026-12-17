@@ -1,4 +1,6 @@
 #include "frontend.h"
+
+#include "window_children.h"
 #include "login_guard.h"
 #include "net_status.h"
 #include "screenshot.h"
@@ -13,6 +15,7 @@
 #include "skills.h"
 #include "spell_casting.h"
 #include "zone_names.h"
+#include "spawn_names.h"
 
 #include <algorithm>
 #include <chrono>
@@ -117,6 +120,7 @@ FrontEnd::FrontEnd(FrontEndArt &art, const EqText &strings, TextRenderer &text, 
 	}
 	if (m_ui.definitions)
 		WindowManager::AddDefinitions(*m_ui.definitions); // the context menus' screen
+		StmlWindows::AddDefinitions(*m_ui.definitions);
 	if (!m_ui.eq_dir.empty() && !m_loading.Open(m_ui.eq_dir))
 		Log("loading screen: no bmpwad*.s3d picture in " + m_ui.eq_dir);
 	m_rules.CheckInstall(m_ui.eq_dir);
@@ -1765,7 +1769,7 @@ void FrontEnd::HandleWorldEvents(const std::vector<WorldSession::Event> &events)
 			m_entering_world = false;
 			if (!m_zoning) {
 				m_guild.EnteringGame(); // SetDefaultGameValues
-				m_zone.ClearSilence();
+				m_zone.ClearGmHolds();
 				m_net_status = true;
 			}
 			m_zone.SetGuilds(m_world.Guilds());
@@ -2921,11 +2925,8 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 		m_ui_layout_path = m_config.ui_dir + "/UI_" + name + "_" + m_config.login_host.substr(0, 7) + ".ini";
 	// ProcessGameLoop's CDisplay::ReloadUI(1) as the main loop begins: InitNewUI with the
 	// character's skin, the UI ini's (ReloadUI's own load is done by its caller).
-	if (!reload && !m_ui_layout_path.empty() && !m_ui.eq_dir.empty()) {
-		std::string skin = LayoutSkin();
-		if (Lower(skin) != Lower(m_skin_name))
-			UseSkin(skin, m_ui_message);
-	}
+	if (!reload && !m_ui_layout_path.empty() && !m_ui.eq_dir.empty())
+		LoadSkin();
 	if (!m_ui.definitions || !m_ui.textures)
 		return;
 	m_windows.SetStrings(m_ui.eqstr);
@@ -2943,8 +2944,6 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 			Log("UI: " + error);
 	}
 	Containers::AddWindows(m_windows);
-	// What follows sets the windows up as their constructors do, GetChildItem's check on.
-	m_windows.CheckChildren(true);
 	// The sides their constructors let size them (CXWnd's 0x78).
 	m_windows.SetResizeEdges("MerchantWnd", WindowManager::ResizeTop | WindowManager::ResizeBottom);
 	m_windows.SetResizeEdges("LootWnd", WindowManager::ResizeTop | WindowManager::ResizeBottom);
@@ -3148,6 +3147,7 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 	alarm_host.now = [] { return std::time(nullptr); };
 	m_alarm.Attach(m_windows, std::move(alarm_host));
 	m_help_window.Attach(m_windows, m_ui.eq_dir);
+	m_stml_windows.Attach(m_windows, m_ui.eq_dir);
 	Tracking::Host tracking_host;
 	tracking_host.text = [this](uint32_t id, const std::vector<std::string> &args, const std::string &fallback) {
 		return FormatEqString(m_ui.eqstr, id, fallback, args);
@@ -3474,7 +3474,6 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 	// CTimeLeftWnd, made and activated only for a session length above 0 (DAT_00807dcc).
 	if (!m_time_left.Made() && m_config.session_seconds > 0)
 		m_time_left.Make(m_config.session_seconds, m_now_ms);
-	m_windows.CheckChildren(false);
 	KeyMapUpdated();
 	m_windows.TakeChanged();
 }
@@ -3508,27 +3507,45 @@ std::string FrontEnd::LayoutSkin()
 	return skin;
 }
 
+void FrontEnd::LoadSkin()
+{
+	// ReloadUI's InitNewUI, then CXWndManager::IsAllValid: a window that asked for a child the skin
+	// hasn't, eqstr 3146 in place of InitNewUI's own line.
+	if (!UseSkin(LayoutSkin(), m_ui_message))
+		return;
+	std::vector<std::string> missing = MissingWindowChildren(*m_ui.definitions);
+	if (missing.empty())
+		return;
+	for (const std::string &child : missing)
+		Log("UI: Error: " + child);
+	m_ui_message = EqString(3146, "Your XML files are not compatible with current EverQuest files, certain windows may "
+	                              "not perform correctly.  Use \"/loadskin Default 1\" to load the EverQuest default skin.");
+}
+
 bool FrontEnd::UseSkin(const std::string &name, std::string &message)
 {
 	if (m_ui.eq_dir.empty())
 		return false;
 	auto skin = std::make_unique<SidlSkin>();
 	std::string line, error;
-	if (!LoadSidlSkin(m_ui.eq_dir, name, *skin, line, error)) {
-		// InitNewUI: "Error in your GUI XML files" and exit; we keep the skin we have.
+	if (!LoadSidlSkin(m_ui.eq_dir, name, *skin, line, error, m_zone.Self().gm != 0)) {
+		// InitNewUI: not even the default skin loads: a message box and the game ends.
 		Log("UI: skin " + name + ": " + error);
+		if (m_ui.fatal)
+			m_ui.fatal("Error in XML", "Error in your GUI XML files.  Check Gnomebrew.log.");
+		m_quit = true;
 		return false;
 	}
 	if (skin->fell_back)
 		Log("UI: skin " + name + ": " + error + "; the default skin instead");
-	if (!line.empty())
-		message = line;
+	message = line;
 	for (const auto &warning : skin->definitions->Warnings())
 		Log("SIDL: " + warning);
 	// Our own windows' screens, as the constructor adds them to the host's.
 	if (m_config.char_select_anim_window && m_charselect_view)
 		CharSelectAnimWindow::AddDefinitions(*skin->definitions);
 	WindowManager::AddDefinitions(*skin->definitions);
+	StmlWindows::AddDefinitions(*skin->definitions);
 	m_ui.definitions = skin->definitions.get();
 	m_ui.textures = skin->textures.get();
 	m_retired_skin = std::move(m_skin);
@@ -3660,16 +3677,8 @@ void FrontEnd::ReloadUI(bool use_ini)
 	m_chats.Cleanup(); // CleanUpNewUI's CDisplay_CleanGameUI: the chat windows and what they held
 	// CleanUpNewUI, InitNewUI (the UI ini's skin, read from disk again even when it's the same),
 	// and InitializeGameUserInterface.
-	UseSkin(LayoutSkin(), m_ui_message);
+	LoadSkin();
 	BuildZoneWindows(true, use_ini);
-	// CXWndManager::IsAllValid: a window that asked for a child the skin hasn't, eqstr 3146.
-	std::vector<std::string> missing;
-	if (!m_windows.IsAllValid(&missing)) {
-		for (const std::string &child : missing)
-			Log("UI: Error: Could not find child " + child);
-		m_ui_message = EqString(3146, "Your XML files are not compatible with current EverQuest files, certain windows may "
-		                              "not perform correctly.  Use \"/loadskin Default 1\" to load the EverQuest default skin.");
-	}
 	ActivateMainUI();
 	m_ini_storage = true;
 }
@@ -3928,6 +3937,8 @@ void FrontEnd::HandleWindowClicks()
 		GameWindowRightRelease(m_windows, release.window, release.control);
 	}
 	for (WindowManager::Click click : m_windows.TakeClicks()) {
+		if (m_stml_windows.Click(click.window, click.control)) // a link in an STML box
+			continue;
 		if (click.window == "SkillsSelectWindow" && m_abilities.Click(click.window, click.control, m_now_ms))
 			continue;
 		if (m_color_picker.Click(click.window, click.control))
@@ -4176,8 +4187,9 @@ void FrontEnd::ActionsClick(const std::string &control)
 
 void FrontEnd::AddZoneLog(const std::string &text, uint32_t color)
 {
-	m_chats.Main().Add(text, color);
-	EqLog(text);
+	std::string line = PercentConvert(text);
+	m_chats.Main().Add(line, color);
+	EqLog(line);
 }
 
 void FrontEnd::EqLog(const std::string &text)
@@ -4673,13 +4685,7 @@ void FrontEnd::SetViewActorByName(uint16_t id)
 	if (next == 0)
 		ChatOut(EqString(1275, "Returning to your own perspective."), 13);
 	else
-	{
-		std::string trimmed; // CEverQuest::trimName
-		for (char c : name)
-			if (!std::isdigit(static_cast<unsigned char>(c)))
-				trimmed.push_back(c == '_' ? ' ' : c);
-		ChatOut(FormatEqString(m_ui.eqstr, 1277, "Successful change to %1's perspective.", {trimmed}), 13);
-	}
+		ChatOut(FormatEqString(m_ui.eqstr, 1277, "Successful change to %1's perspective.", {TrimName(name)}), 13);
 }
 
 void FrontEnd::LocateCorpse()
@@ -7223,6 +7229,10 @@ void FrontEnd::HandleZoneEvents(const std::vector<ZoneSession::Event> &events)
 		case Type::Yelled:
 			YelledForHelp(event.id);
 			break;
+		case Type::SpellWornOff:
+			if (m_zone_view) // t3dParticleSystemDestroyTaggedEmitters
+				m_zone_view->StopSpellEffects(event.id, event.value);
+			break;
 		case Type::SneakHideCancelled:
 			m_abilities.CancelSneakHide(); // HandleWorldMessage's 0x415a
 			break;
@@ -7876,10 +7886,10 @@ void FrontEnd::WeatherFrame(uint64_t now_ms)
 	int message = m_weather.Frame(m_sound.get(), now_ms, place);
 	m_zone_view->SetWeather(m_weather.GetEffects());
 	if (message)
-		AddZoneLog(EqString(static_cast<uint32_t>(message), message == 542 ? "It begins to snow."
-		                                                     : message == 540 ? "It begins to rain blood."
-		                                                                      : "It begins to rain."),
-			ZoneGrey);
+		ChatOut(EqString(static_cast<uint32_t>(message), message == 542 ? "It begins to snow." // ProcessCloud's dsp_chat
+		                                                 : message == 540 ? "It begins to rain blood."
+		                                                                  : "It begins to rain."),
+			ChatType::Default);
 }
 
 std::string FrontEnd::EqString(uint32_t id, const std::string &fallback) const

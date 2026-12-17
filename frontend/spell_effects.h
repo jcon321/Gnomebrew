@@ -141,6 +141,8 @@ public:
 	// The particle system's destroy of an effect's emitters (the clouds a Request's `tag` made):
 	// none made from now on, the rest left to die out.
 	void StopTagged(int tag);
+	// t3dParticleSystemDestroyTaggedEmitters: the Luclin emitters tagged with this spawn and spell.
+	void StopSpell(uint16_t on, int spell) { m_particles.DestroyTagged(static_cast<uint32_t>(on) << 16 | static_cast<uint16_t>(spell)); }
 	// CDisplay::SpurtBloodOnDag (@004b166d): BSPURT_PCD (made once: I_BLOODSPRITE's sprites, 100 at
 	// most, one every 5 ms for 500 ms, out every way at 5 for 500 ms, 0.25 across, gravity 1 along
 	// +z, flags 0x401) bound to the victim's "<tag>_BLD_DAG" (UpdateDAGPointers' ActorInfo+0x2a0);

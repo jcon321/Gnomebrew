@@ -2,6 +2,7 @@
 #include "eqstr.h"
 #include "ini_file.h"
 #include "zone_session.h"
+#include "spawn_names.h"
 
 #include <algorithm>
 #include <cctype>
@@ -25,18 +26,6 @@ namespace
 	// CEverQuest_GetLangDesc: eqstr_en.txt ids of the languages' names.
 	constexpr uint32_t LanguageNames[] = {3114, 3200, 3201, 3202, 3203, 3204, 3205, 3206, 3207, 3208, 3217, 3219, 3220,
 		3209, 3210, 3211, 3212, 3213, 3214, 3215, 3216, 3218, 3221, 3222, 3223};
-
-	// CEverQuest::trimName: an NPC's name without its underscores and number.
-	std::string TrimName(const std::string &name)
-	{
-		std::string out;
-		for (char c : name) {
-			if (std::isdigit(static_cast<unsigned char>(c)))
-				continue;
-			out.push_back(c == '_' ? ' ' : c);
-		}
-		return out;
-	}
 
 	bool EndsInDigit(const std::string &name)
 	{

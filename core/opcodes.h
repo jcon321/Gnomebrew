@@ -331,6 +331,19 @@ namespace ZoneOp
 	// (DAT_007985f1). EQMacEmu has no name for them and never sends them.
 	constexpr uint16_t SilenceSet = 0x4079;
 	constexpr uint16_t SilenceClear = 0x40c7;
+	// MSG_HARMLESS_SET and MSG_HARMLESS_CLEAR, the same: naming us, we can't attack (DAT_007985f0).
+	constexpr uint16_t HarmlessSet = 0x4078;
+	constexpr uint16_t HarmlessClear = 0x40c9;
+	// MSG_SPELLWORNOFF {i16 spawn, i16 spell}: that spell's particle emitters on that spawn end.
+	// EQMacEmu never sends it, nor the two after it.
+	constexpr uint16_t SpellWornOff = 0x4265;
+	// MSG_SPELLACTIVATEPARTICLES and its array, one and size / 4 of {u16 spawn, i16 spell}:
+	// DoParticleEffectNew starts the emitters of the spell's "stage 3" that never end (a definition's
+	// duration 999990 or more). SpellsNew.eff's records have stages 0 to 2 only, so that's read out of
+	// the next record's name, and no definition in spellsnew.edd is ever that long (14 s is the most):
+	// nothing can show.
+	constexpr uint16_t SpellActivateParticles = 0x4266;
+	constexpr uint16_t SpellActivateParticlesArray = 0x4267;
 	constexpr uint16_t GMGoto = 0x406e;
 	// GMKill_Struct's: /kick (and from the zone, us kicked: the game ends) and /delcorpse.
 	constexpr uint16_t GMKick = 0x406d;
@@ -722,6 +735,11 @@ inline const OpcodeEntry ZoneOpcodes[] = {
 	{ZoneOp::GMFind, "OP_GMFind"},
 	{ZoneOp::SilenceSet, "0x4079 (silence set)"},
 	{ZoneOp::SilenceClear, "0x40c7 (silence clear)"},
+	{ZoneOp::HarmlessSet, "0x4078 (harmless set)"},
+	{ZoneOp::HarmlessClear, "0x40c9 (harmless clear)"},
+	{ZoneOp::SpellWornOff, "0x4265 (spell worn off)"},
+	{ZoneOp::SpellActivateParticles, "0x4266 (spell particles)"},
+	{ZoneOp::SpellActivateParticlesArray, "0x4267 (spell particles)"},
 	{ZoneOp::GMGoto, "OP_GMGoto"},
 	{ZoneOp::GMKick, "OP_GMKick"},
 	{ZoneOp::GMDelCorpse, "OP_GMDelCorpse"},

@@ -34,6 +34,7 @@
 #include "eqstr.h"
 #include "spell_file.h"
 #include "frontend.h"
+#include "window_children.h"
 #include "settings_file.h"
 #ifdef GNOMEBREW_SINGLE_PLAYER
 #include "frontend_hooks.h"
@@ -2625,8 +2626,8 @@ namespace
 			return ini.Get("Main", "UISkin");
 		};
 		auto report = [&](const std::string &what) {
-			std::vector<std::string> missing;
-			bool valid = windows.IsAllValid(&missing);
+			std::vector<std::string> missing = MissingWindowChildren(*frontend.DefinitionsForTests());
+			bool valid = missing.empty();
 			Rect player = windows.WindowRect("PlayerWindow");
 			printf("[preview] %s: skin %s, UISkin=%s, %zu windows, valid %d (%zu missing), PlayerWindow at %d,%d %dx%d\n",
 				what.c_str(), frontend.SkinName().c_str(), ui_skin().c_str(), windows.Count(), valid ? 1 : 0,
@@ -2745,8 +2746,8 @@ namespace
 				if (c == '\n' || c == '\r')
 					c = ' ';
 			printf("[preview] %s: place %d of %zu, back %d, %zu links (link %06x, mlink %06x), %zu rows: %s\n", what,
-				help.Place(), help.Pages(), back && back->enabled ? 1 : 0, d ? d->stml_links.size() : 0,
-				d ? d->stml_link_rgb : 0, d ? d->stml_mlink_rgb : 0, d ? d->stml_rows.size() : 0, start.c_str());
+				help.Place(), help.Pages(), back && back->enabled ? 1 : 0, d ? d->stml.links.size() : 0,
+				d ? d->stml.link_color : 0, d ? d->stml.mlink_color : 0, d ? d->stml.body.lines.size() : 0, start.c_str());
 		};
 		frontend.ToggleDebugMenu();
 		windows.Show(HelpWindow::Screen, true);
@@ -2758,11 +2759,11 @@ namespace
 		// The fourth link (2.1 Arriving In Norrath), under the mouse, then clicked.
 		SidlWindow::Control *d = display();
 		if (d) // scrolled to the row with the fourth link
-			for (size_t r = 0; r < d->stml_rows.size(); ++r)
-				for (const auto &run : d->stml_rows[r])
+			for (size_t r = 0; r < d->stml.body.lines.size(); ++r)
+				for (const auto &run : d->stml.body.lines[r].runs)
 					if (run.link == 3 && d->scroll_pos == 0) {
-						d->scroll_pos = static_cast<int>(r) * d->scroll_unit; // in pixels
-						printf("[preview] scrolled to row %zu of %zu (%d px, a page %d px)\n", r, d->stml_rows.size(), d->scroll_pos,
+						d->scroll_pos = d->stml.body.lines[r].top; // in pixels
+						printf("[preview] scrolled to row %zu of %zu (%d px, a page %d px)\n", r, d->stml.body.lines.size(), d->scroll_pos,
 							d->scroll_page);
 					}
 		h.Render();
@@ -2778,7 +2779,7 @@ namespace
 		Rect area = frontend.ScreenArea();
 		int x = area.x + hit.rect.x + hit.rect.w / 2, y = area.y + hit.rect.y + hit.rect.h / 2;
 		frontend.OnEvent({InputEvent::Type::MouseMove, x, y});
-		printf("[preview] over link %d (%s): hover %d\n", hit.link, d->stml_links[hit.link].c_str(), d->link_hover);
+		printf("[preview] over link %d (%s): hover %d\n", hit.link, d->stml.links[hit.link].value.c_str(), d->link_hover);
 		h.Snapshot("help-hover");
 		click_at(x, y);
 		h.Render();
@@ -2824,6 +2825,33 @@ namespace
 		page(true, "Shift+Page Down, title bar pressed");
 		page(true, "Shift+Page Down");
 		page(false, "Shift+Page Up");
+		// A page of everything the shipped ones don't use: a table, named colors, fonts, entities, a
+		// tag nothing knows, and links to a window of their own, one a SOVREPORT.
+		d->SetStml("<head><title>Ignored</title></head><body link=\"yellow\">Fonts <f \"6\">six</f> <f \"1\">one</f>, <c \"lime\">lime</c>, "
+		           "&quot;&lt;quoted&gt;&quot; 5&pct; &nbsp; <blink>.<br><table><tr><th>Skill</th><th>Level</th><th>Cap</th></tr>"
+		           "<tr><td><c \"aqua\">1H Slashing</c></td><td>12</td><td rowspan=\"2\">200<br>(both)</td></tr>"
+		           "<tr><td>Defense</td><td>5</td></tr></table>After the table. "
+		           "<a href=\"file:///help/moving.html\" target=\"_blank\">Moving, in a new window</a><br>"
+		           "<a sovreport=\"x\" target=\"_blank\">A report</a>");
+		h.Render();
+		h.Snapshot("help-everything");
+		std::vector<SidlWindow::StmlHit> links = d->stml_hits;
+		printf("[preview] %zu tables, %zu link hits\n", d->stml.tables.size(), links.size());
+		for (const auto &link : links) {
+			click_at(area.x + link.rect.x + 3, area.y + link.rect.y + 3);
+			for (const char *name : {"StmlWnd", "StmlWnd2"})
+				if (const SidlWindow *wnd = windows.Find(name))
+					printf("[preview]   %s: shown %d, %zu characters\n", name, windows.Shown(name) ? 1 : 0,
+						wnd->Find("Page") ? wnd->Find("Page")->text.size() : 0);
+		}
+		h.Render();
+		h.Snapshot("help-popup");
+		// DrawColumnSeparators: the AA window's lists, whose columns can be sized.
+		windows.Show(HelpWindow::Screen, false);
+		windows.Show("AAWindow", true);
+		windows.Raise("AAWindow");
+		h.Render();
+		h.Snapshot("help-aa-separators");
 		return 0;
 	}
 
@@ -4337,6 +4365,36 @@ namespace
 			type(line);
 		silence(ZoneOp::SilenceClear, zone.Self().name);
 		type("/smile");
+
+		// MSG_HARMLESS_SET and _CLEAR the same way, and MSG_SPELLWORNOFF: the Luclin emitters of one
+		// spell on us gone, another's left.
+		for (uint16_t opcode : {ZoneOp::HarmlessSet, ZoneOp::HarmlessClear}) {
+			const std::string &name = zone.Self().name;
+			zone.InjectReplayPacket(opcode, name.c_str(), name.size() + 1);
+			run(100);
+			printf("[preview] %04x: harmless %d\n", opcode, zone.Harmless() ? 1 : 0);
+		}
+		if (ZoneView *view = frontend.ZoneScene()) {
+			SpellEffects::Request effect;
+			effect.stage = 2;
+			effect.caster = effect.target = zone.MySpawnId();
+			effect.duration_ms = 5000;
+			const size_t others = view->SpellEmitters(); // what's going already
+			auto emitters = [&] { return view->SpellEmitters() - others; };
+			for (effect.effect = 1; effect.effect < 122 && emitters() == 0; ++effect.effect) {
+				effect.spell = 200;
+				view->StartSpellEffect(effect);
+			}
+			--effect.effect;
+			size_t one = emitters();
+			effect.spell = 201;
+			view->StartSpellEffect(effect);
+			size_t two = emitters();
+			uint16_t worn[2] = {zone.MySpawnId(), 200};
+			zone.InjectReplayPacket(ZoneOp::SpellWornOff, reinterpret_cast<const char *>(worn), sizeof(worn));
+			run(50);
+			printf("[preview] worn off: %zu emitters, %zu with another spell's, %zu after\n", one, two, emitters());
+		}
 
 		// /discipline: each class with nothing, a word it has and one it hasn't, then under the level,
 		// and without the expansions.

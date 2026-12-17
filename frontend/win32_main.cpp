@@ -854,6 +854,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
 	ui.setup = setup_hooks;
 	ui.eq_dir_fixed = eq_dir_fixed;
 	ui.restart = [] { g_app.restart = true; };
+	ui.fatal = [](const std::string &title, const std::string &what) {
+		MessageBoxW(g_app.window, Widen(what).c_str(), Widen(title).c_str(), MB_OK | MB_ICONERROR);
+	};
 	if (!SetupPanel::CheckEqDir(Narrow(eq_dir)).empty()) {
 		Log("EQDir not set (or not the TAKP client): the setup panel first");
 		std::string chosen;

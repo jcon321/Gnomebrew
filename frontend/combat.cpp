@@ -3,6 +3,7 @@
 #include "actor_sound.h"
 #include "actor_sound_table.h"
 #include "chat_text.h"
+#include "spawn_names.h"
 
 #include <cctype>
 #include <cmath>
@@ -28,13 +29,7 @@ namespace
 		return it != zone.Spawns().end() ? &it->second : nullptr;
 	}
 
-	// CEverQuest::stripName: the clean name (digits and '#' gone, '_' a space) up to an apostrophe,
-	// so a corpse is named as it was.
-	std::string StripName(const std::string &display)
-	{
-		return display.substr(0, display.find('\''));
-	}
-	std::string StripName(const ZoneSpawn &spawn) { return StripName(spawn.DisplayName()); }
+	std::string StripName(const ZoneSpawn &spawn) { return ::StripName(spawn.name); }
 
 	// Where a spawn is (the server's x, y, z), ours as we last moved.
 	void Position(const ZoneSession &zone, const ZoneSpawn &spawn, float &x, float &y, float &z)
@@ -447,7 +442,7 @@ Combat::Report Combat::Died(const ZoneSession::Event &died, const ZoneSession &z
 	if (!victim)
 		return report;
 	const ZoneSpawn *killer = FindSpawn(zone, d.caster);
-	std::string victim_name = StripName(died.text.empty() ? victim->DisplayName() : died.text);
+	std::string victim_name = ::StripName(died.text.empty() ? victim->name : died.text);
 	// Told within 50 of the victim (CDisplay::PlayerDistance, across the ground) unless we're in it.
 	bool told = true;
 	if (d.caster != me && d.target != me) {

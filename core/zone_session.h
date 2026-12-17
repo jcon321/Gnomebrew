@@ -562,6 +562,7 @@ public:
 			SkillUp,      // OP_SkillUpdate: id the skill, value its new value (Profile() has it already)
 			DoorsSpawned, // Doors() is set (none after OP_DespawnDoor)
 			Yelled,       // id: who yelled for help near us (OP_YellForHelp)
+			SpellWornOff, // MSG_SPELLWORNOFF: the particles of spell `value` on spawn `id` end
 			SneakHideCancelled, // OP_CancelSneakHide: the zone ended our hide and sneak
 			Stunned,      // OP_Stun: value the duration in ms (0 from Client::UnStun)
 			// The zone taking control of us (a charm): value 0 frozen (OP_FreezeClientControl, our
@@ -1025,7 +1026,10 @@ public:
 	// DAT_007985f1: a GM has silenced us (MSG_SILENCE_SET), until MSG_SILENCE_CLEAR or we enter the
 	// game again (SetDefaultGameValues). It outlasts zoning.
 	bool Silenced() const { return m_silenced; }
-	void ClearSilence() { m_silenced = false; }
+	// DAT_007985f0: a GM has made us harmless (MSG_HARMLESS_SET), until MSG_HARMLESS_CLEAR or we enter
+	// the game again: DoAttack does nothing.
+	bool Harmless() const { return m_harmless; }
+	void ClearGmHolds() { m_silenced = m_harmless = false; }
 	// OP_SpawnDoor's doors and switches.
 	const std::vector<ZoneDoor> &Doors() const { return m_doors; }
 	// EQSwitch::UseSwitch: we used a door, holding `item` (0xffff none) with `skill` (disarm traps).
@@ -1328,7 +1332,7 @@ private:
 	uint32_t m_camp_to = 0;      // DAT_007f95bc
 	bool m_logout_dead = false;  // LogoutNow's: DoMainLoop's way out saves nothing (a DeathTimer)
 	std::vector<ZonePoint> m_zone_points;
-	bool m_silenced = false;
+	bool m_silenced = false, m_harmless = false;
 	std::vector<ZoneDoor> m_doors;
 	uint32_t m_zone_target = 0;
 	uint64_t m_zone_state_ms = 0; // when ZoneRequested or Departing began

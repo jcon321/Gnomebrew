@@ -8,6 +8,7 @@
 #include "ini_file.h"
 #include "item_display.h"
 #include "zone_names.h"
+#include "spawn_names.h"
 
 #include <algorithm>
 #include <cctype>
@@ -844,24 +845,6 @@ void FrontEnd::WhoAnswer(const ZoneWho &who)
 bool FrontEnd::NotOnSameDeity(const ZoneSpawn &spawn) const
 {
 	return pvp::NotOnSameDeity(static_cast<int16_t>(m_zone.Profile().deity), spawn.deity, spawn.gm != 0, false);
-}
-
-namespace
-{
-	// CEverQuest::stripName (@00537e4b): a spawn's name up to an apostrophe ("a_rat's_corpse"),
-	// without its digits and '#', underscores as spaces.
-	std::string StripName(const std::string &name)
-	{
-		std::string out;
-		for (char c : name) {
-			if (c == '\'')
-				break;
-			if (std::isdigit(static_cast<unsigned char>(c)) || c == '#')
-				continue;
-			out.push_back(c == '_' ? ' ' : c);
-		}
-		return out;
-	}
 }
 
 std::string FrontEnd::PercentConvert(const std::string &given) const

@@ -15,6 +15,7 @@
 #include "skills.h"
 #include "spell_file.h"
 #include "zone_names.h"
+#include "spawn_names.h"
 
 #include <algorithm>
 #include <cstring>
@@ -22,33 +23,6 @@
 namespace
 {
 	constexpr uint64_t QuestionMs = 3600000; // CConfirmationDialog::Activate's timeout for all three
-
-	// CEverQuest::trimName: '_' a space, the digits gone.
-	std::string TrimName(const std::string &name)
-	{
-		std::string out;
-		for (char c : name) {
-			if (std::isdigit(static_cast<unsigned char>(c)))
-				continue;
-			out.push_back(c == '_' ? ' ' : c);
-		}
-		return out;
-	}
-
-	// CEverQuest::stripName: up to an apostrophe, the digits and '#' gone, '_' a space ("Soandso's
-	// corpse0" is "Soandso").
-	std::string StripName(const std::string &name)
-	{
-		std::string out;
-		for (char c : name) {
-			if (c == '\'')
-				break;
-			if (std::isdigit(static_cast<unsigned char>(c)) || c == '#')
-				continue;
-			out.push_back(c == '_' ? ' ' : c);
-		}
-		return out;
-	}
 
 	bool SameName(const std::string &a, const std::string &b) // stricmp
 	{

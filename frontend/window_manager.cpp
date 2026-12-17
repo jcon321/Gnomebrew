@@ -47,24 +47,6 @@ namespace
 	}
 }
 
-void WindowManager::CheckChildren(bool on)
-{
-	for (const auto &window : m_windows)
-		window->wnd.CheckChildren(on);
-}
-
-bool WindowManager::IsAllValid(std::vector<std::string> *missing) const
-{
-	bool valid = true;
-	for (const auto &window : m_windows) {
-		valid = valid && window->wnd.Valid();
-		if (missing)
-			for (const std::string &child : window->wnd.MissingChildren())
-				missing->push_back(window->screen + ": " + child);
-	}
-	return valid;
-}
-
 void WindowManager::Reset(const SidlDefinitions *defs, SidlTextures *textures, int screen_width, int screen_height)
 {
 	m_defs = defs;
@@ -116,6 +98,12 @@ SidlWindow *WindowManager::Add(const std::string &screen, bool shown, std::strin
 	Place(*w, r);
 	m_windows.push_back(std::move(w));
 	return &m_windows.back()->wnd;
+}
+
+void WindowManager::SetKept(const std::string &screen, bool kept)
+{
+	if (Window *w = WindowNamed(screen))
+		w->kept = kept;
 }
 
 void WindowManager::SetValues(SidlValues *values)
@@ -227,6 +215,8 @@ void WindowManager::Store(IniFile &ini) const
 	ini.SetInt("Main", "GlobalFadeDuration", m_globals.duration);
 	for (const auto &wp : m_windows) {
 		const Window &w = *wp;
+		if (!w.kept)
+			continue;
 		const std::string &section = w.screen;
 		const Settings &s = w.settings;
 		ini.SetInt(section, ResolutionKey("XPos", m_width, m_height), w.rect.x);
