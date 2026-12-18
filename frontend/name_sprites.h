@@ -20,12 +20,15 @@
 //     eqgame.dll (akplus: [Defaults] EnableExtendedNameplateDistance, on unless set FALSE) and
 //     Zeal (NameplateExtended) turn that off, so names show as far out as the zone is drawn.
 
+#include "renderer.h"
 #include "zone_session.h"
 
 #include <cstdint>
+#include <memory>
 #include <string>
 
 class EqStr;
+class TextRenderer;
 
 namespace NameSprite
 {
@@ -60,6 +63,27 @@ namespace render
 {
 	class CharacterModel;
 }
+
+// A line of a name sprite (s3dCreateStringSprite): a texture of its text's coverage.
+struct NameLine
+{
+	const render::Texture *texture = nullptr; // white, its alpha the coverage; null: no line
+	int width = 0, height = 0; // the coverage's texels (the texture may be bigger)
+	int text_width = 0;        // the text's (Measure's), from `left` on
+	int left = 0;
+};
+// renderNameTag in the 3D pass, after the renderer's Begin: the lines facing the camera at
+// `anchor` (the head point, lifted), `depth` in front of it, colored `color` (lit already), tested
+// against the depth buffer and not written to it. The first line is centered on the anchor, its
+// bottom kept where it'd be unscaled; the next under it. `scratch` holds the quads.
+void DrawNameLines(render::Renderer &renderer, const render::Vec3 &anchor, float depth, const NameLine lines[2],
+	uint32_t color, std::vector<render::Vertex> &scratch);
+// s3dCreateStringSprite with font 5: `text`'s coverage in the 20 pixel bold Arial, white, its alpha
+// the coverage, in a power-of-two texture from its top left; `line` describes it. Null when the
+// text renderer has no coverage (boxes).
+std::unique_ptr<render::Texture> MakeNameLine(TextRenderer &text, const std::string &utf8, NameLine &line);
+// What renderNameTag draws with: no vertex light, ambient add or sun (it lights the tint itself).
+void BeginNameSprites(render::Renderer &renderer);
 // The bone a name sits on (CDisplay's DagHeadPoint: <tag>HEHEAD_DAG, else <tag>HEAD_POINT_DAG, else
 // <tag>HE_DAG; -1 none, and so no name) and `factor`, renderSceneHierarchy's lift over it: the
 // name goes factor x the model's scale + 1 up the screen from the bone (0.55; 1.1 for a HEHEAD

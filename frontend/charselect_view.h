@@ -27,6 +27,7 @@
 #include "canvas.h"
 #include "character_model.h"
 #include "day_light.h"
+#include "name_sprites.h"
 #include "player_movement.h"
 #include "zone_doors.h"
 #include "point_lights.h"
@@ -106,8 +107,22 @@ public:
 		int slot = -1;
 		int x = 0, y = 0;
 		float depth = 0, focal = 0;
+		render::Vec3 anchor; // the lifted head point, world space
 	};
 	std::vector<NameTag> NameTags() const { return m_name_tags; }
+	// TurnCharacterNameSpritesOn's sprites, drawn by the next Render in the 3D pass as the zone's are
+	// (DrawNameLines): yellow (SetNameSpriteTint) lit by the room's ambient light, depth tested.
+	// `slot` -1 is the character shown; `yon` hides one further in front of the camera.
+	struct NameSprite
+	{
+		int slot = -1;
+		NameLine lines[2];
+	};
+	void SetNameSprites(std::vector<NameSprite> sprites, float yon)
+	{
+		m_name_sprites = std::move(sprites);
+		m_name_yon = yon;
+	}
 	// The Velious armor textures (VeliousTextures); before StartLoading.
 	void SetVeliousTextures(bool on) { m_velious_textures = on; }
 	// The Luclin player models to use (Gnomebrew.ini's UseLuclin*); before StartLoading.
@@ -247,6 +262,10 @@ private:
 		render::HeldParticles held;  // its torch's flame, a weapon's fire
 	};
 	std::vector<NameTag> m_name_tags; // Render's
+	std::vector<NameSprite> m_name_sprites;
+	float m_name_yon = 1e30f;
+	std::vector<render::Vertex> m_name_vertices;
+	void DrawNameSprites(const render::Camera &camera);
 	void AddNameTag(int slot, const render::CharacterModel &model, const render::Transform &placement,
 		uint64_t time_ms, const std::string &animation, bool loop);
 	std::vector<Other> m_others;

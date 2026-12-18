@@ -1774,7 +1774,7 @@ void FrontEnd::HandleWorldEvents(const std::vector<WorldSession::Event> &events)
 				m_zone.ClearGmHolds();
 				m_net_status = true;
 			}
-			m_zone.SetGuilds(m_world.Guilds());
+			m_zone.SetGuilds(m_world.Guilds(), m_world.GuildsPacket());
 			if (!m_zone.Begin(m_world.ZoneAddress(), m_world.ZonePort(), m_world.EnteringCharacter())) {
 				ShowLostConnection(false); // the zone connection never connected
 				return;
@@ -2444,19 +2444,32 @@ void FrontEnd::RenderCharacterSelect(Canvas &canvas, uint64_t now_ms)
 			m_charselect_view->ZoomBy(2 * units);
 		m_charselect_view->Explore(controls, now_ms);
 	}
-	RenderScene(canvas, now_ms);
 	bool scene = m_charselect_view && m_charselect_view->Loaded() && m_charselect_view->Error().empty();
 	if (scene) {
 		// TurnCharacterNameSpritesOn: the name sprites over the heads, ours and (exploring) the
-		// others'. CDisplay_SetNameSpriteTint makes them yellow, and renderNameTag lights them as in
-		// a zone: the room's ambient + 0.4.
-		const render::Vec3 &light = m_charselect_view->Ambient();
-		uint32_t color = NameSpriteLit(0xffff00, light.x, light.y, light.z);
-		for (const auto &tag : m_charselect_view->NameTags())
-			DrawNameSprite(canvas, tag.x, tag.y, tag.depth, tag.focal, CharacterNameTag(tag.slot < 0 ? m_selected_slot : tag.slot),
-				color);
+		// others', drawn in the scene as the zone's are (CDisplay_SetNameSpriteTint's yellow, lit
+		// by the room's ambient + 0.4). The extended nameplate distance as in a zone.
+		std::vector<CharacterSelectView::NameSprite> sprites;
+		auto add = [&](int slot, int shown) {
+			std::string text = CharacterNameTag(shown);
+			size_t newline = text.find('\n');
+			CharacterSelectView::NameSprite sprite;
+			sprite.slot = slot;
+			sprite.lines[0] = NameLineTexture(text.substr(0, newline), now_ms);
+			if (newline != std::string::npos)
+				sprite.lines[1] = NameLineTexture(text.substr(newline + 1), now_ms);
+			sprites.push_back(sprite);
+		};
+		add(-1, m_selected_slot);
+		if (m_exploring)
+			for (int slot = 0; slot < static_cast<int>(slots.size()); ++slot)
+				if (slot != m_selected_slot && !slots[slot].Empty())
+					add(slot, slot);
+		float yon = m_config.extended_nameplates ? std::numeric_limits<float>::max() : NameSprite::YonClip;
+		m_charselect_view->SetNameSprites(std::move(sprites), yon);
 	}
-	else {
+	RenderScene(canvas, now_ms);
+	if (!scene) {
 		if (m_selected_slot >= 0 && m_selected_slot < static_cast<int>(slots.size())) {
 			const CharacterSlot &c = slots[m_selected_slot];
 			int center = (m_charselect.Bounds().Right() + canvas.Width()) / 2;
@@ -2759,67 +2772,12 @@ ZoneView::NameLine FrontEnd::NameLineTexture(const std::string &text, uint64_t n
 		return {};
 	auto it = m_name_textures.find(text);
 	if (it == m_name_textures.end()) {
-		// s3dCreateStringSprite with font 5: the 20 pixel bold Arial's coverage, white, its alpha
-		// the coverage, in a power-of-two texture from its top left.
 		NameTexture made;
-		std::vector<uint8_t> alpha;
-		int w = 0, h = 0, left = 0;
-		if (m_text.Coverage(text, NameSprite::FontHeight, NameSprite::FontWeight, alpha, w, h, left)) {
-			Image image;
-			image.width = 1;
-			while (image.width < w)
-				image.width *= 2;
-			image.height = 1;
-			while (image.height < h)
-				image.height *= 2;
-			image.pixels.assign(static_cast<size_t>(image.width) * image.height, 0x00ffffff);
-			for (int y = 0; y < h; ++y)
-				for (int x = 0; x < w; ++x)
-					image.pixels[static_cast<size_t>(y) * image.width + x] =
-						static_cast<uint32_t>(alpha[static_cast<size_t>(y) * w + x]) << 24 | 0xffffff;
-			image.has_alpha = true;
-			made.texture = render::MakeTexture(image);
-			made.line.texture = made.texture.get();
-			made.line.width = w;
-			made.line.height = h;
-			made.line.left = left;
-			made.line.text_width = m_text.Measure(text, NameSprite::FontHeight, NameSprite::FontWeight).w;
-		}
+		made.texture = MakeNameLine(m_text, text, made.line);
 		it = m_name_textures.emplace(text, std::move(made)).first;
 	}
 	it->second.used_ms = now_ms;
 	return it->second.line;
-}
-
-void FrontEnd::DrawNameSprite(Canvas &canvas, int x, int y, float depth, float focal, const std::string &text, uint32_t color)
-{
-	// A line is 20 texels of 0.05 units; the second (the guild's) 0.85 of that, under it. The first
-	// line's middle is on (x, y), its bottom kept where it'd be unscaled (ZoneView::DrawNameSprites).
-	// The 20 pixel bold font stretched to that, as eqgfx stretches its glyphs.
-	float scale = NameSprite::UnitsPerTexel * focal / std::max(depth, NameSprite::NearestDepth);
-	float unscaled = NameSprite::UnitsPerTexel * focal / std::max(depth, 0.01f);
-	size_t newline = text.find('\n');
-	std::string lines[2] = {text.substr(0, newline), newline == std::string::npos ? "" : text.substr(newline + 1)};
-	float scales[2] = {scale, scale * NameSprite::LineScale};
-	int widths[2] = {}, heights[2] = {};
-	for (int i = 0; i < 2; ++i) {
-		if (lines[i].empty())
-			continue;
-		TextSize size = m_text.Measure(lines[i], NameSprite::FontHeight, NameSprite::FontWeight);
-		widths[i] = static_cast<int>(size.w * scales[i] + 0.5f);
-		heights[i] = static_cast<int>(size.h * scales[i] + 0.5f);
-	}
-	if (lines[0].empty())
-		return;
-	y += static_cast<int>(0.5f * m_text.Measure(lines[0], NameSprite::FontHeight, NameSprite::FontWeight).h * unscaled + 0.5f) -
-	     heights[0];
-	for (int i = 0; i < 2; ++i) {
-		if (lines[i].empty())
-			continue;
-		m_text.DrawScaled(canvas, x - widths[i] / 2, y, lines[i], NameSprite::FontHeight, scales[i], color,
-			NameSprite::FontWeight);
-		y += heights[i];
-	}
 }
 
 void FrontEnd::EnterZoneScreen(bool zoning)

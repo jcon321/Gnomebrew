@@ -794,7 +794,9 @@ additions of ours, or ones taken from TAKP's eqgame.dll or Zeal rather than stoc
   (wireframe, no fog, collision walls and our sphere, floor marker, no occlusion culling, no clip plane, no
   weather effects, Luclin spell effects, VSync, vision) and the SOUND switches, kept in `[Debug]`.
 - **Packet record and replay:** `RecordPackets=1` writes each zone session to an `.eqr`, and
-  `--replay` plays one back with no server (GUI, `eqclient` and `frontend_preview`).
+  `--replay` plays one back with no server (GUI, `eqclient` and `frontend_preview`). A recording
+  starts with the world's `OP_GuildsList` as it came (`ZoneSession::SetGuilds`), as if the zone had
+  sent it (the zone's is the same opcode), so a replay names the guilds.
 - **Mouse wheel camera zoom:** the wheel zooms from first person out to 200 units and back, in a zone
   and in character select's explore mode.
 - **Emotes in character select's random animations** (`CharSelectEmotes=1`): eqgame's
@@ -860,6 +862,9 @@ additions of ours, or ones taken from TAKP's eqgame.dll or Zeal rather than stoc
 - **Old skeletons** (`LoadOldSkeletons`, on by default): eqgame loads `global6_chr.s3d` before
   `global_chr.s3d`, so its later skeleton model is the one drawn; we skip global6's `SKE` (its model
   and tracks) and draw global_chr's.
+- **The Video Modes window's list made as it opens:** `CVideoModesWnd::Init` lists the adapter's
+  modes once, as the UI's made, so a monitor changed since (or the window dragged to another one)
+  isn't seen. Ours runs Init again on each `Activate`, for the monitor the window's on then.
 
 ### Left out
 
@@ -872,6 +877,15 @@ line, as every command without a handler does (`chat_commands.cpp`'s `Command::N
   changes the case of the letters still coming. Ours repeats the character the press typed
   (`FrontEnd::RepeatKeys`, the press's WM_CHAR): the same text for anyone not changing Shift
   mid-hold, with no keymap lookup per repeat.
+- **The Luclin models' memory and expansion checks:** `CDisplay::InitWorld` sets `AllLuclinPcModelsOff`
+  itself under 129 MB of memory, and `CDisplay::ShouldLoadNewPcModel` (@004a4361) also wants the
+  Luclin expansion flags (`DAT_007cf1f0`/`f4`), which TAKP always has on. Ours loads what the
+  `UseLuclin*` and `AllLuclinPcModelsOff` keys say.
+- **The mesh half of the dynamic LOD:** eqgfx's `s3dAdjustDMSpriteMeshDetail` (@100159b0, from
+  `renderSpriteWithTransformation`) plays a mesh's 0x36 fragment ops forward or back by its
+  distance: progressive-mesh edge collapses (swapped vertex indices, polygons hidden) that make a
+  far model coarser and pop as it steps, for 2001's hardware. Ours draws every mesh whole; the
+  actor culling half (`isSpriteOutsideViewingDistance`) is ported.
 - **Coins dropped on the ground:** `CEverQuest_DropHeldMoneyOnGround` (@005313b3) sends the coins on the
   cursor as an `EQMoneyList` (0x4007), which EQMacEmu has no handler for. Ours keeps them on the cursor.
 - **The IME:** `InitNewUI` makes a `CIMEManager` only for another locale than English (`DAT_00799770`),
@@ -1200,7 +1214,7 @@ and uses Kick twice and by `/doability 7`, then types `/filter` and `/serverfilt
 ```
 build/scene_preview EQDIR OUT.png --char RACE GENDER CLASS [--face F] [--equip M,M,...] [--velious 0|1] [--camera H] [--frames N] [--size WxH]
                     [--luclin all|RACE:GENDER,...] [--old-skeletons 0|1] [--hair STYLE COLOR] [--beard STYLE COLOR] [--eyes COLOR]
-                    [--explore] [--close-up CYCLING HAIR] [--sound OUT.wav]
+                    [--explore] [--close-up CYCLING HAIR] [--sound OUT.wav] [--name TEXT]
 build/scene_preview EQDIR OUT.png [--zone NAME] [--at X Y Z] [--heading H] [--pitch P] [--frames N] [--size WxH]
 build/scene_preview EQDIR OUT.png --player RACE GENDER --zone NAME --at X Y Z [--heading H] [--face F] [--equip M,M,...]
                     [--orbit H] [--pitch P] [--first-person] [--view 0..4] [--zoom N] [--walk MS [--turn -1|1]] [--npc ...]
@@ -1237,6 +1251,8 @@ character takes up: turning on the spot each way, a standing jump, a walk and a 
 `door-before.png` as it's clicked); `--sound OUT.wav` mixes and prints what it sounds like.
 `--close-up CYCLING HAIR` draws character creation's face picker camera, on that feature (1 the
 face, 2 the hair, ...) with or without hair, `--spawn-ms` letting the hair's camera go round first.
+`--name "NAME|SECOND LINE"` puts that name sprite over the character's head (a white bar of a name's
+size when no Arial or Liberation Sans is found).
 
 ```
 build/sound_preview EQDIR OUT.wav [--zone NAME] [--at X Y Z] [--heading H] [--walk X Y Z] [--seconds S]
@@ -1467,7 +1483,8 @@ do:
   `GameState` 1 there's no zone to ask: `SwitchWasOpened` (nothing held: a switch with no key, `+0x5e`
   -1, or one already open) and `ChangeState` at once, a shut one opening and any other closing
   (`ZoneDoors::UseHere`). load2's one door, `LOADDOOR300` (type 27), is a slab in the rogue's floor
-  that slides open over a pit. Every character has its name sprite.
+  that slides open over a pit. Every character has its name sprite, drawn in the scene as the
+  zone's are (`DrawNameLines`: depth tested, lit by the room's ambient + 0.4, `CharacterSelectView::SetNameSprites`).
 - **The character buttons** select (`SelectCharacter`), or on an empty slot open character creation;
   `UpdateButtonNames` names the empty ones eqstr 1947 "Create a New Character". Up and Down are
   `SelectCharacter(1001)` and `(1000)`: the one before (from the first, the last filled slot) and
@@ -1647,7 +1664,8 @@ functions):
   Gnome, Iksar, VahShir). `CDisplay::GetNewPCIniFlag` (@004a42a3) takes T, t or 1 as on.
   `CDisplay::ShouldLoadNewPcModel` (@004a4361) loads the Vah Shir by its own key; anyone else only
   without `AllLuclinPcModelsOff` (which InitWorld sets itself under 129 MB of memory) and with the
-  expansion flags (`DAT_007cf1f0`/`f4`, on with TAKP), and the Human's model loads for the Erudite's,
+  expansion flags (`DAT_007cf1f0`/`f4`, on with TAKP); ours goes by the keys alone (Left out). The
+  Human's model loads for the Erudite's,
   the Wood Elf's for the High, Dark and Half Elf's of that sex: their Luclin models have no tracks of
   their own. So an Erudite's makes the Human of that sex Luclin too.
 - **Loading order** (InitWorld): GEquip, GEquip8, GEquip2, GEquip5, GEquip4, GEquip3; for races 1..12,
@@ -2806,12 +2824,13 @@ details and the nearest spawns at the top left and the radar at the top right.
     and (that distance - 100) / (the lens's cotangent of half its angle * its scaled bounding radius)
     over 25; a radius of 0 (a spawn whose skeleton has none) divides to infinity, so it's never
     drawn that far out. Ours: `render::OutsideLodDistance` on the placed objects, doors and spawns.
-    The other half, `s3dAdjustDMSpriteMeshDetail`'s mesh detail steps (the 0x36 mesh ops), isn't
-    ours.
+    The other half, `s3dAdjustDMSpriteMeshDetail`'s mesh detail steps (the 0x36 mesh ops), is left
+    out (Left out).
   - Video Modes: `CVideoModesWnd::Activate` (`frontend/video_modes_window.*`). Init lists the
     adapter's modes of 640x480 and up, 32-bit (A8R8G8B8, X8R8G8B8) or 16-bit (R5G6B5, X1R5G5B5),
     a row a resolution with its refresh rates ("%1Hz" 6628, 0 "Default" 6629) and formats ("32bit"
-    6627, "16bit(565)" 6626, "16bit(555)" 6625) in the combo boxes. Accept keeps the mode we're in,
+    6627, "16bit(565)" 6626, "16bit(555)" 6625) in the combo boxes (ours lists them again each
+    time the window opens, see Custom changes). Accept keeps the mode we're in,
     runs `DeactivateMainUI`, has eqw switch (`SendMessageA` 0x4644), sets the window manager's
     screen size (windows aren't moved), reads the viewport for the new size, writes `[VideoMode]`,
     redoes the camera's aspect, `ActivateMainUI`, then asks 6682 for 15 s; No or no answer is

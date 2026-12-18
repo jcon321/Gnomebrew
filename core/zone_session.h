@@ -1216,8 +1216,14 @@ public:
 	// (CDisplay::ChangeLight does nothing).
 	void SetDynamicLights(bool on) { m_dynamic_lights = on; }
 	void SetBodyInWater(bool in_water);
-	// The guild names, from the world (SetGuilds, before Begin) and then the zone.
-	void SetGuilds(const GuildNames &guilds) { m_guilds = guilds; }
+	// The guild names, from the world (SetGuilds, before Begin) and then the zone. `packet` is the
+	// world's OP_GuildsList as it came: a recording starts with it, as if the zone had sent it (the
+	// zone's own is the same opcode), so a replay has the names.
+	void SetGuilds(const GuildNames &guilds, const std::vector<uint8_t> &packet = {})
+	{
+		m_guilds = guilds;
+		m_guilds_packet = packet;
+	}
 	const GuildNames &Guilds() const { return m_guilds; }
 	// get_player_guild_name: the guild's name, "Unknown Guild" when it isn't in the list or has none.
 	std::string GuildName(int16_t guild) const;
@@ -1277,6 +1283,7 @@ private:
 	bool m_logout_pending = false; // OP_LogoutReply came; the session's open until FinishLogout
 	std::string m_record_dir;
 	std::unique_ptr<PacketLogWriter> m_recorder;
+	std::vector<uint8_t> m_guilds_packet; // SetGuilds'
 	std::unique_ptr<PacketLog> m_replay;
 	size_t m_replay_next = 0;
 	bool m_replay_finished = false;

@@ -739,6 +739,7 @@ void CharacterSelectView::AddNameTag(int slot, const render::CharacterModel &mod
 	render::Vec3 anchor = placed[0].translation + m_renderer->Up() * (factor * model.Scale() + 1.0f);
 	NameTag tag;
 	tag.slot = slot;
+	tag.anchor = anchor;
 	float sx, sy;
 	if (!m_renderer->Project(anchor, sx, sy, tag.depth))
 		return;
@@ -746,6 +747,25 @@ void CharacterSelectView::AddNameTag(int slot, const render::CharacterModel &mod
 	tag.y = static_cast<int>(sy);
 	tag.focal = m_renderer->Focal();
 	m_name_tags.push_back(tag);
+}
+
+void CharacterSelectView::DrawNameSprites(const render::Camera &camera)
+{
+	// renderNameTag, as ZoneView::DrawNameSprites: each tag's sprite at its head point.
+	if (m_name_sprites.empty())
+		return;
+	BeginNameSprites(*m_renderer);
+	uint32_t color = NameSpriteLit(0xffff00, m_daylight.ambient.x, m_daylight.ambient.y, m_daylight.ambient.z);
+	for (const NameTag &tag : m_name_tags) {
+		auto sprite = std::find_if(m_name_sprites.begin(), m_name_sprites.end(),
+			[&](const NameSprite &s) { return s.slot == tag.slot; });
+		if (sprite == m_name_sprites.end())
+			continue;
+		float depth = render::Dot(tag.anchor - camera.position, m_renderer->Forward());
+		if (depth <= camera.near_plane || depth > m_name_yon)
+			continue;
+		DrawNameLines(*m_renderer, tag.anchor, depth, sprite->lines, color, m_name_vertices);
+	}
 }
 
 void CharacterSelectView::UpdateSwitches(uint64_t now_ms)
@@ -907,6 +927,7 @@ void CharacterSelectView::Render(Canvas &canvas, uint64_t now_ms)
 		m_held.Draw(*m_renderer, *m_model, placement, time_ms, animation, loop, now_ms, lighting.ambient);
 		AddNameTag(-1, *m_model, placement, time_ms, animation, loop);
 	}
+	DrawNameSprites(camera);
 	// Render_MinWorld's SetListenerLocation: heard from the camera.
 	if (m_sound)
 		m_sound->SetListener({camera.position.x, camera.position.y, camera.position.z},

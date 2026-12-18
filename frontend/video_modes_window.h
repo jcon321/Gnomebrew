@@ -18,6 +18,8 @@
 //     by the format chosen; the mode we're in kept (for CVideoModesWnd_RestoreOldMode), then
 //     the change (FrontEnd::ChangeVideoMode).
 //   - Activate (@0043b943): shown, +0x134 set; ExecuteCmd 106 (Toggle video mode window) toggles it.
+//     Ours runs Init again first, so the list is the modes of the monitor the window's on now
+//     (eqgame's lists those of the monitor it started on until the UI's made again).
 
 #include <functional>
 #include <string>

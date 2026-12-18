@@ -309,6 +309,7 @@ namespace
 		zone.SetLogger([](const std::string &line) { printf("%s\n", line.c_str()); });
 		zone.SetVerbose(verbose);
 		zone.SetRecordDir(g_record_dir);
+		zone.SetGuilds(handoff.guilds, handoff.guilds_packet);
 		if (!g_replay_path.empty()) {
 			std::string error;
 			if (!zone.BeginReplay(g_replay_path, error)) {

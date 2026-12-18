@@ -16,6 +16,7 @@
 #include "day_light.h"
 #include "grass.h"
 #include "missiles.h"
+#include "name_sprites.h"
 #include "particles.h"
 #include "player_movement.h"
 #include "rasterizer.h"
@@ -394,13 +395,7 @@ public:
 	// us, in the chase view), each line a texture of its text's coverage. They face the camera
 	// at the head point's depth, tested against the depth buffer and not written to it, so what's
 	// in front hides them pixel by pixel, as eqgfx draws its deferred name text with ZENABLE on.
-	struct NameLine
-	{
-		const render::Texture *texture = nullptr; // white, its alpha the coverage; null: no line
-		int width = 0, height = 0; // the coverage's texels (the texture may be bigger)
-		int text_width = 0;        // the text's (Measure's), from `left` on
-		int left = 0;
-	};
+	using NameLine = ::NameLine;
 	struct NameSprite
 	{
 		uint16_t id = 0;

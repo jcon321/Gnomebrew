@@ -3212,16 +3212,8 @@ void ZoneView::DrawNameSprites(const render::Camera &camera)
 	m_name_tags.clear();
 	if (m_name_sprites.empty())
 		return;
-	const render::Vec3 &right = m_renderer->Right(), &up = m_renderer->Up(), &forward = m_renderer->Forward();
-	// renderNameTag lights the tint itself: no vertex light, no ambient add, no sun.
-	m_renderer->SetVertexLight({1, 1, 1}, {0, 0, 0});
-	m_renderer->SetDynamicLights(false, 0);
-	render::Material material;
-	material.blend = render::Blend::Translucent;
-	material.texel_alpha = true;
-	material.two_sided = true;
-	material.fog = false;
-	static const uint32_t Quad[6] = {0, 1, 2, 0, 2, 3};
+	const render::Vec3 &up = m_renderer->Up(), &forward = m_renderer->Forward();
+	BeginNameSprites(*m_renderer);
 	std::vector<render::Transform> placed;
 	for (const NameSprite &sprite : m_name_sprites) {
 		// The actor as it was just drawn.
@@ -3259,47 +3251,9 @@ void ZoneView::DrawNameSprites(const render::Camera &camera)
 		float depth = render::Dot(head - camera.position, forward);
 		if (depth <= camera.near_plane || depth > m_name_yon)
 			continue;
-		// A unit a line (20 texels of 0.05) from 20 units out; closer, the size it had at 20.
-		float near_scale = depth < ::NameSprite::NearestDepth ? depth / ::NameSprite::NearestDepth : 1.0f;
 		render::Vec3 anchor = head + up * lift;
-		// The first line centered on the anchor, its bottom kept where it'd be unscaled; the next
-		// under it.
-		float bottom = 0;
 		uint32_t color = NameSpriteLit(sprite.color, m_daylight.ambient.x, m_daylight.ambient.y, m_daylight.ambient.z);
-		for (int line = 0; line < 2; ++line) {
-			const NameLine &text = sprite.lines[line];
-			if (!text.texture || text.width <= 0 || text.height <= 0)
-				continue;
-			float texel = ::NameSprite::UnitsPerTexel * near_scale * (line == 0 ? 1.0f : ::NameSprite::LineScale);
-			float height = text.height * texel;
-			float top;
-			if (line == 0) {
-				bottom = -0.5f * text.height * ::NameSprite::UnitsPerTexel;
-				top = bottom + height;
-			}
-			else {
-				top = bottom;
-				bottom = top - height;
-			}
-			float x0 = -(text.text_width * 0.5f + text.left) * texel, x1 = x0 + text.width * texel;
-			float u1 = static_cast<float>(text.width) / text.texture->width;
-			float v1 = static_cast<float>(text.height) / text.texture->height;
-			m_name_vertices.assign(4, render::Vertex{});
-			m_name_vertices[0].position = anchor + right * x0 + up * top;
-			m_name_vertices[1].position = anchor + right * x1 + up * top;
-			m_name_vertices[2].position = anchor + right * x1 + up * bottom;
-			m_name_vertices[3].position = anchor + right * x0 + up * bottom;
-			m_name_vertices[0].u = 0, m_name_vertices[0].v = 0;
-			m_name_vertices[1].u = u1, m_name_vertices[1].v = 0;
-			m_name_vertices[2].u = u1, m_name_vertices[2].v = v1;
-			m_name_vertices[3].u = 0, m_name_vertices[3].v = v1;
-			for (render::Vertex &v : m_name_vertices) {
-				v.color = color & 0xffffff;
-				v.normal = forward * -1.0f;
-			}
-			material.texture = text.texture;
-			m_renderer->Draw(m_name_vertices.data(), 4, Quad, 6, material);
-		}
+		DrawNameLines(*m_renderer, anchor, depth, sprite.lines, color, m_name_vertices);
 		float sx, sy, d;
 		if (m_renderer->Project(anchor, sx, sy, d))
 			m_name_tags.push_back({sprite.id, m_view.x + static_cast<int>(sx), m_view.y + static_cast<int>(sy), depth, m_renderer->Focal()});

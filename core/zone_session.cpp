@@ -618,8 +618,11 @@ bool ZoneSession::Begin(const std::string &host, uint16_t port, const std::strin
 	if (!m_record_dir.empty()) {
 		std::string error;
 		m_recorder = std::make_unique<PacketLogWriter>();
-		if (m_recorder->Open(m_record_dir, character, host + ":" + std::to_string(port), error))
+		if (m_recorder->Open(m_record_dir, character, host + ":" + std::to_string(port), error)) {
 			Log("[zone] recording to " + m_recorder->Path());
+			if (!m_guilds_packet.empty())
+				m_recorder->Write(false, ZoneOp::GuildsList, m_guilds_packet.data(), m_guilds_packet.size());
+		}
 		else {
 			Log("[zone] not recording: " + error);
 			m_recorder.reset();

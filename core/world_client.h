@@ -114,6 +114,7 @@ public:
 	std::string TakeEnteringMotd();
 	// OP_GuildsList, asked for as we enter the world: for the zone (ZoneSession::SetGuilds).
 	const GuildNames &Guilds() const { return m_guilds; }
+	const std::vector<uint8_t> &GuildsPacket() const { return m_guilds_packet; } // as it came
 	const std::string &ZoneAddress() const { return m_zone_address; }
 	uint16_t ZonePort() const { return m_zone_port; }
 	const std::string &EnteringCharacter() const { return m_entering; }
@@ -138,6 +139,7 @@ private:
 	std::string m_motd;
 	std::string m_motd_entering = "~"; // DAT_0079978a: "~" from character select until OP_MOTD comes
 	GuildNames m_guilds;
+	std::vector<uint8_t> m_guilds_packet;
 	std::string m_entering;
 	NewCharacter m_new_character;
 	std::string m_zone_address;
@@ -164,6 +166,8 @@ struct ZoneHandoff
 	std::string character;
 	std::string address;
 	uint16_t port = 0;
+	GuildNames guilds;                  // the world's OP_GuildsList, for ZoneSession::SetGuilds
+	std::vector<uint8_t> guilds_packet;
 };
 
 // Blocking helper for the console client.

@@ -1393,14 +1393,20 @@ rules of its own.
      (`NameSpriteHeadPoint`, `CharacterSelectView::AddNameTag`), its first line's middle there.
    - **Not checked:** the hidden names live (no skeleton, gargoyle or mimic lying about was
      recorded).
-   - **To do:** the guild list in packet logs (replays show "Unknown Guild").
-   - **To do:** character select's names are drawn on the 2D canvas over the scene
-     (`FrontEnd::DrawNameSprite`), not depth tested in the 3D pass and not lit by its light as the
-     zone's are.
-   - **To do:** a 1-2 pixel size difference from the TAKP client was reported; the size math (texels
-     x 0.05, focal / depth, 20 units nearest) and font 5 (Arial 20, `MakeFont`) match eqgfx's, so
-     the cause isn't found: compare against a screenshot (the zone's 90 degree field of view against
-     eqgfx's lens is a candidate).
+   - **Done:** a recording starts with the world's `OP_GuildsList` (`ZoneSession::SetGuilds`), so
+     a replay names the guilds (`parser_tests`' RecordingStartsWithTheWorldsGuilds); recordings
+     made before have none. Character select's names are drawn in the scene as the zone's
+     (`DrawNameLines`, `CharacterSelectView::SetNameSprites`): depth tested, lit by the room.
+   - **Not checked:** character select's names on Windows and with real text (checked with
+     `scene_preview --name`'s bar: no font on the build machine).
+   - **To do:** a 1-2 pixel size difference from the TAKP client was reported. Ruled out from the
+     decompile: `renderNameTag`'s deferred path (`t3dDeferCachedNameTagTextW`, drawn by
+     `renderFormattedText`) stretches font 5's glyphs into a rectangle sized from
+     `calculateStringDimensions` (the text extent and the font's height, the same `+0x84` the
+     stretch divides by), so a texel is 0.05 units as ours, with the same 20 unit nearest and the
+     1 unit lift. Left: the rectangle's corners truncated to whole pixels (`__ftol`, a pixel at
+     most), our lens against eqgfx's, and GDI's glyphs against ours. Needs the TAKP client and ours
+     at the same resolution, spot and distance, screenshot against screenshot.
    - **Left out:** Zeal's raid shownames isn't the base client's. An HP bar over heads isn't
      eqgame's; leave it to an option if ever.
 10. **[DONE]** **Target indicator**, as eqgame does it.
@@ -1493,7 +1499,7 @@ rules of its own.
       and a heading speed of 1 turned; ours 0.25 degrees and 0.6 of a 512th a pixel, with eqgame's
       limits), by the frame rather than the mouse message, and its 8 and 3 on a horse and a steered
       boat.
-14. **[PARTLY]** **Graphics options**, as eqgame with TAKP's eqw.dll and eqgame.dll has them.
+14. **[UNCHECKED]** **Graphics options**, as eqgame with TAKP's eqw.dll and eqgame.dll has them.
     - **Done:** video modes (34) change the resolution in the game: `ChangeVideoMode`
       (`DeactivateMainUI`, eqw's 0x4644 as the host's `TakeVideoModeRequest`: the DIB,
       `D3d11Device::Resize` and the window; `CXWndManager`'s screen size with the windows left where
@@ -1513,11 +1519,12 @@ rules of its own.
       one window from the start screen on, at the game's resolution, so eqmain's `LoginX` and
       `LoginY` aren't used.
     - **Not checked:** `[EqwOffsets]` on Windows.
-    - **To do:** `s3dAdjustDMSpriteMeshDetail` (@100159b0), the other half of the dynamic LOD: a
-      mesh's own detail steps (the 0x36 fragment's mesh ops, not read by `WldFile::ReadMesh`) by its
-      distance.
-    - **To do:** the video modes window's Init runs once, as the UI's made; a monitor change after
-      isn't seen.
+    - **Done:** the video modes window lists the modes again each time it opens, for the monitor
+      it's on (ours: eqgame's Init runs once; README's Custom changes).
+    - **Not checked:** the list after a monitor change, on Windows.
+    - **Left out:** `s3dAdjustDMSpriteMeshDetail` (@100159b0), the mesh half of the dynamic LOD: a
+      far mesh's progressive edge collapses (the 0x36 fragment's ops), coarser for 2001's
+      hardware; ours draws meshes whole (README's Left out).
     - **Left out:** Gamma only does something full screen in eqgame (eqw's `EnableGammaRamp` hack
       aside): nothing. Anisotropic filtering and MSAA aren't eqgame's (its eqgfx_dx8 has neither):
       out unless asked.
@@ -1527,7 +1534,7 @@ rules of its own.
       as `EQ%06d.bmp`, the next number free, next to our exe.
     - **Not checked:** the Direct3D capture isn't checked on Windows (the software frame's is, in
       the preview).
-21. **[PARTLY]** **Luclin player models** (`render/character_model.*`).
+21. **[UNCHECKED]** **Luclin player models** (`render/character_model.*`).
     - **Done:** `UseLuclin*` in Gnomebrew.ini picks them per race and sex (off by default; read by
       `ReadLuclinModels`, `frontend_preview`'s Gnomebrew.ini modes too), loaded in
       `CDisplay::InitWorld`'s order and rules, the zone's `_chr` files searched after the globals
@@ -1549,10 +1556,10 @@ rules of its own.
       IT<material> on a Luclin model's chest (`CDisplay_UpdateItemSlot2` hangs no other slot's).
       Checked by `parser_tests` (ItemsOverPlateAndOnTheGround).
     - **Not checked:** one of those materials, live (nothing the test characters wear has one).
-    - **To do:** turning the models on and off in game (an options page); only Gnomebrew.ini, read
-      at start.
-    - **To do:** `AllLuclinPcModelsOff` as InitWorld forces it under 129 MB, and the expansion flags
-      (`DAT_007cf1f0`/`f4`) `ShouldLoadNewPcModel` checks: we take them as set.
+    - **Left out:** `CDisplay::InitWorld` setting `AllLuclinPcModelsOff` itself under 129 MB of memory,
+      and `ShouldLoadNewPcModel`'s expansion flags (`DAT_007cf1f0`/`f4`, always on with TAKP): the
+      ini keys alone pick the models (README's Left out). Picking them in game is eqmain's options
+      screen (43).
 
 22. **[UNCHECKED]** **Player collision**, as `CDisplay::MovePlayer` does it
     (`frontend/player_movement.*`, `ZoneScene::SphereHit`).

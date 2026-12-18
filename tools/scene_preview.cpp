@@ -45,10 +45,13 @@
 // character takes up (ProcessAnimation) and, with --sound OUT.wav, what it sounds like: turning on
 // the spot, a standing jump, a walk, and for a rogue (class 9) facing load2's door, walking up and
 // clicking it (the image is then that door). --close-up CYCLING HAIR draws character creation's face
-// picker camera (the feature it's on, 1..4, and whether the model has hair, 0 or 1).
+// picker camera (the feature it's on, 1..4, and whether the model has hair, 0 or 1). --name
+// "NAME|SECOND LINE" puts that name sprite over the character's head, in the scene.
 
 #include "charselect_view.h"
 #include "face_pick.h"
+#include "font_text.h"
+#include "name_sprites.h"
 #include "animations.h"
 #include "eq_sound.h"
 #include "mixer.h"
@@ -112,6 +115,7 @@ namespace
 	render::LuclinModels g_luclin; // --luclin
 	bool g_pick_count = false;     // --pick-count
 	bool g_stand = false;          // --stand: --walk without going forward
+	std::string g_name;            // --name: character select's name sprite
 	bool g_grass = true; // --grass
 	int g_view = static_cast<int>(ZoneView::CameraView::Chase); // --view
 	bool g_details = true; // --details
@@ -287,6 +291,36 @@ namespace
 		view.SetRotate(false);
 		view.SetCharacter(&appearance, class_id);
 		view.SetSound(g_sound.sound.get());
+		// --name: the name sprite over the head, made as the front end makes it (MakeNameLine).
+		FontTextRenderer fonts;
+		std::unique_ptr<render::Texture> name_textures[2];
+		if (!g_name.empty()) {
+			std::string regular, bold, error;
+			if (!FontTextRenderer::FindArial(regular, bold) || !fonts.Open(regular, bold, error)) {
+				// No font: a white bar a name's size (160 by 20 texels) in its place.
+				printf("no Arial or Liberation Sans for --name: a white bar instead\n");
+				Image image;
+				image.width = 256;
+				image.height = 32;
+				image.pixels.assign(static_cast<size_t>(image.width) * image.height, 0x00ffffff);
+				for (int y = 0; y < 20; ++y)
+					for (int x = 0; x < 160; ++x)
+						image.pixels[static_cast<size_t>(y) * image.width + x] = 0xffffffff;
+				image.has_alpha = true;
+				CharacterSelectView::NameSprite sprite;
+				name_textures[0] = render::MakeTexture(image);
+				sprite.lines[0] = {name_textures[0].get(), 160, 20, 160, 0};
+				view.SetNameSprites({sprite}, 1e30f);
+			}
+			else {
+				CharacterSelectView::NameSprite sprite;
+				size_t newline = g_name.find('|');
+				name_textures[0] = MakeNameLine(fonts, g_name.substr(0, newline), sprite.lines[0]);
+				if (newline != std::string::npos)
+					name_textures[1] = MakeNameLine(fonts, g_name.substr(newline + 1), sprite.lines[1]);
+				view.SetNameSprites({sprite}, 1e30f);
+			}
+		}
 		if (explore) {
 			view.Render(canvas, 1000);
 			int result = Explore(view, canvas, class_id);
@@ -848,6 +882,8 @@ int main(int argc, char **argv)
 			sound_out = argv[++i];
 		else if (arg == "--jump" && i + 1 < argc)
 			jump_ms = atoi(argv[++i]);
+		else if (arg == "--name" && i + 1 < argc)
+			g_name = argv[++i];
 		else if (arg == "--stand")
 			g_stand = true;
 		else if (arg == "--explore")

@@ -1,6 +1,8 @@
 #include "name_sprites.h"
 #include "character_model.h"
 #include "eqstr.h"
+#include "text.h"
+#include "textures.h"
 
 #include <algorithm>
 #include <cctype>
@@ -186,4 +188,88 @@ int NameSpriteHeadPoint(const render::CharacterModel &model, float &factor)
 	if (name.size() > 5 && std::toupper(static_cast<unsigned char>(name[5])) == 'H')
 		factor = name[0] == 'O' && name[1] == 'G' ? 1.2f : 1.1f;
 	return bone;
+}
+
+void BeginNameSprites(render::Renderer &renderer)
+{
+	renderer.SetVertexLight({1, 1, 1}, {0, 0, 0});
+	renderer.SetDynamicLights(false, 0);
+}
+
+void DrawNameLines(render::Renderer &renderer, const render::Vec3 &anchor, float depth, const NameLine lines[2],
+	uint32_t color, std::vector<render::Vertex> &scratch)
+{
+	const render::Vec3 &right = renderer.Right(), &up = renderer.Up(), &forward = renderer.Forward();
+	render::Material material;
+	material.blend = render::Blend::Translucent;
+	material.texel_alpha = true;
+	material.two_sided = true;
+	material.fog = false;
+	static const uint32_t Quad[6] = {0, 1, 2, 0, 2, 3};
+	// A unit a line (20 texels of 0.05) from 20 units out; closer, the size it had at 20.
+	float near_scale = depth < NameSprite::NearestDepth ? depth / NameSprite::NearestDepth : 1.0f;
+	float bottom = 0;
+	for (int line = 0; line < 2; ++line) {
+		const NameLine &text = lines[line];
+		if (!text.texture || text.width <= 0 || text.height <= 0)
+			continue;
+		float texel = NameSprite::UnitsPerTexel * near_scale * (line == 0 ? 1.0f : NameSprite::LineScale);
+		float height = text.height * texel;
+		float top;
+		if (line == 0) {
+			bottom = -0.5f * text.height * NameSprite::UnitsPerTexel;
+			top = bottom + height;
+		}
+		else {
+			top = bottom;
+			bottom = top - height;
+		}
+		float x0 = -(text.text_width * 0.5f + text.left) * texel, x1 = x0 + text.width * texel;
+		float u1 = static_cast<float>(text.width) / text.texture->width;
+		float v1 = static_cast<float>(text.height) / text.texture->height;
+		scratch.assign(4, render::Vertex{});
+		scratch[0].position = anchor + right * x0 + up * top;
+		scratch[1].position = anchor + right * x1 + up * top;
+		scratch[2].position = anchor + right * x1 + up * bottom;
+		scratch[3].position = anchor + right * x0 + up * bottom;
+		scratch[0].u = 0, scratch[0].v = 0;
+		scratch[1].u = u1, scratch[1].v = 0;
+		scratch[2].u = u1, scratch[2].v = v1;
+		scratch[3].u = 0, scratch[3].v = v1;
+		for (render::Vertex &v : scratch) {
+			v.color = color & 0xffffff;
+			v.normal = forward * -1.0f;
+		}
+		material.texture = text.texture;
+		renderer.Draw(scratch.data(), 4, Quad, 6, material);
+	}
+}
+
+std::unique_ptr<render::Texture> MakeNameLine(TextRenderer &text, const std::string &utf8, NameLine &line)
+{
+	line = NameLine{};
+	std::vector<uint8_t> alpha;
+	int w = 0, h = 0, left = 0;
+	if (utf8.empty() || !text.Coverage(utf8, NameSprite::FontHeight, NameSprite::FontWeight, alpha, w, h, left))
+		return nullptr;
+	Image image;
+	image.width = 1;
+	while (image.width < w)
+		image.width *= 2;
+	image.height = 1;
+	while (image.height < h)
+		image.height *= 2;
+	image.pixels.assign(static_cast<size_t>(image.width) * image.height, 0x00ffffff);
+	for (int y = 0; y < h; ++y)
+		for (int x = 0; x < w; ++x)
+			image.pixels[static_cast<size_t>(y) * image.width + x] =
+				static_cast<uint32_t>(alpha[static_cast<size_t>(y) * w + x]) << 24 | 0xffffff;
+	image.has_alpha = true;
+	std::unique_ptr<render::Texture> texture = render::MakeTexture(image);
+	line.texture = texture.get();
+	line.width = w;
+	line.height = h;
+	line.left = left;
+	line.text_width = text.Measure(utf8, NameSprite::FontHeight, NameSprite::FontWeight).w;
+	return texture;
 }

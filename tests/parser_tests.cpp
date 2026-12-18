@@ -693,6 +693,42 @@ TEST(PacketLogRoundTrips)
 	CHECK(!bad.Load(WriteTemp("bad.eqr", "not a packet log"), error));
 }
 
+TEST(RecordingStartsWithTheWorldsGuilds)
+{
+	// The world's OP_GuildsList goes first in a recording, so a replay names the guilds.
+	std::vector<uint8_t> packet(4 + 96 * 2, 0);
+	auto entry = [&](size_t i, int32_t id, const char *name) {
+		size_t o = 4 + i * 96;
+		memcpy(packet.data() + o, &id, 4);
+		memcpy(packet.data() + o + 4, name, strlen(name));
+		uint16_t used = 1;
+		memcpy(packet.data() + o + 72, &used, 2);
+	};
+	entry(0, 0, "Knights of Thunder");
+	entry(1, 1, "Steel Warriors");
+	GuildNames guilds = ParseGuildList(packet);
+	CHECK(guilds.size() == 2);
+	std::string dir = (TempDir() / "guild-recording").string(), path;
+	{
+		ZoneSession zone;
+		zone.SetRecordDir(dir);
+		zone.SetGuilds(guilds, packet);
+		CHECK(zone.Begin("127.0.0.1", 9, "Tester"));
+		path = zone.RecordingPath();
+	}
+	PacketLog log;
+	std::string error;
+	CHECK(log.Load(path, error));
+	CHECK(!log.packets.empty() && !log.packets[0].outgoing && log.packets[0].opcode == 0x4192 &&
+		  log.packets[0].data == packet);
+	ZoneSession replay;
+	CHECK(replay.BeginReplay(path, error));
+	CHECK(replay.GuildName(1) == "Unknown Guild");
+	std::vector<ZoneSession::Event> events;
+	replay.Pump(0, events);
+	CHECK(replay.GuildName(1) == "Steel Warriors");
+}
+
 TEST(Utf8DecodesAsWindowsDoes)
 {
 	CHECK(FontTextRenderer::Decode("A\xc3\xa9\xe2\x82\xac\xf0\x9f\x98\x80") == U"Aé€\U0001F600");

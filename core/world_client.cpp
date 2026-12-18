@@ -404,6 +404,7 @@ void WorldSession::Pump(int timeout_ms, std::vector<Event> &events)
 		}
 		case WorldOp::GuildsList:
 			m_guilds = ParseGuildList(packet.data);
+			m_guilds_packet = packet.data;
 			Log("[world]    " + std::to_string(m_guilds.size()) + " guilds");
 			break;
 		case WorldOp::MOTD:
@@ -535,6 +536,8 @@ bool RunWorld(const LoginResult &login, const WorldOptions &options, ZoneHandoff
 				handoff.character = session.EnteringCharacter();
 				handoff.address = session.ZoneAddress();
 				handoff.port = session.ZonePort();
+				handoff.guilds = session.Guilds();
+				handoff.guilds_packet = session.GuildsPacket();
 				return true;
 			default:
 				break;

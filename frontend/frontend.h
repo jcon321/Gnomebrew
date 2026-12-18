@@ -621,7 +621,6 @@ private:
 	std::map<std::string, NameTexture> m_name_textures;
 	// One name sprite (eqgfx's renderNameTag) sitting on the point x, y, `depth` in front of the
 	// camera; a '\n' starts its second line.
-	void DrawNameSprite(Canvas &canvas, int x, int y, float depth, float focal, const std::string &text, uint32_t color);
 	// CEverQuest_Camp: sitting and in control of ourselves, start the 30 second camp; while one
 	// runs, call it off.
 	void StartCamp();

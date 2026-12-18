@@ -161,6 +161,9 @@ void VideoModesWindow::Activate()
 {
 	if (!m_windows || !m_windows->Find(Screen))
 		return;
+	// Ours: Init again, for the monitor the window's on now (eqgame's runs once, as the UI's made,
+	// so a monitor changed since isn't seen).
+	Init();
 	m_windows->Show(Screen, true);
 	m_windows->Raise(Screen);
 	m_active = true;
