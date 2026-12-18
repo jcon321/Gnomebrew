@@ -2,6 +2,7 @@
 
 #include "actor_tags.h"
 #include "animations.h"
+#include "face_pick.h"
 #include "load_stats.h"
 #include "name_sprites.h"
 #include "spell_file.h"
@@ -363,40 +364,9 @@ void ZoneView::CenterView()
 
 void ZoneView::FacePickCamera(uint16_t race, uint8_t gender)
 {
-	// CDisplay_SetCCreateCamera (@0049fa4e) for a Luclin model.
-	float distance = 1.8f, height = 0;
-	switch (race) {
-	case 1: distance = gender == 0 ? 1.4f : 1.8f; break;
-	case 2: distance = 2.1f; break;
-	case 3: distance = gender == 0 ? 1.8f : 2.0f; break;
-	case 6: distance = 1.6f; break;
-	case 7: distance = 1.7f; break;
-	case 8:
-		if (gender != 0)
-			distance = 1.6f;
-		else
-			height = -0.25f;
-		break;
-	case 9:
-		height = gender == 1 ? -0.3f : -0.5f;
-		if (gender == 1)
-			distance = 2.2f;
-		break;
-	case 10: distance = gender == 0 ? 3.5f : 3.8f; break;
-	case 12:
-		height = -0.1f;
-		distance = 1.5f;
-		break;
-	case 128:
-		distance = gender == 1 ? 2.1f : 2.35f;
-		height = gender == 1 ? 0 : 0.1f;
-		break;
-	case 130:
-		height = gender == 0 ? -0.1f : 0;
-		distance = 2.5f;
-		break;
-	default: break;
-	}
+	// CDisplay_SetCCreateCamera (@0049fa4e) for a Luclin model (/facepick takes no other).
+	float distance, height;
+	FacePick::CloseUpCamera(race, gender, true, distance, height);
 	m_cam->view = CameraView::User1;
 	CameraSetup::View &v = m_cam->Current();
 	v.distance = distance + 1.5f;
@@ -1452,7 +1422,39 @@ void ZoneView::ChooseAnimation(float ms)
 	m_idle_ms += ms;
 	const bool still = speed == 0 && m_movement.Strafe() == 0 && !m_horse && m_movement.OnGround() &&
 	                   !m_movement.Swimming() && !m_movement.Crouching() && !m_standing_up;
-	if (still && (animation.empty() || animation == "P02") && m_model) {
+	// ProcessAnimation standing still and turning (MovePlayer: the heading changed, or
+	// MovementSpeedHeading isn't 0): shuffling on the spot, P03, backwards for a positive turn speed;
+	// ducked (stance 111), crouch walking, L06; race 49 L03 at 1.5. A turn with no turn speed (the
+	// mouse's) leaves what plays. Sitting or kneeling, PlayAnimationTrack2 plays no P03.
+	const bool turning = m_movement.HeadingSpeed() != 0 || m_heading != m_turn_heading;
+	m_turn_heading = m_heading;
+	const bool ducked = m_movement.Crouching() && !m_movement.Swimming();
+	bool shuffling = false;
+	if (turning && speed == 0 && m_movement.Strafe() == 0 && !m_horse && m_movement.OnGround() && !m_movement.Swimming() &&
+		!m_standing_up && m_pose.empty() && m_model && (animation.empty() || ducked)) {
+		const float turn = m_movement.HeadingSpeed();
+		if (m_appearance && m_appearance->race == 49) {
+			animation = "L03";
+			rate = 1.5f;
+			shuffling = true;
+		}
+		else if (turn != 0) {
+			int id = ducked ? render::Anim::CrouchWalk : render::Anim::Shuffle;
+			if (!m_model->HasAnimation(render::AnimationCode(id)) && m_appearance)
+				id = render::FallbackAnimation(id, m_appearance->race);
+			if (m_model->HasAnimation(render::AnimationCode(id))) {
+				animation = render::AnimationCode(id);
+				reversed = turn > 0;
+				shuffling = true;
+			}
+		}
+		else if (m_animation == "P01" || m_animation == "O01" || m_animation == "P03" || m_animation == "L06") {
+			animation = m_animation;
+			reversed = m_animation_reversed;
+			shuffling = true;
+		}
+	}
+	if (!shuffling && still && (animation.empty() || animation == "P02") && m_model) {
 		const bool sitting = animation == "P02";
 		const char *idle = sitting ? "P07" : "P01", *fidget = sitting ? "O03" : "O01";
 		const bool sat_down = !sitting || m_animation == "P07" || m_animation == "O03" ||
@@ -1491,8 +1493,9 @@ void ZoneView::ChooseAnimation(float ms)
 	if (m_model && !m_model->HasAnimation(animation))
 		animation = animation == "L01" || animation == "L02" ? animation : "P01";
 	if (animation != m_animation || (animation == "P02" && reversed != m_animation_reversed)) {
+		// Ducked and done turning: ProcessAnimation's L08 at a rate of 10000, straight to its end.
+		m_animation_ms = animation == "L08" && m_animation == "L06" && m_model ? m_model->AnimationMs("L08") : 0;
 		m_animation = animation;
-		m_animation_ms = 0;
 	}
 	// PlayAnimationTrack2's speed for the model (a Luclin one's idles at half...).
 	if (m_model && m_appearance)

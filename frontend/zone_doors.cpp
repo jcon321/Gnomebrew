@@ -541,6 +541,20 @@ ZoneDoors::Use ZoneDoors::UseSwitch(const Door &door, bool spawn, const render::
 	return Use::Ask;
 }
 
+bool ZoneDoors::UseHere(uint8_t id, uint64_t now_ms)
+{
+	auto found = std::find_if(m_doors.begin(), m_doors.end(), [&](const Door &door) { return door.spawn.id == id; });
+	if (found == m_doors.end())
+		return false;
+	Door &door = *found;
+	// SwitchWasOpened with no item (0xffff, -1) and no skill: a locked one says so in the chat,
+	// which character select hasn't got.
+	if (door.spawn.stays != 0 || (door.spawn.key != -1 && door.state != 1))
+		return false;
+	SetState(door, door.state == 0 ? 2 : 3, now_ms);
+	return true;
+}
+
 bool ZoneDoors::TouchesFloor(uint8_t type, uint32_t zone_id)
 {
 	return type == 70 ? zone_id == 59 : type > 7 && (type < 60 || type > 77);

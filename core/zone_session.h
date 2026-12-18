@@ -389,6 +389,7 @@ struct ZoneDoor
 	uint8_t inverted = 0;    // open is its resting state
 	uint8_t stays = 0;       // EQSwitch+0x4a (a _switches.dat's): a particle switch never goes back by itself
 	int16_t param = 0;       // how far lifts move, a teleporter's destination...
+	int16_t key = -1;        // EQSwitch+0x5e (a _switches.dat's): the key it takes, -1 none
 };
 
 // OP_RequestClientZoneChange (MSG_TELEPORT_PC): where the zone moves us, the server's coordinates;

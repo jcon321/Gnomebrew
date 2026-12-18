@@ -130,6 +130,7 @@ public:
 	// least the ModelHeightOffset over the body's center; false (still ducking) otherwise.
 	bool StandUp(const render::ZoneScene &scene);
 	void StopDucking() { m_ducking = false; } // any other stance
+	float WalkSpeed() const { return m_walk_speed; }
 	float RunSpeed() const { return m_run_speed; }
 	float Height() const { return m_height; }
 	float Radius() const; // the actor's collision sphere, and where it is

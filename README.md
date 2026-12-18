@@ -1200,12 +1200,13 @@ and uses Kick twice and by `/doability 7`, then types `/filter` and `/serverfilt
 ```
 build/scene_preview EQDIR OUT.png --char RACE GENDER CLASS [--face F] [--equip M,M,...] [--velious 0|1] [--camera H] [--frames N] [--size WxH]
                     [--luclin all|RACE:GENDER,...] [--old-skeletons 0|1] [--hair STYLE COLOR] [--beard STYLE COLOR] [--eyes COLOR]
+                    [--explore] [--close-up CYCLING HAIR] [--sound OUT.wav]
 build/scene_preview EQDIR OUT.png [--zone NAME] [--at X Y Z] [--heading H] [--pitch P] [--frames N] [--size WxH]
 build/scene_preview EQDIR OUT.png --player RACE GENDER --zone NAME --at X Y Z [--heading H] [--face F] [--equip M,M,...]
                     [--orbit H] [--pitch P] [--first-person] [--view 0..4] [--zoom N] [--walk MS [--turn -1|1]] [--npc ...]
                     [--time HOUR MINUTE] [--time-type T] [--fog START END RRGGBB] [--sky N] [--frames N] [--size WxH]
                     [--debug-draw wireframe,nofog,walls,floor,noculling,noclip] [--door NAME TYPE X Y Z HEADING INCLINE SIZE PARAM]
-                    [--door-open MS] [--click X Y] [--pick-count] [--jump MS] [--sound OUT.wav] [--weather rain|snow MS]
+                    [--door-open MS] [--click X Y] [--pick-count] [--jump MS] [--stand] [--sound OUT.wav] [--weather rain|snow MS]
                     [--vision none|infra|ultra] [--spell-effect STAGE EFFECT CASTER TARGET MS [CAST_MS ANIM]]
                     [--missile SOURCE TARGET KIND OBJECT MODEL MS] [--blood TARGET MS]
 ```
@@ -1213,7 +1214,7 @@ build/scene_preview EQDIR OUT.png --player RACE GENDER --zone NAME --at X Y Z [-
 `scene_preview` renders the 3D view to a PNG: the character select scene for any race, gender,
 class, face and armor, a free camera anywhere in a zone (server coordinates, heading 0..512), or
 the in-zone view with a character standing at a server position (`--fog` and `--sky` stand in for
-the zone's `OP_NewZone`, and `--view` picks F9's view, the chase camera without it). In that mode `--walk MS` runs forward first (and `--turn`), `--npc RACE
+the zone's `OP_NewZone`, and `--view` picks F9's view, the chase camera without it). In that mode `--walk MS` runs forward first (and `--turn`; with `--stand` it only turns, printing each animation), `--npc RACE
 GENDER SIZE X Y Z HEADING` stands spawns around (each followed by any of `--npc-look TEXTURE HELM`,
 `--npc-equip M,M,...` (the nine equipment slots as the server sends them), `--npc-move SPEED TURN`, `--npc-stance S` and `--npc-fly F`), `--spawn-ms MS` runs them that long first
 and prints what they do (at character select, runs its particle switches that long), `--time HOUR MINUTE` sets the time of day, and `--debug-draw` turns on the
@@ -1230,6 +1231,12 @@ that long first, printing the weather's fog and particles each second (`--debug-
 none of it). `--luclin all` (or `RACE:GENDER,...`) draws those races with their Luclin models, as
 `UseLuclin*` would, `--old-skeletons 0` draws global6's skeleton, and `--hair STYLE COLOR`,
 `--beard STYLE COLOR` and `--eyes COLOR` dress the character, or the `--npc` before them. `--frames N` times N renders.
+With `--char`, `--explore` goes into explore mode and plays a script, printing each animation the
+character takes up: turning on the spot each way, a standing jump, a walk and a run, or for a rogue
+(class 9) facing load2's door, walking up to it and clicking it (the image is then the door, open;
+`door-before.png` as it's clicked); `--sound OUT.wav` mixes and prints what it sounds like.
+`--close-up CYCLING HAIR` draws character creation's face picker camera, on that feature (1 the
+face, 2 the hair, ...) with or without hair, `--spawn-ms` letting the hair's camera go round first.
 
 ```
 build/sound_preview EQDIR OUT.wav [--zone NAME] [--at X Y Z] [--heading H] [--walk X Y Z] [--seconds S]
@@ -1438,14 +1445,29 @@ do:
   characters round ours (`SetRoomLocationByIndex`: our class's room spot 4 up, then by index 20 out
   in y and x, 15 for a magician, 12 for a necromancer's first, facing us), each playing
   `DoClassRandomAnimation`'s picks; ours doesn't (`Render_MinWorld`) and walks under
-  `ProcessControls`. Keys go to `ProcessNewUICharacterSelectKeys` (@00525a91): Escape leaves
+  `ProcessControls`. `Render_MinWorld` runs `MovePlayer` on everyone, so `CDisplay::ProcessAnimation`
+  picks what ours plays as in a zone (`SpawnActor`, driven by our movement): shuffling (`P03`,
+  backwards turning the other way) while the keys turn it on the spot (the mouse's turn, with no
+  turn speed, leaves what plays), crouching (`L08`) as a standing jump winds up (`ChangeStance`
+  111), the jump held in the air till it lands or falls, walking and running at `1 + velocity / 2`,
+  backwards backing up, swimming and treading water, and a fidget one time in four each second
+  standing. Its `PlayAnimationTrack2` sounds go with it (`CDisplay_PlayAnimationSound`: footsteps
+  at most every 500 ms, the jump's), and `CheckForUnderFloor`'s landing thump and the feet's and
+  head's water sounds, heard from the camera (`SetListenerLocation`). The duck key needs a chat
+  window (`ExecuteCmd` 10), so it does nothing here. Keys go to `ProcessNewUICharacterSelectKeys` (@00525a91): Escape leaves
   (`LeaveExplorationMode`), Enter (or the keypad's) enters the world, any other goes to
   `ProcessMovementKeys` and so `ExecuteCmd` for every command bound to it. Before `InitGameUI`
   there's no window, target or chat line for most of them; what works is the moves, Autorun,
   Jump, Run/walk, Look up and down (to 128), Center view, the zoom keys, F9's view, Toggle mouse
   look, the clip plane and a screenshot (`FrontEnd::ExploreCommand`). A left click
   on another character selects it (`CEverQuest::LeftClickedOnPlayer` by name), which leaves and comes
-  back into explore mode with it (`SelectCharacter`). Every character has its name sprite.
+  back into explore mode with it (`SelectCharacter`); with nobody there, on a door,
+  `CEverQuest_ClickedSwitch` uses it. `EQSwitch::UseSwitch` checks the reach as in a zone
+  (`EQPlayer`'s constructor gives character select's players ids, `GenerateUniqueSpawnId`), and with
+  `GameState` 1 there's no zone to ask: `SwitchWasOpened` (nothing held: a switch with no key, `+0x5e`
+  -1, or one already open) and `ChangeState` at once, a shut one opening and any other closing
+  (`ZoneDoors::UseHere`). load2's one door, `LOADDOOR300` (type 27), is a slab in the rogue's floor
+  that slides open over a pit. Every character has its name sprite.
 - **The character buttons** select (`SelectCharacter`), or on an empty slot open character creation;
   `UpdateButtonNames` names the empty ones eqstr 1947 "Create a New Character". Up and Down are
   `SelectCharacter(1001)` and `(1000)`: the one before (from the first, the last filled slot) and
@@ -1946,7 +1968,23 @@ Clicking an empty slot ("Create New Character") opens `CharacterCreation` from
   insists the points are spent and the name is 4 to 15 letters.
 - Get Name is the client's own `CreateName`: syllables by race plus a feminine ending for women. The
   name is sent as a capital followed by lower case, the only form world approves.
-- Set Face opens `FacePickWindow` (`CFacePick`) with the camera close on the face. Its rows show for
+- Set Face opens `FacePickWindow` (`CFacePick`) with the camera close on the face: camera view 3,
+  `CDisplay_SetCCreateCamera(100)`'s distance and height (`FacePick::CloseUpCamera`) and
+  `CFacePick::Activate`'s 1.5 more, at our heading, level at the eye plus the height, facing us, the
+  lens left at 90. The table is a Luclin model's when the Luclin models are on (CDisplay+0x94) and
+  the actor is one (its +0x3b0): 1.8 out at the eye, a human man 1.4, a barbarian 2.1, an Erudite
+  woman 2.0, a dark elf 1.6, a half elf 1.7, a dwarf woman 1.6 and a dwarf man 0.25 lower, a troll
+  0.5 lower (a woman 2.2 out, 0.3 lower), an ogre 3.5 (a woman 3.8), a gnome 1.5 at 0.1 lower, an
+  Iksar 2.35 at 0.1 up (a woman 2.1), a Vah Shir 2.5 (a man 0.1 lower). An old model's: 1.5 for a
+  man, an Erudite or a high elf, else 1.3; a dwarf, halfling or gnome 2.5 for a man, else 1.5; a
+  troll or ogre 4 (a troll woman 3) and 1 lower; an Iksar 2.5 at 0.5 up; a Vah Shir 2.4; the
+  rest 0.5 lower but a man. In character creation (`GameState` 2) `DoCamAi` keeps the height as it
+  is (the game's 0..30 is `GameState` 5's). While the picker is on the hair (`+0x19c` 2),
+  `DoNewCharacterCreation`'s 50 ms step calls `SetCCreateCamera(2)`: the lens at 70
+  (`SetViewAngle(0x46)`, back to 90 as the picker closes, `SetCCreateCamera(0)`), the table's
+  distance without Activate's 1.5, and with hair of the model's own (`HasAttachedHair` 1) 1.2 more
+  for a human man or an ogre woman (else 0.5) and the camera going round the head 1.5 a step;
+  without, facing us. Its rows show for
   what the model has (TAKP's `SetDefaultFacialFeaturesByFace__` @0041a1bf, `ShowFacialFeatureUI`):
   the face always; on a Luclin model the eyes, the hair and its color (`HasAttachedHair`), the beard
   and its color (`HasAttachedBeard`) and a Barbarian's woad. The old models show the face alone.
@@ -2371,7 +2409,7 @@ the rejection).
   `SpawnActor::Step`, timed from when we took the update.
 - **What they play** (`CDisplay::ProcessAnimation`, for us too): idle, with a fidget one time in
   four each second (pets one in a hundred; none for anyone while our auto attack, `__Attack`, is
-  on; sitting, the sitting idle `P07` and fidget `O03` once sat down); shuffling (`P03`) while turning on the spot; walking, or running once faster than the
+  on; sitting, the sitting idle `P07` and fidget `O03` once sat down); shuffling (`P03`, backwards for a positive turn speed; ducked, `L06`) while turning on the spot, the mouse's turn alone (no turn speed) leaving what plays (ours: `ZoneView::ChooseAnimation`); walking, or running once faster than the
   walk speed, at `1 + velocity / 2`; swimming or treading water; jumping and falling. Stances play
   `EQPlayer::ChangeStance`'s transitions (sitting down is `P02`, standing up the same backwards, `L08`
   ducks, `D05` lies down), corpses lie dead, and `OP_Animation` plays the server's attacks, casting and
@@ -3756,7 +3794,9 @@ details and the nearest spawns at the top left and the radar at the top right.
   red (13). `Activate` (@0041a316) says 4035 while our race isn't the profile's, else takes the selections
   from our spawn, plays animation 0x47, puts the window at the left edge, halfway down (`CXWnd::Left`),
   and takes camera view 3: `CDisplay_SetCCreateCamera(100)`'s distance (1.4 to 3.8 by race and gender)
-  and 1.5, its height, round us at our heading, pitch 0, looking at us, the lens as it was. Each pick goes
+  and 1.5, its height (`DoCamAi` keeps it 0..30 in the game, so the lower ones are level with the
+  eye), round us at our heading, pitch 0, looking at us, the lens as it was (Character creation has
+  the table). Each pick goes
   on our model at once. `WndNotification` (@0041a4b0): Accept takes the selections (the face is the
   model's), sends `OP_FaceChange` (0x4225: hair color, beard color, the eyes, hair style, beard, face;
   7 bytes) and says 12028; Cancel puts the profile's features back, which Accept doesn't change, so

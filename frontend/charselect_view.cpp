@@ -1,6 +1,7 @@
 #include "charselect_view.h"
 
 #include "animations.h"
+#include "face_pick.h"
 #include "name_sprites.h"
 
 #include <algorithm>
@@ -87,7 +88,8 @@ namespace
 	// `aspect` the screen's width over its height: render::LensFov, as Zeal's SetCameraLens hook
 	// widens it in character select (GameState 1, on by default with [Zeal] MouseSmoothing).
 	// Character creation (GameState 2) keeps the lens character select left, Zeal's included; the
-	// face pick's SetCCreateCamera(100) doesn't set the angle.
+	// face pick's SetCCreateCamera(100) doesn't set the angle, and (2), on the hair, sets 70
+	// (m_lens).
 	float LensFov(float aspect)
 	{
 		return render::LensFov(90, aspect);
@@ -144,7 +146,7 @@ void CharacterSelectView::LoadSwitches()
 	// CCharacterSelect::Activate loads load2's switches (CEverQuest_LoadSwitchesNonAvatar @005472a3):
 	// <zone>_switches.dat, 0x90 bytes each as EQSwitch_DoorLoadingCode reads them: the id at 0xc,
 	// the name at 0xd, the type at 0x1c and state at 0x1d, the y, x, z, heading and incline at 0x34
-	// (floats), inverted at 0x48, +0x4a, the size at 0x60 and the parameter at 0x62. It keeps those with a
+	// (floats), inverted at 0x48, +0x4a, the key at 0x5e, the size at 0x60 and the parameter at 0x62. It keeps those with a
 	// model, and the particle effects (type 53).
 	if (!m_alternate)
 		return;
@@ -170,6 +172,7 @@ void CharacterSelectView::LoadSwitches()
 		door.incline = static_cast<int16_t>(f[4]);
 		door.inverted = record[0x48];
 		door.stays = record[0x4a];
+		memcpy(&door.key, record + 0x5e, 2);
 		memcpy(&door.size, record + 0x60, 2);
 		memcpy(&door.param, record + 0x62, 2);
 		doors.push_back(door);
@@ -291,17 +294,54 @@ void CharacterSelectView::AdvanceCamera(uint64_t now_ms)
 		m_camera_heading = *m_camera_override;
 		return;
 	}
-	if (m_close_up) {
-		m_camera_heading = m_heading;
-		return;
-	}
 	if (m_next_step_ms >= now_ms)
 		return;
 	m_next_step_ms = now_ms + 50;
+	if (m_close_up) {
+		// DoNewCharacterCreation with the face picker up: on the hair, SetCCreateCamera(2) and, with
+		// hair, round the head 1.5 (CDisplay_FixHeading); otherwise, and on the rest, facing us.
+		if (m_face_cycling == 2) {
+			m_lens = 70; // SetViewAngle(0x46)
+			uint16_t race = m_appearance ? m_appearance->race : 1;
+			uint8_t gender = m_appearance ? m_appearance->gender : 0;
+			m_close_extra = !m_face_hair ? 0 : (race == 1 && gender == 0) || (race == 10 && gender == 1) ? 1.2f : 0.5f;
+			if (m_face_hair) {
+				m_camera_heading = std::fmod(m_camera_heading + 1.5f, 512.0f);
+				return;
+			}
+		}
+		m_camera_heading = m_heading;
+		return;
+	}
 	if (m_rotate)
 		m_camera_heading = std::fmod(m_camera_heading + 3, 512.0f);
 	else
 		m_camera_heading = m_heading;
+}
+
+void CharacterSelectView::SetCloseUp(bool close_up, int cycling, bool hair)
+{
+	m_face_cycling = cycling;
+	m_face_hair = hair;
+	if (close_up == m_close_up)
+		return;
+	m_close_up = close_up;
+	if (close_up) {
+		// CFacePick::Activate: SetCCreateCamera(100), which leaves the lens be, then 1.5 further out,
+		// at our heading.
+		m_close_extra = 1.5f;
+		m_camera_heading = m_heading;
+	}
+	else
+		m_lens = 90; // Deactivate's SetCCreateCamera(0): SetViewAngle(0x5a)
+}
+
+void CharacterSelectView::CloseUpTable(float &distance, float &height) const
+{
+	// CDisplay_SetCCreateCamera's: a Luclin model's table when the Luclin models are on (CDisplay+0x94)
+	// and the actor is one (its +0x3b0), else the old models'.
+	FacePick::CloseUpCamera(m_appearance ? m_appearance->race : 1, m_appearance ? m_appearance->gender : 0,
+		m_model && m_model->Luclin(), distance, height);
 }
 
 void CharacterSelectView::FogRange(float &start, float &end) const
@@ -328,8 +368,21 @@ void CharacterSelectView::Animate(uint64_t now_ms)
 	if (!m_model)
 		return;
 	if (m_exploring) {
-		// Render_MinWorld: exploring, our character moves as it walks (no random picks).
-		ChooseExploreAnimation(now_ms);
+		// Render_MinWorld: exploring, MovePlayer's ProcessAnimation (no random picks for us), as a
+		// standing player (or crouched for a standing jump: ChangeStance 111), the sounds with it.
+		ZoneSpawn spawn;
+		spawn.race = m_appearance ? m_appearance->race : 1;
+		spawn.gender = m_appearance ? m_appearance->gender : 0;
+		spawn.npc = 0;
+		spawn.hp = 100;
+		spawn.stance = m_movement.Crouching() ? 111 : 100;
+		spawn.walk_speed = m_movement.WalkSpeed();
+		spawn.run_speed = m_movement.RunSpeed();
+		float ms = m_actor_ms && now_ms > m_actor_ms ? static_cast<float>(now_ms - m_actor_ms) : 0;
+		m_actor_ms = now_ms;
+		m_actor.Animate(spawn, *m_model, ms, now_ms);
+		m_animation = m_actor.Animation();
+		ExploreSounds(now_ms);
 		return;
 	}
 	if (m_requested >= 0) {
@@ -401,6 +454,9 @@ void CharacterSelectView::EnterExplore(const std::vector<ExploreCharacter> &othe
 	m_others.clear();
 	m_pitch = 0;
 	m_last_move_ms = 0;
+	m_actor = SpawnActor{};
+	m_actor.ours = true;
+	m_actor_ms = 0;
 	m_dirty = true; // placed afresh, the movement with it
 }
 
@@ -408,6 +464,8 @@ void CharacterSelectView::LeaveExplore()
 {
 	// LeaveExplorationMode: the others go (RemoveNonSelectedCharacters), the character stops and
 	// is put back in its place (SelectCharacter), the character select camera again.
+	if (m_exploring && m_sound)
+		m_actor_sound.Remove(*m_sound, ExploreActor());
 	m_exploring = false;
 	m_others.clear();
 	m_pending_others.clear();
@@ -480,6 +538,9 @@ void CharacterSelectView::Explore(const MoveControls &controls, uint64_t now_ms)
 	m_position = m_movement.Feet();
 	m_explore_heading = m_movement.Heading();
 	m_heading = m_explore_heading;
+	// MovePlayer's flags for ProcessAnimation: standing still, turning (the mouse's turn as well).
+	m_actor.Drive(m_position, m_heading, m_movement.Speed(), m_movement.HeadingSpeed(), m_movement.Velocity(),
+		m_movement.OnGround(), m_movement.BodyEnvironment(), m_movement.FeetEnvironment());
 }
 
 void CharacterSelectView::Turn(float delta)
@@ -542,24 +603,42 @@ void CharacterSelectView::Zoom(int notches)
 	m_explore_distance = std::min(distance, MaxDistance);
 }
 
-void CharacterSelectView::ChooseExploreAnimation(uint64_t now_ms)
+ActorSound::Actor CharacterSelectView::ExploreActor() const
 {
-	// What the character is doing picks the animation, as EQPlayer's animation tracks do: L01 walk
-	// (backwards for back), L02 run, L03/L04 jumping, L05 falling, P01 standing.
-	int id = render::Anim::Idle;
-	const render::Vec3 &velocity = m_movement.Velocity();
-	bool moving = std::fabs(velocity.x) >= 0.001f || std::fabs(velocity.y) >= 0.001f;
-	if (!m_movement.OnGround())
-		id = velocity.z < (moving ? -3.2f : -2.25f) ? render::Anim::Fall : moving ? render::Anim::RunJump : render::Anim::StandJump;
-	else if (m_movement.Speed() != 0)
-		id = std::fabs(m_movement.Speed()) > m_movement.RunSpeed() * 0.75f ? render::Anim::Run : render::Anim::Walk;
-	if (!m_model->HasAnimation(render::AnimationCode(id)))
-		id = render::Anim::Idle;
-	if (id != m_animation) {
-		m_animation = id;
-		m_animation_start_ms = now_ms;
+	ActorSound::Actor me;
+	me.ours = true; // pinstLocalPlayer
+	me.type = 0;
+	if (m_appearance) {
+		me.race = m_appearance->race;
+		me.gender = m_appearance->gender;
+		me.texture = m_appearance->texture;
+		me.primary = static_cast<int>(m_appearance->equip[7]);
+		me.secondary = static_cast<int>(m_appearance->equip[8]);
 	}
-	m_walk_animation = id;
+	me.height = m_appearance ? render::RaceHeight(m_appearance->race) : 6;
+	me.center = m_position + render::Vec3{0, 0, m_movement.ModelHeightOffset()};
+	return me;
+}
+
+void CharacterSelectView::ExploreSounds(uint64_t now_ms)
+{
+	// As in a zone: PlayAnimationTrack2's CDisplay_PlayAnimationSound for each animation played,
+	// CheckForUnderFloor's landing, and MovePlayer's feet and head going in and out of water.
+	bool wet = false;
+	float landing = m_movement.TakeLanding(wet);
+	if (!m_sound)
+		return;
+	ActorSound::Actor me = ExploreActor();
+	for (int played : m_actor.Played())
+		m_actor_sound.Animation(*m_sound, me, played, now_ms);
+	if (landing < 0)
+		m_actor_sound.Landed(*m_sound, me, landing, wet);
+	render::Environment feet = m_movement.FeetEnvironment(), head = m_movement.HeadEnvironment();
+	m_actor_sound.FeetChanged(*m_sound, me, m_sound_feet, feet, m_movement.Velocity().z);
+	m_sound_feet = feet;
+	ActorSound::HeadChanged(*m_sound, m_sound_head, head);
+	m_sound_head = head;
+	m_actor_sound.Follow(*m_sound, me);
 }
 
 render::Camera CharacterSelectView::ExploreCamera(float aspect) const
@@ -608,6 +687,42 @@ int CharacterSelectView::PickCharacter(int x, int y) const
 	return slot;
 }
 
+bool CharacterSelectView::ClickDoor(int x, int y, uint64_t now_ms)
+{
+	// GetClickedActor: the nearest actor under the cursor, the zone in front hiding it; a door there
+	// goes to UseSwitch, as us (GenerateUniqueSpawnId gives character select's players ids, so the
+	// reach counts), holding nothing.
+	if (!m_exploring || !m_loaded || !m_error.empty())
+		return false;
+	render::Vec3 from = m_renderer->CurrentCamera().position;
+	render::Vec3 direction = m_renderer->ViewRay(static_cast<float>(x) + 0.5f, static_cast<float>(y) + 0.5f);
+	float best = m_renderer->CurrentCamera().far_plane, distance, fraction;
+	if (m_zone.SegmentHit(from, from + direction * best, fraction, nullptr, false))
+		best *= fraction;
+	for (const Other &other : m_others)
+		if (other.model && other.model->RayHit(other.placement, 0, render::AnimationCode(other.animation), false, from, direction,
+				best, distance))
+			best = distance;
+	if (m_model && !m_first_person) {
+		render::Transform placement;
+		placement.rotation = render::AxisAngle({0, 0, 1}, render::HeadingToRadians(m_heading));
+		placement.translation = m_position + render::Vec3{0, 0, m_model->OriginOverFeet()};
+		if (m_model->RayHit(placement, m_actor.AnimationTime(*m_model), render::AnimationCode(m_animation),
+				m_actor.AnimationLoops(), from, direction, best, distance))
+			best = distance;
+	}
+	int door = m_zone.DoorHit(from, direction, best, distance);
+	if (door < 0)
+		return false;
+	uint8_t id = 0;
+	uint16_t item = 0xffff;
+	int16_t skill = 0;
+	ActorSound::Actor me = ExploreActor();
+	if (m_doors.Click(door, me.center, me.height, ZoneDoors::Held{}, id, item, skill) == ZoneDoors::Use::Ask)
+		m_doors.UseHere(id, now_ms);
+	return true;
+}
+
 void CharacterSelectView::AddNameTag(int slot, const render::CharacterModel &model, const render::Transform &placement,
 	uint64_t time_ms, const std::string &animation, bool loop)
 {
@@ -636,6 +751,15 @@ void CharacterSelectView::AddNameTag(int slot, const render::CharacterModel &mod
 void CharacterSelectView::UpdateSwitches(uint64_t now_ms)
 {
 	m_doors.Update(m_zone, now_ms, m_hour, m_effects.Loaded());
+	// The doors' waves as they're made (EQSwitch::LoadDoorSoundEffects) and ChangeState's sounds.
+	std::vector<uint8_t> types = m_doors.TakeSpawnedTypes();
+	std::vector<ZoneDoors::Sound> sounds = m_doors.TakeSounds();
+	if (m_sound) {
+		for (uint8_t type : types)
+			m_sound->LoadDoorSounds(type);
+		for (const ZoneDoors::Sound &sound : sounds)
+			m_sound->PlaySoundAt(sound.slot, {sound.position.x, sound.position.y, sound.position.z});
+	}
 	for (const ZoneDoors::Particles &p : m_doors.TakeParticles()) {
 		if (!p.start) {
 			m_effects.StopTagged(p.tag);
@@ -697,7 +821,6 @@ void CharacterSelectView::Render(Canvas &canvas, uint64_t now_ms)
 	float camera_height = 0.67f; // of the eye height
 	if (m_model) {
 		uint16_t race = m_appearance->race;
-		uint8_t gender = m_appearance->gender;
 		// CDisplay_SetCCreateCamera(0): 6 out (7 for a troll, ogre or iksar), and with the new UI
 		// the height + 2 more. The eye is SetHeights' CameraHeightOffset, 6.2 x the scale
 		// (the origin is 3.125 x it over the feet).
@@ -707,18 +830,13 @@ void CharacterSelectView::Render(Canvas &canvas, uint64_t now_ms)
 		zoom += scale * 5 + 2;
 		eye = 6.2f * scale;
 		if (m_close_up) {
-			// CDisplay_SetCCreateCamera(100) plus CFacePick::Activate's 1.5, level with the face.
-			zoom = gender == 0 || race == 3 || race == 5 ? 1.5f : 1.3f;
-			if (race == 8 || race == 11 || race == 12)
-				zoom = gender == 0 ? 2.5f : 1.5f;
-			if (race == 9 || race == 10)
-				zoom = gender == 0 || race == 10 ? 4.0f : 3.0f;
-			if (race == 128)
-				zoom = 2.5f;
-			if (race == 130)
-				zoom = 2.4f;
-			zoom += 1.5f;
-			camera_height = 1.0f;
+			// View 3 (DoCamAi, character creation: GameState 2 keeps the height as it is): the
+			// table's distance and what Activate or the hair add, at the eye plus the height, level,
+			// facing us.
+			float height;
+			CloseUpTable(zoom, height);
+			zoom += m_close_extra;
+			camera_height = eye > 0 ? (eye + height) / eye : 1.0f;
 		}
 	}
 	float angle = render::HeadingToRadians(m_camera_heading);
@@ -726,7 +844,7 @@ void CharacterSelectView::Render(Canvas &canvas, uint64_t now_ms)
 	render::Camera camera;
 	camera.position = m_position + offset + render::Vec3{0, 0, eye * camera_height};
 	camera.forward = offset * -1.0f;
-	camera.horizontal_fov = LensFov(static_cast<float>(canvas.Width()) / canvas.Height());
+	camera.horizontal_fov = render::LensFov(m_lens, static_cast<float>(canvas.Width()) / canvas.Height());
 	camera.near_plane = 0.5f;
 	if (m_exploring)
 		camera = ExploreCamera(static_cast<float>(canvas.Width()) / canvas.Height());
@@ -781,15 +899,18 @@ void CharacterSelectView::Render(Canvas &canvas, uint64_t now_ms)
 		placement.translation = m_position + render::Vec3{0, 0, m_model->OriginOverFeet()}; // PositionOnFloor
 		render::ModelLighting lighting = ModelLightingAt(placement.translation, scene_lights.empty() ? nullptr : &user);
 		// The idle loops; a pick stops on its last frame until Animate puts the idle back. Exploring,
-		// walking and running loop too.
+		// ProcessAnimation's track: backwards, faster, held at the end as it has it.
 		std::string animation = render::AnimationCode(m_animation);
-		bool loop = m_animation == render::Anim::Idle ||
-		            (m_exploring && (m_animation == render::Anim::Walk || m_animation == render::Anim::Run));
-		uint64_t time_ms = now_ms - m_animation_start_ms;
+		bool loop = m_exploring ? m_actor.AnimationLoops() : m_animation == render::Anim::Idle;
+		uint64_t time_ms = m_exploring ? m_actor.AnimationTime(*m_model) : now_ms - m_animation_start_ms;
 		m_model->Draw(*m_renderer, placement, lighting, time_ms, animation, loop);
 		m_held.Draw(*m_renderer, *m_model, placement, time_ms, animation, loop, now_ms, lighting.ambient);
 		AddNameTag(-1, *m_model, placement, time_ms, animation, loop);
 	}
+	// Render_MinWorld's SetListenerLocation: heard from the camera.
+	if (m_sound)
+		m_sound->SetListener({camera.position.x, camera.position.y, camera.position.z},
+			{camera.forward.x, camera.forward.y, camera.forward.z});
 	m_effects.Update(now_ms, camera.position, [this](uint16_t, SpellEffects::Actor &) { return true; });
 	m_effects.Draw(*m_renderer);
 	// The sky, around the camera, wherever the zone leaves the screen open, dimmed by the day

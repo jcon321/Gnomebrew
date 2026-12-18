@@ -46,6 +46,10 @@ class SpawnActor
 {
 public:
 	bool auto_attack = false; // __Attack, ours: ProcessAnimation picks no fidget while it's on
+	// pinstLocalPlayer (character select's explore mode): a jump plays on in the air, as ZoneView
+	// has ours, until it drops fast enough to fall (PlayAnimationTrack2 keeps a track that's still
+	// going where ProcessAnimation's next pick, past the rise, is the idle or the walk).
+	bool ours = false;
 	// Every frame, with the spawn as the server last sent it, before Step. `height` is its size,
 	// `gravity` the zone's (per tick, squared).
 	void Update(const ZoneSpawn &spawn, float height, float gravity, uint64_t now_ms);

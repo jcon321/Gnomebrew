@@ -15,7 +15,8 @@
 // --orbit from behind them, first person, or F9's view N (--view 0..4: 1 overhead, 3 and 4 the user
 // cameras). --fog and --sky stand in for
 // OP_NewZone (default: the client's fallback fog, 500 to 600 in grey, sky 1).
-// --walk runs forward that long first (turning left -1 or right 1 with --turn). --npc RACE GENDER
+// --walk runs forward that long first (turning left -1 or right 1 with --turn; with --stand it
+// only turns, printing each animation taken up). --npc RACE GENDER
 // SIZE X Y Z HEADING (repeatable) stands a spawn there; after it, --npc-look TEXTURE HELM gives it an
 // NPC's body texture and helm (255 0: dressed per slot), --npc-equip M,M,... its equipment as the server sends it
 // (head to feet materials, then the primary and secondary IT numbers), --npc-move SPEED TURN sets it walking (the
@@ -40,8 +41,15 @@
 // --pick-count counts, over every 6th pixel, which spawn a click there picks (ZoneView::PickSpawn).
 // --frames renders N times and prints the average frame time. --size picks the
 // image size (default 640x480).
+// With --char, --explore enters explore mode and plays a script, printing each animation the
+// character takes up (ProcessAnimation) and, with --sound OUT.wav, what it sounds like: turning on
+// the spot, a standing jump, a walk, and for a rogue (class 9) facing load2's door, walking up and
+// clicking it (the image is then that door). --close-up CYCLING HAIR draws character creation's face
+// picker camera (the feature it's on, 1..4, and whether the model has hair, 0 or 1).
 
 #include "charselect_view.h"
+#include "face_pick.h"
+#include "animations.h"
 #include "eq_sound.h"
 #include "mixer.h"
 #include "zone_view.h"
@@ -84,6 +92,13 @@ namespace
 			ZoneView::Hearing hearing = view.SoundListener(false);
 			sound->SetListener({hearing.position.x, hearing.position.y, hearing.position.z},
 				{hearing.forward.x, hearing.forward.y, hearing.forward.z});
+			Mix(now, ms);
+		}
+		// Character select's view sets the listener itself.
+		void Mix(uint64_t now, float ms)
+		{
+			if (!sound)
+				return;
 			sound->GiveTime(now);
 			owed += ms * audio::Mixer::Rate / 1000.0;
 			int frames = static_cast<int>(owed);
@@ -96,6 +111,7 @@ namespace
 	SoundCapture g_sound;
 	render::LuclinModels g_luclin; // --luclin
 	bool g_pick_count = false;     // --pick-count
+	bool g_stand = false;          // --stand: --walk without going forward
 	bool g_grass = true; // --grass
 	int g_view = static_cast<int>(ZoneView::CameraView::Chase); // --view
 	bool g_details = true; // --details
@@ -158,8 +174,99 @@ namespace
 		fclose(file);
 	}
 
+	// --explore: the character select scene in explore mode, driven by a script.
+	int Explore(CharacterSelectView &view, Canvas &canvas, uint8_t class_id)
+	{
+		uint64_t now = 1000;
+		int last = -1;
+		auto run = [&](const char *what, MoveControls controls, int ms) {
+			printf("%s:\n", what);
+			for (int t = 0; t < ms; t += 16) {
+				now += 16;
+				view.Explore(controls, now);
+				view.Render(canvas, now);
+				g_sound.Mix(now, 16);
+				controls.jump = false;
+				if (view.Animation() != last) {
+					last = view.Animation();
+					printf("  %5d ms: animation %d (%s)\n", t, last, render::AnimationCode(last));
+				}
+			}
+		};
+		view.EnterExplore({});
+		MoveControls still;
+		run("placed", still, 500);
+		MoveControls turn;
+		turn.right = true;
+		run("turning right on the spot", turn, 800);
+		run("stopped", still, 600);
+		turn.right = false;
+		turn.left = true;
+		run("turning left on the spot", turn, 800);
+		run("stopped", still, 600);
+		MoveControls jump;
+		jump.jump = true;
+		run("a standing jump", jump, 2500);
+		if (class_id != 9) {
+			MoveControls walk;
+			walk.forward = true;
+			walk.run = false;
+			run("walking", walk, 1500);
+			walk.run = true;
+			run("running", walk, 1500);
+			run("stopped", still, 1000);
+			return 0;
+		}
+		// The rogue's room: load2's door (LOADDOOR300, type 27) at the server's -736.5, 641.5. Face it
+		// (the mouse's turn), walk up to it, and click the middle of the screen.
+		render::Vec3 door{-736.5f, 641.5f, -33.7f};
+		render::Vec3 to = door - view.Position();
+		float best = -1e9f, want = 0;
+		for (int h = 0; h < 512; ++h) {
+			float a = render::HeadingToRadians(static_cast<float>(h));
+			float d = std::cos(a) * to.x + std::sin(a) * to.y;
+			if (d > best) {
+				best = d;
+				want = static_cast<float>(h);
+			}
+		}
+		view.Turn(want - view.Heading());
+		MoveControls walk;
+		walk.forward = true;
+		walk.run = false;
+		printf("walking to the door from %.1f, %.1f\n", view.Position().x, view.Position().y);
+		for (int t = 0; t < 8000; t += 16) {
+			render::Vec3 d = door - view.Position();
+			if (std::sqrt(d.x * d.x + d.y * d.y) < 12)
+				break;
+			now += 16;
+			view.Explore(walk, now);
+			view.Render(canvas, now);
+			g_sound.Mix(now, 16);
+		}
+		printf("at %.1f, %.1f (%.1f from the door)\n", view.Position().x, view.Position().y,
+			render::Length(door - view.Position()));
+		run("stopped", still, 600);
+		// The first point of a 20 pixel grid, top down, where a click finds the door (and uses it).
+		bool clicked = false;
+		for (int y = 0; y < canvas.Height() && !clicked; y += 20)
+			for (int x = 0; x < canvas.Width() && !clicked; x += 20)
+				if (view.ClickDoor(x, y, now)) {
+					clicked = true;
+					printf("clicked the door at %d, %d\n", x, y);
+				}
+		if (!clicked)
+			printf("no door on the screen\n");
+		view.Render(canvas, now);
+		WritePng("door-before.png", std::vector<uint32_t>(canvas.Row(0), canvas.Row(0) + canvas.Width() * canvas.Height()),
+			canvas.Width(), canvas.Height());
+		run("the door moving", still, 2500);
+		return 0;
+	}
+
 	int CharacterSelect(const std::string &eq_dir, const std::string &out, const render::CharacterAppearance &appearance,
-		uint8_t class_id, float camera_heading, int frames, int Width, int Height, bool velious, int run_ms)
+		uint8_t class_id, float camera_heading, int frames, int Width, int Height, bool velious, int run_ms, bool explore,
+		int close_up_cycling, bool close_up_hair)
 	{
 		auto t0 = std::chrono::steady_clock::now();
 		CharacterSelectView view(eq_dir);
@@ -179,14 +286,33 @@ namespace
 		Canvas canvas(pixels.data(), Width, Height, Width);
 		view.SetRotate(false);
 		view.SetCharacter(&appearance, class_id);
+		view.SetSound(g_sound.sound.get());
+		if (explore) {
+			view.Render(canvas, 1000);
+			int result = Explore(view, canvas, class_id);
+			if (result == 0 && WritePng(out, pixels, Width, Height))
+				printf("wrote %s\n", out.c_str());
+			return result;
+		}
+		if (close_up_cycling > 0) {
+			// CFacePick::Activate, then the picker on the feature asked for.
+			view.Render(canvas, 1000);
+			view.SetCloseUp(true, close_up_cycling, close_up_hair);
+			float distance, height;
+			FacePick::CloseUpCamera(appearance.race, appearance.gender, view.Model() && view.Model()->Luclin(), distance, height);
+			printf("close-up: %s model, the table's distance %.2f, height %.2f\n",
+				view.Model() && view.Model()->Luclin() ? "a Luclin" : "an old", distance, height);
+		}
 		double total = 0;
 		// --spawn-ms first: time for the particle switches' clouds to grow.
 		for (int ms = 0; ms < run_ms; ms += 33) {
-			view.SetCameraHeading(camera_heading);
+			if (close_up_cycling <= 0)
+				view.SetCameraHeading(camera_heading);
 			view.Render(canvas, 1000 + ms);
 		}
 		for (int f = 0; f < frames; ++f) {
-			view.SetCameraHeading(camera_heading);
+			if (close_up_cycling <= 0)
+				view.SetCameraHeading(camera_heading);
 			auto start = std::chrono::steady_clock::now();
 			view.Render(canvas, 1000 + run_ms + f);
 			total += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
@@ -257,7 +383,7 @@ namespace
 		if (walk_ms > 0) {
 			// Hold forward (and turn, with --turn) for walk_ms of 16 ms frames, then report where we got.
 			MoveControls controls;
-			controls.forward = true;
+			controls.forward = !g_stand;
 			controls.left = turn < 0;
 			controls.right = turn > 0;
 			view.Move(controls, now, false);
@@ -270,6 +396,12 @@ namespace
 				view.Move(controls, now, false);
 				total += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 				g_sound.Frame(view, now, 16);
+				if (g_stand) {
+					static std::string last;
+					std::string animation = view.Stats().animation;
+					if (animation != last)
+						printf("  %5d ms: %s\n", ms, (last = animation).c_str());
+				}
 				std::string zone_line = view.TakeZoneLine();
 				if (!zone_line.empty()) {
 					ZoneMovement at = view.Movement();
@@ -476,6 +608,8 @@ int main(int argc, char **argv)
 	}
 	std::string eq_dir = argv[1], out = argv[2], zone = "load2", sound_out;
 	int jump_ms = -1;
+	bool explore = false, close_up_hair = false;
+	int close_up_cycling = 0;
 	float server_x = 1475, server_y = 600, server_z = -175, heading = 256, pitch = 0;
 	int frames = 1;
 	int width = 640, height = 480;
@@ -714,6 +848,14 @@ int main(int argc, char **argv)
 			sound_out = argv[++i];
 		else if (arg == "--jump" && i + 1 < argc)
 			jump_ms = atoi(argv[++i]);
+		else if (arg == "--stand")
+			g_stand = true;
+		else if (arg == "--explore")
+			explore = true;
+		else if (arg == "--close-up" && i + 2 < argc) {
+			close_up_cycling = atoi(argv[++i]);
+			close_up_hair = atoi(argv[++i]) != 0;
+		}
 	}
 
 	if (player) {
@@ -739,8 +881,24 @@ int main(int argc, char **argv)
 		}
 		return result;
 	}
-	if (character)
-		return CharacterSelect(eq_dir, out, appearance, static_cast<uint8_t>(class_id), camera_heading, frames, width, height, velious, spawn_ms);
+	if (character) {
+		if (!sound_out.empty()) {
+			g_sound.mixer = std::make_unique<audio::Mixer>();
+			audio::EqSound::Settings settings;
+			settings.music_volume = 0;
+			g_sound.sound = std::make_unique<audio::EqSound>(*g_sound.mixer, eq_dir, settings);
+			g_sound.sound->SetWaveLogger([](const std::string &line) {
+				printf("  [sound %.2fs] %s\n", g_sound.mix.size() / 2.0 / audio::Mixer::Rate, line.c_str());
+			});
+		}
+		int result = CharacterSelect(eq_dir, out, appearance, static_cast<uint8_t>(class_id), camera_heading, frames, width,
+			height, velious, spawn_ms, explore, close_up_cycling, close_up_hair);
+		if (g_sound.sound) {
+			WriteWav(sound_out, g_sound.mix);
+			printf("wrote %s (%.1f s of sound)\n", sound_out.c_str(), g_sound.mix.size() / 2.0 / audio::Mixer::Rate);
+		}
+		return result;
+	}
 
 	auto t0 = std::chrono::steady_clock::now();
 	render::ZoneScene scene;

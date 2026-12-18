@@ -11,10 +11,19 @@
 //
 // Explore mode (CCharacterSelect::EnterExplorationMode) lets the character walk the room under the
 // default camera (first person, or the chase camera; F9), with the account's other characters
-// standing round it (CreateExplorationModePlayers, SetRoomLocationByIndex).
+// standing round it (CreateExplorationModePlayers, SetRoomLocationByIndex). Render_MinWorld runs
+// MovePlayer on it, so CDisplay::ProcessAnimation picks what it plays as in a zone (SpawnActor:
+// shuffling as it turns on the spot, a standing jump's crouch, swimming, fidgets), with the sounds
+// PlayAnimationTrack2 makes (CDisplay_PlayAnimationSound: footsteps) and its landings and
+// splashes; a click on a door uses it (CEverQuest_ClickedSwitch, UseSwitch's GameState 1).
+//
+// Character creation's close-up (CFacePick::Activate, CDisplay_SetCCreateCamera(100) and (2) from
+// DoNewCharacterCreation) is camera view 3 in front of the face: the distance and height by race
+// and gender, a Luclin model's own, level at the eye plus the height, facing the character.
 //
 // The zone loads on a background thread; Render draws nothing until it's ready.
 
+#include "actor_sound.h"
 #include "canvas.h"
 #include "character_model.h"
 #include "day_light.h"
@@ -23,6 +32,7 @@
 #include "point_lights.h"
 #include "rasterizer.h"
 #include "sky.h"
+#include "spawn_actor.h"
 #include "spell_effects.h"
 #include "zone_scene.h"
 
@@ -81,6 +91,12 @@ public:
 	float ExploreDistance() const { return m_explore_distance; } // the chase camera's (0: not set yet)
 	// LeftClickedOnPlayer in explore mode: the slot of the other character under (x, y), or -1.
 	int PickCharacter(int x, int y) const;
+	// CEverQuest_ClickedSwitch in explore mode, with no one under (x, y): the nearest thing there
+	// (GetClickedActor), when it's a door, used (ZoneDoors::Click, UseHere). False for no door.
+	bool ClickDoor(int x, int y, uint64_t now_ms);
+	// The sounds: the explore mode character's (ActorSound), the doors', heard from the camera
+	// (Render_MinWorld's SetListenerLocation). Null: none.
+	void SetSound(audio::EqSound *sound) { m_sound = sound; }
 	// The names over heads after Render (UpdatePlayerVisibility): the selected character's (slot
 	// -1; not in first person) and, exploring, the others'. (x, y) is the head point as Render
 	// left it animated, lifted as renderSceneHierarchy lifts a name (NameSpriteHeadPoint), where
@@ -106,8 +122,13 @@ public:
 	// Plays one of them once, from the next frame, the random picks waiting until it's done.
 	void PlayAnimation(int id) { m_requested = id; }
 	void SetRotate(bool rotate) { m_rotate = rotate; }
-	// CFacePick::Activate: the camera close in front of the face, not turning.
-	void SetCloseUp(bool close_up) { m_close_up = close_up; }
+	// CFacePick::Activate: the camera close in front of the face (SetCCreateCamera(100), 1.5 further
+	// out), not turning; Deactivate's SetCCreateCamera(0): the lens back to 90. `cycling` is the
+	// feature the picker's on (+0x19c: 1 face, 2 hair, 3 eyes, 4 beard) and `hair` the model's
+	// HasAttachedHair 1: on the hair, DoNewCharacterCreation's 50 ms step is SetCCreateCamera(2) (the
+	// lens at 70, the distance without Activate's 1.5 but, with hair, 1.2 or 0.5 more) and, with
+	// hair, the camera going round the head 1.5 a step.
+	void SetCloseUp(bool close_up, int cycling = 1, bool hair = false);
 	// Pins the camera heading (preview tool); otherwise it follows Rotate.
 	void SetCameraHeading(float heading) { m_camera_override = heading; }
 	void Render(Canvas &canvas, uint64_t now_ms);
@@ -120,6 +141,7 @@ public:
 	bool NamePosition(int &x, int &y, float &depth, float &focal) const;
 
 	const render::Vec3 &Position() const { return m_position; } // the character's feet (preview tool)
+	float Heading() const { return m_heading; }                 // its heading (preview tool)
 	size_t DoorCount() const { return m_doors.Count(); }
 	size_t CloudCount() const { return m_effects.OldCount(); }         // the particle switches' going
 	size_t ParticleCount() const { return m_effects.ParticleCount(); }
@@ -138,7 +160,10 @@ private:
 	void UpdateSwitches(uint64_t now_ms); // CDisplay_ProcessSwitches, with the particle ones' clouds
 	void PlaceOthers();  // CreateExplorationModePlayers
 	render::Camera ExploreCamera(float aspect) const;
-	void ChooseExploreAnimation(uint64_t now_ms);
+	void ExploreSounds(uint64_t now_ms);
+	ActorSound::Actor ExploreActor() const;
+	// SetCCreateCamera(100 or 2)'s distance and height for the model shown.
+	void CloseUpTable(float &distance, float &height) const;
 	void FogRange(float &start, float &end) const;
 	render::ModelLighting ModelLightingAt(const render::Vec3 &center, const render::PointLight *user);
 
@@ -188,6 +213,10 @@ private:
 
 	bool m_rotate = true;
 	bool m_close_up = false;
+	int m_face_cycling = 1;
+	bool m_face_hair = false;
+	float m_close_extra = 1.5f; // view 3's distance past SetCCreateCamera's: Activate's 1.5, (2)'s hair
+	float m_lens = 90;          // CDisplay::SetViewAngle's
 	float m_camera_heading = 456; // CEverQuest_SetupCharacterSelectCamera
 	std::optional<float> m_camera_override;
 	uint64_t m_next_step_ms = 0;
@@ -201,7 +230,11 @@ private:
 	float m_explore_distance = 0; // the chase camera's (0: from the character's height)
 	float m_explore_heading = 0;
 	uint64_t m_last_move_ms = 0;
-	int m_walk_animation = -1; // what the moving character plays (-1: the random picks)
+	SpawnActor m_actor;        // pinstLocalPlayer as MovePlayer and ProcessAnimation have it
+	uint64_t m_actor_ms = 0;   // its last Animate
+	audio::EqSound *m_sound = nullptr;
+	ActorSound m_actor_sound;
+	render::Environment m_sound_feet = render::Environment::Dry, m_sound_head = render::Environment::Dry;
 	struct Other
 	{
 		ExploreCharacter character;

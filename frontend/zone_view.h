@@ -815,6 +815,7 @@ private:
 	std::string m_stand_animation; // what getting up plays backwards
 	bool m_standing_up = false;
 	float m_eye_drop = 0; // how far below standing our head is now (sitting down, getting up)
+	float m_turn_heading = 0; // our heading at the last ChooseAnimation: MovePlayer's turning
 	double m_idle_ms = 0, m_fidget_ms = 0; // ProcessAnimation's clock for us, and its last roll (+0x180)
 	uint32_t m_fidget_random = 0x2468aceu; // number_percent's for our fidgets
 	bool m_auto_attack = false;            // __Attack: no fidgets (ProcessAnimation)

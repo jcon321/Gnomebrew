@@ -49,6 +49,14 @@ public:
 	void Cancel(const Features &was);
 
 	bool ModelIsLuclin() const;
+	// CDisplay_SetCCreateCamera (@0049fa4e) for 100 or 2 (the face picker's): camera view 3's distance
+	// in front of the face and height over the eye, by race and gender, for a Luclin model or an old
+	// one.
+	static void CloseUpCamera(uint16_t race, uint8_t gender, bool luclin, float &distance, float &height);
+	// What the picker's on (+0x19c: 1 the face, 2 the hair, 3 the eyes, 4 the beard).
+	int Cycling() const { return m_cycling; }
+	// EQPlayer::HasAttachedHair is 1 (hair of its own, not an Erudite's head).
+	bool HasHair() const { return HasAttachedHair() == 1; }
 	// CDisplay_SwapFace on the model: the face, and on a Luclin model its eyes' defaults.
 	void SwapFace(uint8_t face);
 	void SetDefaultFacialFeaturesByFace(int face, bool force, bool random);

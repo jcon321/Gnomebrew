@@ -127,6 +127,8 @@ FrontEnd::FrontEnd(FrontEndArt &art, const EqText &strings, TextRenderer &text, 
 	if (m_ui.mixer && !m_ui.eq_dir.empty()) {
 		m_sound = std::make_unique<audio::EqSound>(*m_ui.mixer, m_ui.eq_dir, m_ui.sound);
 		m_debug.SetSound(m_sound.get());
+		if (m_charselect_view)
+			m_charselect_view->SetSound(m_sound.get());
 	}
 	m_debug.SetWeather(&m_weather);
 	m_debug.SetSpells(m_ui.spells);
@@ -2252,8 +2254,8 @@ void FrontEnd::ExploreEvent(const InputEvent &event)
 	// ProcessNewUICharacterSelectKeys exploring: Escape leaves, Enter (or the keypad's) enters the
 	// world, any other key goes through ProcessMovementKeys to ExecuteCmd, every command it's bound
 	// to (ExploreCommand). The right button looks around (ProcessControls' mouse look), a left click
-	// on another character selects it (LeftClickedOnPlayer), and the wheel zooms the camera (ours,
-	// as in a zone).
+	// on another character selects it (LeftClickedOnPlayer) or uses a door (ClickedSwitch), and the
+	// wheel zooms the camera (ours, as in a zone).
 	switch (event.type) {
 	case InputEvent::Type::Key:
 		if (event.key == InputEvent::Key::Escape)
@@ -2286,10 +2288,13 @@ void FrontEnd::ExploreEvent(const InputEvent &event)
 			m_charselect_view->Zoom(event.wheel);
 		return;
 	case InputEvent::Type::MouseUp:
+		// LMouseUp: CEverQuest_ClickedPlayer, else CEverQuest_ClickedSwitch.
 		if (m_charselect_view) {
 			int slot = m_charselect_view->PickCharacter(event.x, event.y);
 			if (slot >= 0)
 				SelectSlot(slot);
+			else
+				m_charselect_view->ClickDoor(event.x, event.y, m_now_ms);
 		}
 		return;
 	default:
@@ -2530,7 +2535,7 @@ void FrontEnd::ShowCreatedCharacter()
 	appearance.class_id = static_cast<uint8_t>(m_creation->ClassId());
 	m_charselect_view->SetCharacter(&appearance, m_creation->ClassId());
 	m_charselect_view->SetRotate(m_creation->Rotate());
-	m_charselect_view->SetCloseUp(m_creation->PickingFace());
+	m_charselect_view->SetCloseUp(m_creation->PickingFace(), m_creation->FaceCycling(), m_creation->FaceHasHair());
 }
 
 void FrontEnd::CharacterCreateEvent(const InputEvent &event)

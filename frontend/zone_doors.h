@@ -17,11 +17,11 @@
 //     Left open, one closes by itself after GetSwitchStateChangeTime: 10 s for types 0 and 5, 20 s
 //     for most. Traps (115 and up) spring back as soon as they're out.
 //   EQSwitch::UseSwitch (@00521d91): a click asks the zone (OP_ClickDoor), unless the door is
-//     moving or out of reach; the zone answers everyone with OP_MoveDoor.
+//     moving or out of reach; the zone answers everyone with OP_MoveDoor. In character select
+//     (GameState 1) there's no zone: the switch moves at once (UseHere).
 //   Sounds: each door type loads its waves as it spawns (EQSwitch::LoadDoorSoundEffects), and
 //     ChangeState plays its type's for opening, closing or (some) shutting, where the door is.
 //     Closing by itself (ToggleDoorState) goes round ChangeState, so it's quiet until it shuts.
-// Keys, lockpicks, the combination switches and the particle effects aren't done.
 //
 // Positions are WLD space (x = the server's y, y = the server's x), headings 0..512.
 
@@ -82,6 +82,12 @@ public:
 	// position (the model's center), `height` our size. A trap gets `held.disarm` and no item.
 	Use Click(int scene_door, const render::Vec3 &center, float height, const Held &held, uint8_t &id, uint16_t &item,
 		int16_t &skill) const;
+	// The rest of UseSwitch in character select (GameState 1), where there's no zone to ask: for
+	// Click's Ask, with nothing held, EQSwitch::SwitchWasOpened (@00521c77: a switch that takes no
+	// key, or one already open) and ChangeState, a shut switch opening and any other closing. One
+	// with EQSwitch+0x4a (`stays`) is a combination's part, which a player's click leaves alone
+	// (+0x49 0; load2 has none to click). False when nothing moved.
+	bool UseHere(uint8_t id, uint64_t now_ms);
 
 	// EQPlayer::TouchingSwitch (@0050b7ac), each frame for us (CDisplay::MovePlayer), with the switch
 	// our floor check met (ActorInfo+0x1c4, CDisplay_IsCollisionValid): its scene door, or -1.

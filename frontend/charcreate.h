@@ -63,6 +63,8 @@ public:
 	uint8_t ClassId() const { return m_class; }
 	bool Rotate() const { return m_rotate; }
 	bool PickingFace() const { return m_picking_face; }
+	int FaceCycling() const { return m_face.Cycling(); } // what the face picker's on (+0x19c)
+	bool FaceHasHair() const { return m_face.HasHair(); }
 	const SidlWindow &Window() const { return m_picking_face ? m_face_window : m_window; } // what's showing
 
 private:

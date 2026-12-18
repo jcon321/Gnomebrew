@@ -350,6 +350,9 @@ void SpawnActor::ProcessAnimation(const ZoneSpawn &spawn, const CharacterModel &
 	bool feet_wet = Swimming(m_feet_environment);
 	bool crouching = spawn.stance == 111;
 	float across = std::sqrt(m_velocity.x * m_velocity.x + m_velocity.y * m_velocity.y);
+	if (ours && !m_on_ground && !body_wet && (m_animation == Anim::RunJump || m_animation == Anim::StandJump) &&
+		m_velocity.z >= (across >= 0.001f ? -3.2f : -2.25f))
+		return;
 	int id = -1;
 	Kind kind = Kind::Base;
 	End end = End::Loop;

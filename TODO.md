@@ -723,13 +723,27 @@ rules of its own.
       messages are the confirmation dialog, the face picker cycles a Luclin model's hair, beard,
       eyes and woad (`CFacePick::CycleThroughFHEB`), sent in `OP_CharacterCreate`, and the random
       features are rolled for the new race (ours).
-    - **To do:** explore mode's animations are only standing, walking, running, jumping and falling
-      (not all of `ProcessAnimation`: swimming, crouching, the shuffle turning on the spot), and
-      there are no footsteps or clicking a door (`CEverQuest_ClickedSwitch`); what
-      `CExploreModeWnd::Activate` does to EXW_ExploreModeWindow3 (`CXWnd::_`) isn't known.
-    - **To do:** at character creation the close-up is `CDisplay_SetCCreateCamera`'s for an old
-      model whatever the model (the zone's has the Luclin distances), and /facepick's height goes by
-      DoCamAi's 0..30.
+    - **Done:** explore mode's character runs `CDisplay::ProcessAnimation` as `MovePlayer` calls it
+      (`SpawnActor` driven by `PlayerMovement`, `SpawnActor::ours` holding a jump in the air as
+      `ZoneView` holds ours): the shuffle turning on the spot, a standing jump's crouch, swimming,
+      fidgets, walking backwards; its `CDisplay_PlayAnimationSound` sounds (footsteps), landings and
+      water sounds (`ActorSound`), heard from the camera; a click on a door with nobody there uses it
+      (`CEverQuest_ClickedSwitch`, `EQSwitch::UseSwitch` with `GameState` 1: `ZoneDoors::UseHere`),
+      with its sounds. Checked with `scene_preview --char ... --explore` (load2's door in the
+      rogue's room).
+    - **Done:** character creation's close-up is `CDisplay_SetCCreateCamera`'s table for the model
+      shown, a Luclin one's or an old one's, its height over the eye (`FacePick::CloseUpCamera`,
+      shared with /facepick, whose height `DoCamAi` keeps 0..30 in the game as eqgame does), and on
+      the hair `DoNewCharacterCreation`'s `SetCCreateCamera(2)`: the lens at 70, the hair's distance,
+      round the head. Checked with `scene_preview --close-up`.
+    - **To do:** what `CExploreModeWnd::Activate` does to EXW_ExploreModeWindow3 (`CXWnd::_`) isn't
+      known.
+    - **To do:** `Render_MinWorld` runs `MovePlayer` (so `ProcessAnimation`) on everyone, with
+      `DoClassRandomAnimation` for all but an exploring us: the others' and (out of explore mode)
+      our fidgets, and every `PlayAnimationTrack2`'s sound (`CDisplay_PlayAnimationSound`: the class
+      picks' swings) at character select. Ours plays only the picks there, silent.
+    - **Not checked:** explore mode's animations, footsteps and door, and the creation close-up, on
+      Windows.
     - **Not checked:** the face picker in the zone (/facepick, `FrontEnd::ActivateFacePick`,
       `frontend/face_pick.*`, which character creation shares): not checked live (`OP_FaceChange`).
 24. **[PARTLY]** **Auto attack and melee** (`frontend/combat.*`, `FrontEnd::ToggleAutoAttack`).
