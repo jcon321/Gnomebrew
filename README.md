@@ -744,6 +744,11 @@ tries again by itself.)
 Everything else in this README follows the original client. These are deliberate changes and
 additions of ours, or ones taken from TAKP's eqgame.dll or Zeal rather than stock eqgame:
 
+- **Mouse sensitivity** (`FrontEnd::MouseLook`, the Mouse page's slider, `[Defaults]
+  MouseSensitivity`): mouse look's turn and pitch a pixel are ours (Left out's Mouse look's rates),
+  scaled by the sensitivity over 4: the default 4 is 0.6 of a 512th turned and 0.25° pitched, 1 a
+  quarter of that, 8 twice. eqgame's `procMouse` uses it only to cap a move (10 times it turned, 4
+  times pitched), which ours still does; there the slider barely changes anything.
 - **No TAKP live servers** (`core/login_guard.*`): Gnomebrew won't log in to The Al'kabor Project's
   servers, which are for the real client. `LoginSession::Begin` (so the GUI and `eqclient`) refuses
   a login server named `takproject.net` or anything under it, one of the built-in addresses
@@ -927,6 +932,18 @@ line, as every command without a handler does (`chat_commands.cpp`'s `Command::N
   The same two flags keep `send_shout`, `send_private`, `send_broadcast`, `CastSpell`,
   `DropHeldItemOnGround`, `DoPassageOfTime` and others from sending to the server while offline;
   ours always sends.
+- **Mouse look's rates:** `procMouse` takes a frame's DirectInput count (`GetMouseInputData`, raw,
+  past Windows' pointer speed and `/mousespeed`) as a heading speed that `process_physics` turns by
+  for the frame's ticks (50 ms each), and pitches 1 of 512 a count. A count's turn grows with the
+  frame's length: about 0.47° at 30 fps, 0.23° at 60 and 0.10° at 144, slow and uneven on today's
+  frame rates. Ours turn 0.6 of a 512th (about 0.42°) and pitch 0.25° a pixel at any frame rate,
+  with eqgame's caps (the sensitivity's, a horse's 8 and a rowboat's 3), and scaled by the
+  sensitivity (Custom changes).
+- **eqmain's splash, intro and pickers:** the splash screen (`displaySplashScreen` @10021820), the
+  intro video (`playIntroVideo` @10025db0, Smacker frames through `processSmackVideoFrame`), the
+  license agreements (`displayLicenseAgreements` @100267a0), and the adapter and language pickers
+  (`displayAdapterSelectionScreen` @1001c8d0, `displayLanguageSelectionScreen` @1001cba0). The
+  front end starts on its start screen.
 - **/mcicontrol** (@004ff739): passes the line to Windows' `mciSendStringA` (the Media Control
   Interface, e.g. `play cdaudio`) and prints "MCI Return: " with its answer and "MCI Error: " with
   `mciGetErrorStringA`'s text, both in color `0x111`. A CD player in the chat line; nothing of the
@@ -1996,7 +2013,8 @@ of a Lake Rathetear rowboat and a Stormbreaker spawned with `#npctypespawn 770`.
   `pinstCharSpawn` and, for race 141, says 1407 ("You have the helm captain."). `ProcessControls`
   lets go the same way once we're off the boat we steer. Steering, the keys move the boat
   (`ProcessControls` on `pinstCharSpawn`: its run or walk speed forward, its walk speed back,
-  turning up to 12 a tick) through `process_physics` without gravity (0.625, halved moving, and
+  turning up to 3 a tick, race 141's cap where ours is 12 and a horse's 8; with mouse look,
+  `procMouse` turns the boat too, a frame's count held to 3, and doesn't pitch) through `process_physics` without gravity (0.625, halved moving, and
   0.8 of the speed), and `MovePlayer`'s race 141 branch checks 6 ahead (11 behind backing up):
   the floor there (`GetPlayerFloorHeight`, its own height with none), nothing solid on the way from
   where it was (a sphere of 2), and `GetEnvironment` over that floor not dry; else the move and turn
@@ -2171,10 +2189,14 @@ the rejection).
   sensitivity, no nearer than 3; in water type 5, the pitch instead); in view 1 left and right turn
   us and up and down the pitch (0.3 of the sensitivity). In first person it turns us by the mouse's
   move, at most 10 times the sensitivity (a speed: `MovementSpeedHeading`), and pitches by it, at most
-  4 times (512ths of a turn); so the sensitivity is only how fast a move may go. Invert Y Axis
+  4 times (512ths of a turn); so the sensitivity is only how fast a move may go. On a horse (race
+  216) the turn's held to 8 and the rider's `Pitch` kept to -64 (45° down; the keys still reach
+  -128); at a race 141's helm the boat turns, held to 3, and the mouse doesn't pitch. Invert Y Axis
   (`DAT_007985e8`) turns up and down over in every view. Ours hold a move to those limits
   (`FrontEnd::MouseLook`, the chase view too), but how far a pixel goes under them is ours (0.6 of a
-  512th turned, 0.25 degrees pitched), and a move is a mouse message rather than a frame's. Ours leave our chase camera (view 2) out
+  512th turned, 0.25 degrees pitched, at the sensitivity's 4 and scaled by it: Custom changes),
+  and a move is a mouse message rather than a frame's (see Left out). On a horse and at a helm the turn waits for the frame and is held to 8 or 3 times its
+  ticks (`ZoneView::Turn`, `MouseLookPitch`), the top speed of the keys there. Ours leave our chase camera (view 2) out
   of the camera keys. The wheel (`HandleMouseWheelZoom` @00546f3f, from `ProcessMouseEvent` once a
   frame the wheel moved) does nothing in views 1, 3 and 4. Out of first person it goes to view 2 at
   distance 0, then 3 farther each time to 100; in, 3 nearer to 0 (and 2 off view 2's bearing), and

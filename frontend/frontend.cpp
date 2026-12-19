@@ -8759,11 +8759,14 @@ void FrontEnd::CameraControls(uint64_t now_ms)
 void FrontEnd::MouseLook(int moved_x, int moved_y, float &heading, float &degrees) const
 {
 	// procMouse holds each move to 10 times the sensitivity in heading and 4 times in pitch (512ths
-	// of a turn), up and down turned over with Invert Y Axis. How far a pixel goes is ours.
+	// of a turn), up and down turned over with Invert Y Axis. How far a pixel goes is ours: 0.6 of a
+	// 512th turned and 0.25° pitched at the sensitivity's 4, scaled by it (a quarter at 1, twice at
+	// 8). In eqgame the sensitivity is only the cap (README's Custom changes).
 	float sensitivity = static_cast<float>(m_mouse_sensitivity);
-	heading = std::clamp(-0.6f * static_cast<float>(moved_x), -10 * sensitivity, 10 * sensitivity);
+	float scale = sensitivity / 4;
+	heading = std::clamp(-0.6f * scale * static_cast<float>(moved_x), -10 * sensitivity, 10 * sensitivity);
 	float most = 4 * sensitivity * 360 / 512;
-	degrees = std::clamp(-0.25f * static_cast<float>(m_invert_mouse ? -moved_y : moved_y), -most, most);
+	degrees = std::clamp(-0.25f * scale * static_cast<float>(m_invert_mouse ? -moved_y : moved_y), -most, most);
 }
 
 MoveControls FrontEnd::ZoneControls()
@@ -9050,11 +9053,14 @@ void FrontEnd::ZoneEvent(const InputEvent &event)
 						m_zone_view->Turn(dx);
 					return;
 				}
-				if (!turn)
+				if (!turn) {
 					m_zone_view->Orbit(dx);
-				else if (m_zone.Self().stance != 110) // sitting, the mouse doesn't turn us
+					m_zone_view->Pitch(dy);
+					return;
+				}
+				if (m_zone.Self().stance != 110) // sitting, the mouse doesn't turn us
 					m_zone_view->Turn(dx);
-				m_zone_view->Pitch(dy);
+				m_zone_view->MouseLookPitch(dy);
 			}
 			return;
 		}

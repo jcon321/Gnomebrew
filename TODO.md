@@ -1382,10 +1382,10 @@ rules of its own.
       EQMacEmu has).
     - **[BLOCKED]** **The login server's chat** (`handleChatInterface` @1001bc40, `attemptChatLogin`
       @1001bb30): EQMacEmu's login server has none.
-    - **[TODO]** **The splash and the intro** (`displaySplashScreen` @10021820, `playIntroVideo`
+    - **[OUT]** **The splash and the intro** (`displaySplashScreen` @10021820, `playIntroVideo`
       @10025db0 with `processSmackVideoFrame`, `displayLicenseAgreements` @100267a0), the adapter
       and language pickers (`displayAdapterSelectionScreen` @1001c8d0,
-      `displayLanguageSelectionScreen` @1001cba0).
+      `displayLanguageSelectionScreen` @1001cba0): not wanted (README's Left out).
     - **[OUT]** **Sony's account screens** (registration, billing, the expansion upgrades, the PIN
       and password changes, voting): nothing to do against an emulator.
 
@@ -1493,11 +1493,10 @@ rules of its own.
     - **Done:** `DoCamAi`'s `GetEnvironment` of the camera's region (`DAT_0063b7c8`) and the fog in
       water, lava and slime it gives `SetAmbientLight` and `SetTimedFog` (`FogInLiquid` in
       `frontend/day_light.*`, `ZoneView::SetCameraFog`).
-    - **Not checked:** the fog in each liquid against the TAKP client (its numbers are the
-      disassembly's, checked by `parser_tests`' FogInsideLiquids and drawn in `scene_preview`).
-    - **Notes:** the chase camera, the wheel and mouse look look good as they are, and eqgame's view 2
-      isn't to be brought over. What could still change about them isn't settled, so the two entries
-      below stay as they are.
+    - **Done:** `procMouse`'s caps on a horse and at a rowboat's helm (`ZoneView::Turn`,
+      `MouseLookPitch`): the frame's mouse turn held to a heading speed of 8 (race 216) or 3 (race
+      141, the boat turned, not us) times the frame's ticks, the keys' top speeds; no pitch from the
+      mouse at the helm; the rider's pitch no lower than -64 (45° down) in first person.
     - **To do:** our chase camera isn't eqgame's view 2 (`DoCamAi`: the distance plus
       `ModelHeightOffset` behind along our heading, the eye plus the height, the table's pitch;
       `procMouse`'s up and down moving its height and looking at us; the camera keys on it;
@@ -1505,10 +1504,18 @@ rules of its own.
       zoom (`ZoneView::Zoom`) on purpose, not eqgame's instant 3 a frame; Zeal's pulling the target
       back in when the camera would be in a wall isn't (ours stops the camera at the wall and goes on
       out when it's clear).
-    - **To do:** mouse look's own rates in views 0 to 2 (`procMouse`: a count is 1 of 512 pitched,
-      and a heading speed of 1 turned; ours 0.25 degrees and 0.6 of a 512th a pixel, with eqgame's
-      limits), by the frame rather than the mouse message, and its 8 and 3 on a horse and a steered
-      boat.
+    - **Not checked:** the fog in each liquid against the TAKP client (its numbers are the
+      disassembly's, checked by `parser_tests`' FogInsideLiquids and drawn in `scene_preview`).
+    - **Not checked:** the horse's and the rowboat's mouse turn live and on Windows.
+    - **Left out:** mouse look's own rates in views 0 to 2 (`procMouse`: the frame's DirectInput
+      count, `GetMouseInputData`, as a heading speed physics turns by for the frame's ticks, and
+      pitched 1 of 512 a count). The turn a count gives grows with the frame's length, about 0.47° at
+      30 fps, 0.23° at 60 and 0.10° at 144, so it's slow and uneven on today's frame rates. Ours turn
+      0.6 of a 512th and pitch 0.25° a pixel, at any frame rate, scaled by the sensitivity over 4
+      (README's Left out and Custom changes).
+    - **Notes:** the chase camera, the wheel and mouse look look good as they are, and eqgame's view 2
+      isn't to be brought over. What could still change about the chase camera isn't settled, so its
+      To do above stays as it is.
 14. **[UNCHECKED]** **Graphics options**, as eqgame with TAKP's eqw.dll and eqgame.dll has them.
     - **Done:** video modes (34) change the resolution in the game: `ChangeVideoMode`
       (`DeactivateMainUI`, eqw's 0x4644 as the host's `TakeVideoModeRequest`: the DIB,

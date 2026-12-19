@@ -423,8 +423,21 @@ void ZoneView::Turn(float delta)
 		m_drive_heading = m_drive_walker.Heading();
 		return;
 	}
+	if (m_horse || SteeringBoat()) {
+		m_mouse_turn += delta;
+		return;
+	}
 	m_movement.Turn(delta);
 	m_heading = m_movement.Heading();
+}
+
+void ZoneView::MouseLookPitch(float degrees)
+{
+	if (SteeringBoat())
+		return;
+	Pitch(degrees);
+	if (m_horse && m_cam->view == CameraView::FirstPerson)
+		m_pitch = std::max(m_pitch, -45.0f);
 }
 
 void ZoneView::FaceCamera()
@@ -886,7 +899,8 @@ void ZoneView::SteerStep(const MoveControls &controls, float ms)
 		return;
 	}
 	// ProcessControls on pinstCharSpawn: the boat's own speeds (MovementForward and
-	// MovementBackwardSpeedMultiplier), turning up to 12 a tick, one more each frame.
+	// MovementBackwardSpeedMultiplier), turning up to 3 a tick (race 141's cap; 12 is ours on foot),
+	// one more each frame.
 	float ticks = std::min(ms * 0.02f, 3.0f);
 	m_drive_speed = 0;
 	if (controls.forward && !controls.back)
@@ -895,7 +909,7 @@ void ZoneView::SteerStep(const MoveControls &controls, float ms)
 		m_drive_speed = -view.walk_speed;
 	int direction = (controls.left ? 1 : 0) - (controls.right ? 1 : 0);
 	if (direction != 0) {
-		m_drive_turn_ramp = std::min(m_drive_turn_ramp + ticks * 3, 12.0f);
+		m_drive_turn_ramp = std::min(m_drive_turn_ramp + ticks * 3, 3.0f);
 		m_drive_heading_speed = direction * std::max(1.0f, std::floor(m_drive_turn_ramp));
 	}
 	else
@@ -903,6 +917,8 @@ void ZoneView::SteerStep(const MoveControls &controls, float ms)
 
 	render::Vec3 before = m_drive_feet;
 	float before_heading = m_drive_heading;
+	// procMouse's turn of the boat, already held to its cap (Update).
+	m_drive_heading = std::fmod(m_drive_heading + m_frame_mouse_turn + 512.0f, 512.0f);
 	// process_physics with no gravity: the push 0.8 of the speed along the heading, the velocity
 	// kept 0.625 a frame, halved for a moving NPC (no Rider). Played at 60 frames a second. Race 141
 	// (SetNoGrav(2)) also sinks toward 0.4 over the top of the water under it, its rise kept 0.625 a
@@ -1062,6 +1078,18 @@ bool ZoneView::Move(const MoveControls &controls, uint64_t now_ms, bool looking)
 	// DoMainLoop: back onto our boat, zoning in on one.
 	if (m_vehicle_pending)
 		PlaceOnVehicle();
+	// procMouse on a horse or at a boat's helm: the frame's mouse turn as a heading speed, no more
+	// than the race's cap, for the frame's ticks (process_physics' Heading += ticks * speed).
+	m_frame_mouse_turn = 0;
+	if (m_mouse_turn != 0) {
+		float cap = (SteeringBoat() ? 3.0f : 8.0f) * std::min(ms * 0.02f, 3.0f);
+		m_frame_mouse_turn = std::clamp(m_mouse_turn, -cap, cap);
+		m_mouse_turn = 0;
+		if (!SteeringBoat()) {
+			m_movement.Turn(m_frame_mouse_turn);
+			m_heading = m_movement.Heading();
+		}
+	}
 	// At a boat's helm the keys steer it (pinstCharSpawn), and we stand.
 	MoveControls own = controls;
 	if (m_driven) {

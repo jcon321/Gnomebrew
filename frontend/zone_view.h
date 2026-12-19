@@ -477,9 +477,16 @@ public:
 	// ProcessControls' look spring: in first person the pitch 10 (of 512) a frame back to level.
 	void SpringPitch();
 	void Orbit(float delta) { m_orbit += delta; }
+	// Mouse look's turn, `delta` 512ths. On foot at once. On a horse or at a boat's helm it waits
+	// for the frame (Update), which holds it to procMouse's cap: a heading speed of 8 (the horse,
+	// race 216) or 3 (race 141, the boat turned rather than us) times the frame's ticks, the same
+	// top speed as the keys. The rest of a fast move is lost, as in eqgame.
 	void Turn(float delta);
 	void FaceCamera();
 	void Pitch(float degrees);
+	// Mouse look's pitch: procMouse's view 0 with a Mount keeps the rider's Pitch to -64 (45° down;
+	// the keys still go to -128), and at a race 141's helm the mouse doesn't pitch at all.
+	void MouseLookPitch(float degrees);
 	float ClampPitch(float pitch) const; // m_pitch kept to the player's Pitch of -128..128
 	// EQPlayer::Pitch, in 512ths (+ up): the view's pitch from where its camera starts out, as we
 	// swim. Set held to -128..128 (ClampPitch).
@@ -885,6 +892,8 @@ private:
 	uint16_t m_driven = 0;
 	render::Vec3 m_drive_feet, m_drive_velocity;
 	float m_drive_heading = 0, m_drive_speed = 0, m_drive_heading_speed = 0, m_drive_turn_ramp = 0;
+	float m_mouse_turn = 0; // mouse look's turn on a horse or a boat, waiting for the frame (Turn)
+	float m_frame_mouse_turn = 0; // this frame's, held to the cap (Update; SteerStep for a boat)
 	float m_drive_center = 0; // its ModelHeightOffset
 	float m_drive_floor_z = -1e27f; // the steered race 141's ActorInfo Z (its last floor)
 	BoatLevitation m_drive_levitation; // and its bob
