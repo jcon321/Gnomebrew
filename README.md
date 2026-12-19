@@ -677,7 +677,17 @@ eqgame's `OP_MoveItem`.
   +0x13c (`movb $1, 0x13c` at 0x4054a9), as it's activated and as it goes: its widths are kept as
   `[BazaarSearchWnd] ItemList_ColWidth_0..3` in the UI ini (`BazaarSearch::LoadColumnWidths`,
   `StoreColumnWidths`). Its constructor also gives the list `SetColors(white, yellow, gray)` and
-  the heading color 0x8aa3ff (+0x14c).
+  the heading color 0x8aa3ff (+0x14c). Three of `CListWnd`'s features never run in eqgame, so
+  ours doesn't have them (Left out in TODO.md). The list's own `Sort` (@0057cb00, vtable 0x11c)
+  has no caller, direct or virtual: each window sorts its own rows (`CBazaarSearchWnd::SortItemList`
+  @0040581e with `quicksort`, `CTrainWnd::SortNames`, `CTrackingWnd::DoTrackSort`,
+  `CRaidWnd::ResortRaidGroupList`), as ours do. Shift and Ctrl selection (`ToggleSel`, `ExtendSel`)
+  needs style 0x20000, which only `showFileSelectionDialog` sets (@0041b2d3), for an owner's 0x100
+  that no owner passes. Editing a cell in place (`CloseAndUpdateEditWindow` @0057c530) needs a
+  column with flag 1 (+0x10 of the column, `AddColumn`'s third argument), and every column is made
+  with 0. `SortItemList` sorts names upper-cased, sellers with `strcmp`, price and stat as integers,
+  each way, and puts the sorted values back on the rows in their first order, so ties keep it
+  (`BazaarSearch::Sort`'s `stable_sort`).
 - **Tooltips** (`WindowManager::DrawTooltip`, eqgame's `DrawWindows` and `DrawTooltipAtPoint`):
   once the mouse has rested 500 ms, the control under it shows its tooltip, white on a
   `0xc8000080` box 16 pixels right of the mouse (left of it at the screen's edge). `DrawWindows`

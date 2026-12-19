@@ -92,19 +92,25 @@ rules of its own.
      - **Notes:** VLINK, BGCOLOR and a table's alignment, borders and sizes are read by eqgame and never
        used. The chat window (an STML box in eqgame) wraps on its own: there the rows of one wrapped
        line are 2 pixels further apart than ours, separate lines not (`AppendSTML` @00587090).
-   - **[PARTLY]** **Lists** (`CListWnd`).
+   - **[DONE]** **Lists** (`CListWnd`).
      - **Done:** a column's separator dragged on the lists that allow it (+0x13c: the AA window's
        and the raid window's; `SidlWindow::Press`, `SeparatorRect`, ShiftColumnSeparator's 10 least,
        the resize cursor).
      - **Done:** `DrawColumnSeparators` (@0057abd0: `A_DividerVertical` down each separator of those).
-     - **To do:** `Sort` and `Compare` as the list's own (ours sort in each window), and, for a
-       window that needs them, `ToggleSel` and `ExtendSel` with Shift and Ctrl (HandleListItemClick
-       @0057bff0) and editing a cell in place (`CloseAndUpdateEditWindow` @0057c530).
+     - **Left out:** the list's own `Sort` (@0057cb00, vtable 0x11c), Shift and Ctrl selection
+       (`ToggleSel` @00579b10 and `ExtendSel` @00579be0, from `HandleListItemClick` @0057bff0 on a
+       list with style 0x20000) and editing a cell in place (`CloseAndUpdateEditWindow` @0057c530,
+       a column with flag 1): eqgame never uses them. Nothing calls `Sort`, directly or through
+       the vtable; each window sorts its own rows (`CBazaarSearchWnd::SortItemList` @0040581e,
+       `CTrainWnd::SortNames`, `CTrackingWnd::DoTrackSort`, `CRaidWnd::ResortRaidGroupList`), as
+       ours do. Only `showFileSelectionDialog` sets 0x20000 (@0041b2d3), for an owner's 0x100,
+       which no owner passes. Every column's flags are 0: the UI template's
+       (`CreateXWndFromTemplate`), and `AddColumn`'s third argument in the context menu, video
+       modes, combo box and IME lists.
      - **Notes:** `LoadIniListWnd` and `StoreIniListWnd` only ever run for the Bazaar search
-       window's ItemList (`<window>` section, `ItemList_ColWidth_<n>`), whose +0x13c nothing sets,
-       so no widths are ever kept. None of ours needs multi-select or editable cells: only the file
-       picker's list is multi-select, style 0x20000, when its owner asks, which the music player
-       doesn't; no list has an editable column, flag 1.
+       window's ItemList (`<window>` section, `ItemList_ColWidth_<n>`), whose +0x13c its constructor
+       sets (33). `BazaarSearch::Sort` orders as `SortItemList` does: names all upper case, sellers
+       case-sensitive (`strcmp`), price and stat as numbers, ties in their first order both ways.
    - **[UNCHECKED]** **UI skins** (`LoadSidlSkin` in `frontend/sidl.*`, `FrontEnd::UseSkin`,
      `ReloadUI`, `DeactivateMainUI`, `BuildZoneWindows(reload, use_ini)`).
      - **Done:** `CDisplay::InitNewUI`'s skin, each file not in `uifiles/<skin>` from
@@ -1146,12 +1152,12 @@ rules of its own.
         and seek; `CFileSelectionWnd` @0041af9a: Toggle Music Player Window (110), /mp3 and /music
         (`[Defaults] PlayMusic`, which nothing reads), the UI ini's `[MusicPlayerWnd]`, labels
         75..79 and gauge 22.
-      - **To do:** the picker's multi-select (`showFileSelectionDialog`'s 0x100, which no owner
-        passes) and its Z layer (`SetZLayer`).
+      - **To do:** the picker's Z layer (`SetZLayer`).
       - **Not checked:** checking it on Windows (the stream, the drives in the picker).
-      - **Left out:** the picker's Windows shell namespace (My Computer's own names for the drives,
-        Control Panel and the other `::` folders, hidden files by their attribute rather than a
-        leading '.') and eqstr 3154 when COM fails. The music player and its picker stay portable
+      - **Left out:** the picker's multi-select (`showFileSelectionDialog`'s 0x100, which no owner
+        passes: 1's Lists). The picker's Windows shell namespace (My Computer's own names for the
+        drives, Control Panel and the other `::` folders, hidden files by their attribute rather
+        than a leading '.') and eqstr 3154 when COM fails. The music player and its picker stay portable
         (`std::filesystem`, our own MP3 stream), with nothing tying them to Windows, even where
         eqgame's differ.
     - **[DONE]** **Load UI skin** (`frontend/loadskin_window.*`).
