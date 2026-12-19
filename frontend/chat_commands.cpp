@@ -30,7 +30,7 @@ namespace
 		AlternateAdv, Pet, SoundDriver, Duel, Decline, Bazaar, Trader, Nothing, ParticleDensity, RTarget, Inspect,
 		ChatFontSize, Language, Note, TrackPlayers, TrackSort, TrackFilter, Help, BugReport, Feedback, Petition, Report,
 		Discipline, Surname, SafeLock, HotButton, MouseSpeed, DynamicLights, ShowSpellEffects, Viewport, ShowGrass,
-		HitsMode, ShowNpcNames, FacePick, Mp3, Music, Gems, ProperTinting,
+		HitsMode, ShowNpcNames, FacePick, Music, Gems, ProperTinting,
 		Gm, // gm_commands.cpp, by its name
 		Debug, // ours
 	};
@@ -74,7 +74,7 @@ namespace
 		{"/1", 14012, 0, 6, Command::None}, {"/2", 14013, 0, 6, Command::None}, {"/3", 14014, 0, 6, Command::None}, {"/4", 14015, 0, 6, Command::None},
 		{"/5", 14016, 0, 6, Command::None}, {"/6", 14017, 0, 6, Command::None}, {"/7", 14018, 0, 6, Command::None}, {"/8", 14019, 0, 6, Command::None},
 		{"/9", 14020, 0, 6, Command::None}, {"/10", 14021, 0, 6, Command::None}, {"/autojoin", 14022, 0, 6, Command::None}, {"/keys", 7522, 0, 1, Command::Keys},
-		{"/mp3", 7530, 0, 1, Command::Mp3}, {"/smile", 14023, 0, 2, Command::Social}, {"/hail", 14024, 0, 2, Command::Hail}, {"/frown", 14025, 0, 2, Command::Social},
+		{"/mp3", 7530, 0, 1, Command::None}, {"/smile", 14023, 0, 2, Command::Social}, {"/hail", 14024, 0, 2, Command::Hail}, {"/frown", 14025, 0, 2, Command::Social},
 		{"/laugh", 14026, 0, 2, Command::Social}, {"/cry", 14027, 0, 2, Command::Social}, {"/chuckle", 14028, 0, 2, Command::Social}, {"/hug", 14029, 0, 2, Command::Social},
 		{"/poke", 14030, 0, 2, Command::Social}, {"/bow", 14031, 0, 2, Command::Social}, {"/bounce", 14032, 0, 2, Command::Social}, {"/panic", 14033, 0, 2, Command::Social},
 		{"/nod", 14034, 0, 2, Command::Social}, {"/rofl", 14035, 0, 2, Command::Social}, {"/wave", 14036, 0, 2, Command::Social}, {"/cheer", 14037, 0, 2, Command::Social},
@@ -1455,92 +1455,6 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 			? format(13212, "You are currently able to inspect other players by right-clicking on them.", {})
 			: format(13213, "You are currently NOT able to inspect other players by right-clicking on them.", {}),
 			ChatType::Default);
-		break;
-	}
-	case Command::Mp3: {
-		// /mp3 (@004fa1cc), with a sound manager: nothing after it, the format and the music player
-		// window; "add" (as a prefix) loads the files after it (eqstr 7540 with the count, or 7541);
-		// "play" starts the song numbered after it, or the one we're on (7543); "clear" takes the
-		// song numbered after it (7545) or them all (7546); then whole words: "pause" pauses or goes
-		// on (7544), "stop" (7542), "shuffle" (7550), "ordered" (7549), "list" the songs (7539, then
-		// "  %d = %s" each). Anything else ("count" too) says nothing.
-		audio::Mp3Player *player = m_sound ? &m_sound->Player() : nullptr;
-		if (!player)
-			break;
-		if (args.empty()) {
-			ChatOut(format(7531, "FORMAT: /mp3 { add <filename.mp3 or .m3u> | play [#] | pause | count | list | clear [#] | shuffle | ordered }", {}),
-				ChatType::Default);
-			m_music_player.Activate();
-			break;
-		}
-		std::string clear = format(7537, "clear", {}), add = format(7538, "add", {}), play = format(7533, "play", {});
-		std::string pause = format(7534, "pause", {}), list = format(7536, "list", {}), stop = format(7535, "stop", {});
-		std::string shuffle = format(7547, "shuffle", {}), ordered = format(7548, "ordered", {});
-		auto rest = [&](const std::string &word) {
-			size_t at = std::min(word.size(), args.size());
-			while (at < args.size() && args[at] == ' ')
-				++at;
-			return args.substr(at);
-		};
-		uint32_t said = 0;
-		if (MatchesPrefix(args, add, add.size())) {
-			int added = player->Load(rest(add));
-			if (added > 0) {
-				ChatOut(format(7540, "%1 song(s) have been added to the play-list", {std::to_string(added)}), ChatType::Default);
-				break;
-			}
-			said = 7541;
-		}
-		else if (MatchesPrefix(args, play, play.size())) {
-			std::string number = rest(play);
-			if (number.empty())
-				player->PlayCurrent();
-			else
-				player->PlayIndex(std::atoi(number.c_str()) - 1);
-			said = 7543;
-		}
-		else if (MatchesPrefix(args, clear, clear.size())) {
-			std::string number = rest(clear);
-			if (number.empty()) {
-				player->Clear();
-				said = 7546;
-			}
-			else {
-				player->Remove(std::atoi(number.c_str()) - 1);
-				said = 7545;
-			}
-		}
-		else if (Lower(args) == Lower(pause)) {
-			player->TogglePause();
-			said = 7544;
-		}
-		else if (Lower(args) == Lower(stop)) {
-			player->Stop();
-			said = 7542;
-		}
-		else if (Lower(args) == Lower(shuffle)) {
-			player->SetShuffle(1);
-			said = 7550;
-		}
-		else if (Lower(args) == Lower(ordered)) {
-			player->SetShuffle(0);
-			said = 7549;
-		}
-		else if (Lower(args) == Lower(list)) {
-			int count = player->Count();
-			ChatOut(format(7539, "Current MP3 Play List (count=%1)", {std::to_string(count)}), ChatType::Default);
-			for (int i = 0; i < count; ++i)
-				if (const audio::Mp3Player::Song *song = player->At(i))
-					ChatOut("  " + std::to_string(i + 1) + " = " + song->name, ChatType::Default);
-			break;
-		}
-		else
-			break;
-		static const std::map<uint32_t, const char *> texts = {{7541, "Could not find the specified file to add to the play-list"},
-			{7542, "Play-list has been stopped"}, {7543, "Starting play-list"}, {7544, "Play-list has been paused/restarted"},
-			{7545, "Specified song has been deleted from play-list"}, {7546, "All songs have been removed from the play-list"},
-			{7549, "Play-list has been sorted back to its original order."}, {7550, "Play-list has been randomly shuffled"}};
-		ChatOut(format(said, texts.at(said), {}), ChatType::Default);
 		break;
 	}
 	case Command::Gems:

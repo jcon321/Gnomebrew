@@ -55,8 +55,6 @@
 #include "help_window.h"
 #include "stml_window.h"
 #include "loadskin_window.h"
-#include "file_selection.h"
-#include "music_player.h"
 #include "gems_game.h"
 #include "time_left.h"
 #include "video_modes_window.h"
@@ -273,8 +271,6 @@ public:
 	InspectWindow &InspectForTests() { return m_inspect; }
 	Tracking &TrackingForTests() { return m_tracking; }
 	AlarmWindow &AlarmForTests() { return m_alarm; }
-	MusicPlayerWindow &MusicPlayerForTests() { return m_music_player; }
-	FileSelection &FileSelectionForTests() { return m_file_selection; }
 	GemsGame &GemsForTests() { return m_gems; }
 	const TimeLeftWindow &TimeLeftForTests() const { return m_time_left; }
 	audio::EqSound *SoundForTests() { return m_sound.get(); }
@@ -1239,9 +1235,6 @@ private:
 	HelpWindow m_help_window; // CHelpWnd and its pages
 	LoadskinWindow m_loadskin; // CLoadskinWnd
 	VideoModesWindow m_video_modes; // CVideoModesWnd
-	FileSelection m_file_selection; // CFileSelectionWnd
-	MusicPlayerWindow m_music_player; // MusicPlayerWnd
-	bool m_music_player_was_up = false; // taken down by DeactivateMainUI: ActivateMainUI puts it back (+0x118)
 	GemsGame m_gems; // CGemsGameWnd, /gems
 	TimeLeftWindow m_time_left; // CTimeLeftWnd
 	// A mode change waiting for the host (TakeVideoModeRequest), and whether it asks to keep it

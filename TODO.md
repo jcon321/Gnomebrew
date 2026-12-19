@@ -614,8 +614,8 @@ rules of its own.
        does nothing, as in eqgame windowed. The Mouse page (SyncMousePage, MousePageWndNotification:
        Invert Y Axis, Look Spring, Mouse Look and the sensitivity; `frontend_preview ... mouse`).
        The reverb's drugged room (23) while drunk at 40 and over (2). The Keyboard page lists
-       every command plainly, as eqgame's: its only command not done, Toggle voice input (77), is
-       left out (6).
+       every command plainly, as eqgame's: its only commands not done, Toggle voice input (77) and
+       Toggle Music Player Window (110), are left out (6, 34).
    - **[DONE]** **Combo boxes.**
      - **Done:** a combo box's list that's down takes any press (CXWndManager's 0x34): off it, the
        list goes and the press goes no further. Its list draws the choice on the select color and
@@ -676,7 +676,7 @@ rules of its own.
      and 3) hides the windows and the cursor (DoMainLoop's DrawWindows and DrawCursor), the hidden
      windows still taking the mouse and the world only in mouse look, until it's pressed again or a
      zone is entered; the mouse look check is our right button held. (106, the video modes window,
-     and 110, the music player window, are done: 34.) The buttons' key tooltips
+     is done: 34.) The buttons' key tooltips
      (CDisplay_KeyMapUpdated: `FrontEnd::KeyMapUpdated`, `SetKeyTooltip`). Character select's
      explore mode runs every key bound through ExecuteCmd (ProcessNewUICharacterSelectKeys'
      ProcessMovementKeys; `FrontEnd::ExploreCommand`): the moves, Autorun, Jump, Run/walk, Look up
@@ -684,9 +684,10 @@ rules of its own.
      clip plane and a screenshot; the rest find no window, target or chat line before InitGameUI and
      do nothing.
    - **Left out:** ExecuteCmd's (@0054050c) commands not done (the page's "No"): 77, voice input
-     (`InitializeVoiceRecognition` @0055785c; with /voice, /microphone and /vrdelay): left out
-     (README's Custom changes, Left out). Old UI only: 81..84, 62, 89 and 96 (46). ExecuteCmd's
-     numbers no key reaches (none in __BindList or default_key_bindings), only the voice commands
+     (`InitializeVoiceRecognition` @0055785c; with /voice, /microphone and /vrdelay), and 110, the
+     music player window (34): left out (README's Custom changes, Left out). Old UI only: 81..84,
+     62, 89 and 96 (46). ExecuteCmd's numbers no key reaches (none in __BindList or
+     default_key_bindings), only the voice commands
      (handleKeyCommand): 198 and 199, the strafe keys' state (DAT_007ce364, DAT_007ce368;
      strafing by key is Zeal's), and 209, the target's name onto the old UI's chat buffer
      (`"%s %s"`); 205 is Backspace held in the old UI's chat line (ProcessControls deletes from
@@ -1150,21 +1151,12 @@ rules of its own.
         history, Back and Contents, links, and its page keys: `GameInstance_handleKeyboardInput`
         @0041f731, Shift with Page Up or Page Down scrolling `Display` 98 pixels while the window
         itself has the keys, `ScrollPageKey`.
-    - **[PARTLY]** **Music player** (`frontend/music_player.*`, `audio/mp3_player.*`,
-      `frontend/file_selection.*`).
-      - **Done:** `MusicPlayerWnd` @004285e3 and `HandleMusicPlayerWndNotification` @0042898d; the
-        play-list at `EqSoundManager`+0 and `SoundManager`'s stream, with the mix's pause, position
-        and seek; `CFileSelectionWnd` @0041af9a: Toggle Music Player Window (110), /mp3 and /music
-        (`[Defaults] PlayMusic`, which nothing reads), the UI ini's `[MusicPlayerWnd]`, labels
-        75..79 and gauge 22.
-      - **To do:** the picker's Z layer (`SetZLayer`).
-      - **Not checked:** checking it on Windows (the stream, the drives in the picker).
-      - **Left out:** the picker's multi-select (`showFileSelectionDialog`'s 0x100, which no owner
-        passes: 1's Lists). The picker's Windows shell namespace (My Computer's own names for the
-        drives, Control Panel and the other `::` folders, hidden files by their attribute rather
-        than a leading '.') and eqstr 3154 when COM fails. The music player and its picker stay portable
-        (`std::filesystem`, our own MP3 stream), with nothing tying them to Windows, even where
-        eqgame's differ.
+    - **[OUT]** **Music player** (`MusicPlayerWnd` @004285e3, its play-list at `EqSoundManager`+0,
+      `CFileSelectionWnd` @0041af9a, /mp3 @004fa1cc, Toggle Music Player Window 110).
+      - **Left out:** a media player of the player's own files, nothing of the game's (README's
+        Custom changes, Left out). The key does nothing, /mp3 isn't supported, and labels 75..79 and
+        gauge 22 show an empty play-list's. /music (`[Defaults] PlayMusic`, which nothing reads) is
+        kept.
     - **[DONE]** **Load UI skin** (`frontend/loadskin_window.*`).
       - **Done:** `CLoadskinWnd`'s constructor, Activate, `UpdateSkinList` and
         `HandleWindowNotification`, from the options' button; /loadskin @004f8655,

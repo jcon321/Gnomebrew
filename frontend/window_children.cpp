@@ -13,7 +13,8 @@ namespace
 		const char *names; // "Buff#0-14": Buff0 to Buff14
 	};
 	// The ones CDisplay::InitGameUI makes, and the chat's. Not a bag's, made when one's opened, nor
-	// PetitionQWindow and SoulmarkWnd, a GM's, which TAKP's XML doesn't have.
+	// PetitionQWindow and SoulmarkWnd, a GM's, which TAKP's XML doesn't have, nor MusicPlayerWnd and
+	// CFileSelectionWnd, the music player's, left out.
 	const Children Windows[] = {
 		{"AAWindow",
 			"LessExpButton MoreExpButton Timer TrainButton HotButton DoneButton Subwindows List#1-5 Page#1-5 "
@@ -67,8 +68,6 @@ namespace
 			"Accept_Button Cancel_Button"},
 		{"FeedbackWindow",
 			"FBKW_UserName FBKW_FeedbackInput FBKW_CancelButton FBKW_SendButton"},
-		{"FileSelectionWnd",
-			"FileList Entry DirHistory UpButton OK Cancel"},
 		{"FriendsWindow",
 			"AddButton WhoButton DeleteButton ContactButton NameInput FriendsList IgnoreAddButton "
 			"IgnoreDeleteButton IgnoreNameInput IgnoreList Subwindows"},
@@ -100,9 +99,6 @@ namespace
 		{"MerchantWnd",
 			"MW_MerchantName MW_SelectedItem MW_Buy_Button MW_Sell_Button DoneButton MerchantSlotsWnd "
 			"MW_MerchantSlot#0-79"},
-		{"MusicPlayerWnd",
-			"PlayButton StopButton BackButton NextButton PauseButton RandomButton DeleteButton AddButton "
-			"ClearButton SaveButton SongTimer SongSelector Volume"},
 		{"NoteWindow",
 			"Note DoneButton"},
 		{"OptionsWindow",

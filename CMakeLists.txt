@@ -90,7 +90,6 @@ add_library(eqaudio STATIC
     audio/mixer.cpp
     audio/reverb.cpp
     audio/eq_sound.cpp
-    audio/mp3_player.cpp
     audio/actor_sound_table.cpp
 )
 target_include_directories(eqaudio PUBLIC audio)
@@ -188,8 +187,6 @@ add_library(eqfrontend STATIC
     frontend/window_children.cpp
     frontend/loadskin_window.cpp
     frontend/video_modes_window.cpp
-    frontend/file_selection.cpp
-    frontend/music_player.cpp
     frontend/gems_game.cpp
     frontend/time_left.cpp
     frontend/tracking.cpp
