@@ -544,10 +544,11 @@ namespace render
 		for (const auto &v : out.vertices)
 			out.radius = std::max(out.radius, Length(v.position - out.center));
 
-		// Full bright materials (a constant intensity: the cigars' and the blood's) get copies of the
-		// vertices, white and out of the ambient light's reach. Not on a mesh with vertex colors:
-		// renderStaticMesh and renderMeshTriangles draw one in its colors (0x40000000) whatever its
-		// material's lighting.
+		// Full bright materials (a constant intensity: fire, Justice's water) get copies of the
+		// vertices, white and out of the ambient light's reach, as eqgfx's software path
+		// (renderStaticMesh @10050e20) draws them. Not on a mesh with vertex colors: that path draws
+		// one in its colors (0x40000000) whatever its material's lighting. (Its TnL path,
+		// renderMeshElement, lights every material alike; ours keeps what the files ask for.)
 		StaticMesh unlit;
 		unlit.center = out.center;
 		unlit.radius = out.radius;
@@ -573,7 +574,7 @@ namespace render
 				continue;
 			const WldMaterial &source = mesh.materials[t.material];
 			MaterialInfo info = DescribeRenderMethod(source.render_method);
-			if (!info.visible)
+			if (!info.visible || source.textures.empty())
 				continue;
 			bool full_bright = info.unlit && mesh.colors.empty();
 			if (solid && !(t.flags & 0x10) && info.blend == Blend::Opaque && !info.masked)
@@ -585,18 +586,18 @@ namespace render
 				StaticMesh::Batch batch;
 				batch.material.blend = info.blend;
 				batch.material.opacity = info.opacity;
-				// Both sides when the material says so (its 0x30 flags' bit 1), and ours for anything
-				// blended or masked.
-				batch.material.two_sided = source.two_sided || info.blend != Blend::Opaque;
+				// Both sides only when the material says so (its 0x30 flags' bit 1), blended or not, as
+				// eqgfx's back face culling goes: the water and railings that should show from both
+				// sides come as two faces back to back.
+				batch.material.two_sided = source.two_sided;
 				batch.frame_ms = source.frame_ms;
-				if (info.textured)
-					for (const auto &name : source.textures)
-						if (const Texture *texture = m_textures.Get(name, info.masked))
-							batch.frames.push_back(texture);
+				for (const auto &name : source.textures)
+					if (const Texture *texture = m_textures.Get(name, info.masked))
+						batch.frames.push_back(texture);
 				found = batch_of.emplace(t.material, target.batches.size()).first;
 				target.batches.push_back(std::move(batch));
 			}
-			if (!full_bright && info.textured && (!source.detail.empty() || !source.palette.empty()))
+			if (!full_bright && (!source.detail.empty() || !source.palette.empty()))
 				AddDetails(source, t.v, out);
 			auto &indices = target.batches[found->second].indices;
 			for (int k = 0; k < 3; ++k) {

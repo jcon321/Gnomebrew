@@ -983,18 +983,19 @@ namespace render
 					Source *textures_from = &from;
 					WldMaterial material = body ? material_for(mesh.materials[t.material], slot, textures_from) : mesh.materials[t.material];
 					MaterialInfo info = DescribeRenderMethod(material.render_method);
-					if (!info.visible || (body && hidden_by_helm(mesh.materials[t.material]))) {
+					if (!info.visible || material.textures.empty() ||
+					    (body && hidden_by_helm(mesh.materials[t.material]))) {
 						batch_of.emplace(t.material, SIZE_MAX);
 						continue;
 					}
 					CharacterModel::Batch batch;
 					batch.material.blend = info.blend;
 					batch.material.opacity = info.opacity;
-					// Both sides when the material says so (its 0x30 flags' bit 1, what eqgfx's back face
-					// culling goes by), and ours for anything blended or masked.
-					batch.material.two_sided = material.two_sided || info.blend != Blend::Opaque;
-					if (info.textured && !material.textures.empty())
-						batch.material.texture = textures_from->textures.GetLayered(material.textures[0], material.layer, info.masked);
+					// Both sides only when the material says so (its 0x30 flags' bit 1, all eqgfx's back
+					// face culling goes by, blended or not).
+					batch.material.two_sided = material.two_sided;
+					batch.material.texture = textures_from->textures.GetLayered(material.textures[0], material.layer, info.masked);
+					batch.full_bright = info.unlit;
 					batch.tint = body ? tint_for(material, slot) : 0xffffffu;
 					found = batch_of.emplace(t.material, model->m_batches.size()).first;
 					model->m_batches.push_back(std::move(batch));
@@ -1236,16 +1237,16 @@ namespace render
 			if (found == batch_of.end()) {
 				const WldMaterial &material = mesh.materials[t.material];
 				MaterialInfo info = DescribeRenderMethod(material.render_method);
-				if (!info.visible) {
+				if (!info.visible || material.textures.empty()) {
 					batch_of.emplace(t.material, SIZE_MAX);
 					continue;
 				}
 				CharacterModel::Batch batch;
 				batch.material.blend = info.blend;
 				batch.material.opacity = info.opacity;
-				batch.material.two_sided = material.two_sided || info.blend != Blend::Opaque;
-				if (info.textured && !material.textures.empty())
-					batch.material.texture = from.textures.GetLayered(material.textures[0], material.layer, info.masked);
+				batch.material.two_sided = material.two_sided;
+				batch.material.texture = from.textures.GetLayered(material.textures[0], material.layer, info.masked);
+				batch.full_bright = info.unlit;
 				batch.tint = tint;
 				found = batch_of.emplace(t.material, model.m_batches.size()).first;
 				model.m_batches.push_back(std::move(batch));
@@ -1683,7 +1684,12 @@ namespace render
 		for (const auto &batch : m_batches) {
 			float tr = ((batch.tint >> 16) & 0xff) / 255.0f, tg = ((batch.tint >> 8) & 0xff) / 255.0f,
 			      tb = (batch.tint & 0xff) / 255.0f;
-			renderer.SetVertexLight({tr * 2, tg * 2, tb * 2}, {0, 0, 0});
+			// A full bright one (a cigar's tip, the additive glows on weapons) at its tint whatever the
+			// light, as the zone's are.
+			if (batch.full_bright)
+				renderer.SetVertexLight({0, 0, 0}, {0, 0, 0}, {tr, tg, tb});
+			else
+				renderer.SetVertexLight({tr * 2, tg * 2, tb * 2}, {0, 0, 0});
 			renderer.Draw(m_vertices.data(), m_vertices.size(), batch.indices.data(), batch.indices.size(), batch.material, !first);
 			first = false;
 		}

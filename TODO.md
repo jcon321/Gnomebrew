@@ -157,7 +157,7 @@ rules of its own.
        does, not the zone's), max mana and our speed (SoW, snares, roots).
      - **Done:** what their effects do as they land and fade (`Buffs::effects`,
        `FrontEnd::BuffEffect`, HitBySpell's loop and RemovePCAffectex), for levitation (SPA 57:
-       Levitate's SpawnAppearance 0x13, no gravity and no jumps), invisibility (12, 28, 29:
+       Levitate's SpawnAppearance 0x13, LevitationState 2: see 22's Flying and levitating), invisibility (12, 28, 29:
        UpdateMyVisibleStatus), seeing invisible (13: CanISeeInvis in `InvisibleToMe`, a target lost
        as it fades), infravision and ultravision (65, 66: Vision1 and 2 over the race's), the lens
        (87: SetViewAngle), Bind Sight (73: SetViewActorByName, the camera from the target's eyes;
@@ -1584,6 +1584,17 @@ rules of its own.
     - **Not checked:** live: falling under a zone's underworld (the replay check moved us there),
       the Plane of Sky's index 11, and walking off where there's no floor; a ridden horse under a
       low ceiling, the region checks at a zone's edges, and the fall from a safe point.
+    - **[UNCHECKED]** **Flying and levitating** (`PlayerMovement::SetLevitation`, our
+      `Self().fly_mode` as `LevitationState`).
+      - **Done:** the zone entry's `flymode` and `msg_stat_change`'s SpawnAppearance 0x13 (GM
+        `#flymode`, a levitation refused in a zone; another spawn's too), Levitate, RemovePCAffectex
+        and IDied setting it; `process_physics`' no-gravity branch (0.625 kept, 0.8 of the push,
+        the pitch flying us up and down), its levitating branch (no rising by the pitch out of
+        water, water's damping, the sink past 15 over `FindZoneTopZ`) and the bob
+        (`LevitationMovementCounter`, size 16, modifier 0.1). Before, the 0x13 was dropped and a
+        levitation only took gravity away.
+      - **Not checked:** live against the TAKP client: `#flymode 1` and 2, a levitation's bob and
+        its sink off a ledge, levitating in water, and flymode 3.
     - **[UNCHECKED]** **Ladders** (`PlayerMovement::GetOnLadder`, `ZoneView::ClickLadder`,
       `CDisplay::GetOnActor` @00504202 and the climb's state 6 in process_physics and MovePlayer).
       - **Done:** the climb (ActorInfo+0x189 6) over as soon as process_physics moves us 0.001 on
@@ -1613,7 +1624,7 @@ rules of its own.
       (`UpdatePlayerVisibility`, see 47) and height (`EQPlayer::ChangeHeight`: its model built
       again at the rider's new size).
     - **Done:** MountEQPlayer's levitation (`SetNoGrav` on our horse: FrontEnd's
-      `m_horse_levitating`).
+      `m_horse_levitation`, msg_stat_change's 0x13 on us too).
     - **Done:** MountEQPlayer's `AttachedEntity` branch (a horse got onto aboard a boat comes to its
       rider), and the boat carrying a horse and its rider, ours and others' (`ZoneView::UpdateSpawns`),
       with our own `AttachedEntity` riding. Checked live on a docked ship (mounting, riding, getting
@@ -1698,7 +1709,7 @@ rules of its own.
     - **Left out:** type 56's 0x410f (MSG_REQ_HOUSELOCK) is Sony's housing: nothing to do.
     - **Notes:** `EQSwitch::InitializeSwitchColors` (@005214f2) runs only for a switch made from
       nothing, which nothing in eqgame does.
-42. **[PARTLY]** **Scenery and model odds and ends**, found in the decompile and not ours:
+42. **[UNCHECKED]** **Scenery and model odds and ends**, found in the decompile and not ours:
     - **[DONE]** **`CDisplay::ReplaceSpecialCloakMaterials`** (@004a0d05, from
       `CDisplay_SwapMaterial` as a robe comes off): `CLK??06`..`CLK??09` back to `CLK` + the
       actor's tag + the rest, the Erudite hoods' `CLKERM06`/`CLKERF06` (`<tag>HE00`). Ours builds
@@ -1710,27 +1721,28 @@ rules of its own.
       an illusion makes it race 20 (`core/zone_session.cpp`'s `SetToRandomRace`, `std::rand` for
       `RandNbr`).
       - **Not checked:** live, with a race 20 spawn in Grieg's End.
-    - **[DONE]** **`CDisplay::SetUserRender`** (@004afb6e, from `InitDDraw` and
+    - **[UNCHECKED]** **`CDisplay::SetUserRender`** (@004afb6e, from `InitDDraw` and
       `StartWorldDisplay`, always 0): `t3dSetRenderContextUserDefinedRenderMethod`'s table of the
       0x2a user-defined render methods, decoded as `renderPrimitive` reads the bits
       (`render::DescribeRenderMethod`).
-      - **To do:** the untextured methods' color: eqgfx lights them by the material's lighting bits
-        (0x1c) and constant intensity, ours draws them in their vertices' colors (white lit without
-        them): `soldungb`'s M0009/M0010 (0x80000003), `poinnovation`'s POITMMCHN05 (0x80000004,
-        which names a texture eqgfx doesn't draw).
-      - **To do:** the non-user methods are still ours: 0 and `(m & 3) == 0` hidden, 0x53 (85
-        untextured materials: `pojustice`, `powater_chr`, `sleeper_chr2`...) hidden, though eqgfx
-        draws a 0x53 untextured; the rest drawn as a lit textured one.
-      - **To do:** a full bright (lighting 4) material on a character or item model (the cigars'
-        0x80000012) is lit as the rest of the model; `CharacterModel` has no full bright batch.
+      - **Done:** what draws as eqgfx's TnL path (`renderMeshElement` @1006c7f0, eqclient.ini's
+        `UseTnL` default) does: a material with a bitmap textured whatever its method's bits 8..15
+        (`powar`'s 0x53 tunnel walls, `poinnovation`'s POITMMCHN05), one without none (the 0x4b
+        and 0x80000003 untextured ones), the non-user methods read as the same bits
+        (`render::MaterialInfo`, `ZoneScene`, `CharacterModel`).
+      - **Done:** full bright (lighting 4) on characters and items too (`CharacterModel::Batch::
+        full_bright`: the cigar's tip, gequip2's additive glows), as on the zone. Ours: the TnL
+        path lights every material by its vertices (README's Custom changes).
+      - **Not checked:** `powar`'s tunnels and a cigar's tip on Windows.
       - **Notes:** gequip's PIPE-MOUTH (0x80000031) names a method past the table's end, which
         eqgfx reads from past the table; ours draws it as a lit textured one.
-    - **[PARTLY]** **Two-sided materials** (`s3dSetMaterialDefTwoSided`, the 0x30 flags' bit 1).
-      - **Done:** `WldMaterial::two_sided` drawn from both sides on characters, items and the zone
-        (the Sentry of Justice's cloak, `GOJHE0002_MDF`).
-      - **To do:** eqgfx culls a blended or masked material without the flag too
-        (`processDynamicMeshBackfaceCulling` goes by +0x20 alone); ours draws every one of those both
-        sides.
+    - **[UNCHECKED]** **Two-sided materials** (`s3dSetMaterialDefTwoSided`, the 0x30 flags' bit 1).
+      - **Done:** `WldMaterial::two_sided` alone decides, blended, masked or not, on characters,
+        items and the zone, as eqgfx's back face culling (`processDynamicMeshBackfaceCulling`,
+        `processMeshBackfaceCulling`) goes by +0x20 alone: the water and railings modelled as two
+        faces back to back no longer blend twice or fight for depth (Qeynos' and Kaladim's water,
+        Faydark's `BRAILING1`).
+      - **Not checked:** on Windows (the D3D11 cull state), water from above and below.
     - **[OUT]** **`CDisplay::SetCameraFogMode`** (@004aca90) is `s3dSetCameraActorYon`: 200 in
       `sharvahl`, 300 in `shadowhaven`, 600 elsewhere, 250 at character select. Only eqgfx's
       region-list path in `t3dRenderPartialScene` reads it (the regions whose bounding sphere is

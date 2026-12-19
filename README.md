@@ -770,6 +770,13 @@ additions of ours, or ones taken from TAKP's eqgame.dll or Zeal rather than stoc
 
 - **Particles on dropped items:** an item on the ground has its model's particle clouds (a wand's
   flames, an orb's sparkles), as in a hand. eqgame draws them only on held ones (see The ground).
+- **Full bright materials:** a material whose render method's lighting is 4 (user methods 0x12,
+  0x17, 0x18, 0x19: a cigar's tip, the additive glows on gequip2's weapons, Justice's water) draws
+  at full light whatever the time of day, on the zone (`ZoneScene`'s `unlit` meshes, not on a mesh
+  with vertex colors) and on characters and items (`CharacterModel::Batch::full_bright`), as eqgfx's
+  software path (`renderStaticMesh` @10050e20, `renderPrimitive`) draws it. Its TnL path, the one
+  eqclient.ini's default `UseTnL` takes (`renderMeshElement` @1006c7f0), lights every material
+  alike by its vertices, so in the real client these dim at night as the rest.
 - **Settings in `Gnomebrew.ini`:** nothing is read from or written to `eqclient.ini`, and the login
   server is `[Login] Server`, not `eqhost.txt`, so the live TAKP server can't be reached by accident.
 - **Renderer:** Direct3D 11 by default, or our software rasterizer (`Renderer=d3d11|software`, with a
@@ -1633,15 +1640,35 @@ Things learned about the files:
   masked full bright; 0x03 and 0x04 untextured; 0x1a..0x1e nothing; 0x1f..0x29 the 0x01..0x0b
   with the vertices' colors. `s3dSetMaterialDefRenderMethod` refuses one past the table, but the
   WLD loader (`createMaterialDefinitionFromFileContext`) sets it as it is (gequip's PIPE-MOUTH,
-  0x80000031). The non-user methods are ours: the files only use 0x553 and 0x54b textured, and 0,
-  0x4b and 0x53 untextured (0 and 0x53 not drawn).
+  0x80000031). The non-user methods are read as the same bits: the files use 0x553 and 0x54b, 0x4b
+  and 0x53, and 0 (not drawn).
+- **What draws a mesh:** with eqclient.ini's defaults (`UseTnL` and `UseUmbra` on) the zone's
+  regions, placed objects and characters all go through eqgfx's TnL path (`renderVisibleEntities`
+  @1007dea0: `renderStaticMesh` @10051cf0 and `renderDynamicMeshSprite` @10052320, each material
+  through `renderMeshElement` @1006c7f0). It reads only the method's 0 (not drawn), 0x80 (masked),
+  0x1000000 with bits 16..19 (50%, 25%, 75% as 0x80, 0x40, 0xc0 alpha) and 0x100000 (additive); a
+  material with no bitmap isn't drawn, and one with a bitmap is drawn with it whatever bits 8..15
+  say. Every vertex is lit by `calculateMeshLighting` (@1004cca0, @1004da40: the ambient, the
+  lights, the mesh's own colors), never by the material's 0x1c. The untextured and constant
+  intensity branches of `renderPrimitive` are its software path's (`renderMeshTriangles`,
+  `renderStaticMesh` @10050e20 from the region-list `t3dRenderPartialScene` without Umbra). Ours
+  follows the TnL path (`render::MaterialInfo`): `powar`'s eight 0x53 materials (its tunnels' walls
+  and roof, `NTUNN01`..`03`, `ZEKWALL502*`) and `poinnovation`'s 0x80000004 `POITMMCHN05` are
+  drawn textured, and the 16 materials with an untextured method and no bitmap (0x4b on gequip5's
+  items, `hateplane_obj`'s statue and well, `soldungb`'s 0x80000003 `M0009`/`M0010`) aren't drawn.
+  Full bright is ours (see Custom changes).
 - **Two-sided materials:** the 0x30 fragment's first word (its flags), bit 1, is
   `s3dSetMaterialDefTwoSided` (`createMaterialDefinitionFromFileContext` @1002fc90; the material's
   +0x20). eqgfx culls back faces itself, a triangle at a time (`processDynamicMeshBackfaceCulling`
-  @100498d0 and the like): a material without it draws only the faces toward the camera, one with
-  it both (the back ones marked 2). Few have it (7 of pojustice_chr's 919: the Sentry of Justice's
-  cloak and hood, `GOJHE0002_MDF`, is opaque and seen only from behind without it). Ours:
-  `WldMaterial::two_sided`, and as ours every blended or masked material both sides too.
+  @100498d0, `processMeshBackfaceCulling` @100490a0 and @100495c0, on the regions, objects and
+  characters alike): a material without it draws only the faces toward the camera, blended,
+  masked or not; one with it both (the back ones marked 2). Few have it (7 of pojustice_chr's 919:
+  the Sentry of Justice's cloak and hood, `GOJHE0002_MDF`, is opaque and seen only from behind
+  without it). What should show from both sides comes as two faces back to back: about a sixth of
+  the blended and masked faces of Qeynos, Freeport, Kaladim, Faydark and Skyshrine have a reversed
+  twin (the water's `W1`, `OW1`, `AGUA1`, `VEWATER1`; Faydark's bridge railings, `BRAILING1`, 2026
+  of 2334), which drawn both sides blend twice and fight for depth. Ours: `WldMaterial::two_sided`
+  alone.
 - A masked texel is drawn at alpha 192 and over (`initializeRenderDeviceState`'s alpha reference), but
   16 and over for the textures of a file whose name has `_chr` or `equip` in it (`t3dLoadWorldFile`
   flags its bitmaps 0x80, and `flushSpecialEffects` uses 0x10 for them): the Luclin skirts' DXT5
@@ -2171,6 +2198,20 @@ the rejection).
   `GetTickCount64`, whose 16 ms steps did that at vsync rates, so it uses `steady_clock`.
   Sitting, `ProcessControls` takes no movement keys or Space and the right button doesn't turn us
   (nor in any stance but standing, 100, and crouching, 111).
+- **Flying and levitating** (our `LevitationState`, `ZoneSpawn::fly_mode` of `Self()`, applied by
+  `PlayerMovement::SetLevitation` as `EQPlayer::SetNoGrav` @0052094c does): the zone entry's
+  `flymode` (byte 270: a GM's `#flymode`, or 2 under a levitation), `msg_stat_change`'s
+  `OP_SpawnAppearance` 0x13 on us (id 0 or ours; our horse too), `EQ_Character::Levitate` (2) and
+  `RemovePCAffectex` (0, no levitation left), and `IDied` (0). Any state but 0 takes gravity away
+  (3 only in water, `bodyEnvironmentChange`) and the jumps, and `process_physics` then keeps 0.625
+  of the motion a frame with 0.8 of the push, up and down too, so looking up or down while moving
+  flies that way. Levitating (2), looking up doesn't take us up out of water (down it does); in
+  water it has water's damping; past 15 over the top of what's under us (`FindZoneTopZ`) we sink
+  toward it (0.1 a tick, past 30 0.2, past 60 0.3, 0.05 more moving); and it bobs:
+  `Position.z` goes `sin(LevitationMovementCounter) * 0.1` a tick, the counter (1 from `SetNoGrav(2)`)
+  16 more a frame (`EQPMInfo`'s `LevitationSize` and `LevitationMovementModifier`). Ours keeps the
+  bob's pace at 60 frames a second, as the drunken stagger's, and our own step down onto slopes
+  only with gravity.
   Forward stands us up from sitting, closing the spellbook, and we move off at once while getting
   up (`P02` backwards) plays out. In first person the view follows the head bone down and up.
   `EQPlayer::ChangeStance` (@0050be3c) plays animation 36 (`P05`) kneeling (105), 16 (`D05`, held)
@@ -2439,8 +2480,9 @@ the rejection).
   `calculateMeshLighting` does, a zone vertex is its baked color plus its alpha times the ambient light,
   so nights outdoors go dark blue but lamp-lit corners stay lit. Placed objects are lit the same way by
   their own colors: each `objects.wld` placement (0x15, flag 0x100) points through a 0x33 to a 0x32 with
-  one color per vertex of its actor's meshes in turn, baked with the torches near it. Materials of render
-  method 0x0B (fire) and 0x17 are additive and unlit, drawn full bright. A light reaches what's drawn when
+  one color per vertex of its actor's meshes in turn, baked with the torches near it. Materials whose
+  render method's lighting is 4 (user methods 0x12, 0x17, 0x18, 0x19) we draw full bright (ours, see
+  Custom changes); 0x0B's fire is additive and lit. A light reaches what's drawn when
   its flags share a bit with EQGfx's mask (`processPhysicsEffects`): 0x30000000 for characters, 0x20000000
   for meshes with baked colors. The zone's own lights (`lights.wld`, flags 0x100) get 0x10000000 from
   `createPointLightFromFileContext`: they light characters (a lamp-lit room lights the people in it) but not
@@ -3163,7 +3205,7 @@ details and the nearest spawns at the top left and the radar at the top right.
 - **What a buff does as it lands and fades** (`FrontEnd::BuffEffect`, `HitBySpell`'s loop over the
   effects and `RemovePCAffectex` @004cb0e2): levitation (57) is `EQ_Character::Levitate`
   (@004cac0d: `SetNoGrav(2)` on us and our horse, `OP_SpawnAppearance` 0x13 of `LevitationState`
-  2), no gravity and no jumps until it fades; `MountEQPlayer` (@0051fd83) passes a
+  2), levitating (see Flying and levitating) until it fades; `MountEQPlayer` (@0051fd83) passes a
   `LevitationState` of 2 to the horse as we get on, and fading lets only us down
   (`EQPlayer::Levitating` 0: our `LevitationState` 0, gravity, `LevitationMovementCounter`
   0xffff), so the horse floats until we're off it; invisibility (12, to animals 28, to the undead 29)

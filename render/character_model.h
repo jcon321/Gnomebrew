@@ -157,6 +157,7 @@ namespace render
 		{
 			Material material;
 			uint32_t tint = 0xffffff;
+			bool full_bright = false; // its method's lighting 4: drawn at the tint, not the light
 			std::vector<uint32_t> indices;
 		};
 

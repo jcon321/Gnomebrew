@@ -262,35 +262,30 @@ namespace render
 		};
 	}
 
-	// A material's render method as eqgfx reads it (renderStaticMesh, renderPrimitive): a
-	// user-defined one (bit 31) through SetUserRender's table first. 0 is never drawn; the low
-	// byte's 0x80 is masked; 0x1000000 blends at the 16ths in bits 16..19 (renderPrimitive's
-	// (n * 255) >> 4), with 0x100000 additive (one to one, so the alpha doesn't count); the lighting
-	// in 0x1c, 4 a constant full intensity; no texture when bits 8..15 are 0. A method that names
-	// a user-defined one past the table's 0x2a (gequip's PIPE-MOUTH, 0x80000031) eqgfx reads from
+	// A material's render method as eqgfx reads it (renderStaticMesh @10051cf0, renderPrimitive): a
+	// user-defined one (bit 31) through SetUserRender's table first, the rest as they are. 0 is
+	// never drawn; the low byte's 0x80 is masked; 0x1000000 blends at the 16ths in bits 16..19
+	// (renderPrimitive's (n * 255) >> 4), with 0x100000 additive (one to one, so the alpha doesn't
+	// count); the lighting in 0x1c, 4 a constant full intensity. A method that names a
+	// user-defined one past the table's 0x2a (gequip's PIPE-MOUTH, 0x80000031) eqgfx reads from
 	// past the table's end; it's drawn as a plain lit textured one here.
-	// The rest are t3d bit fields, which the files only use for solid textured surfaces.
+	// Bits 8..15 (no texture when 0) only count in eqgfx's software path, not the TnL one we follow:
+	// what has a bitmap is drawn with it (MaterialInfo), as `powar`'s 0x53 tunnel walls and
+	// `poinnovation`'s 0x80000004 POITMMCHN05 are, and what has none isn't.
 	MaterialInfo DescribeRenderMethod(uint32_t method)
 	{
 		MaterialInfo info;
-		if (method == 0) {
+		uint32_t bits = method;
+		if (method & 0x80000000) {
+			uint32_t index = method & 0x7fffffff;
+			if (index >= std::size(UserRenderMethods))
+				return info;
+			bits = UserRenderMethods[index];
+		}
+		if (bits == 0) {
 			info.visible = false; // collision boundaries
 			return info;
 		}
-		if (!(method & 0x80000000)) {
-			if ((method & 3) == 0 || method == 0x53)
-				info.visible = false;
-			return info;
-		}
-		uint32_t index = method & 0x7fffffff;
-		if (index >= std::size(UserRenderMethods))
-			return info;
-		uint32_t bits = UserRenderMethods[index];
-		if (bits == 0) {
-			info.visible = false;
-			return info;
-		}
-		info.textured = (bits & 0xff00) != 0;
 		info.masked = (bits & 0x80) != 0;
 		info.unlit = (bits & 0x1c) == 4;
 		if (bits & 0x1000000) {

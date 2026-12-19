@@ -79,6 +79,7 @@ void FrontEnd::IDied()
 	// DeathTimer.
 	m_dead = true;
 	m_death_ms = 0;
+	m_zone.EditSelf().fly_mode = 0; // LevitationState 0, gravity back
 	m_autorun = false;
 	if (m_zone_view)
 		m_zone_view->SetDead(true);

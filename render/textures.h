@@ -59,14 +59,17 @@ namespace render
 	// as they are. Off, every texture keeps its decoded levels for the software Rasterizer.
 	void SetGpuTextures(bool on);
 
+	// A mesh's material is drawn only when `visible` and it names a bitmap, and then always
+	// textured: eqgfx's TnL path (renderStaticMesh @10051cf0, renderDynamicMeshSprite @10052320,
+	// renderMeshElement @1006c7f0, the one eqclient.ini's UseTnL default takes) skips a material
+	// with no bitmap and never looks at the method's texture bits.
 	struct MaterialInfo
 	{
 		bool visible = true;
 		bool masked = false;
 		Blend blend = Blend::Opaque;
 		uint8_t opacity = 255;
-		bool unlit = false; // full bright: no vertex light, no ambient (fire, the sky)
-		bool textured = true; // false: drawn in its vertices' colors, whatever textures it names
+		bool unlit = false; // full bright: no vertex light, no ambient (fire, the sky, a cigar's tip)
 	};
 
 	MaterialInfo DescribeRenderMethod(uint32_t render_method);

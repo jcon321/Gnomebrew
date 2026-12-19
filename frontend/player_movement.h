@@ -103,8 +103,6 @@ public:
 	bool Crouching() const { return m_crouching || m_ducking; }
 	bool Ducking() const { return m_ducking; }
 	bool JumpWindingUp() const { return m_jump_armed; } // DAT_007985f8
-	// EQPlayer::SetNoGrav(2) from EQ_Character::Levitate (LevitationState 2): no gravity, and no
-	// jumps (ProcessControls arms one only with LevitationState 0); RemovePCAffectex turns it back.
 	// CDisplay::GetOnActor (@00504202) for a ladder (a zone object of type 6) and us: 0 on it, 1 too
 	// far (eqstr 12008), 2 not above 70% of it or no room either side (nothing), 3 already
 	// climbing (the heading snapped to it). On it: ActorInfo+0x189 = 6, Climbing().
@@ -114,8 +112,13 @@ public:
 	// that moves us a thousandth or more (GetOnActor's own push does, the next frame).
 	bool Climbing() const { return m_climbing; }
 	void StopClimbing() { m_climbing = false; } // MoveLocalPlayerToSafeCoords' ActorInfo+0x189 0
-	void SetLevitating(bool on) { m_levitating = on; }
-	bool Levitating() const { return m_levitating; }
+	// EQPlayer::SetNoGrav: LevitationState 1 flying, 2 levitating (EQ_Character::Levitate), 3
+	// floating in water (bodyEnvironmentChange), 0 back on the ground (RemovePCAffectex, IDied).
+	// Any but 0 takes gravity away (3 only in water) and the jumps (ProcessControls arms one only
+	// with LevitationState 0); 2 starts the bob (LevitationMovementCounter 1, else off at -1).
+	// Applied when it changes, as the caller sets it each frame.
+	void SetLevitation(uint8_t state);
+	uint8_t Levitation() const { return m_levitation; }
 	// DoPassageOfTime's drunken stagger, ActorInfo's DrunkMovementCounter (off at -1, the new
 	// actor's), DrunkMovementModifier and DrunkMovementSize: turned on, the counter starts at 0
 	// unless it's going already. process_physics, each frame we move along the ground or through the
@@ -208,7 +211,8 @@ private:
 	bool m_jump_armed = false;
 	bool m_crouching = false;
 	bool m_ducking = false;
-	bool m_levitating = false;
+	uint8_t m_levitation = 0;     // LevitationState
+	float m_levitation_counter = -1; // ActorInfo's LevitationMovementCounter: the bob, off at -1
 	float m_drunk_counter = -1; // DrunkMovementCounter (in frames at 60 a second), off under 0
 	float m_drunk_modifier = 0.35f;
 	int m_drunk_size = 1;

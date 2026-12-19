@@ -1,5 +1,6 @@
 #include "player_movement.h"
 
+#include "vehicle.h"
 #include "zone_scene.h"
 
 #include <algorithm>
@@ -197,7 +198,7 @@ bool PlayerMovement::Step(const MoveControls &controls, float ms, const render::
 	}
 
 	// ProcessControls: a press on the ground, out of the water, 1.5 s after the last jump arms one.
-	if (controls.jump && !swimming && !m_mounted && !m_levitating && !m_jump_armed && m_on_ground &&
+	if (controls.jump && !swimming && !m_mounted && m_levitation == 0 && !m_jump_armed && m_on_ground &&
 	    m_clock_ms - m_last_jump_ms > JumpCooldownMs) {
 		m_jump_armed = true;
 		m_jump_armed_ms = m_clock_ms;
@@ -249,22 +250,38 @@ void PlayerMovement::Tick(float t, const render::ZoneScene &scene)
 {
 	m_heading = WrapHeading(m_heading + t * m_heading_speed);
 
-	// process_physics: gravity, then damping and the push along the heading (and in water, up
-	// or down the way we look).
+	// process_physics: gravity, then damping and the push along the heading (and in water, or
+	// with no gravity, up or down the way we look).
 	bool swimming = Swimming();
 	bool climbing = m_climbing;
-	if (climbing) {
-		// On a ladder: no gravity.
-	}
-	else if (!m_levitating) // IsAffectedByGravity
+	// IsAffectedByGravity: SetNoGrav's, LevitationState 3's only in water (bodyEnvironmentChange);
+	// none on a ladder.
+	bool gravity = !climbing && (m_levitation == 0 || (m_levitation == 3 && !swimming));
+	if (gravity)
 		m_velocity.z -= m_gravity * t;
-	else if (m_velocity.z < 0 && !swimming)
-		m_velocity.z = 0; // levitating, nothing pulls us down
 	float friction = AirFriction, control = 0, rise_friction = AirFriction, rise_control = 0;
-	if (climbing) {
-		// process_physics' 0x189 == 6: the push 0.8 of itself, the rise too; 0.625 of the motion kept.
+	if (!gravity) {
+		// process_physics' 0x189 == 6 (a ladder) and no gravity: the push 0.8 of itself, the rise
+		// too; 0.625 of the motion kept.
 		friction = rise_friction = GroundFriction;
 		control = rise_control = GroundControl;
+		if (!climbing && m_levitation == 2) {
+			// Levitating: water's damping in water (but a rowboat's), and above the top of what's
+			// under us (FindZoneTopZ from ActorInfo's Z) past 15 we sink toward it (a rowboat
+			// down to 0.4 over), off MovementSpeedZ before the damping.
+			if (swimming && m_race != 141) {
+				bool thick = m_body_environment == render::Environment::Slime || m_body_environment == render::Environment::Lava ||
+				             m_body_environment == render::Environment::VWater;
+				friction = thick ? 0.94f : 0.95f;
+				control = thick ? 0.02f : 0.025f;
+				rise_friction = thick ? 0.15f : 0.2f;
+			}
+			if (m_floor_z > -1e26f) {
+				float over = m_feet.z + ModelHeightOffset() - FindZoneTopZ(scene.Regions(), {m_feet.x, m_feet.y, m_floor_z});
+				if (over > 15 || m_race == 141)
+					m_velocity.z -= BoatLevitation::Sink(over, m_speed != 0, t);
+			}
+		}
 	}
 	else if (swimming) {
 		bool thick = m_body_environment == render::Environment::Slime || m_body_environment == render::Environment::Lava ||
@@ -286,6 +303,8 @@ void PlayerMovement::Tick(float t, const render::ZoneScene &scene)
 	m_velocity.y = m_velocity.y * keep + push.y;
 	float rise_keep = std::pow(rise_friction, frames);
 	float rise = m_speed != 0 && m_pitch != 0 ? m_speed * std::sin(render::HeadingToRadians(m_pitch)) : 0;
+	if (m_levitation == 2 && !swimming && rise > 0)
+		rise = 0; // levitating out of water, looking up doesn't take us up (down it does)
 	m_velocity.z = m_velocity.z * rise_keep + rise * rise_control * (1 - rise_keep) / (1 - rise_friction);
 	// Out of the water but still swimming's animation: a slow rise stops (no popping up at the surface).
 	if (!swimming && m_was_swimming && m_velocity.z > 0 && m_velocity.z < 1)
@@ -297,8 +316,16 @@ void PlayerMovement::Tick(float t, const render::ZoneScene &scene)
 			m_velocity.y = 0;
 	}
 
-	// process_physics: the drunken stagger, after the motion and before MovePlayer's collision.
+	// process_physics: the levitation's bob (LevitationMovementCounter, LevitationSize 16 and
+	// LevitationMovementModifier 0.1, EQPMInfo's), then the drunken stagger, after the motion and
+	// before MovePlayer's collision.
 	render::Vec3 move = m_velocity * t;
+	if (m_levitation_counter >= 0) {
+		if (m_levitation_counter > 0x200)
+			m_levitation_counter = 0;
+		move.z += std::sin(render::HeadingToRadians(m_levitation_counter)) * 0.1f * t;
+		m_levitation_counter += 16 * frames;
+	}
 	if (m_drunk_counter >= 0 && !m_mounted && (m_velocity.x != 0 || m_velocity.y != 0)) {
 		if (m_drunk_counter > 0x200)
 			m_drunk_counter = 0;
@@ -334,9 +361,10 @@ void PlayerMovement::Tick(float t, const render::ZoneScene &scene)
 		m_vehicle = 0;
 	float floor_z = m_floor_z;
 	float z = feet.z;
-	// Walking down a slope or a step keeps us on the ground instead of falling off each edge.
+	// Walking down a slope or a step keeps us on the ground instead of falling off each edge (with
+	// gravity: nothing pulls a levitation's bob down).
 	float step_down = std::max(1.0f, m_height * 0.4f);
-	if (m_on_ground && !swimming && m_velocity.z <= 0 && floor_z >= z - step_down)
+	if (gravity && m_on_ground && !swimming && m_velocity.z <= 0 && floor_z >= z - step_down)
 		z = floor_z;
 	if (z <= floor_z + 0.001f) {
 		z = floor_z;
@@ -358,6 +386,14 @@ void PlayerMovement::Tick(float t, const render::ZoneScene &scene)
 	m_feet = feet;
 	m_was_swimming = swimming;
 	UpdateEnvironment(scene);
+}
+
+void PlayerMovement::SetLevitation(uint8_t state)
+{
+	if (state == m_levitation)
+		return;
+	m_levitation = state;
+	m_levitation_counter = state == 2 ? 1 : -1;
 }
 
 void PlayerMovement::SetDrunkMovement(bool on, float modifier, int size)

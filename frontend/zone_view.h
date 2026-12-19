@@ -135,8 +135,8 @@ public:
 	void SetSpeedModifier(float modifier) { m_movement.SetSpeedModifier(modifier); }
 	// __Attack, which ProcessAnimation reads: no fidgets for anyone while it's on.
 	void SetAutoAttack(bool on) { m_auto_attack = on; }
-	// EQ_Character::Levitate and RemovePCAffectex's SPA 57: gravity off and back on.
-	void SetLevitating(bool on) { m_movement.SetLevitating(on); }
+	// Our LevitationState (EQPlayer::SetNoGrav; PlayerMovement::SetLevitation), or our horse's on one.
+	void SetLevitation(uint8_t state) { m_movement.SetLevitation(state); }
 	// DoPassageOfTime's drunken stagger and nudge, on our own actor (not an eye we steer).
 	void SetDrunkMovement(bool on, float modifier, int size) { m_movement.SetDrunkMovement(on, modifier, size); }
 	void DrunkNudge() { m_movement.DrunkNudge(); }
@@ -329,7 +329,7 @@ public:
 	// process_physics on pinstCharSpawn, MovePlayer's collision: a PlayerMovement of its own, with
 	// its size, race, walk and run speeds; `levitating`: its LevitationState, no gravity), while
 	// we stand.
-	void Steer(uint16_t id, bool levitating = false);
+	void Steer(uint16_t id, uint8_t levitation = 0);
 	uint16_t Steered() const { return m_driven; }
 	bool SteeringBoat() const { return m_driven != 0 && !m_drive_walk; }
 	ZoneMovement SteeredMovement() const; // its OP_ClientUpdate (the server's terms, its center)

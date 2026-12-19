@@ -38,6 +38,7 @@ namespace
 	constexpr uint16_t AppearanceHeight = 29;    // msg_stat_change's 0x1d (EQPlayer::ChangeHeight)
 	constexpr uint16_t AppearanceSummoned = 27;  // msg_stat_change's 0x1b (EQPlayer+0x120)
 	constexpr uint16_t AppearanceTrader = 31;    // msg_stat_change's 0x1f: IsTrader (EQMacEmu's NPCName)
+	constexpr uint16_t AppearanceFlyMode = 19;   // msg_stat_change's 0x13: EQPlayer::SetNoGrav (LevitationState)
 	constexpr size_t SpawnSize = 224;            // Mac::structs::Spawn_Struct
 	constexpr size_t ProfileSize = 8460;         // Mac::structs::PlayerProfile_Struct
 	constexpr size_t ZoneEntrySize = 356;        // ServerZoneEntry_Struct
@@ -305,6 +306,7 @@ namespace
 		s.pvp = d[180];
 		s.linkdead = d[268];
 		s.gm = d[269];
+		s.fly_mode = d[270]; // ServerZoneEntry_Struct's flymode: #flymode's, or 2 under a levitation
 		s.anon = d[280];
 		s.afk = d[283];
 		s.aa_title = d[285];
@@ -4469,6 +4471,21 @@ void ZoneSession::HandlePacket(uint16_t opcode, std::vector<uint8_t> &data, std:
 			if (spawn) {
 				spawn->size = static_cast<float>(Read<int32_t>(data, 4));
 				++spawn->look_serial;
+			}
+		}
+		else if (type == AppearanceFlyMode) {
+			// msg_stat_change's 0x13: EQPlayer::SetNoGrav on the spawn (0 or our own id: us) and its
+			// mount. Ours (GM #flymode, a levitation landing or refused) is the front end's to apply.
+			uint16_t id = Read<uint16_t>(data, 0);
+			auto it = m_spawns.find(id);
+			bool self = id == 0 || id == m_my_id;
+			ZoneSpawn *spawn = self ? &m_self : it != m_spawns.end() ? &it->second : nullptr;
+			if (spawn) {
+				spawn->fly_mode = static_cast<uint8_t>(Read<uint32_t>(data, 4));
+				Event e(self ? Event::Type::OwnFlyModeChanged : Event::Type::SpawnChanged);
+				e.id = self ? m_my_id : id;
+				e.value = spawn->fly_mode;
+				events.push_back(e);
 			}
 		}
 		else if (type == AppearanceSummoned) {

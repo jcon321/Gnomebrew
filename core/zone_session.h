@@ -557,6 +557,8 @@ public:
 			SpellText,
 			// msg_stat_change's SpawnAppearance 0x12 (link dead) of 0 on us: our cast is interrupted
 			OwnLinkdeadCleared,
+			// msg_stat_change's SpawnAppearance 0x13 on us: value our LevitationState (Self().fly_mode)
+			OwnFlyModeChanged,
 			TargetChanged,// id: the zone set our target (OP_TargetCommand's answer); 0 none
 			TimeOfDay,    // text: "hour:minute"
 			Weather,      // OP_Weather: id the type (0 rain, 1 snow), value the intensity (0 stops it)

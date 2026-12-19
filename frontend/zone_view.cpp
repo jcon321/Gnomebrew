@@ -822,7 +822,7 @@ void ZoneView::VehicleReset(float x, float y, float z)
 	}
 }
 
-void ZoneView::Steer(uint16_t id, bool levitating)
+void ZoneView::Steer(uint16_t id, uint8_t levitation)
 {
 	auto it = m_actors.find(id);
 	if (id && it == m_actors.end())
@@ -853,7 +853,7 @@ void ZoneView::Steer(uint16_t id, bool levitating)
 		m_drive_walker.SetRace(view.race);
 		m_drive_walker.Place(m_drive_feet, m_drive_heading, view.center_height / 0.625f, view.walk_speed,
 			view.run_speed, m_info.gravity);
-		m_drive_walker.SetLevitating(levitating);
+		m_drive_walker.SetLevitation(levitation);
 		m_drive_head = render::Environment::Dry; // a new actor's IsSwimmingUnderwater
 	}
 }
