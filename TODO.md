@@ -715,7 +715,7 @@ rules of its own.
      address (StartNetworkGame's GameState 3 loop). A joke holds its 3 seconds across loading
      screens (DAT_0063b334, DAT_0063b338 aren't EQ_LoadingS's), so a zone entered soon after the
      startup screen's joke shows no line until it runs out.
-23. **[PARTLY]** **Character select** (`frontend/frontend.cpp`, `frontend/charselect_view.*`,
+23. **[UNCHECKED]** **Character select** (`frontend/frontend.cpp`, `frontend/charselect_view.*`,
     eqgame's CCharacterSelect and CEverQuest::DoCharacterSelection @0053b9cf).
     - **Done:** explore mode (`EnterExplorationMode`, `LeaveExplorationMode`, `ExploreModeWindow`,
       the other characters round us, walking through `PlayerMovement`, F9's first person and chase
@@ -742,14 +742,19 @@ rules of its own.
       shared with /facepick, whose height `DoCamAi` keeps 0..30 in the game as eqgame does), and on
       the hair `DoNewCharacterCreation`'s `SetCCreateCamera(2)`: the lens at 70, the hair's distance,
       round the head. Checked with `scene_preview --close-up`.
-    - **To do:** what `CExploreModeWnd::Activate` does to EXW_ExploreModeWindow3 (`CXWnd::_`) isn't
-      known.
-    - **To do:** `Render_MinWorld` runs `MovePlayer` (so `ProcessAnimation`) on everyone, with
-      `DoClassRandomAnimation` for all but an exploring us: the others' and (out of explore mode)
-      our fidgets, and every `PlayAnimationTrack2`'s sound (`CDisplay_PlayAnimationSound`: the class
-      picks' swings) at character select. Ours plays only the picks there, silent.
+    - **Done:** `CExploreModeWnd::Activate`'s `CXWnd::Bottom` (@00574a40) on EXW_ExploreModeWindow3:
+      the hint box to the screen's bottom left corner each time explore mode opens
+      (`FrontEnd::EnterExplorationMode`; `parser_tests` checks the move on the default skin).
+    - **Done:** `Render_MinWorld` on every character there: each a `SpawnActor` (`MovePlayer`'s
+      `ProcessAnimation`: the idle, a fidget one time in four each second) and an `ActorSound`, with
+      `DoClassRandomAnimation`'s picks handed to it as an `OP_Animation` for all but an exploring us
+      (`CharacterSelectView::Animate`, `AnimateOthers`, `ClassRandomAnimation`), so the picks' swings
+      are heard from the camera. Checked with `scene_preview --char ... --idle MS --sound`.
     - **Not checked:** explore mode's animations, footsteps and door, and the creation close-up, on
       Windows.
+    - **Not checked:** the hint box at the bottom left, and the room's fidgets and swing sounds out
+      of explore mode and the others' in it, live or on Windows (`frontend_preview ... explore`
+      prints the box's place).
     - **Not checked:** the face picker in the zone (/facepick, `FrontEnd::ActivateFacePick`,
       `frontend/face_pick.*`, which character creation shares): not checked live (`OP_FaceChange`).
 24. **[PARTLY]** **Auto attack and melee** (`frontend/combat.*`, `FrontEnd::ToggleAutoAttack`).

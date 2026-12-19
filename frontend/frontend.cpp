@@ -2162,6 +2162,13 @@ void FrontEnd::EnterExplorationMode()
 		label->text = m_ui.eqstr ? m_ui.eqstr->Format(6681, {name, level, class_desc, zone})
 		                         : name + " [" + level + " " + class_desc + "] in " + zone;
 	}
+	// CExploreModeWnd::Activate: CXWnd::Bottom (@00574a40) on EXW_ExploreModeWindow3, the hint box
+	// (screen coordinates, RelativePosition false): Move(0, the screen's height, CXWndManager+0xc0,
+	// less its own), to the bottom left corner. Only here: a resize later leaves it where it is.
+	if (const SidlWindow::Control *hint = m_explore_window.Find("EXW_ExploreModeWindow3"); hint && hint->parent >= 0) {
+		const Rect &parent = m_explore_window.Item(hint->parent).client; // Reposition's origin
+		m_explore_window.Reposition("EXW_ExploreModeWindow3", 0 - parent.x, m_game_height - hint->rect.h - parent.y);
+	}
 }
 
 void FrontEnd::LeaveExplorationMode()

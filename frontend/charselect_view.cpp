@@ -80,6 +80,9 @@ namespace
 		}
 	}
 
+	// The others' loop sound keys (ActorSound::Actor::key; ours is 0): clear of the zone's spawn ids.
+	constexpr uint32_t OtherSoundKey = 0x7fff0000;
+
 	// The animations CEverQuest_send_social plays for /dance, /wave, /bow and the rest: S01..S29.
 	const int SocialAnimations[] = {27, 28, 29, 30, 31, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63,
 		64, 65, 66, 67, 68, 69, 70, 77};
@@ -246,7 +249,12 @@ void CharacterSelectView::PlaceCharacter()
 		m_hour = m_class == 7 || m_class == 8 || m_class == 9 || m_class == 11 || m_class == 12 ? 23 : 16;
 		m_clip_plane = m_class == 6 ? 2.2f : 1.2f;
 	}
+	// The character afresh (CreatePlayerActor): standing, ProcessAnimation's idle.
 	m_animation = render::Anim::Idle;
+	m_actor = SpawnActor{};
+	m_actor.ours = true;
+	m_actor.Seed(static_cast<uint32_t>(m_random()));
+	m_actor_ms = 0;
 
 	// EQPlayer::PositionOnFloor: drop to the surface below.
 	float floor_z, exposure = 1;
@@ -362,53 +370,125 @@ void CharacterSelectView::FogRange(float &start, float &end) const
 
 void CharacterSelectView::Animate(uint64_t now_ms)
 {
-	// DoClassRandomAnimation, every frame: when the next pick is due (5 to 15 seconds on), one of the
-	// class's plays once, cutting off whatever was playing; otherwise the idle, once that's done.
-	// Picking a face, the pick is the idle.
+	// Render_MinWorld, every frame, on us: process_physics and MovePlayer, so ProcessAnimation picks
+	// as in a zone (standing about: the idle, a fidget one time in four each second; exploring, as we
+	// move, or crouched for a standing jump: ChangeStance 111), then, but for an exploring us,
+	// DoClassRandomAnimation. The sounds of every track played with it.
 	if (!m_model)
 		return;
+	ZoneSpawn spawn;
+	spawn.race = m_appearance ? m_appearance->race : 1;
+	spawn.gender = m_appearance ? m_appearance->gender : 0;
+	spawn.npc = 0;
+	spawn.hp = 100;
+	spawn.stance = m_exploring && m_movement.Crouching() ? 111 : 100;
 	if (m_exploring) {
-		// Render_MinWorld: exploring, MovePlayer's ProcessAnimation (no random picks for us), as a
-		// standing player (or crouched for a standing jump: ChangeStance 111), the sounds with it.
-		ZoneSpawn spawn;
-		spawn.race = m_appearance ? m_appearance->race : 1;
-		spawn.gender = m_appearance ? m_appearance->gender : 0;
-		spawn.npc = 0;
-		spawn.hp = 100;
-		spawn.stance = m_movement.Crouching() ? 111 : 100;
 		spawn.walk_speed = m_movement.WalkSpeed();
 		spawn.run_speed = m_movement.RunSpeed();
-		float ms = m_actor_ms && now_ms > m_actor_ms ? static_cast<float>(now_ms - m_actor_ms) : 0;
-		m_actor_ms = now_ms;
-		m_actor.Animate(spawn, *m_model, ms, now_ms);
-		m_animation = m_actor.Animation();
+	}
+	else {
+		// Standing in its room; Explore drives it when exploring.
+		m_actor.Drive(m_position, m_heading, 0, 0, {}, true, render::Environment::Dry, render::Environment::Dry);
+		int id;
+		if (m_requested >= 0) {
+			// Ours: one asked for plays now, and the next pick comes 5 to 15 seconds after it ends.
+			m_action = m_requested;
+			++m_action_serial;
+			m_next_animation_ms = now_ms + m_model->AnimationMs(render::AnimationCode(m_requested)) + (m_random() % 11 + 5) * 1000;
+			m_requested = -1;
+		}
+		else if (ClassRandomAnimation(now_ms, m_next_animation_ms, m_actor, *m_model, spawn.race, m_class, id)) {
+			m_action = id;
+			++m_action_serial;
+		}
+	}
+	spawn.action = m_action;
+	spawn.action_serial = m_action_serial;
+	float ms = m_actor_ms && now_ms > m_actor_ms ? static_cast<float>(now_ms - m_actor_ms) : 0;
+	m_actor_ms = now_ms;
+	m_actor.Animate(spawn, *m_model, ms, now_ms);
+	m_animation = m_actor.Animation();
+	if (m_exploring) {
 		ExploreSounds(now_ms);
 		return;
 	}
-	if (m_requested >= 0) {
-		// Ours: one asked for plays now, and the next pick comes 5 to 15 seconds after it ends.
-		m_animation = m_model->HasAnimation(render::AnimationCode(m_requested)) ? m_requested : render::Anim::Idle;
-		m_animation_start_ms = now_ms;
-		m_next_animation_ms = now_ms + m_model->AnimationMs(render::AnimationCode(m_animation)) + (m_random() % 11 + 5) * 1000;
-		m_requested = -1;
+	if (!m_sound || !m_appearance)
 		return;
-	}
-	int id = render::Anim::Idle;
-	bool pick = false;
-	if (now_ms >= m_next_animation_ms) {
-		m_next_animation_ms = now_ms + (m_random() % 11 + 5) * 1000;
-		if (!m_close_up) {
-			id = PickAnimation(*m_model, m_appearance->race, m_class);
-			pick = true;
+	ActorSound::Actor me = StandingActor(*m_appearance, m_position, 0);
+	me.ours = true; // pinstLocalPlayer
+	for (int played : m_actor.Played())
+		m_actor_sound.Animation(*m_sound, me, played, now_ms);
+	m_actor_sound.Follow(*m_sound, me);
+}
+
+void CharacterSelectView::AnimateOthers(uint64_t now_ms)
+{
+	// Render_MinWorld on the others round us in explore mode: MovePlayer's ProcessAnimation where
+	// they stand, DoClassRandomAnimation's picks, and their sounds.
+	for (Other &other : m_others) {
+		if (!other.model)
+			continue;
+		const render::CharacterAppearance &a = other.character.appearance;
+		other.actor.Drive(other.position, other.heading, 0, 0, {}, true, render::Environment::Dry, render::Environment::Dry);
+		int id;
+		if (other.next_animation_ms == 0)
+			other.next_animation_ms = now_ms + (m_random() % 11 + 5) * 1000; // standing a while first
+		else if (ClassRandomAnimation(now_ms, other.next_animation_ms, other.actor, *other.model, a.race,
+				other.character.class_id, id)) {
+			other.action = id;
+			++other.action_serial;
 		}
+		ZoneSpawn spawn;
+		spawn.race = a.race;
+		spawn.gender = a.gender;
+		spawn.npc = 0;
+		spawn.hp = 100;
+		spawn.stance = 100;
+		spawn.action = other.action;
+		spawn.action_serial = other.action_serial;
+		float ms = other.actor_ms && now_ms > other.actor_ms ? static_cast<float>(now_ms - other.actor_ms) : 0;
+		other.actor_ms = now_ms;
+		other.actor.Animate(spawn, *other.model, ms, now_ms);
+		other.animation = other.actor.Animation();
+		if (!m_sound)
+			continue;
+		ActorSound::Actor them = StandingActor(a, other.position, OtherSoundKey + static_cast<uint32_t>(other.character.slot));
+		for (int played : other.actor.Played())
+			other.sound.Animation(*m_sound, them, played, now_ms);
+		other.sound.Follow(*m_sound, them);
 	}
-	if (id == m_animation)
-		return;
-	bool done = now_ms - m_animation_start_ms >= m_model->AnimationMs(render::AnimationCode(m_animation));
-	if (!pick && !done)
-		return;
-	m_animation = id;
-	m_animation_start_ms = now_ms;
+}
+
+bool CharacterSelectView::ClassRandomAnimation(uint64_t now_ms, uint64_t &next_ms, const SpawnActor &actor,
+	const render::CharacterModel &model, uint16_t race, uint8_t class_id, int &id)
+{
+	// DoClassRandomAnimation: when the pick's due, the next 5 to 15 seconds on. Picking a face
+	// (CFacePick+0x19c) it's the idle, as ProcessAnimation has it anyway; otherwise
+	// PlayAnimationTrack(pick, restart), unless it's what's playing. Not due, its idle call is
+	// ProcessAnimation's too.
+	if (now_ms < next_ms)
+		return false;
+	next_ms = now_ms + (m_random() % 11 + 5) * 1000;
+	if (m_close_up)
+		return false;
+	id = PickAnimation(model, race, class_id);
+	return id != actor.Animation();
+}
+
+ActorSound::Actor CharacterSelectView::StandingActor(const render::CharacterAppearance &appearance,
+	const render::Vec3 &feet, uint32_t key)
+{
+	ActorSound::Actor actor;
+	actor.key = key;
+	actor.type = 0; // a player
+	actor.race = appearance.race;
+	actor.gender = appearance.gender;
+	actor.texture = appearance.texture;
+	actor.primary = static_cast<int>(appearance.equip[7]);
+	actor.secondary = static_cast<int>(appearance.equip[8]);
+	actor.height = render::RaceHeight(appearance.race);
+	actor.center = feet + render::Vec3{0, 0, actor.height * 5 / 8}; // SetHeights' ModelHeightOffset
+	return actor;
 }
 
 std::vector<int> CharacterSelectView::Animations() const
@@ -451,7 +531,7 @@ void CharacterSelectView::EnterExplore(const std::vector<ExploreCharacter> &othe
 	// and the other characters round the selected one (CreateExplorationModePlayers).
 	m_exploring = true;
 	m_pending_others = others;
-	m_others.clear();
+	RemoveOthers();
 	m_pitch = 0;
 	m_last_move_ms = 0;
 	m_actor = SpawnActor{};
@@ -467,9 +547,18 @@ void CharacterSelectView::LeaveExplore()
 	if (m_exploring && m_sound)
 		m_actor_sound.Remove(*m_sound, ExploreActor());
 	m_exploring = false;
-	m_others.clear();
+	RemoveOthers();
 	m_pending_others.clear();
 	m_dirty = true;
+}
+
+void CharacterSelectView::RemoveOthers()
+{
+	if (m_sound)
+		for (Other &other : m_others)
+			other.sound.Remove(*m_sound, StandingActor(other.character.appearance, other.position,
+				OtherSoundKey + static_cast<uint32_t>(other.character.slot)));
+	m_others.clear();
 }
 
 void CharacterSelectView::PlaceOthers()
@@ -479,7 +568,7 @@ void CharacterSelectView::PlaceOthers()
 	// index, 20 out (15 for a magician, 12 for a necromancer first), facing us
 	// (EQPlayer::FacePlayer), then on the floor (PositionOnFloor). In the server's y and x.
 	m_others_dirty = false;
-	m_others.clear();
+	RemoveOthers();
 	if (!m_loaded || !m_error.empty())
 		return;
 	ClassSpot room{0, 0, 7};
@@ -519,6 +608,7 @@ void CharacterSelectView::PlaceOthers()
 		if (m_zone.FloorBelow({other.position.x, other.position.y, other.position.z + 5}, 200, floor_z))
 			other.position.z = floor_z;
 		other.next_animation_ms = 0;
+		other.actor.Seed(static_cast<uint32_t>(m_random()));
 		m_others.push_back(std::move(other));
 	}
 }
@@ -679,7 +769,8 @@ int CharacterSelectView::PickCharacter(int x, int y) const
 	float best = 1000, distance;
 	int slot = -1;
 	for (const Other &other : m_others)
-		if (other.model && other.model->RayHit(other.placement, 0, render::AnimationCode(other.animation), false, from, direction,
+		if (other.model && other.model->RayHit(other.placement, other.actor.AnimationTime(*other.model),
+				render::AnimationCode(other.animation), other.actor.AnimationLoops(), from, direction,
 				best, distance)) {
 			best = distance;
 			slot = other.character.slot;
@@ -700,7 +791,8 @@ bool CharacterSelectView::ClickDoor(int x, int y, uint64_t now_ms)
 	if (m_zone.SegmentHit(from, from + direction * best, fraction, nullptr, false))
 		best *= fraction;
 	for (const Other &other : m_others)
-		if (other.model && other.model->RayHit(other.placement, 0, render::AnimationCode(other.animation), false, from, direction,
+		if (other.model && other.model->RayHit(other.placement, other.actor.AnimationTime(*other.model),
+				render::AnimationCode(other.animation), other.actor.AnimationLoops(), from, direction,
 				best, distance))
 			best = distance;
 	if (m_model && !m_first_person) {
@@ -813,26 +905,11 @@ void CharacterSelectView::Render(Canvas &canvas, uint64_t now_ms)
 	if (m_others_dirty)
 		PlaceOthers();
 	AdvanceCamera(now_ms);
-	Animate(now_ms);
-	// Render_MinWorld: the doors move (EQSwitch_UpdateDoorStates), and everyone else plays
-	// DoClassRandomAnimation's picks.
+	// Render_MinWorld: the doors move (EQSwitch_UpdateDoorStates), and every character there moves
+	// and animates (MovePlayer, DoClassRandomAnimation).
 	UpdateSwitches(now_ms);
-	for (Other &other : m_others) {
-		if (!other.model)
-			continue;
-		if (now_ms >= other.next_animation_ms) {
-			if (other.next_animation_ms != 0) {
-				other.animation = PickAnimation(*other.model, other.character.appearance.race, other.character.class_id);
-				other.animation_start_ms = now_ms;
-			}
-			other.next_animation_ms = now_ms + (m_random() % 11 + 5) * 1000;
-		}
-		else if (other.animation != render::Anim::Idle &&
-		         now_ms - other.animation_start_ms >= other.model->AnimationMs(render::AnimationCode(other.animation))) {
-			other.animation = render::Anim::Idle;
-			other.animation_start_ms = now_ms;
-		}
-	}
+	Animate(now_ms);
+	AnimateOthers(now_ms);
 
 	// Camera view 5 (DoCamAi): zoom units out along the camera heading, at about two
 	// thirds of the character's eye height, looking level at the character.
@@ -906,11 +983,11 @@ void CharacterSelectView::Render(Canvas &canvas, uint64_t now_ms)
 		other.placement.translation = other.position + render::Vec3{0, 0, other.model->OriginOverFeet()};
 		render::ModelLighting lighting = ModelLightingAt(other.placement.translation, scene_lights.empty() ? nullptr : &user);
 		std::string animation = render::AnimationCode(other.animation);
-		bool loop = other.animation == render::Anim::Idle;
-		other.model->Draw(*m_renderer, other.placement, lighting, now_ms - other.animation_start_ms, animation, loop);
-		other.held.Draw(*m_renderer, *other.model, other.placement, now_ms - other.animation_start_ms, animation, loop, now_ms,
-			lighting.ambient);
-		AddNameTag(other.character.slot, *other.model, other.placement, now_ms - other.animation_start_ms, animation, loop);
+		bool loop = other.actor.AnimationLoops();
+		uint64_t time_ms = other.actor.AnimationTime(*other.model);
+		other.model->Draw(*m_renderer, other.placement, lighting, time_ms, animation, loop);
+		other.held.Draw(*m_renderer, *other.model, other.placement, time_ms, animation, loop, now_ms, lighting.ambient);
+		AddNameTag(other.character.slot, *other.model, other.placement, time_ms, animation, loop);
 	}
 	// In first person our own model isn't drawn.
 	if (m_model && !(m_exploring && m_first_person)) {
@@ -918,11 +995,10 @@ void CharacterSelectView::Render(Canvas &canvas, uint64_t now_ms)
 		placement.rotation = render::AxisAngle({0, 0, 1}, render::HeadingToRadians(m_heading));
 		placement.translation = m_position + render::Vec3{0, 0, m_model->OriginOverFeet()}; // PositionOnFloor
 		render::ModelLighting lighting = ModelLightingAt(placement.translation, scene_lights.empty() ? nullptr : &user);
-		// The idle loops; a pick stops on its last frame until Animate puts the idle back. Exploring,
-		// ProcessAnimation's track: backwards, faster, held at the end as it has it.
+		// ProcessAnimation's track, or a pick's: backwards, faster, held at the end as it has it.
 		std::string animation = render::AnimationCode(m_animation);
-		bool loop = m_exploring ? m_actor.AnimationLoops() : m_animation == render::Anim::Idle;
-		uint64_t time_ms = m_exploring ? m_actor.AnimationTime(*m_model) : now_ms - m_animation_start_ms;
+		bool loop = m_actor.AnimationLoops();
+		uint64_t time_ms = m_actor.AnimationTime(*m_model);
 		m_model->Draw(*m_renderer, placement, lighting, time_ms, animation, loop);
 		m_held.Draw(*m_renderer, *m_model, placement, time_ms, animation, loop, now_ms, lighting.ambient);
 		AddNameTag(-1, *m_model, placement, time_ms, animation, loop);

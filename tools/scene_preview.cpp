@@ -46,7 +46,9 @@
 // the spot, a standing jump, a walk, and for a rogue (class 9) facing load2's door, walking up and
 // clicking it (the image is then that door). --close-up CYCLING HAIR draws character creation's face
 // picker camera (the feature it's on, 1..4, and whether the model has hair, 0 or 1). --name
-// "NAME|SECOND LINE" puts that name sprite over the character's head, in the scene.
+// "NAME|SECOND LINE" puts that name sprite over the character's head, in the scene. --idle MS
+// stands MS in the room, then MS exploring with three others, printing every animation each takes
+// up (ProcessAnimation's fidgets, DoClassRandomAnimation's picks) and, with --sound, their sounds.
 
 #include "charselect_view.h"
 #include "face_pick.h"
@@ -268,9 +270,55 @@ namespace
 		return 0;
 	}
 
+	// --idle MS: Render_MinWorld on everyone, standing. MS out of explore mode (our ProcessAnimation's
+	// idles and fidgets, DoClassRandomAnimation's picks), then MS exploring, standing still, with
+	// three others (a warrior, a cleric and a rogue of our look), printing what each takes up.
+	int Idle(CharacterSelectView &view, Canvas &canvas, const render::CharacterAppearance &appearance, int run_ms)
+	{
+		uint64_t now = 1000;
+		int last = -1;
+		printf("standing in the room:\n");
+		for (int t = 0; t < run_ms; t += 16) {
+			now += 16;
+			view.Render(canvas, now);
+			g_sound.Mix(now, 16);
+			if (view.Animation() != last) {
+				last = view.Animation();
+				printf("  %6d ms: animation %d (%s)\n", t, last, render::AnimationCode(last));
+			}
+		}
+		std::vector<CharacterSelectView::ExploreCharacter> others;
+		const uint8_t classes[] = {1, 2, 9};
+		for (int i = 0; i < 3; ++i) {
+			CharacterSelectView::ExploreCharacter other;
+			other.slot = i + 1;
+			other.appearance = appearance;
+			other.appearance.class_id = classes[i];
+			other.class_id = classes[i];
+			others.push_back(other);
+		}
+		view.EnterExplore(others);
+		std::vector<int> seen;
+		printf("exploring, the others:\n");
+		MoveControls still;
+		for (int t = 0; t < run_ms; t += 16) {
+			now += 16;
+			view.Explore(still, now);
+			view.Render(canvas, now);
+			g_sound.Mix(now, 16);
+			std::vector<int> ids = view.OtherAnimations();
+			for (size_t i = 0; i < ids.size(); ++i)
+				if (i >= seen.size() || seen[i] != ids[i])
+					printf("  %6d ms: other %zu (class %d) animation %d (%s)\n", t, i, classes[i % 3], ids[i],
+						render::AnimationCode(ids[i]));
+			seen = ids;
+		}
+		return 0;
+	}
+
 	int CharacterSelect(const std::string &eq_dir, const std::string &out, const render::CharacterAppearance &appearance,
 		uint8_t class_id, float camera_heading, int frames, int Width, int Height, bool velious, int run_ms, bool explore,
-		int close_up_cycling, bool close_up_hair)
+		int close_up_cycling, bool close_up_hair, int idle_ms)
 	{
 		auto t0 = std::chrono::steady_clock::now();
 		CharacterSelectView view(eq_dir);
@@ -320,6 +368,13 @@ namespace
 					name_textures[1] = MakeNameLine(fonts, g_name.substr(newline + 1), sprite.lines[1]);
 				view.SetNameSprites({sprite}, 1e30f);
 			}
+		}
+		if (idle_ms > 0) {
+			view.Render(canvas, 1000);
+			int result = Idle(view, canvas, appearance, idle_ms);
+			if (result == 0 && WritePng(out, pixels, Width, Height))
+				printf("wrote %s\n", out.c_str());
+			return result;
 		}
 		if (explore) {
 			view.Render(canvas, 1000);
@@ -643,6 +698,7 @@ int main(int argc, char **argv)
 	std::string eq_dir = argv[1], out = argv[2], zone = "load2", sound_out;
 	int jump_ms = -1;
 	bool explore = false, close_up_hair = false;
+	int idle_ms = 0;
 	int close_up_cycling = 0;
 	float server_x = 1475, server_y = 600, server_z = -175, heading = 256, pitch = 0;
 	int frames = 1;
@@ -888,6 +944,8 @@ int main(int argc, char **argv)
 			g_stand = true;
 		else if (arg == "--explore")
 			explore = true;
+		else if (arg == "--idle" && i + 1 < argc)
+			idle_ms = atoi(argv[++i]);
 		else if (arg == "--close-up" && i + 2 < argc) {
 			close_up_cycling = atoi(argv[++i]);
 			close_up_hair = atoi(argv[++i]) != 0;
@@ -928,7 +986,7 @@ int main(int argc, char **argv)
 			});
 		}
 		int result = CharacterSelect(eq_dir, out, appearance, static_cast<uint8_t>(class_id), camera_heading, frames, width,
-			height, velious, spawn_ms, explore, close_up_cycling, close_up_hair);
+			height, velious, spawn_ms, explore, close_up_cycling, close_up_hair, idle_ms);
 		if (g_sound.sound) {
 			WriteWav(sound_out, g_sound.mix);
 			printf("wrote %s (%.1f s of sound)\n", sound_out.c_str(), g_sound.mix.size() / 2.0 / audio::Mixer::Rate);

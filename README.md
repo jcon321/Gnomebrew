@@ -1262,7 +1262,7 @@ and uses Kick twice and by `/doability 7`, then types `/filter` and `/serverfilt
 ```
 build/scene_preview EQDIR OUT.png --char RACE GENDER CLASS [--face F] [--equip M,M,...] [--velious 0|1] [--camera H] [--frames N] [--size WxH]
                     [--luclin all|RACE:GENDER,...] [--old-skeletons 0|1] [--hair STYLE COLOR] [--beard STYLE COLOR] [--eyes COLOR]
-                    [--explore] [--close-up CYCLING HAIR] [--sound OUT.wav] [--name TEXT]
+                    [--explore] [--idle MS] [--close-up CYCLING HAIR] [--sound OUT.wav] [--name TEXT]
 build/scene_preview EQDIR OUT.png [--zone NAME] [--at X Y Z] [--heading H] [--pitch P] [--frames N] [--size WxH]
 build/scene_preview EQDIR OUT.png --player RACE GENDER --zone NAME --at X Y Z [--heading H] [--face F] [--equip M,M,...]
                     [--orbit H] [--pitch P] [--first-person] [--view 0..4] [--zoom N] [--walk MS [--turn -1|1]] [--npc ...]
@@ -1297,6 +1297,9 @@ With `--char`, `--explore` goes into explore mode and plays a script, printing e
 character takes up: turning on the spot each way, a standing jump, a walk and a run, or for a rogue
 (class 9) facing load2's door, walking up to it and clicking it (the image is then the door, open;
 `door-before.png` as it's clicked); `--sound OUT.wav` mixes and prints what it sounds like.
+`--idle MS` stands MS in the room, then MS exploring, standing still, with three others (a warrior,
+a cleric and a rogue of the same look), printing every animation each takes up (`ProcessAnimation`'s
+fidgets, `DoClassRandomAnimation`'s picks); with `--sound`, their swings.
 `--close-up CYCLING HAIR` draws character creation's face picker camera, on that feature (1 the
 face, 2 the hair, ...) with or without hair, `--spawn-ms` letting the hair's camera go round first.
 `--name "NAME|SECOND LINE"` puts that name sprite over the character's head (a white bar of a name's
@@ -1503,14 +1506,19 @@ do:
 - **Quit** (`ActivateBackButton`, Escape) sends `0x4023`. **Rotate** turns the camera's turning on
   and off; off, it follows the character's heading.
 - **Explore** (`EnterExplorationMode` @0040f3f2) hides the window for `ExploreModeWindow`, whose
-  `EXW_CharInfoLabel` is eqstr 6681 "%1 [%2 %3] in %4" (`CExploreModeWnd::Activate`), and switches to
+  `EXW_CharInfoLabel` is eqstr 6681 "%1 [%2 %3] in %4" (`CExploreModeWnd::Activate` @00419d5d).
+  `Activate` also runs `CXWnd::Bottom` (@00574a40) on `EXW_ExploreModeWindow3`, the hint box
+  ("Click on a character..."). That box is in screen coordinates (`RelativePosition` false, at
+  0, 420 in the XML), and `Bottom` moves it to x 0 and the screen's height (`CXWndManager`+0xc0;
+  +0xbc is the width) less its own, the bottom left corner. Only `Activate` does this, so a resize
+  while exploring leaves the box where it is (`FrontEnd::EnterExplorationMode`). Explore switches to
   the default camera (`CDisplay_SwitchToDefaultCameraMode`: `DAT_0063b8ec`, first person until F9's
   `CDisplay_ToggleView` changes it). `CreateExplorationModePlayers` stands the account's other
   characters round ours (`SetRoomLocationByIndex`: our class's room spot 4 up, then by index 20 out
-  in y and x, 15 for a magician, 12 for a necromancer's first, facing us), each playing
-  `DoClassRandomAnimation`'s picks; ours doesn't (`Render_MinWorld`) and walks under
-  `ProcessControls`. `Render_MinWorld` runs `MovePlayer` on everyone, so `CDisplay::ProcessAnimation`
-  picks what ours plays as in a zone (`SpawnActor`, driven by our movement): shuffling (`P03`,
+  in y and x, 15 for a magician, 12 for a necromancer's first, facing us), each standing as in a
+  zone and playing `DoClassRandomAnimation`'s picks, with their sounds (see Animations); ours plays
+  no picks (`Render_MinWorld`) and walks under `ProcessControls`. Ours is
+  `ProcessAnimation`'s, as in a zone (`SpawnActor`, driven by our movement): shuffling (`P03`,
   backwards turning the other way) while the keys turn it on the spot (the mouse's turn, with no
   turn speed, leaves what plays), crouching (`L08`) as a standing jump winds up (`ChangeStance`
   111), the jump held in the air till it lands or falls, walking and running at `1 + velocity / 2`,
@@ -1578,9 +1586,23 @@ does the same, from these decompiled functions:
 - **Fog:** `DoCharacterSelection` sets the load zone's fog to 150..250 in grey 200, pushed out by
   `SetLocationByClass`'s clip plane (1.2; a druid's room 2.2), and darker in the rooms set at 23:00.
   The yon is the fog's end, so the other class rooms don't show through the sky.
-- **Animations:** every 5 to 15 seconds the character plays one of `DoClassRandomAnimation`'s picks
-  for its class, once (mixing in emotes is ours, see Custom changes). The old models' social animations (`S05`..`S28`) are in `global3_chr.s3d`,
-  not `global_chr`, so character select loads it too.
+- **Animations:** `CDisplay::Render_MinWorld` (@004abe54), every frame of character select and
+  creation, runs `process_physics` and `MovePlayer` on every player in `pinstSpawnList` (out of
+  explore mode only ours; exploring, the others too), so `CDisplay::ProcessAnimation` picks as in
+  a zone: the idle, and standing still a fidget (`O01`) one time in four each second. Then
+  `DoClassRandomAnimation` (@004abc6d) runs on everyone but an exploring us. When the spawn's
+  actor+100 time is due it sets the next 5 to 15 seconds on (`RandNbr() % 11 + 5` seconds) and
+  plays one of the class's picks once (`number_from_set`, `PlayAnimationTrack(pick, 1, 0, 1.0,
+  1)`), unless it's already playing. While the face picker is up (`CFacePick`+0x19c) the pick
+  is the idle, as is the old UI's creation close-up flag (`DAT_007f95a0`+0x19a2, 46). Not due,
+  it asks for the idle with no restart, the same request `ProcessAnimation` makes. Every
+  `PlayAnimationTrack2` plays `CDisplay_PlayAnimationSound`, so the picks' swings (`swing.wav`,
+  `kick1.wav`, `impale.wav`...) are heard from the camera. Ours gives every character a
+  `SpawnActor` and an `ActorSound` and hands the picks to the actor as the server's
+  `OP_Animation` would be (`CharacterSelectView::Animate`, `AnimateOthers`,
+  `ClassRandomAnimation`). Mixing in emotes is ours (see Custom changes). The old models' social
+  animations (`S05`..`S28`) are in `global3_chr.s3d`, not `global_chr`, so character select
+  loads it too.
 - **Light:** `CEverQuest`'s constructor starts the zone's time type at 1, so the time of day passes:
   `SetLocationByClass` sets the hour (16, or 23 in the bard's, monk's, necromancer's, rogue's and
   wizard's rooms; `SetLoadZoneWeather` and the old load zone 24) and `SetSunLight`, which give the

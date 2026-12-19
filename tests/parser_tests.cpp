@@ -849,6 +849,24 @@ TEST(RealFilesWhenThere)
 	SidlSkin skin;
 	std::string skin_line, skin_error;
 	CHECK(LoadSidlSkin(dir, "Default", skin, skin_line, skin_error) && MissingWindowChildren(*skin.definitions).empty());
+	{
+		// CExploreModeWnd::Activate's CXWnd::Bottom on EXW_ExploreModeWindow3 (screen coordinates):
+		// to x 0 and the screen's height less its own, its labels with it (FrontEnd's move).
+		SidlWindow explore;
+		std::string build_error;
+		CHECK(explore.Build(*skin.definitions, "ExploreModeWindow", build_error));
+		SidlWindow::Control *hint = explore.Find("EXW_ExploreModeWindow3");
+		CHECK(hint && hint->parent >= 0 && hint->rect.y == 420 && hint->rect.h == 40);
+		if (hint && hint->parent >= 0) {
+			const Rect &parent = explore.Item(hint->parent).client;
+			explore.Reposition("EXW_ExploreModeWindow3", 0 - parent.x, 1080 - hint->rect.h - parent.y);
+			const SidlWindow::Control *label = explore.Find("EXW_InfoLabel2");
+			CHECK(hint->rect.x == 0 && hint->rect.y == 1040 && hint->rect.Bottom() == 1080);
+			CHECK(label && label->rect.y > 1040 && label->rect.Bottom() <= 1080);
+			const SidlWindow::Control *info = explore.Find("EXW_ExploreModeWindow2");
+			CHECK(info && info->rect.y == 0); // the name's box stays at the top
+		}
+	}
 	EqText text;
 	CHECK(text.Load(dir + "/eqtext.txt") && text.Count() > 100);
 	SpellFile spells;

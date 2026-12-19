@@ -9296,6 +9296,12 @@ int main(int argc, char **argv)
 			printf("[preview] doors: %zu\n", view->DoorCount());
 			h.ClickId("Explore_Button");
 			printf("[preview] exploring: %d\n", frontend.Exploring());
+			{
+				// CExploreModeWnd::Activate's CXWnd::Bottom: the hint box in the bottom left corner.
+				int hx, hy;
+				if (frontend.ControlCenter("EXW_ExploreModeWindow3", hx, hy))
+					printf("[preview] hint box centered at %d, %d (screen %d high)\n", hx, hy, frontend.ScreenHeight());
+			}
 			h.Snapshot("x1-explore");
 			auto frames = [&](int ms) {
 				uint64_t end = NowMs() + static_cast<uint64_t>(ms);

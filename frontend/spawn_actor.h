@@ -68,6 +68,8 @@ public:
 	// runs). Getting off, Step takes over from there (it falls to the floor).
 	void Ride(const render::Vec3 &feet, float heading, int animation);
 	void StopRiding() { m_riding = 0; }
+	// Its fidget roll's stream (ProcessAnimation's RandNbr), for one Update never places (Drive's).
+	void Seed(uint32_t seed) { m_random = seed; }
 	// The horse we ride (pinstCharSpawn), every frame in place of Update and Step: where our movement
 	// has it.
 	void Drive(const render::Vec3 &feet, float heading, float speed, float heading_speed, const render::Vec3 &velocity,

@@ -5,17 +5,20 @@
 // CCharacterSelect::AlternateBackgroundAvailable), the selected character
 // standing in its class's room (CCharacterSelect_SetLocationByClass), and
 // camera view 5 orbiting it (CEverQuest_SetupCharacterSelectCamera,
-// CDisplay_SetCCreateCamera, CDisplay::DoCamAi), in the fog DoCharacterSelection sets, the
-// character now and then playing one of its class's animations (CDisplay::DoClassRandomAnimation)
-// or, our own, a social's.
+// CDisplay_SetCCreateCamera, CDisplay::DoCamAi), in the fog DoCharacterSelection sets.
+//
+// CDisplay::Render_MinWorld runs MovePlayer on every character there, so CDisplay::ProcessAnimation
+// picks what it plays as in a zone (SpawnActor: the idle, a fidget now and then), and
+// DoClassRandomAnimation now and then plays one of its class's animations (or, our own, a
+// social's) on all but an exploring us, with the sounds PlayAnimationTrack2 makes
+// (CDisplay_PlayAnimationSound: the swings), heard from the camera.
 //
 // Explore mode (CCharacterSelect::EnterExplorationMode) lets the character walk the room under the
 // default camera (first person, or the chase camera; F9), with the account's other characters
-// standing round it (CreateExplorationModePlayers, SetRoomLocationByIndex). Render_MinWorld runs
-// MovePlayer on it, so CDisplay::ProcessAnimation picks what it plays as in a zone (SpawnActor:
-// shuffling as it turns on the spot, a standing jump's crouch, swimming, fidgets), with the sounds
-// PlayAnimationTrack2 makes (CDisplay_PlayAnimationSound: footsteps) and its landings and
-// splashes; a click on a door uses it (CEverQuest_ClickedSwitch, UseSwitch's GameState 1).
+// standing round it (CreateExplorationModePlayers, SetRoomLocationByIndex). Walking, its
+// ProcessAnimation shuffles as it turns on the spot, crouches for a standing jump and swims, with
+// footsteps, landings and splashes; a click on a door uses it (CEverQuest_ClickedSwitch,
+// UseSwitch's GameState 1).
 //
 // Character creation's close-up (CFacePick::Activate, CDisplay_SetCCreateCamera(100) and (2) from
 // DoNewCharacterCreation) is camera view 3 in front of the face: the distance and height by race
@@ -134,6 +137,14 @@ public:
 	std::vector<int> Animations() const;
 	uint32_t ModelSerial() const { return m_model_serial; }
 	int Animation() const { return m_animation; } // what's playing
+	// What each of explore mode's others plays, in order (preview tool).
+	std::vector<int> OtherAnimations() const
+	{
+		std::vector<int> ids;
+		for (const Other &other : m_others)
+			ids.push_back(other.animation);
+		return ids;
+	}
 	// Plays one of them once, from the next frame, the random picks waiting until it's done.
 	void PlayAnimation(int id) { m_requested = id; }
 	void SetRotate(bool rotate) { m_rotate = rotate; }
@@ -169,14 +180,23 @@ private:
 	void PlaceCharacter();
 	void AdvanceCamera(uint64_t now_ms);
 	void Animate(uint64_t now_ms);
+	void AnimateOthers(uint64_t now_ms);
 	// DoClassRandomAnimation's pick for a model of a race and class (ours: socials too).
 	int PickAnimation(const render::CharacterModel &model, uint16_t race, uint8_t class_id);
+	// DoClassRandomAnimation's timer: true with the pick in `id` when one is due (`next_ms`, EQPlayer's
+	// actor + 100, 5 to 15 seconds on), and it isn't playing already.
+	bool ClassRandomAnimation(uint64_t now_ms, uint64_t &next_ms, const SpawnActor &actor,
+		const render::CharacterModel &model, uint16_t race, uint8_t class_id, int &id);
 	void LoadSwitches(); // CEverQuest_LoadSwitchesNonAvatar: <zone>_switches.dat
 	void UpdateSwitches(uint64_t now_ms); // CDisplay_ProcessSwitches, with the particle ones' clouds
 	void PlaceOthers();  // CreateExplorationModePlayers
+	void RemoveOthers(); // RemoveNonSelectedCharacters: their sounds with them
 	render::Camera ExploreCamera(float aspect) const;
 	void ExploreSounds(uint64_t now_ms);
 	ActorSound::Actor ExploreActor() const;
+	// A character standing at `feet` for its sounds (`key`: its loop's).
+	static ActorSound::Actor StandingActor(const render::CharacterAppearance &appearance, const render::Vec3 &feet,
+		uint32_t key);
 	// SetCCreateCamera(100 or 2)'s distance and height for the model shown.
 	void CloseUpTable(float &distance, float &height) const;
 	void FogRange(float &start, float &end) const;
@@ -209,10 +229,12 @@ private:
 	render::Vec3 m_position; // the model's feet, world space
 	float m_heading = 0;
 
-	// What the character plays: the idle, or one of DoClassRandomAnimation's picks played once.
+	// What the character plays (m_actor's): ProcessAnimation's, or one of DoClassRandomAnimation's
+	// picks played once (handed to m_actor as the server's OP_Animation would be).
 	int m_animation = 32; // render::Anim::Idle
-	uint64_t m_animation_start_ms = 0;
 	uint64_t m_next_animation_ms = 0; // the next pick (EQPlayer's actor + 100)
+	int m_action = 0;                 // the last pick, and its count
+	uint32_t m_action_serial = 0;
 	std::mt19937 m_random{std::random_device{}()};
 	bool m_emotes = true;
 	int m_requested = -1; // PlayAnimation's, for the next frame
@@ -245,7 +267,7 @@ private:
 	float m_explore_distance = 0; // the chase camera's (0: from the character's height)
 	float m_explore_heading = 0;
 	uint64_t m_last_move_ms = 0;
-	SpawnActor m_actor;        // pinstLocalPlayer as MovePlayer and ProcessAnimation have it
+	SpawnActor m_actor;        // pinstLocalPlayer as MovePlayer and ProcessAnimation have it (explore mode or not)
 	uint64_t m_actor_ms = 0;   // its last Animate
 	audio::EqSound *m_sound = nullptr;
 	ActorSound m_actor_sound;
@@ -256,8 +278,13 @@ private:
 		std::unique_ptr<render::CharacterModel> model;
 		render::Vec3 position; // feet
 		float heading = 0;
-		int animation = 32;
-		uint64_t animation_start_ms = 0, next_animation_ms = 0;
+		int animation = 32; // actor's
+		uint64_t next_animation_ms = 0;
+		SpawnActor actor; // MovePlayer and ProcessAnimation's, with DoClassRandomAnimation's picks
+		uint64_t actor_ms = 0;
+		int action = 0;
+		uint32_t action_serial = 0;
+		ActorSound sound;
 		render::Transform placement; // last drawn
 		render::HeldParticles held;  // its torch's flame, a weapon's fire
 	};
