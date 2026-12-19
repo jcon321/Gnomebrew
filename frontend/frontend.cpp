@@ -10,6 +10,7 @@
 #include "eqstr.h"
 #include "game_windows.h"
 #include "ini_file.h"
+#include "settings_file.h"
 #include "inventory.h"
 #include "load_stats.h"
 #include "skills.h"
@@ -110,11 +111,7 @@ FrontEnd::FrontEnd(FrontEndArt &art, const EqText &strings, TextRenderer &text, 
 	m_user.text = config.username;
 	if (!m_ui.eq_dir.empty() && m_ui.definitions) {
 		// Character select's zone takes a moment to load; start while the player logs in.
-		m_charselect_view = std::make_unique<CharacterSelectView>(m_ui.eq_dir, MakeRenderer());
-		m_charselect_view->SetVeliousTextures(config.velious_textures);
-		m_charselect_view->SetLuclinModels(config.luclin_models);
-		m_charselect_view->SetEmotes(config.char_select_emotes);
-		m_charselect_view->StartLoading();
+		MakeCharacterSelectView();
 		if (config.char_select_anim_window)
 			CharSelectAnimWindow::AddDefinitions(*m_ui.definitions);
 	}
@@ -136,85 +133,9 @@ FrontEnd::FrontEnd(FrontEndArt &art, const EqText &strings, TextRenderer &text, 
 		m_chat_colors.Load(m_config.settings_ini);
 		IniFile ini;
 		if (ini.Load(m_config.settings_ini)) {
-			m_debug.Load(ini);
 			LoadCameras(ini);
 			m_key_bindings.Load(ini); // CEverQuest_loadOptions' readKeyMapFromIni
-			m_filters.Load(ini);
-			// The General page's settings (CEverQuest_loadOptions' eqOptions1.opt, its defaults).
-			auto number = [&](const char *section, const char *key, int fallback, int low, int high) {
-				std::string value = ini.Get(section, key);
-				int n = fallback;
-				try {
-					if (!value.empty())
-						n = std::stoi(value);
-				}
-				catch (...) {
-				}
-				return std::clamp(n, low, high);
-			};
-			m_fast_item_destroy = number("Defaults", "FastItemDestroy", 0, 0, 1) == 1;
-			m_guild_invites = number("Defaults", "GuildInvites", 1, 0, 1) == 1;
-			{
-				// CEverQuest::CEverQuest: on with no key, or for a value starting T, t or 1.
-				// CEverQuest::CEverQuest: on with no key, or for a value starting T, t or 1.
-				std::string lights = ini.Get("Defaults", "ShowDynamicLights");
-				m_dynamic_lights = lights.empty() || lights[0] == 'T' || lights[0] == 't' || lights[0] == '1';
-				std::string grass = ini.Get("Defaults", "ShowGrass");
-				m_show_grass = grass.empty() || grass[0] == 'T' || grass[0] == 't' || grass[0] == '1';
-				// 1 with no key, or anything but 0 and 1.
-				std::string effects = ini.Get("Defaults", "ShowSpellEffects");
-				m_show_spell_effects = effects.empty() || std::atoi(effects.c_str()) != 0;
-				// CEverQuest_loadOptions (eqOptions1.opt there): the sensitivity 4 unless it's 1..8.
-				m_mouse_sensitivity = std::atoi(ini.Get("Defaults", "MouseSensitivity").c_str());
-				if (m_mouse_sensitivity < 1 || m_mouse_sensitivity > 8)
-					m_mouse_sensitivity = 4;
-				m_invert_mouse = number("Defaults", "InvertMouse", 0, 0, 1) == 1;
-				m_look_spring = number("Defaults", "LookSpring", 0, 0, 1) == 1;
-				m_mouse_look = number("Defaults", "MouseLook", 1, 0, 1) == 1;
-				// 0 with no key, under 0 or over 10 (written so).
-				m_mouse_speed = std::atoi(ini.Get("Defaults", "MousePointerSpeedMod").c_str());
-				if (m_mouse_speed < 0 || m_mouse_speed > 10) {
-					m_mouse_speed = 0;
-					SaveSetting("Defaults", "MousePointerSpeedMod", 0);
-				}
-				std::string inspect = ini.Get("Defaults", "InspectOthers");
-				m_inspect_others = inspect.empty() || inspect[0] == 'T' || inspect[0] == 't' || inspect[0] == '1';
-				// DAT_007cf208, the same way.
-				std::string message = ini.Get("Defaults", "ShowInspectMessage");
-				m_inspect.show_message = message.empty() || message[0] == 'T' || message[0] == 't' || message[0] == '1';
-			}
-			m_tracking.Load(ini);
-			m_trade_with = number("Defaults", "PlayerTrade", 2, 0, 2);
-			m_sound_realism = number("Sound", "SoundRealism", 0, 0, 20);
-			m_music_volume = number("Sound", "MusicVolume", 10, 0, 20);
-			m_sound_volume = number("Sound", "SoundVolume", 10, 0, 20);
-			// The Display page's.
-			auto real = [&](const char *key, float fallback, float low, float high) {
-				std::string value = ini.Get("Defaults", key);
-				float f = fallback;
-				try {
-					if (!value.empty())
-						f = std::stof(value);
-				}
-				catch (...) {
-				}
-				return std::clamp(f, low, high);
-			};
-			m_pc_names = number("Defaults", "PCNames", 1, 0, 1) == 1;
-			m_npc_names = m_npc_name_sprites = number("Defaults", "NPCNames", 1, 0, 1) == 1;
-			m_level_of_detail = number("Defaults", "LevelOfDetail", 0, 0, 1) == 1; // off to start with (eqgame: on)
-			m_sky = number("Defaults", "Sky", 2, 0, 2); // both layers to start with (eqgame: 1)
-			m_particle_density = number("Defaults", "ParticleDensity", 3, 0, 3); // 3
-			m_gamma = real("Gamma", 3, 1, 8);                                     // 4 if out of range
-			m_clip_slider = number("Defaults", "ClipPlane", 20, 0, 20);
-			m_clip_plane = std::max(m_clip_slider * 0.2f, 0.1f);
-			m_spell_density = real("SpellParticleDensity", 1, 0, 1);
-			m_spell_opacity = real("SpellParticleOpacity", 1, 0, 1);
-			m_spell_near_clip = real("SpellParticleNearClipPlane", 2, 1, 8);
-			// SetEffectsLevel with Sound Realism's hundredths.
-			m_ui.sound.effects_level = (m_sound_realism * 100 / 20) * 0.01f;
-			if (m_sound)
-				m_sound->SetVolumes(m_ui.sound);
+			LoadSettings(ini);
 		}
 	}
 	m_zone.SetServerFilters(m_filters.Packet());
@@ -253,13 +174,8 @@ FrontEnd::FrontEnd(FrontEndArt &art, const EqText &strings, TextRenderer &text, 
 	m_setup.Configure(m_ui.setup, m_ui.eq_dir, m_ui.eq_dir_fixed, login_server);
 	if (m_setup.LoginServer().empty())
 		m_config.login_host.clear(); // a denied one (or none) in the ini: CONNECT stays off
-	m_setup.on_login_server = [this](const std::string &value) {
-		size_t colon = value.rfind(':');
-		m_config.login_host = colon == std::string::npos ? value : value.substr(0, colon);
-		if (colon != std::string::npos)
-			m_config.login_port = static_cast<uint16_t>(std::stoi(value.substr(colon + 1)));
-		UpdateStartButtons();
-	};
+	m_setup.on_login_server = [this](const std::string &value) { SetLoginServer(value); };
+	m_options_screen.on_save = [this](const std::vector<OptionsScreen::Change> &changes) { ApplyOptions(changes); };
 	m_setup.on_eq_dir = [this](const std::string &dir) {
 		ShowMessage("Gnomebrew will start again to load the game from " + dir + ".", [this](bool) {
 			if (m_ui.restart)
@@ -267,6 +183,252 @@ FrontEnd::FrontEnd(FrontEndArt &art, const EqText &strings, TextRenderer &text, 
 		});
 	};
 	EnterStart();
+}
+
+// Gnomebrew.ini's settings the front end keeps: the debug menu's, /filter's, the options window's
+// General, Mouse and Display pages', tracking's and the sound levels. As it starts, and again when
+// the OPTIONS screen saves.
+void FrontEnd::LoadSettings(const IniFile &ini)
+{
+	m_debug.Load(ini);
+	m_filters.Load(ini);
+	// The General page's settings (CEverQuest_loadOptions' eqOptions1.opt, its defaults).
+	auto number = [&](const char *section, const char *key, int fallback, int low, int high) {
+		std::string value = ini.Get(section, key);
+		int n = fallback;
+		try {
+			if (!value.empty())
+				n = std::stoi(value);
+		}
+		catch (...) {
+		}
+		return std::clamp(n, low, high);
+	};
+	m_fast_item_destroy = number("Defaults", "FastItemDestroy", 0, 0, 1) == 1;
+	m_guild_invites = number("Defaults", "GuildInvites", 1, 0, 1) == 1;
+	{
+		// CEverQuest::CEverQuest: on with no key, or for a value starting T, t or 1.
+		std::string lights = ini.Get("Defaults", "ShowDynamicLights");
+		m_dynamic_lights = lights.empty() || lights[0] == 'T' || lights[0] == 't' || lights[0] == '1';
+		std::string grass = ini.Get("Defaults", "ShowGrass");
+		m_show_grass = grass.empty() || grass[0] == 'T' || grass[0] == 't' || grass[0] == '1';
+		// 1 with no key, or anything but 0 and 1.
+		std::string effects = ini.Get("Defaults", "ShowSpellEffects");
+		m_show_spell_effects = effects.empty() || std::atoi(effects.c_str()) != 0;
+		// CEverQuest_loadOptions (eqOptions1.opt there): the sensitivity 4 unless it's 1..8.
+		m_mouse_sensitivity = std::atoi(ini.Get("Defaults", "MouseSensitivity").c_str());
+		if (m_mouse_sensitivity < 1 || m_mouse_sensitivity > 8)
+			m_mouse_sensitivity = 4;
+		m_invert_mouse = number("Defaults", "InvertMouse", 0, 0, 1) == 1;
+		m_look_spring = number("Defaults", "LookSpring", 0, 0, 1) == 1;
+		m_mouse_look = number("Defaults", "MouseLook", 1, 0, 1) == 1;
+		// 0 with no key, under 0 or over 10 (written so).
+		m_mouse_speed = std::atoi(ini.Get("Defaults", "MousePointerSpeedMod").c_str());
+		if (m_mouse_speed < 0 || m_mouse_speed > 10) {
+			m_mouse_speed = 0;
+			SaveSetting("Defaults", "MousePointerSpeedMod", 0);
+		}
+		std::string inspect = ini.Get("Defaults", "InspectOthers");
+		m_inspect_others = inspect.empty() || inspect[0] == 'T' || inspect[0] == 't' || inspect[0] == '1';
+		// DAT_007cf208, the same way.
+		std::string message = ini.Get("Defaults", "ShowInspectMessage");
+		m_inspect.show_message = message.empty() || message[0] == 'T' || message[0] == 't' || message[0] == '1';
+	}
+	m_tracking.Load(ini);
+	m_trade_with = number("Defaults", "PlayerTrade", 2, 0, 2);
+	m_sound_realism = number("Sound", "SoundRealism", 0, 0, 20);
+	m_music_volume = number("Sound", "MusicVolume", 10, 0, 20);
+	m_sound_volume = number("Sound", "SoundVolume", 10, 0, 20);
+	// The Display page's.
+	auto real = [&](const char *key, float fallback, float low, float high) {
+		std::string value = ini.Get("Defaults", key);
+		float f = fallback;
+		try {
+			if (!value.empty())
+				f = std::stof(value);
+		}
+		catch (...) {
+		}
+		return std::clamp(f, low, high);
+	};
+	m_pc_names = number("Defaults", "PCNames", 1, 0, 1) == 1;
+	m_npc_names = m_npc_name_sprites = number("Defaults", "NPCNames", 1, 0, 1) == 1;
+	m_level_of_detail = number("Defaults", "LevelOfDetail", 0, 0, 1) == 1; // off to start with (eqgame: on)
+	m_sky = number("Defaults", "Sky", 2, 0, 2); // both layers to start with (eqgame: 1)
+	m_particle_density = number("Defaults", "ParticleDensity", 3, 0, 3); // 3
+	m_gamma = real("Gamma", 3, 1, 8);                                     // 4 if out of range
+	m_clip_slider = number("Defaults", "ClipPlane", 20, 0, 20);
+	m_clip_plane = std::max(m_clip_slider * 0.2f, 0.1f);
+	m_spell_density = real("SpellParticleDensity", 1, 0, 1);
+	m_spell_opacity = real("SpellParticleOpacity", 1, 0, 1);
+	m_spell_near_clip = real("SpellParticleNearClipPlane", 2, 1, 8);
+	// SetEffectsLevel with Sound Realism's hundredths.
+	m_ui.sound.effects_level = (m_sound_realism * 100 / 20) * 0.01f;
+	// SetWaveVolume and SetMusicVolume with the levels' hundredths, as the General page's sliders.
+	m_ui.sound.music_volume = (m_music_volume * 100 / 20) * 0.01f;
+	m_ui.sound.sound_volume = (m_sound_volume * 100 / 20) * 0.01f;
+	if (m_sound)
+		m_sound->SetVolumes(m_ui.sound);
+}
+
+void FrontEnd::ReadConfigSettings(const IniFile &ini, FrontEndConfig &config)
+{
+	// CEverQuest::CEverQuest: anything but 0..4 is 4 (0..7 with Zeal's levels).
+	config.show_names = ini.GetInt("Defaults", "ShowNamesLevel", 4);
+	if (config.show_names < 0 || config.show_names > 7)
+		config.show_names = 4;
+	config.extended_nameplates = ini.GetInt("Defaults", "EnableExtendedNameplateDistance", 1) != 0;
+	config.velious_textures = ini.GetInt("Defaults", "VeliousTextures", 1) != 0;
+	// UseLuclin<Race><Male|Female> and friends, as eqclient.ini spells them; TRUE or 1 is on.
+	config.luclin_models = ReadLuclinModels(ini);
+	config.char_select_anim_window = ini.GetInt("Defaults", "CharSelectAnimWindow", 1) != 0;
+	config.char_select_emotes = ini.GetInt("Defaults", "CharSelectEmotes", 0) != 0;
+	config.attack_on_assist = ini.GetInt("Defaults", "AttackOnAssist", 0) != 0;
+	config.combat_music = ini.GetInt("Defaults", "CombatMusic", 1) != 0;
+	// CEverQuest::CEverQuest: Log starts /log on with T, t or 1.
+	config.log = ini.GetBool("Defaults", "Log", false);
+	config.loot_no_drop = std::clamp(ini.GetInt("Defaults", "LootNoDrop", 0), 0, 2);
+	config.fast_drop = std::clamp(ini.GetInt("Defaults", "FastDrop", 0), -1, 1);
+}
+
+void FrontEnd::MakeCharacterSelectView()
+{
+	m_charselect_view.reset(); // its loader finishes first
+	m_charselect_view = std::make_unique<CharacterSelectView>(m_ui.eq_dir, MakeRenderer());
+	m_charselect_view->SetVeliousTextures(m_config.velious_textures);
+	m_charselect_view->SetLuclinModels(m_config.luclin_models);
+	m_charselect_view->SetEmotes(m_config.char_select_emotes);
+	if (m_sound)
+		m_charselect_view->SetSound(m_sound.get());
+	m_charselect_view->StartLoading();
+}
+
+void FrontEnd::SetLoginServer(const std::string &value)
+{
+	size_t colon = value.rfind(':');
+	m_config.login_host = colon == std::string::npos ? value : value.substr(0, colon);
+	if (colon != std::string::npos)
+		m_config.login_port = static_cast<uint16_t>(std::stoi(value.substr(colon + 1)));
+	UpdateStartButtons();
+}
+
+void FrontEnd::OpenOptionsScreen()
+{
+	// The file as it is now (the game, the host and the setup panel write it too).
+	IniFile ini;
+	if (!m_config.settings_ini.empty())
+		ini.Load(m_config.settings_ini);
+	OptionsScreen::Hooks hooks;
+	hooks.pick_folder = m_ui.pick_folder ? m_ui.pick_folder : m_ui.setup.pick_folder;
+	hooks.pick_file = m_ui.pick_file;
+	if (m_ui.video_modes)
+		hooks.resolutions = [this] {
+			std::vector<std::pair<int, int>> sizes;
+			for (const VideoMode &mode : m_ui.video_modes())
+				sizes.push_back({mode.width, mode.height});
+			return sizes;
+		};
+	hooks.skins = [this] {
+		// The uifiles folders, "default" as UISkin's own default spells it.
+		std::vector<std::string> skins;
+		std::error_code ec;
+		namespace fs = std::filesystem;
+		for (const auto &entry : fs::directory_iterator(fs::u8path(m_ui.eq_dir) / "uifiles", ec)) {
+			if (!entry.is_directory(ec))
+				continue;
+			std::string name = entry.path().filename().u8string(), lower = name;
+			std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return std::tolower(c); });
+			skins.push_back(lower == "default" ? "Default" : name);
+		}
+		std::sort(skins.begin(), skins.end(), [](const std::string &a, const std::string &b) {
+			return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end(),
+				[](char x, char y) { return std::tolower(static_cast<unsigned char>(x)) < std::tolower(static_cast<unsigned char>(y)); });
+		});
+		return skins;
+	};
+	m_options_screen.Open(ini, std::move(hooks), m_ui.eq_dir_fixed);
+}
+
+void FrontEnd::ApplyOptions(const std::vector<OptionsScreen::Change> &changes)
+{
+	if (changes.empty() || m_config.settings_ini.empty())
+		return;
+	IniFile ini;
+	ini.Load(m_config.settings_ini); // keep the rest
+	std::vector<std::string> restart; // what waits for Gnomebrew to start again
+	bool login = false, vsync = false, resolution = false, models = false, eq_dir = false;
+	for (const OptionsScreen::Change &change : changes) {
+		const settings::Setting &setting = *change.setting;
+		ini.Set(setting.section, setting.key, change.value);
+		Log(std::string("options: [") + setting.section + "] " + setting.key + "=" + change.value);
+		std::string section = setting.section, key = setting.key;
+		if (setting.ui.restart && std::find(restart.begin(), restart.end(), setting.ui.label) == restart.end())
+			restart.push_back(setting.ui.label);
+		login |= section == "Login" && key == "Server";
+		eq_dir |= section == "Paths" && key == "EQDir";
+		vsync |= section == "Display" && key == "VSync";
+		resolution |= section == "Display" && (key == "Width" || key == "Height");
+		models |= section == "Defaults" && (key == "VeliousTextures" || key.rfind("UseLuclin", 0) == 0 ||
+		                                    key == "AllLuclinPcModelsOff" || key == "LoadVeliousArmorsWithLuclin" ||
+		                                    key == "LoadOldSkeletons");
+	}
+	if (!ini.Save(m_config.settings_ini)) {
+		Log("options: couldn't write " + m_config.settings_ini);
+		ShowMessage("Couldn't write " + m_config.settings_ini + ", so nothing was changed.");
+		return;
+	}
+
+	// What the front end keeps, read again. Character select's Animations window stays as it
+	// started: its window went into the UI as the front end started.
+	LoadSettings(ini);
+	bool anim_window = m_config.char_select_anim_window;
+	ReadConfigSettings(ini, m_config);
+	m_config.char_select_anim_window = anim_window;
+	m_zone.SetServerFilters(m_filters.Packet());
+	if (m_charselect_view && !models)
+		m_charselect_view->SetEmotes(m_config.char_select_emotes);
+	if (models && m_charselect_view)
+		MakeCharacterSelectView(); // the models load again, the new way
+	if (login || eq_dir) {
+		std::string server = SetupPanel::NormalizeLoginServer(ini.Get("Login", "Server"));
+		m_setup.Configure(m_ui.setup, m_ui.eq_dir_fixed ? m_ui.eq_dir : ini.Get("Paths", "EQDir"), m_ui.eq_dir_fixed, server);
+		SetLoginServer(m_setup.LoginServer());
+	}
+	if (vsync && m_ui.set_vsync) {
+		bool on = ini.GetInt("Display", "VSync", 1) != 0;
+		m_ui.set_vsync(on);
+		m_debug.SetVSync(on, m_ui.set_vsync);
+	}
+	if (resolution && m_ui.video_modes) {
+		VideoMode mode = CurrentVideoMode();
+		int width = ini.GetInt("Display", "Width", mode.width), height = ini.GetInt("Display", "Height", mode.height);
+		if (width > 0 && height > 0 && (width != mode.width || height != mode.height)) {
+			// The host's, between frames, as the Video Modes window's (ChangeVideoMode), but with no
+			// game UI to take down yet and nothing to ask after.
+			mode.width = width;
+			mode.height = height;
+			m_mode_request.pending = true;
+			m_mode_request.confirm = false;
+			m_mode_request.mode = mode;
+		}
+	}
+
+	if (restart.empty())
+		return;
+	std::string list;
+	for (size_t i = 0; i < restart.size() && i < 4; ++i)
+		list += (i ? ", " : "") + restart[i];
+	if (restart.size() > 4)
+		list += " and " + std::to_string(restart.size() - 4) + " more";
+	std::string text = "Saved. Gnomebrew reads some of these only as it starts (" + list + ").";
+	if (!m_ui.restart) {
+		ShowMessage(text + " They're used from the next start.");
+		return;
+	}
+	ShowQuestion(text + " Start it again now?", [this](bool yes) {
+		if (yes && m_ui.restart)
+			m_ui.restart();
+	});
 }
 
 void FrontEnd::Log(const std::string &line)
@@ -624,6 +786,14 @@ void FrontEnd::OnEvent(const InputEvent &given)
 		m_sp_notice.OnEvent(event);
 		return;
 	}
+	// The OPTIONS screen takes everything while it's up (only over the start screen).
+	if (m_options_screen.IsOpen() && !m_dialog.open) {
+		if (m_screen == Screen::Start) {
+			m_options_screen.OnEvent(event);
+			return;
+		}
+		m_options_screen.Close();
+	}
 	// The setup panel beside the start screen takes what's on it, and the keys while it's typed in.
 	if (m_screen == Screen::Start && !m_dialog.open && m_setup.OnEvent(event))
 		return;
@@ -691,8 +861,10 @@ void FrontEnd::StartEvent(const InputEvent &event)
 		StartSinglePlayer();
 		break;
 	case 2:
-	case 3:
 		ShowMessage(m_strings.Get("SISATEXT_NOT_IMPLEMENTED"));
+		break;
+	case 3:
+		OpenOptionsScreen(); // ours, where eqmain's OPTIONS was its Luclin models screen
 		break;
 	case 4:
 		quit_prompt();
@@ -1673,6 +1845,11 @@ void FrontEnd::Render(Canvas &canvas, uint64_t now_ms)
 	if (m_screen == Screen::Start) {
 		m_setup.Layout(canvas.Width(), canvas.Height(), &area, m_text);
 		m_setup.Draw(canvas, m_text, now_ms);
+		if (m_options_screen.IsOpen()) {
+			canvas.DarkenAll();
+			m_options_screen.Layout(canvas.Width(), canvas.Height(), m_text);
+			m_options_screen.Draw(canvas, m_text, now_ms);
+		}
 	}
 
 	if (m_dialog.open) {
@@ -3577,7 +3754,8 @@ void FrontEnd::VideoModeChanged(const VideoMode &mode)
 		ReadViewport();
 	SaveSetting("Display", "Width", m_game_width);
 	SaveSetting("Display", "Height", m_game_height);
-	ActivateMainUI();
+	if (m_screen == Screen::Zone) // not the OPTIONS screen's, before there's a game
+		ActivateMainUI();
 	bool confirm = m_mode_request.confirm;
 	m_mode_request.confirm = false;
 	if (!confirm)

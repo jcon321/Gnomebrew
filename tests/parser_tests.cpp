@@ -33,6 +33,7 @@
 #include "window_manager.h"
 #include "animations.h"
 #include "setup_panel.h"
+#include "settings_file.h"
 #include "login_guard.h"
 #ifdef GNOMEBREW_SINGLE_PLAYER
 #include "json.h"
@@ -921,6 +922,77 @@ TEST(SetupPanelChecksItsFields)
 	CHECK(!SetupPanel::CheckEqDir(dir.u8string()).empty());
 	std::ofstream(dir / "eqtext.txt") << "x";
 	CHECK(SetupPanel::CheckEqDir(dir.u8string()).empty());
+}
+
+TEST(SettingsTablePlacesEveryKey)
+{
+	// Every Gnomebrew.ini key says where the OPTIONS screen shows it (or that it's hidden), and its
+	// default is one its control can show.
+	auto same_value = [](const std::string &a, const std::string &b) {
+		if (a == b)
+			return true;
+		char *end_a = nullptr, *end_b = nullptr;
+		double x = std::strtod(a.c_str(), &end_a), y = std::strtod(b.c_str(), &end_b);
+		return !a.empty() && !b.empty() && *end_a == '\0' && *end_b == '\0' && std::fabs(x - y) < 1e-4;
+	};
+	auto all = settings::All();
+	CHECK(all.size() > 100);
+	for (size_t i = 0; i < all.size(); ++i) {
+		const settings::Setting &setting = all[i];
+		std::string name = std::string(setting.section) + " " + setting.key;
+		bool placed = setting.ui.page != settings::Page::Unset;
+		CHECK(placed);
+		if (!placed)
+			printf("  not placed: %s\n", name.c_str());
+		CHECK(settings::Find(setting.section, setting.key) == &setting); // no key twice
+		if (setting.ui.page == settings::Page::Hidden || !placed)
+			continue;
+		CHECK(*setting.ui.label != '\0');
+		std::string value = setting.value;
+		switch (setting.ui.kind) {
+		case settings::Kind::Bool:
+			CHECK(value == "0" || value == "1" || value == "TRUE" || value == "FALSE" || value == "true" ||
+			      value == "false");
+			CHECK(settings::BoolValue(setting, settings::BoolText(setting, true)));
+			CHECK(!settings::BoolValue(setting, settings::BoolText(setting, false)));
+			break;
+		case settings::Kind::Int:
+		case settings::Kind::Real: {
+			double number = std::atof(setting.value);
+			CHECK(setting.ui.low < setting.ui.high);
+			CHECK(number >= setting.ui.low && number <= setting.ui.high);
+			break;
+		}
+		case settings::Kind::Choice: {
+			bool listed = false;
+			for (const settings::Choice &choice : setting.ui.choices)
+				listed |= same_value(value, choice.value);
+			CHECK(listed);
+			if (!listed)
+				printf("  default not a choice: %s\n", name.c_str());
+			break;
+		}
+		default:
+			break;
+		}
+		// A second checkbox (Female) goes on the row of the one before it.
+		if (setting.ui.column == 1) {
+			CHECK(i > 0 && all[i - 1].ui.page == setting.ui.page && all[i - 1].ui.kind == settings::Kind::Bool &&
+			      std::string(all[i - 1].ui.label) == setting.ui.label);
+		}
+	}
+	// The spellings a checkbox keeps, and the comment the keys under one share.
+	const settings::Setting *grass = settings::Find("Defaults", "ShowGrass");
+	const settings::Setting *alarm = settings::Find("defaults", "showalarmwindow");
+	const settings::Setting *vsync = settings::Find("Display", "VSync");
+	CHECK(grass && settings::BoolText(*grass, false) == "FALSE");
+	CHECK(alarm && settings::BoolText(*alarm, true) == "true");
+	CHECK(vsync && settings::BoolText(*vsync, true) == "1");
+	CHECK(grass && settings::BoolValue(*grass, "")); // empty: the default, on
+	const settings::Setting *female = settings::Find("Defaults", "UseLuclinGnomeFemale");
+	CHECK(female && settings::Help(*female).find("Luclin model") != std::string::npos);
+	const settings::Setting *height = settings::Find("Display", "Height");
+	CHECK(height && settings::Help(*height).find("game resolution") != std::string::npos);
 }
 
 #ifdef GNOMEBREW_SINGLE_PLAYER

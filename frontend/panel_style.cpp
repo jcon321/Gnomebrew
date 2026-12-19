@@ -94,3 +94,88 @@ void PanelStyle::DrawButton(Canvas &canvas, TextRenderer &renderer, const Rect &
 	TextSize size = renderer.Measure(label, Body);
 	renderer.Draw(canvas, rect.x + (rect.w - size.w) / 2, rect.y + (rect.h - size.h) / 2, label, Body, Light);
 }
+
+std::string PanelStyle::FitFromEnd(TextRenderer &renderer, const std::string &value, int height, int width)
+{
+	if (renderer.Measure(value, height).w <= width)
+		return value;
+	for (size_t cut = 1; cut < value.size(); ++cut) {
+		// Don't cut a UTF-8 sequence in half.
+		if ((static_cast<unsigned char>(value[cut]) & 0xc0) == 0x80)
+			continue;
+		std::string shown = "..." + value.substr(cut);
+		if (renderer.Measure(shown, height).w <= width)
+			return shown;
+	}
+	return "...";
+}
+
+std::string PanelStyle::FitFromStart(TextRenderer &renderer, const std::string &value, int height, int width)
+{
+	if (renderer.Measure(value, height).w <= width)
+		return value;
+	for (size_t keep = value.size(); keep > 0; --keep) {
+		if (keep < value.size() && (static_cast<unsigned char>(value[keep]) & 0xc0) == 0x80)
+			continue;
+		std::string shown = value.substr(0, keep) + "...";
+		if (renderer.Measure(shown, height).w <= width)
+			return shown;
+	}
+	return "...";
+}
+
+void PanelStyle::DrawCheckBox(Canvas &canvas, const Rect &rect, bool on, bool hover)
+{
+	canvas.Fill(rect, BoxFill);
+	canvas.Frame(rect, hover ? BoxFocus : BoxBorder);
+	if (on)
+		canvas.Fill({rect.x + 5, rect.y + 5, rect.w - 10, rect.h - 10}, Gold);
+}
+
+void PanelStyle::DrawField(Canvas &canvas, TextRenderer &renderer, const Rect &rect, const std::string &text,
+	const std::string &placeholder, bool focused, bool caret, bool bad)
+{
+	canvas.Fill(rect, BoxFill);
+	canvas.Frame(rect, bad ? Bad : focused ? BoxFocus : BoxBorder);
+	int x = rect.x + 6;
+	int y = rect.y + (rect.h - renderer.Measure("Ag", Small).h) / 2;
+	if (text.empty() && !focused) {
+		renderer.Draw(canvas, x, y, FitFromStart(renderer, placeholder, Small, rect.w - 12), Small, Dim);
+		return;
+	}
+	std::string shown = FitFromEnd(renderer, text, Small, rect.w - 16);
+	renderer.Draw(canvas, x, y, shown, Small, Light);
+	if (caret) {
+		int at = x + renderer.Measure(shown, Small).w + 1;
+		canvas.Fill({at, rect.y + 6, 2, rect.h - 12}, Light);
+	}
+}
+
+void PanelStyle::DrawDropBox(Canvas &canvas, TextRenderer &renderer, const Rect &rect, const std::string &label, bool hover,
+	bool open)
+{
+	canvas.Fill(rect, hover && !open ? ButtonHover : BoxFill);
+	canvas.Frame(rect, open ? BoxFocus : BoxBorder);
+	constexpr int Arrow = 12;
+	int y = rect.y + (rect.h - renderer.Measure("Ag", Small).h) / 2;
+	renderer.Draw(canvas, rect.x + 8, y, FitFromStart(renderer, label, Small, rect.w - 24 - Arrow), Small, Light);
+	// A small triangle pointing down, at the right.
+	int ax = rect.Right() - 10 - Arrow, ay = rect.y + (rect.h - Arrow / 2) / 2;
+	for (int row = 0; row < Arrow / 2; ++row)
+		canvas.Fill({ax + row, ay + row, Arrow - 2 * row, 1}, Gold);
+}
+
+void PanelStyle::DrawSlider(Canvas &canvas, const Rect &rect, float fraction, bool hover)
+{
+	fraction = std::clamp(fraction, 0.0f, 1.0f);
+	int track_y = rect.y + rect.h / 2 - 3;
+	int travel = rect.w - ThumbW;
+	int thumb_x = rect.x + static_cast<int>(fraction * travel + 0.5f);
+	canvas.Fill({rect.x, track_y, rect.w, 6}, BoxFill);
+	canvas.Frame({rect.x, track_y, rect.w, 6}, BoxBorder);
+	if (thumb_x > rect.x)
+		canvas.Fill({rect.x + 1, track_y + 1, thumb_x - rect.x, 4}, Border);
+	Rect thumb{thumb_x, rect.y + rect.h / 2 - 11, ThumbW, 22};
+	canvas.Fill(thumb, hover ? ButtonHover : ButtonFill);
+	canvas.Frame(thumb, hover ? Gold : Border);
+}

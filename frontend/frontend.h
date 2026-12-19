@@ -76,6 +76,7 @@
 #include "zone_view.h"
 #include "widgets.h"
 #include "setup_panel.h"
+#include "options_screen.h"
 #include "notice_panel.h"
 #include "single_player_hooks.h"
 
@@ -153,6 +154,9 @@ struct GameData
 	// whether --eqdir fixed the folder, and how the host restarts on a new folder (the art and the
 	// UI are loaded once, from the folder it started with).
 	SetupPanel::Hooks setup;
+	// Ours: the OPTIONS screen's pickers (a folder, a file; empty when cancelled; unset: no Browse).
+	// Its TAKP folder's Browse is the setup panel's.
+	std::function<std::string(const std::string &current)> pick_folder, pick_file;
 	bool eq_dir_fixed = false;
 	std::function<void()> restart;
 	// A message box (its title, its text) before the game ends on a UI that won't load.
@@ -239,6 +243,10 @@ public:
 	bool ConfirmationOpen() const { return m_confirm.open; }
 	bool ButtonsEnabled() const { return m_buttons_enabled; } // SetButtonsEnabledState's
 	const SetupPanel &Setup() const { return m_setup; }          // ours: beside the start screen
+	OptionsScreen &OptionsForTests() { return m_options_screen; } // ours: the start screen's OPTIONS
+	// [Defaults]' settings FrontEndConfig carries (ShowNamesLevel, the models, /log and the rest), as
+	// the host reads them as it starts and the OPTIONS screen's Save again.
+	static void ReadConfigSettings(const IniFile &ini, FrontEndConfig &config);
 	bool NoticeOpen() const { return m_sp_notice.IsOpen(); }     // ours: SINGLE PLAYER's message
 	const std::string &NoticeText() const { return m_sp_notice.Text(); }
 	NoticePanel &NoticeForTests() { return m_sp_notice; }
@@ -396,6 +404,14 @@ private:
 	void DialogEvent(const InputEvent &event);
 
 	void StartEvent(const InputEvent &event);
+	// Ours: the start screen's OPTIONS (OptionsScreen), and its Save: the keys written to
+	// Gnomebrew.ini, what can change now changed (LoadSettings, the login server, VSync, the
+	// resolution, character select's models), and the question to start again for the rest.
+	void OpenOptionsScreen();
+	void ApplyOptions(const std::vector<OptionsScreen::Change> &changes);
+	void LoadSettings(const IniFile &ini);
+	void SetLoginServer(const std::string &value); // host:port, empty: none (CONNECT off)
+	void MakeCharacterSelectView();                // character select's 3D room, loading from now
 	void LoginEvent(const InputEvent &event);
 	void ServerSelectEvent(const InputEvent &event);
 	void CharacterSelectEvent(const InputEvent &event);
@@ -939,6 +955,7 @@ private:
 	// start screen
 	std::vector<Button> m_start_buttons; // CONNECT, SINGLE PLAYER (eqmain: ACCOUNT), CREDITS, OPTIONS, EXIT
 	SetupPanel m_setup; // ours: beside the start screen
+	OptionsScreen m_options_screen; // ours: the start screen's OPTIONS
 	void UpdateStartButtons(); // CONNECT on with a login server, SINGLE PLAYER with the launcher
 
 	// Ours: SINGLE PLAYER's way in. Asked (the launcher's plan, OK or CANCEL), then the launcher at

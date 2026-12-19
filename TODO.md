@@ -1364,16 +1364,31 @@ rules of its own.
     - **Not checked:** /camp desktop and server, and the save after `OP_Logout`, live.
     - **Notes:** `CEverQuest_Camp`'s `DAT_0079875c` (our HP) and `DAT_00798744` are written and
       never read.
-43. **[TODO]** **The front end's other screens** (eqmain.dll's `new_dll_main` @10025300).
-    - **Notes:** the start screen's CREDITS and OPTIONS and server select's NEWS say "not
-      implemented" (`SISATEXT_NOT_IMPLEMENTED`), and server select's CHAT button isn't drawn.
+43. **[PARTLY]** **The front end's other screens** (eqmain.dll's `new_dll_main` @10025300).
+    - **Notes:** the start screen's CREDITS and server select's NEWS say "not implemented"
+      (`SISATEXT_NOT_IMPLEMENTED`), and server select's CHAT button isn't drawn.
       (ACCOUNT is our SINGLE PLAYER, 45; the TAKP folder and login server are set in our setup
       panel.)
     - **[TODO]** **Credits** (`displayCreditsScreen` @10021eb0, `processNextCreditLine` @10021df0,
       the folder's `credits.txt`).
-    - **[TODO]** **Options** (`handleModelPreferencesOptionsScreen` @1001e620 and
-      `ShowGraphicsAndMemorySettingsDialog` @1001fc80: the Luclin models by race and sex, the
-      texture and memory settings, which are Gnomebrew.ini keys now, 21).
+    - **[PARTLY]** **Options**: ours, not eqmain's (`handleModelPreferencesOptionsScreen` @1001e620
+      and `ShowGraphicsAndMemorySettingsDialog` @1001fc80: the Luclin models by race and sex, the
+      texture and memory settings; README's Custom changes).
+      - **Done:** the start screen's OPTIONS opens `OptionsScreen` (`frontend/options_screen.*`):
+        every Gnomebrew.ini key the settings table (`frontend/settings_file.*`: page, control,
+        label, restart) places, on eight pages (Display, Graphics, Sound, Models, Game, Chat
+        filters, Paths & server, Debug), the hovered key's comment as help, Save, Cancel and
+        Reset page. Save writes the changed keys, reads back what the front end keeps
+        (`FrontEnd::LoadSettings`, `ReadConfigSettings`), changes the login server, VSync, the
+        resolution and character select's models at once, and asks to restart for the rest.
+        `parser_tests` (SettingsTablePlacesEveryKey) and `frontend_preview ... --options` check it.
+      - **To do:** the same screen from the game (a button on the in-game Options window, or a
+        command), where the restart keys and the keys the game writes as they change (the Display
+        page's, /filter's) need the zone's state applied too, not only `LoadSettings`.
+      - **To do:** decide on the Debug page (the debug menu's keys, RecordPackets and Single
+        Player's test bundle): keep it, hide it behind a flag such as `--dev`, or drop it.
+      - **Not checked:** on Windows: the Browse pickers (`PickPath`), the resolution switch through
+        the host, and Save's restart.
     - **[TODO]** **News** (`displayAccountNewsScreen` @10019f90, `processNewsItems` @1001a1b0,
       `checkAndDisplayNewsUpdates` @10026af0; the login server's `OP_LoginBanner` is the only news
       EQMacEmu has).
@@ -1572,8 +1587,8 @@ rules of its own.
     - **Not checked:** one of those materials, live (nothing the test characters wear has one).
     - **Left out:** `CDisplay::InitWorld` setting `AllLuclinPcModelsOff` itself under 129 MB of memory,
       and `ShouldLoadNewPcModel`'s expansion flags (`DAT_007cf1f0`/`f4`, always on with TAKP): the
-      ini keys alone pick the models (README's Left out). Picking them in game is eqmain's options
-      screen (43).
+      ini keys alone pick the models (README's Left out). The start screen's OPTIONS (ours, 43) sets
+      them.
 
 22. **[UNCHECKED]** **Player collision**, as `CDisplay::MovePlayer` does it
     (`frontend/player_movement.*`, `ZoneScene::SphereHit`).

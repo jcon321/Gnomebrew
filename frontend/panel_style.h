@@ -1,7 +1,8 @@
 #pragma once
 
-// Our own panels (not eqmain's art): the start screen's setup panel and SINGLE PLAYER's messages.
-// Plain fills, frames and the TrueType text, in larger type than eqmain's 14 px labels.
+// Our own panels (not eqmain's art): the start screen's setup panel, the OPTIONS screen and SINGLE
+// PLAYER's messages. Plain fills, frames and the TrueType text, in larger type than eqmain's 14 px
+// labels.
 
 #include "canvas.h"
 #include "text.h"
@@ -51,4 +52,22 @@ namespace PanelStyle
 
 	// A flat button: its fill by hover and press, a frame, the label centered.
 	void DrawButton(Canvas &canvas, TextRenderer &renderer, const Rect &rect, const std::string &label, bool hover, bool pressed);
+
+	// `value` cut from the front to fit `width`, "..." in front of what's left (a path's end shows).
+	std::string FitFromEnd(TextRenderer &renderer, const std::string &value, int height, int width);
+	// `value` cut from the end to fit `width`, "..." after what's left.
+	std::string FitFromStart(TextRenderer &renderer, const std::string &value, int height, int width);
+
+	// The controls. A checkbox: a box, filled gold inside when on.
+	void DrawCheckBox(Canvas &canvas, const Rect &rect, bool on, bool hover);
+	// A text box: `text` (its end, when it's too long) or `placeholder` dimmed, and a caret when
+	// `caret` (the caller blinks it).
+	void DrawField(Canvas &canvas, TextRenderer &renderer, const Rect &rect, const std::string &text,
+		const std::string &placeholder, bool focused, bool caret, bool bad = false);
+	// A drop-down's box: the choice's label and the arrow.
+	void DrawDropBox(Canvas &canvas, TextRenderer &renderer, const Rect &rect, const std::string &label, bool hover, bool open);
+	// A slider: the track across `rect`, filled up to `fraction` (0..1), and its thumb.
+	void DrawSlider(Canvas &canvas, const Rect &rect, float fraction, bool hover);
+	constexpr int CheckSize = 24;
+	constexpr int ThumbW = 12;
 }

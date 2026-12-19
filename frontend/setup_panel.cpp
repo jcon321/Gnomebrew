@@ -29,22 +29,6 @@ namespace
 			--b;
 		return value.substr(a, b - a);
 	}
-
-	// `text` cut from the front to fit `width`, "..." in front of what's left.
-	std::string FitFromEnd(TextRenderer &text, const std::string &value, int height, int width)
-	{
-		if (text.Measure(value, height).w <= width)
-			return value;
-		for (size_t cut = 1; cut < value.size(); ++cut) {
-			// Don't cut a UTF-8 sequence in half.
-			if ((static_cast<unsigned char>(value[cut]) & 0xc0) == 0x80)
-				continue;
-			std::string shown = "..." + value.substr(cut);
-			if (text.Measure(shown, height).w <= width)
-				return shown;
-		}
-		return "...";
-	}
 }
 
 std::string SetupPanel::CheckEqDir(const std::string &dir)

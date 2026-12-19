@@ -219,6 +219,7 @@ add_library(eqfrontend STATIC
     frontend/options_window.cpp
     frontend/font_text.cpp
     frontend/setup_panel.cpp
+    frontend/options_screen.cpp
     frontend/notice_panel.cpp
     frontend/panel_style.cpp
 )

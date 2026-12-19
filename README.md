@@ -91,7 +91,8 @@ All settings live in `Gnomebrew.ini` next to `Gnomebrew.exe`. The EQ folder is o
 assets; its `eqclient.ini` is never used. The first run writes the file with a comment on every
 setting (`frontend/settings_file.cpp` has them all, with their defaults). Later runs add any
 missing keys the same way, and keep the rest of the file, your own `;` comments too. Every
-setting is listed except the optional `[TextColors]` and `[KeyMaps]`. Without the comments, it looks like this:
+setting is listed except the optional `[TextColors]` and `[KeyMaps]`. The start screen's OPTIONS
+sets most of them (ours, see Custom changes). Without the comments, it looks like this:
 
 ```ini
 [Paths]
@@ -161,6 +162,16 @@ FastDrop=0
 ShowDynamicLights=TRUE
 ShowGrass=TRUE
 ShowSpellEffects=1
+PCNames=1
+NPCNames=1
+LevelOfDetail=0
+Sky=2
+ParticleDensity=3
+SpellParticleDensity=1.000000
+SpellParticleOpacity=1.000000
+SpellParticleNearClipPlane=2.000000
+Gamma=3.000000
+ClipPlane=20
 MouseLook=1
 MouseSensitivity=4
 InvertMouse=0
@@ -173,6 +184,11 @@ TrackFilterType=0
 ShowInspectMessage=TRUE
 ShowAlarmWindow=true
 PlayMusic=TRUE
+FastItemDestroy=0
+GuildInvites=1
+TargetGroupBuff=
+PlayerTrade=2
+Log=FALSE
 
 [Filters]
 DamageShields=0
@@ -295,6 +311,11 @@ WeatherSounds=1
   "Proper Tinting will be *ON*/*OFF* next time you zone.", nothing typed its two usage lines);
   nothing in eqgame or ours reads it.
   `ShowSpellEffects` is /showspelleffects (1 with no key or a value but 0 and 1).
+  `PCNames`, `NPCNames`, `LevelOfDetail` (0 or 1), `Sky` (0 none, 1 single layer, 2 double
+  layer), `ParticleDensity` (0 off to 3 high), `SpellParticleDensity` and `SpellParticleOpacity`
+  (0 to 1), `SpellParticleNearClipPlane` (2, 4, 6 or 8), `Gamma` (1 to 8) and `ClipPlane` (0 to 20)
+  are the options window's Display page (eqgame keeps them in eqOptions1.opt and eqOptions2.opt),
+  kept as they change; the reals are written as `%f`. `Log` is /log's start (`T`, `t` or `1` on).
   `MouseLook`, `MouseSensitivity` (1 to 8), `InvertMouse` and `LookSpring` are the options' Mouse page
   (eqgame keeps them in eqOptions1.opt), kept as they change.
   `MousePointerSpeedMod` is /mousespeed's multiplier of the cursor's movement, 0 to 10 (0 and 1 as
@@ -757,7 +778,8 @@ additions of ours, or ones taken from TAKP's eqgame.dll or Zeal rather than stoc
   after TAKP moves too). The login screen says why; the setup panel won't save such a name, and
   one left in Gnomebrew.ini counts as none (CONNECT off).
 - **Start screen buttons:** CONNECT, SINGLE PLAYER, CREDITS, OPTIONS, EXIT. eqmain's
-  `displayLuclinOptionsScreen` has ACCOUNT where SINGLE PLAYER is. CONNECT is off (drawn dimmed,
+  `displayLuclinOptionsScreen` has ACCOUNT where SINGLE PLAYER is, and its OPTIONS is its own
+  screen (below). CONNECT is off (drawn dimmed,
   no hover, Enter doesn't go to the login screen) until `[Login] Server` is set; SINGLE PLAYER is
   off in a build without the launcher (`GNOMEBREW_SINGLE_PLAYER`). eqmain's buttons are never off.
 - **Setup panel** (`frontend/setup_panel.*`): in the black left of the 640x480 start screen (over
@@ -766,6 +788,26 @@ additions of ours, or ones taken from TAKP's eqgame.dll or Zeal rather than stoc
   UI come from it) and the login server (typed, Enter saves it), both kept in Gnomebrew.ini. With no
   TAKP folder the window shows only the panel, with Windows' arrow cursor, because there's no art
   to draw anything else.
+- **OPTIONS screen** (`frontend/options_screen.*`): the start screen's OPTIONS opens our own
+  screen over the whole window, in the setup panel's look, where eqmain's was the Luclin models by
+  race and sex and the texture and memory settings (`handleModelPreferencesOptionsScreen`
+  @1001e620, `ShowGraphicsAndMemorySettingsDialog` @1001fc80). It sets every Gnomebrew.ini key
+  `frontend/settings_file.cpp`'s table puts on one of its pages: Display (the resolution from the
+  host's video modes, full screen, renderer, VSync), Graphics (the names and the Display page's
+  keys), Sound, Models (Velious textures, the Luclin models as a race by Male and Female grid with
+  All Luclin and All classic, elementals, old skeletons), Game, Chat filters, Paths & server (the
+  TAKP folder and Single Player's folder with Browse, the login server checked as the setup panel
+  checks it) and Debug. Each key's control, page and label come from the table, so a key added
+  there shows up here (`parser_tests` checks every key is placed or hidden); the hidden ones are
+  state Gnomebrew writes itself (`LastCharSel`, `[Login] User`, Single Player's release and
+  passwords, `TrackFilterType`, `PlayMusic`). The text under the list is the hovered key's comment
+  from the file. Changed keys get a gold mark (and their page's tab); a key read only as Gnomebrew
+  starts says "restart". Save writes only what changed (a bad login server or TAKP folder stops it,
+  in red), then reads back what the front end keeps (`FrontEnd::LoadSettings`,
+  `ReadConfigSettings`): the login server, VSync and the resolution change at once, and character
+  select's room loads again for new model keys. For a restart key it asks to start Gnomebrew again.
+  Cancel or Esc drops the changes; Reset page puts the page's keys back to their defaults (not the
+  TAKP folder or the login server). Keymaps and chat colors stay with the in-game Options window.
 - **SINGLE PLAYER** (`singleplayer/`, its README): a private server on this PC. Clicked, it asks,
   every time: a list of the server releases (Gnomebrew-SinglePlayer-Server's GitHub releases, the
   newest first, read as the question opens, with what's already downloaded even offline), the
@@ -780,8 +822,9 @@ additions of ours, or ones taken from TAKP's eqgame.dll or Zeal rather than stoc
   PLAY does. Closing the GUI stops the server.
   Its messages are our own panel (`frontend/notice_panel.*`, centered, as tall as the text up to the
   window, then scrolled with the wheel or the arrow keys; 20 px type; a list to pick from), not
-  eqmain's dialog, whose `dialogmedium.bmp` holds far less. The setup panel and it share
-  `frontend/panel_style.*` (26/20/17 px type, wrapping that breaks long paths).
+  eqmain's dialog, whose `dialogmedium.bmp` holds far less. The setup panel, the OPTIONS screen and
+  it share `frontend/panel_style.*` (26/20/17 px type, wrapping that breaks long paths, and the
+  checkbox, text field, drop-down and slider).
 
 - **Particles on dropped items:** an item on the ground has its model's particle clouds (a wand's
   flames, an orb's sparkles), as in a hand. eqgame draws them only on held ones (see The ground).
@@ -1062,10 +1105,16 @@ build/eqclient -u USER -p PASS [options]
 build/frontend_preview EQDIR OUTDIR [HOST:PORT USER PASSWORD [charselect|create|createluclin|explore|shop|train|ground|commands|group|duel|bazaar|raid|guild|skills|aa|verify]]
 build/frontend_preview EQDIR OUTDIR --replay FILE [SECONDS [options|settings|mounts|mountsluclin|mountshorse|pet|boats|death|rez|cameras|packets|gm|pvp|spells|switches|itemdisplay|slash|mouse|friends|chatwindows|multiline|inspect|tracking|breath|ladder|fall|vehicle|videomodes|music|gems|timeleft|reload]]
 build/frontend_preview EQDIR OUTDIR --singleplayer BUNDLE_DIR|PINS.ini ROOT
+build/frontend_preview EQDIR OUTDIR --options
 ```
 
 Without a server it snapshots the setup panel alone (`0-setup`), the start screen at 1920x1080 and
 1280x720 (CONNECT off), the panel's login server typed in (CONNECT on), then the login screen.
+`--options` writes a fresh `OUTDIR/Gnomebrew.ini`, opens the start screen's OPTIONS (snapshots
+`opt-*`, every page), checks that Esc drops a change, changes keys on most pages (a checkbox, drop-
+downs, a slider dragged, the resolution, two Luclin models, a bad and then a good login server),
+saves and checks the file, the front end's values and the mode asked of the host, then a restart
+key's note and Reset page; it prints `ok` or `FAIL` for each and ends non-zero on a failure.
 `--singleplayer` clicks SINGLE PLAYER with the real launcher, on a Linux test bundle (the server
 repo's `singleplayer/linux-test-bundle.sh`) or on releases (a singleplayer.ini whose `[source]
 releases_url` is the server repo's `linux-test-release.sh` list): waits for the list, picks the

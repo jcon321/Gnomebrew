@@ -6731,17 +6731,176 @@ int CamerasTest(FrontEnd &frontend, Harness &h)
 	printf("[preview] lost connection: shown %d, quit %d\n", frontend.LostConnectionShown() ? 1 : 0,
 		frontend.QuitRequested() ? 1 : 0);
 	return 0;
+
+}
+
+// --options: the start screen's OPTIONS (ours) over a fresh OUTDIR/Gnomebrew.ini: every page,
+// a change on most, Cancel dropping them, Save writing them and the front end taking them in.
+int OptionsScreenTest(FrontEnd &frontend, Harness &h, const std::string &settings_ini)
+{
+	using Page = settings::Page;
+	OptionsScreen &screen = frontend.OptionsForTests();
+	int failures = 0;
+	auto expect = [&](bool ok, const std::string &what) {
+		printf("[preview] options: %s %s\n", ok ? "ok  " : "FAIL", what.c_str());
+		failures += ok ? 0 : 1;
+	};
+	auto press = [&](const Rect &rect) {
+		int x = rect.x + rect.w / 2, y = rect.y + rect.h / 2;
+		frontend.OnEvent({InputEvent::Type::MouseMove, x, y});
+		frontend.OnEvent({InputEvent::Type::MouseDown, x, y});
+		frontend.OnEvent({InputEvent::Type::MouseUp, x, y});
+		h.Render();
+	};
+	auto page = [&](Page which) {
+		press(screen.TabRect(which));
+		return screen.CurrentPage() == which;
+	};
+	// A control scrolled into view (the wheel over the list), then where it is.
+	auto find = [&](const char *section, const char *key, int column = 0) {
+		Rect list = screen.ListRect();
+		for (int i = 0; i < 40 && screen.ControlRect(section, key, column).w == 0; ++i) {
+			InputEvent wheel{InputEvent::Type::Wheel, list.x + 4, list.y + list.h / 2};
+			wheel.wheel = -1;
+			frontend.OnEvent(wheel);
+			h.Render();
+		}
+		return screen.ControlRect(section, key, column);
+	};
+	auto pick = [&](const char *section, const char *key, const std::string &label_value) {
+		// The choices are in the table's order; find the one wanted by trying each in turn.
+		for (int k = 0; k < 10; ++k) {
+			press(find(section, key));
+			Rect drop = screen.DropDownRect();
+			if (drop.h == 0 || 2 + k * OptionsScreen::DropItemH >= drop.h - 2) {
+				h.Key(InputEvent::Key::Escape); // shut it, if it opened
+				return false;
+			}
+			press({drop.x + 4, drop.y + 2 + k * OptionsScreen::DropItemH, 10, OptionsScreen::DropItemH});
+			if (screen.Value(section, key) == label_value)
+				return true;
+		}
+		return false;
+	};
+	auto ini_value = [&](const char *section, const char *key) {
+		IniFile ini;
+		ini.Load(settings_ini);
+		return ini.Get(section, key);
+	};
+
+	h.Render();
+	h.Click(400 + 114, 0x159 + 17); // OPTIONS
+	h.Render();
+	expect(screen.IsOpen(), "OPTIONS opens the screen");
+	for (Page which : settings::Pages) {
+		expect(page(which), std::string("page ") + settings::PageName(which));
+		h.Snapshot(std::string("opt-") + std::to_string(static_cast<int>(which)) + "-" + settings::PageName(which));
+	}
+
+	// Cancel drops what changed.
+	page(Page::Graphics);
+	press(find("Defaults", "PCNames"));
+	expect(screen.Value("Defaults", "PCNames") == "0", "Player names unticked");
+	h.Key(InputEvent::Key::Escape);
+	expect(!screen.IsOpen() && ini_value("Defaults", "PCNames") == "1", "Esc closes, nothing written");
+
+	// Changes on most pages, then Save.
+	h.Click(400 + 114, 0x159 + 17);
+	h.Render();
+	page(Page::Graphics);
+	press(find("Defaults", "PCNames"));
+	expect(pick("Defaults", "Sky", "1"), "Sky: Single Layer");
+	expect(pick("Defaults", "SpellParticleDensity", "0.500000"), "Spell particle density: Medium");
+	page(Page::Sound);
+	Rect music = find("Sound", "MusicVolume");
+	frontend.OnEvent({InputEvent::Type::MouseMove, music.x + 2, music.y + music.h / 2});
+	frontend.OnEvent({InputEvent::Type::MouseDown, music.x + 2, music.y + music.h / 2});
+	frontend.OnEvent({InputEvent::Type::MouseMove, music.Right() + 40, music.y + music.h / 2});
+	frontend.OnEvent({InputEvent::Type::MouseUp, music.Right() + 40, music.y + music.h / 2});
+	expect(screen.Value("Sound", "MusicVolume") == "20", "Music volume dragged to 20");
+	page(Page::Display);
+	expect(pick("Display", "Width", "2560") && screen.Value("Display", "Height") == "1440", "Resolution 2560 x 1440");
+	page(Page::Models);
+	press(find("Defaults", "UseLuclinGnomeMale"));
+	press(find("Defaults", "UseLuclinGnomeFemale"));
+	h.Snapshot("opt-models-changed");
+	page(Page::Game);
+	expect(pick("Defaults", "LootNoDrop", "2"), "Looting NO DROP: never ask");
+	page(Page::Filters);
+	press(find("Filters", "GuildSay"));
+	page(Page::Paths);
+	press(find("Login", "Server"));
+	h.Type("not a host:1");
+	h.Key(InputEvent::Key::Enter);
+	h.Snapshot("opt-paths-bad-login");
+	press(screen.SaveRect());
+	expect(screen.IsOpen() && !screen.Status().empty(), "Save refused: " + screen.Status());
+	press(find("Login", "Server"));
+	for (int i = 0; i < 20; ++i)
+		h.Key(InputEvent::Key::Backspace);
+	h.Type("127.0.0.1");
+	h.Key(InputEvent::Key::Enter);
+	expect(screen.Value("Login", "Server") == "127.0.0.1:6000", "login server tidied: " + screen.Value("Login", "Server"));
+	h.Snapshot("opt-before-save");
+	press(screen.SaveRect());
+	expect(!screen.IsOpen(), "Save closes the screen");
+	expect(!frontend.DialogOpen(), "nothing there waits for a restart");
+	expect(ini_value("Defaults", "PCNames") == "0", "PCNames=0");
+	expect(ini_value("Defaults", "Sky") == "1", "Sky=1");
+	expect(ini_value("Defaults", "SpellParticleDensity") == "0.500000", "SpellParticleDensity=0.500000");
+	expect(ini_value("Sound", "MusicVolume") == "20", "MusicVolume=20");
+	expect(ini_value("Display", "Width") == "2560" && ini_value("Display", "Height") == "1440", "2560x1440 saved");
+	expect(ini_value("Defaults", "UseLuclinGnomeMale") == "1" && ini_value("Defaults", "UseLuclinGnomeFemale") == "1",
+		"Gnome Luclin models on");
+	expect(ini_value("Defaults", "LootNoDrop") == "2", "LootNoDrop=2");
+	expect(ini_value("Filters", "GuildSay") == "0", "GuildSay=0");
+	expect(ini_value("Login", "Server") == "127.0.0.1:6000", "login server saved");
+	expect(frontend.LootNoDrop() == 2, "the front end took LootNoDrop in");
+	expect(frontend.StartButtonEnabled(0), "CONNECT on with the login server");
+	h.Render(); // the host's mode change, as the main loop does it between frames
+	if (VideoMode mode; frontend.TakeVideoModeRequest(mode)) {
+		expect(mode.width == 2560 && mode.height == 1440, "the resolution asked of the host");
+		frontend.VideoModeChanged(mode);
+	}
+	else
+		expect(false, "the resolution asked of the host");
+	h.Snapshot("opt-after-save-1440");
+
+	// A key read only as Gnomebrew starts: Save says so (no host to start again here).
+	h.Click(400 + 114, 0x159 + 17);
+	h.Render();
+	page(Page::Display);
+	expect(pick("Display", "Renderer", "software"), "Renderer: software");
+	h.Snapshot("opt-restart-key");
+	press(screen.SaveRect());
+	expect(frontend.DialogOpen() && frontend.DialogText().find("Renderer") != std::string::npos,
+		"restart note: " + frontend.DialogText());
+	h.Snapshot("opt-restart-note");
+	h.Key(InputEvent::Key::Enter);
+	expect(ini_value("Display", "Renderer") == "software", "Renderer=software");
+
+	// Reset page puts a page back to its defaults (Save keeps it).
+	h.Click(400 + 114, 0x159 + 17);
+	h.Render();
+	page(Page::Graphics);
+	press(screen.ResetRect());
+	press(screen.SaveRect());
+	expect(ini_value("Defaults", "PCNames") == "1" && ini_value("Defaults", "Sky") == "2", "Graphics reset to defaults");
+	printf("[preview] options: %d failed\n", failures);
+	return failures == 0 ? 0 : 1;
 }
 
 int main(int argc, char **argv)
 {
 	bool replay = argc >= 5 && std::string(argv[3]) == "--replay";
-	if (!replay && argc != 3 && argc != 6 && argc != 7) {
+	bool options_screen = argc == 4 && std::string(argv[3]) == "--options";
+	if (!replay && !options_screen && argc != 3 && argc != 6 && argc != 7) {
 		fprintf(stderr,
 			"usage: %s EQDIR OUTDIR [HOST:PORT USER PASSWORD [charselect|create]]\n"
+			"       %s EQDIR OUTDIR --options   (the start screen's OPTIONS over a fresh OUTDIR/Gnomebrew.ini)\n"
 			"       %s EQDIR OUTDIR --replay FILE [SECONDS [options|settings|mounts|mountsluclin|mountshorse|packets|gm|inspect|tracking|breath|ladder|fall|vehicle]]\n"
 			"       %s EQDIR OUTDIR --singleplayer BUNDLE_DIR ROOT   (SINGLE PLAYER to character select; sp_check's ROOT)\n",
-			argv[0], argv[0], argv[0]);
+			argv[0], argv[0], argv[0], argv[0]);
 		return 2;
 	}
 	std::string eq_dir = argv[1];
@@ -6942,11 +7101,32 @@ int main(int argc, char **argv)
 		}
 	}
 	TextRenderer &text = *text_renderer;
+	if (options_screen) {
+		config.settings_ini = std::string(argv[2]) + "/Gnomebrew.ini";
+		std::remove(config.settings_ini.c_str());
+		std::string settings_error;
+		if (!WriteDefaultSettings(config.settings_ini, settings_error)) {
+			fprintf(stderr, "[preview] %s\n", settings_error.c_str());
+			return 1;
+		}
+		IniFile ini;
+		ini.Load(config.settings_ini);
+		ini.Set("Paths", "EQDir", eq_dir);
+		ini.Save(config.settings_ini);
+		FrontEnd::ReadConfigSettings(ini, config);
+		ui.video_modes = [] {
+			return std::vector<VideoMode>{{1280, 720, 60, 0x16}, {1920, 1080, 60, 0x16}, {1920, 1080, 144, 0x16},
+				{2560, 1440, 60, 0x16}, {800, 600, 0, 0x16}};
+		};
+		ui.video_mode = [] { return VideoMode{0, 0, 60, 0x16}; };
+	}
 	FrontEnd frontend(art, strings, text, config, ui);
 	frontend.log = [](const std::string &line) { printf("%s\n", line.c_str()); };
 	frontend.SetGameResolution(1280, 720); // character select is drawn at this size
 	Harness h{frontend, argv[2], {}};
 	using Screen = FrontEnd::Screen;
+	if (options_screen)
+		return OptionsScreenTest(frontend, h, config.settings_ini);
 
 	if (replay) {
 		int seconds = argc >= 6 ? atoi(argv[5]) : 10;

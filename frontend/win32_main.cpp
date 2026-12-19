@@ -582,8 +582,9 @@ namespace
 
 namespace
 {
-	// The setup panel's Browse: Windows' folder picker (IFileOpenDialog, FOS_PICKFOLDERS).
-	std::string PickFolder(const std::string &current)
+	// Windows' picker (IFileOpenDialog): a folder (FOS_PICKFOLDERS) or a file, starting where
+	// `current` is (a file's folder); empty when cancelled.
+	std::string PickPath(const std::string &current, bool folder, const wchar_t *title)
 	{
 		std::string result;
 		HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
@@ -591,11 +592,21 @@ namespace
 		if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) {
 			DWORD options = 0;
 			dialog->GetOptions(&options);
-			dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
-			dialog->SetTitle(L"The TAKP install folder (the one with eqgame.exe and eqfeart1.pak)");
-			if (!current.empty()) {
+			options |= FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST;
+			if (folder)
+				options |= FOS_PICKFOLDERS;
+			else
+				options |= FOS_FILEMUSTEXIST;
+			dialog->SetOptions(options);
+			dialog->SetTitle(title);
+			std::wstring start_at = Widen(current);
+			if (!folder) {
+				size_t slash = start_at.find_last_of(L"\\/");
+				start_at = slash == std::wstring::npos ? std::wstring() : start_at.substr(0, slash);
+			}
+			if (!start_at.empty()) {
 				IShellItem *start = nullptr;
-				if (SUCCEEDED(SHCreateItemFromParsingName(Widen(current).c_str(), nullptr, IID_PPV_ARGS(&start)))) {
+				if (SUCCEEDED(SHCreateItemFromParsingName(start_at.c_str(), nullptr, IID_PPV_ARGS(&start)))) {
 					dialog->SetFolder(start);
 					start->Release();
 				}
@@ -616,6 +627,12 @@ namespace
 		if (SUCCEEDED(com))
 			CoUninitialize();
 		return result;
+	}
+
+	// The setup panel's Browse.
+	std::string PickFolder(const std::string &current)
+	{
+		return PickPath(current, true, L"The TAKP install folder (the one with eqgame.exe and eqfeart1.pak)");
 	}
 
 	// The window with only the setup panel, until a folder that holds the TAKP client is picked
@@ -687,29 +704,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
 	bool vsync = GetPrivateProfileIntW(L"Display", L"VSync", 1, ini.c_str()) != 0;
 	g_app.stretch = GetPrivateProfileIntW(L"Display", L"FullScreenMode", 0, ini.c_str()) != 0;
 	int last_character = GetPrivateProfileIntW(L"Defaults", L"LastCharSel", 0, ini.c_str());
-	// CEverQuest::CEverQuest: anything but 0..4 is 4 (0..7 with Zeal's levels).
-	int show_names = GetPrivateProfileIntW(L"Defaults", L"ShowNamesLevel", 4, ini.c_str());
-	if (show_names < 0 || show_names > 7)
-		show_names = 4;
-	bool extended_nameplates = GetPrivateProfileIntW(L"Defaults", L"EnableExtendedNameplateDistance", 1, ini.c_str()) != 0;
-	bool velious_textures = GetPrivateProfileIntW(L"Defaults", L"VeliousTextures", 1, ini.c_str()) != 0;
-	// UseLuclin<Race><Male|Female> and friends, as eqclient.ini spells them; TRUE or 1 is on.
-	render::LuclinModels luclin_models;
-	{
-		IniFile settings;
-		settings.Load(Narrow(ini));
-		luclin_models = ReadLuclinModels(settings);
-	}
-	bool char_select_anim_window = GetPrivateProfileIntW(L"Defaults", L"CharSelectAnimWindow", 1, ini.c_str()) != 0;
-	bool char_select_emotes = GetPrivateProfileIntW(L"Defaults", L"CharSelectEmotes", 0, ini.c_str()) != 0;
-	bool attack_on_assist = GetPrivateProfileIntW(L"Defaults", L"AttackOnAssist", 0, ini.c_str()) != 0;
-	bool combat_music = GetPrivateProfileIntW(L"Defaults", L"CombatMusic", 1, ini.c_str()) != 0;
-	// CEverQuest::CEverQuest: Log starts /log on with T, t or 1.
-	wchar_t log_text[32] = {};
-	GetPrivateProfileStringW(L"Defaults", L"Log", L"FALSE", log_text, 32, ini.c_str());
-	bool log = log_text[0] == L'T' || log_text[0] == L't' || log_text[0] == L'1';
-	int loot_no_drop = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Defaults", L"LootNoDrop", 0, ini.c_str())), 0, 2);
-	int fast_drop = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"Defaults", L"FastDrop", 0, ini.c_str())), -1, 1);
 	bool record_packets = GetPrivateProfileIntW(L"Debug", L"RecordPackets", 0, ini.c_str()) != 0;
 	std::wstring replay;
 	bool sound_on = GetPrivateProfileIntW(L"Sound", L"Sound", 1, ini.c_str()) != 0;
@@ -749,17 +743,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
 	FrontEndConfig config;
 	config.username = Narrow(user);
 	config.last_character = last_character;
-	config.show_names = show_names;
-	config.extended_nameplates = extended_nameplates;
-	config.velious_textures = velious_textures;
-	config.luclin_models = luclin_models;
-	config.char_select_anim_window = char_select_anim_window;
-	config.char_select_emotes = char_select_emotes;
-	config.attack_on_assist = attack_on_assist;
-	config.combat_music = combat_music;
-	config.log = log;
-	config.loot_no_drop = loot_no_drop;
-	config.fast_drop = fast_drop;
+	{
+		// ShowNamesLevel, the models, /log and the rest the front end keeps ([Defaults]).
+		IniFile settings;
+		settings.Load(Narrow(ini));
+		FrontEnd::ReadConfigSettings(settings, config);
+	}
 	if (record_packets)
 		config.record_dir = Narrow(exe_dir) + "\\replays";
 	config.ui_dir = Narrow(exe_dir); // UI_<character>_<server>.ini, as eqgame keeps them in its folder
@@ -852,6 +841,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
 		WritePrivateProfileStringW(L"Login", L"Server", Widen(value).c_str(), ini.c_str());
 	};
 	ui.setup = setup_hooks;
+	ui.pick_folder = [](const std::string &current) { return PickPath(current, true, L"Pick a folder"); };
+	ui.pick_file = [](const std::string &current) { return PickPath(current, false, L"Pick a file"); };
 	ui.eq_dir_fixed = eq_dir_fixed;
 	ui.restart = [] { g_app.restart = true; };
 	ui.fatal = [](const std::string &title, const std::string &what) {
