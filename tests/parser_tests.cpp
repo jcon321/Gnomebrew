@@ -948,6 +948,14 @@ TEST(SettingsTablePlacesEveryKey)
 		if (setting.ui.page == settings::Page::Hidden || !placed)
 			continue;
 		CHECK(*setting.ui.label != '\0');
+		// What it does and its default, on its own (the Luclin pairs' second key and the Luclin
+		// races after the first share the first's), and that it waits for a restart if it does.
+		std::string help = settings::Help(setting);
+		CHECK(help.find("Default: ") != std::string::npos);
+		if (help.find("Default: ") == std::string::npos)
+			printf("  no default in the comment: %s\n", name.c_str());
+		CHECK(!setting.ui.restart || help.find("Read as Gnomebrew starts") != std::string::npos);
+		CHECK(*setting.comment || std::string(setting.key).rfind("UseLuclin", 0) == 0);
 		std::string value = setting.value;
 		switch (setting.ui.kind) {
 		case settings::Kind::Bool:

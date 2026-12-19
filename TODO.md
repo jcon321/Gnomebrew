@@ -1376,9 +1376,10 @@ rules of its own.
       texture and memory settings; README's Custom changes).
       - **Done:** the start screen's OPTIONS opens `OptionsScreen` (`frontend/options_screen.*`):
         every Gnomebrew.ini key the settings table (`frontend/settings_file.*`: page, control,
-        label, restart) places, on eight pages (Display, Graphics, Sound, Models, Game, Chat
-        filters, Paths & server, Debug), the hovered key's comment as help, Save, Cancel and
-        Reset page. Save writes the changed keys, reads back what the front end keeps
+        label, restart, heading) places, on six pages: the in-game Options window's General,
+        Display, Mouse and Filters (its controls' keys in its order, then eqgame's keys it has no
+        control for), Gnomebrew (ours) and Debug; the hovered key's `[section] key` and comment
+        (each says its values and `Default:`) as help, Save, Cancel and Reset page. Save writes the changed keys, reads back what the front end keeps
         (`FrontEnd::LoadSettings`, `ReadConfigSettings`), changes the login server, VSync, the
         resolution and character select's models at once, and asks to restart for the rest.
         `parser_tests` (SettingsTablePlacesEveryKey) and `frontend_preview ... --options` check it.

@@ -46,340 +46,490 @@ namespace
 		return {page, kind, label, 0, 0, 1, {}, restart};
 	}
 
+	// Over the keys of a page that eqgame's Options window has no control for.
+	constexpr const char *NotOnWindow = "Not on eqgame's Options window: slash commands and ini keys";
+	constexpr Ui Under(const char *heading, Ui ui)
+	{
+		ui.heading = heading;
+		return ui;
+	}
+
 	constexpr Choice Renderers[] = {{"d3d11", "Direct3D 11 (GPU)"}, {"software", "Software (CPU)"}};
 	constexpr Choice MusicOuts[] = {{"midi", "Windows MIDI synth"}, {"sf2", "SoundFont (our mix)"}};
 	constexpr Choice NameLevels[] = {{"0", "Off"}, {"1", "First names"}, {"2", "With surnames"}, {"3", "With guilds"},
 		{"4", "Everything"}, {"5", "Title and first name"}, {"6", "Title, first and last"}, {"7", "First name and guild"}};
 	constexpr Choice LootNoDrops[] = {{"0", "Always ask"}, {"1", "Ask for what I can't use"}, {"2", "Never ask"}};
-	constexpr Choice FastDrops[] = {{"1", "Drop at once"}, {"0", "Ask first"}, {"-1", "Never drop"}};
 	constexpr Choice TrackPlayers[] = {{"TRUE", "Yes"}, {"FALSE", "No"}, {"GROUP", "Group only"}};
 	constexpr Choice TrackSorts[] = {{"NORMAL", "Normal"}, {"DISTANCE", "Distance"}, {"CONSIDER", "Consider"},
 		{"RDISTANCE", "Distance, reversed"}, {"RCONSIDER", "Consider, reversed"}};
 	constexpr Choice GroupBuffs[] = {{"", "Not set"}, {"1", "On"}, {"0", "Off"}};
+	constexpr Choice BadWords[] = {{"0", "On"}, {"1", "Off"}};
+	constexpr Choice Visions[] = {{"-1", "Our race's"}, {"0", "None"}, {"1", "Infravision"}, {"2", "Ultravision"}};
+	// The options window's combos, as EQUI_OptionsWindow.xml's Choices name them, in their order, with
+	// the values eqgame writes for each.
 	constexpr Choice Trades[] = {{"2", "Everyone"}, {"1", "Party members only"}, {"0", "No one"}};
-	// The options window's Display page combos (EQUI_OptionsWindow.xml's Choices), its values as
-	// SetDisplayOption writes them.
+	constexpr Choice FastDrops[] = {{"0", "With confirmation"}, {"1", "Without confirmation"}, {"-1", "Never"}};
 	constexpr Choice Skies[] = {{"0", "3D Sky Off"}, {"1", "Single Layer"}, {"2", "Double Layer"}};
 	constexpr Choice Densities[] = {{"0", "Off"}, {"1", "Low"}, {"2", "Medium"}, {"3", "High"}};
 	constexpr Choice SpellDensities[] = {{"0.000000", "Off"}, {"0.250000", "Low"}, {"0.500000", "Medium"},
 		{"1.000000", "High"}};
 	constexpr Choice SpellClips[] = {{"2.000000", "Near"}, {"4.000000", "Medium"}, {"6.000000", "Far"},
 		{"8.000000", "Farthest"}};
-	constexpr Choice PcSpells[] = {{"0", "All"}, {"1", "Off"}, {"2", "Your group's"}};
-	constexpr Choice BardSongs[] = {{"0", "All"}, {"1", "Yours"}, {"2", "Your group's"}, {"3", "Off"}};
-	constexpr Choice Criticals[] = {{"0", "All"}, {"1", "Yours"}, {"2", "Off"}};
-	constexpr Choice BadWords[] = {{"0", "On"}, {"1", "Off"}};
-	constexpr Choice Visions[] = {{"-1", "Our race's"}, {"0", "None"}, {"1", "Infravision"}, {"2", "Ultravision"}};
+	constexpr Choice PcSpells[] = {{"0", "All"}, {"1", "Off"}, {"2", "Group"}};
+	constexpr Choice BardSongs[] = {{"0", "All"}, {"1", "Me"}, {"2", "Group"}, {"3", "Off"}};
+	constexpr Choice Criticals[] = {{"0", "All"}, {"1", "Me"}, {"2", "Off"}};
 
-	// In the file's order. The [Debug] defaults after RecordPackets are DebugMenu's own.
+	// In the OPTIONS screen's order: its pages in turn, each one's keys top to bottom. The first four
+	// pages are eqgame's Options window's tabs (General, Display, Mouse, Filters; Keyboard is
+	// [KeyMaps] and Colors [TextColors], see the Header), its controls in their place on the tab
+	// (the left column, then the right), then the keys of eqgame's it has no control for. A new file
+	// gets its sections in Sections' order, the keys of each in this order. Hidden keys sit by the
+	// ones they go with.
 	const Setting Settings[] = {
-		{"Paths", "EQDir", "",
-			"The TAKP install folder the art, sounds and zones are read from (eqfeart*.pak, eqtext.txt,\n"
-			"uifiles, the .s3d files). Only assets: eqgame.exe and its eqclient.ini are never read.\n"
-			"Required: empty, the start screen's setup panel asks for it (Browse). --eqdir overrides it.",
-			Field(Page::Paths, Kind::EqDir, "TAKP install folder", true)},
-
-		{"Login", "Server", "",
-			"The login server CONNECT logs in to, host:port (eqhost.txt isn't read). Empty: CONNECT is off\n"
-			"until it's set (the start screen's setup panel sets it too). --login overrides it.",
-			Field(Page::Paths, Kind::LoginServer, "Login server")},
-		{"Login", "User", "", "The account name, filled in at the login screen; kept from the last login.", Hidden()},
-
-		{"Display", "Width", "1920",
-			"The game resolution: the window's size in pixels, shrunk to fit the screen if it's too big;\n"
-			"the monitor's own size is the whole monitor, without a frame (as eqw does). The Video Modes\n"
-			"window (Options, Display) changes it and keeps it here. --size WxH overrides it.",
-			Field(Page::Display, Kind::Resolution, "Resolution")},
-		{"Display", "Height", "1080", "", Hidden()}, // with Width
-		{"Display", "FullScreenMode", "0",
-			"1: the game resolution stretched over the whole monitor (eqw's FullScreenMode). Alt+Enter in\n"
-			"the game toggles it (eqgame.dll's), not kept.",
-			Check(Page::Display, "Full screen (stretched)", true)},
-		{"Display", "Renderer", "d3d11",
-			"d3d11: the GPU draws the 3D views and presents the window. software: the CPU rasterizer and\n"
-			"GDI, about 60 fps. d3d11 falls back to software when Direct3D 11 or d3dcompiler_47.dll isn't\n"
-			"there (Gnomebrew.log says why). --renderer overrides it.",
-			Pick(Page::Display, "Renderer", Renderers, true)},
-		{"Display", "VSync", "1",
-			"1: wait for the monitor's refresh (d3d11). 0: run as fast as it can. The debug menu (/debug)\n"
-			"toggles it, kept on exit.",
-			Check(Page::Display, "VSync")},
-
-		{"SinglePlayer", "Folder", "",
-			"SINGLE PLAYER's files: the server it downloads, its database (your characters) and logs.\n"
-			"Empty: singleplayer-data next to this exe (a relative path is too).",
-			Field(Page::Paths, Kind::Folder, "Single Player folder", true)},
-		{"SinglePlayer", "Release", "",
-			"The server release Single Player uses: the one you last started from its question, kept\n"
-			"until you pick another there (written by Gnomebrew).",
+		// ------------------------------------------------------------ General
+		{"Defaults", "FastItemDestroy", "0",
+			"Fast Item Destroy (General tab). 1 = the Destroy button gets rid of the item on your cursor\n"
+			"at once; 0 = it asks you to confirm first. Default: 0",
+			Check(Page::General, "Fast Item Destroy")},
+		{"Defaults", "GuildInvites", "1",
+			"Receive Guild Invites (General tab). 1 = an invite to join a guild pops up for you to accept;\n"
+			"0 = invites to a guild you're not in are turned down for you, and the chat says so. Default: 1",
+			Check(Page::General, "Receive Guild Invites")},
+		{"Defaults", "PlayerTrade", "2",
+			"Allow trading with (General tab): who can open a trade with you. 2 = everyone, 1 = party\n"
+			"members only, 0 = no one. Default: 2",
+			Pick(Page::General, "Allow trading with", Trades)},
+		{"Defaults", "UISkin", "Default",
+			"The UI skin character select is drawn in: the name of a folder in the EQ folder's uifiles (as\n"
+			"eqclient.ini's UISkin). Any file the skin lacks comes from uifiles\\default. Once in the game,\n"
+			"each character has its own skin, set with Load UI Skin (General tab) or /loadskin and kept in\n"
+			"UI_<name>_<server>.ini. Read as Gnomebrew starts. Default: Default",
+			Field(Page::General, Kind::Skin, "UI skin (character select)", true)},
+		{"Sound", "SoundRealism", "0",
+			"Sound Realism (General tab), 0 to 20: how much echo the room or cave you're standing in adds\n"
+			"to the sounds around you (Miles' reverb). 0 = none. Default: 0, as the real client starts",
+			Range(Page::General, "Sound Realism", 0, 20)},
+		{"Sound", "MusicVolume", "10",
+			"Music Volume (General tab), 0 to 20: 0 = silent, 20 = full, 10 = half. Kept as the slider\n"
+			"moves. Default: 10, as the real client starts",
+			Range(Page::General, "Music Volume", 0, 20)},
+		{"Sound", "SoundVolume", "10",
+			"Sound Volume (General tab), 0 to 20, for everything but the music: 0 = silent, 20 = full,\n"
+			"10 = half. Kept as the slider moves. Default: 10, as the real client starts",
+			Range(Page::General, "Sound Volume", 0, 20)},
+		{"Defaults", "FastDrop", "0",
+			"Fast Drop (General tab, or /fastdrop): what clicking an item onto the ground does. 0 = asks you\n"
+			"to confirm (With confirmation), 1 = drops it at once (Without confirmation), -1 = never drops\n"
+			"it (Never). Default: 0",
+			Pick(Page::General, "Fast Drop", FastDrops)},
+		{"Sound", "Sound", "1",
+			"Sound on or off, music and all (as eqclient.ini's Sound). 1 = on, 0 = Gnomebrew starts\n"
+			"silent. Read as Gnomebrew starts. Default: 1",
+			Under(NotOnWindow, Check(Page::General, "Sound", true))},
+		{"Defaults", "CombatMusic", "1",
+			"/combatmusic on|off. 1 = the combat music plays while auto attack is on; 0 = it doesn't.\n"
+			"Default: 1",
+			Check(Page::General, "Combat music")},
+		{"Defaults", "PlayMusic", "TRUE",
+			"Written by /music on|off (TRUE or FALSE) \"for the next run\", but nothing reads it back, as in\n"
+			"eqgame. Default: TRUE",
 			Hidden()},
-		{"SinglePlayer", "BundleFile", "",
-			"A server bundle zip already on disk, used instead of downloading one (for testing).",
-			Field(Page::Debug, Kind::File, "Single Player bundle zip", true)},
-		{"SinglePlayer", "BundleDir", "", "An unpacked server bundle, used as it is (for testing).",
-			Field(Page::Debug, Kind::Folder, "Single Player bundle folder", true)},
+		{"Defaults", "AttackOnAssist", "0",
+			"/assist on|off. 1 = /assist also turns auto attack on once it has your target; 0 = it only\n"
+			"targets. Default: 0",
+			Check(Page::General, "Attack on /assist")},
+		{"Defaults", "LootNoDrop", "0",
+			"/lootnodrop: whether looting a NO DROP item asks you first. 0 = always asks, 1 = asks only\n"
+			"for items you can't use, 2 = never asks. Default: 0",
+			Pick(Page::General, "Ask before looting NO DROP", LootNoDrops)},
+		{"Defaults", "InspectOthers", "TRUE",
+			"/inspect on|off. TRUE = right clicking a player inspects their gear; FALSE = it doesn't.\n"
+			"Default: TRUE",
+			Check(Page::General, "Right click inspects players")},
+		{"Defaults", "ShowInspectMessage", "TRUE",
+			"TRUE = the chat tells you \"<name> is looking at your equipment...\" when someone inspects\n"
+			"you; FALSE = it stays quiet. Default: TRUE",
+			Check(Page::General, "Say when someone inspects you")},
+		{"Defaults", "TrackPlayers", "TRUE",
+			"/trackplayers, or the tracking window's checkbox: who the tracking list shows besides NPCs.\n"
+			"TRUE = all players, FALSE = no players, GROUP = only your group. Default: TRUE",
+			Pick(Page::General, "Tracking lists players", TrackPlayers)},
+		{"Defaults", "TrackSortType", "NORMAL",
+			"/tracksort (rangers' tracking window): NORMAL = as the zone lists them, DISTANCE = nearest\n"
+			"first, CONSIDER = by con color, RDISTANCE and RCONSIDER = those reversed. Default: NORMAL",
+			Pick(Page::General, "Tracking sorted by", TrackSorts)},
+		{"Defaults", "TrackFilterType", "0",
+			"The tracking window's hidden NPC con colors (rangers), read only: 1 green, 2 blue, 4 white,\n"
+			"8 yellow, 16 red, 32 light blue, added together (0 = none hidden). Default: 0",
+			Hidden()},
+		{"Defaults", "TargetGroupBuff", "",
+			"/targetgroupbuff on|off: 1 = your group buffs land on your target's group instead of your\n"
+			"own; 0 = on your own group. Sent to each zone as you enter it. Empty = never set, so nothing\n"
+			"is sent and the server keeps its own. Default: empty",
+			Pick(Page::General, "Target group buff", GroupBuffs)},
+		{"Defaults", "Log", "FALSE",
+			"/log on|off. TRUE = the chat is also written to eqlog_<name>_<server>.txt, from the start of\n"
+			"each game; FALSE = no log. Default: FALSE",
+			Check(Page::General, "Chat log")},
+		{"Defaults", "ShowAlarmWindow", "true",
+			"true = the alarm window opens as you first enter the world; its \"Never show again\" checkbox\n"
+			"writes false. Default: true",
+			Check(Page::General, "Alarm window on entering the world")},
+
+		// ------------------------------------------------------------ Display
+		{"Defaults", "PCNames", "1",
+			"Show PC Names (Display tab). 1 = names over players' heads; 0 = none. Default: 1",
+			Check(Page::Display, "Show PC Names")},
+		{"Defaults", "NPCNames", "1",
+			"Show NPC Names (Display tab). 1 = names over NPCs' heads; 0 = none. Default: 1",
+			Check(Page::Display, "Show NPC Names")},
+		{"Defaults", "LevelOfDetail", "0",
+			"Level of Detail (Display tab). 1 = things too small to make out for how far off they are\n"
+			"(people, objects, doors) aren't drawn, which is faster; 0 = everything in view is drawn.\n"
+			"Default: 0 (eqgame starts with it on)",
+			Check(Page::Display, "Level of Detail")},
+		{"Display", "Width", "1920",
+			"The game resolution, Width x Height in pixels (Display tab's Video Modes, or --size WxH). A\n"
+			"size too big for the screen is shrunk to fit, and the monitor's own size fills the whole\n"
+			"monitor without a frame, as eqw does. Default: Width=1920, Height=1080",
+			Field(Page::Display, Kind::Resolution, "Resolution (Video Modes)")},
+		{"Display", "Height", "1080", "", Hidden()}, // with Width
+		{"Defaults", "Sky", "2",
+			"Sky (Display tab): how many layers the sky is drawn with. 0 = 3D Sky Off, 1 = Single Layer,\n"
+			"2 = Double Layer. Default: 2 (eqgame starts with 1)",
+			Pick(Page::Display, "Sky", Skies)},
+		{"Defaults", "Gamma", "3.000000",
+			"Gamma (Display tab), 1 to 8: higher is brighter. Default: 3.000000",
+			Real(Page::Display, "Gamma", 1, 8, 0.25f)},
+		{"Defaults", "ClipPlane", "20",
+			"Far Clip Plane (Display tab), 0 to 20: how far out the zone is drawn before the fog hides it.\n"
+			"0 = nearest, 20 = as far as the zone allows. Lower is faster. Default: 20",
+			Range(Page::Display, "Far Clip Plane", 0, 20)},
+		{"Defaults", "SpellParticleNearClipPlane", "2.000000",
+			"Spell Particles' Near Clip Plane (Display tab): how close to the camera spell particles are\n"
+			"still drawn. 2.000000 = Near, 4.000000 = Medium, 6.000000 = Far, 8.000000 = Farthest.\n"
+			"Default: 2.000000",
+			Pick(Page::Display, "Spell particles: Near Clip Plane", SpellClips)},
+		{"Defaults", "SpellParticleDensity", "1.000000",
+			"Spell Particles' Density (Display tab): how many particles spells throw. 0.000000 = Off,\n"
+			"0.250000 = Low, 0.500000 = Medium, 1.000000 = High. Default: 1.000000",
+			Pick(Page::Display, "Spell particles: Density", SpellDensities)},
+		{"Defaults", "SpellParticleOpacity", "1.000000",
+			"Spell Particles' Opacity (Display tab), 0 to 1: 0 = see-through, 1 = solid. Default: 1.000000",
+			Real(Page::Display, "Spell particles: Opacity", 0, 1, 0.05f)},
+		{"Defaults", "ParticleDensity", "3",
+			"Other Particles' Density (Display tab): particles that aren't spells (torches, fountains\n"
+			"and the like). 0 = Off, 1 = Low, 2 = Medium, 3 = High. Default: 3",
+			Pick(Page::Display, "Other particles: Density", Densities)},
+		{"Display", "FullScreenMode", "0",
+			"1 = the game resolution stretched over the whole monitor (TAKP eqw's FullScreenMode); 0 = a\n"
+			"window. Alt+Enter in the game flips it until you quit. Read as Gnomebrew starts. Default: 0",
+			Under(NotOnWindow, Check(Page::Display, "Full screen (stretched)", true))},
+		{"Defaults", "ShowNamesLevel", "4",
+			"/shownames: how much of a name shows over heads. 0 = off, 1 = first names, 2 = with\n"
+			"surnames, 3 = with guilds, 4 = everything (AA titles too); Zeal's 5 = title and first name,\n"
+			"6 = title, first and last, 7 = first name and guild. Default: 4",
+			Pick(Page::Display, "Names over heads", NameLevels)},
+		{"Defaults", "ShowDynamicLights", "TRUE",
+			"/dynamiclights. TRUE = the torches and lights people carry light up what's around them;\n"
+			"FALSE = they don't. Takes effect from the next zone. Default: TRUE",
+			Check(Page::Display, "Dynamic lights")},
+		{"Defaults", "ShowGrass", "TRUE",
+			"/showgrass. TRUE = grass drawn in the zones that have it (some of Luclin's); FALSE = bare\n"
+			"ground. Default: TRUE",
+			Check(Page::Display, "Grass")},
+		{"Defaults", "ShowSpellEffects", "1",
+			"/showspelleffects. 1 = the old spell effects show (spells.eff, for spells without a Luclin\n"
+			"effect); 0 = they don't. The Luclin particles are the Spell Particles settings. Default: 1",
+			Check(Page::Display, "Old spell effects")},
+		{"Defaults", "VeliousTextures", "1",
+			"1 = Velious armor shows its own textures (global17..23_amr.s3d, as eqclient.ini's\n"
+			"LoadArmor17..23); 0 = it shows as the leather, chain or plate it stands in for. Default: 1",
+			Check(Page::Display, "Velious armor textures")},
+		{"Defaults", "UseLuclinHumanMale", "0",
+			"UseLuclin<Race>Male and UseLuclin<Race>Female, one pair per race (as eqclient.ini's keys of the\n"
+			"same names, set on the real client's start-screen options). 1 = that race and sex use the\n"
+			"Luclin model (global<tag>_chr.s3d: its own hair, beards and eyes, armor and robes on it);\n"
+			"0 = the classic model. An Erudite's needs the Human's animations and a High, Dark or Half\n"
+			"Elf's the Wood Elf's, so those load too (and are what that Human or Wood Elf looks like).\n"
+			"Default: 0 for every race and sex",
+			Check(Page::Display, "Human")},
+		{"Defaults", "UseLuclinHumanFemale", "0", "", Second(Page::Display, "Human")},
+		{"Defaults", "UseLuclinBarbarianMale", "0", "", Check(Page::Display, "Barbarian")},
+		{"Defaults", "UseLuclinBarbarianFemale", "0", "", Second(Page::Display, "Barbarian")},
+		{"Defaults", "UseLuclinEruditeMale", "0", "", Check(Page::Display, "Erudite")},
+		{"Defaults", "UseLuclinEruditeFemale", "0", "", Second(Page::Display, "Erudite")},
+		{"Defaults", "UseLuclinWoodElfMale", "0", "", Check(Page::Display, "Wood Elf")},
+		{"Defaults", "UseLuclinWoodElfFemale", "0", "", Second(Page::Display, "Wood Elf")},
+		{"Defaults", "UseLuclinHighElfMale", "0", "", Check(Page::Display, "High Elf")},
+		{"Defaults", "UseLuclinHighElfFemale", "0", "", Second(Page::Display, "High Elf")},
+		{"Defaults", "UseLuclinDarkElfMale", "0", "", Check(Page::Display, "Dark Elf")},
+		{"Defaults", "UseLuclinDarkElfFemale", "0", "", Second(Page::Display, "Dark Elf")},
+		{"Defaults", "UseLuclinHalfElfMale", "0", "", Check(Page::Display, "Half Elf")},
+		{"Defaults", "UseLuclinHalfElfFemale", "0", "", Second(Page::Display, "Half Elf")},
+		{"Defaults", "UseLuclinDwarfMale", "0", "", Check(Page::Display, "Dwarf")},
+		{"Defaults", "UseLuclinDwarfFemale", "0", "", Second(Page::Display, "Dwarf")},
+		{"Defaults", "UseLuclinTrollMale", "0", "", Check(Page::Display, "Troll")},
+		{"Defaults", "UseLuclinTrollFemale", "0", "", Second(Page::Display, "Troll")},
+		{"Defaults", "UseLuclinOgreMale", "0", "", Check(Page::Display, "Ogre")},
+		{"Defaults", "UseLuclinOgreFemale", "0", "", Second(Page::Display, "Ogre")},
+		{"Defaults", "UseLuclinHalflingMale", "0", "", Check(Page::Display, "Halfling")},
+		{"Defaults", "UseLuclinHalflingFemale", "0", "", Second(Page::Display, "Halfling")},
+		{"Defaults", "UseLuclinGnomeMale", "0", "", Check(Page::Display, "Gnome")},
+		{"Defaults", "UseLuclinGnomeFemale", "0", "", Second(Page::Display, "Gnome")},
+		{"Defaults", "UseLuclinIksarMale", "0", "", Check(Page::Display, "Iksar")},
+		{"Defaults", "UseLuclinIksarFemale", "0", "", Second(Page::Display, "Iksar")},
+		{"Defaults", "UseLuclinVahShirMale", "0", "", Check(Page::Display, "Vah Shir")},
+		{"Defaults", "UseLuclinVahShirFemale", "0", "", Second(Page::Display, "Vah Shir")},
+		{"Defaults", "UseLuclinElementals", "0",
+			"1 = the elementals use the Luclin models (global5_chr.s3d, races 209 to 212); 0 = the classic\n"
+			"race 75 elemental. Default: 0",
+			Check(Page::Display, "Luclin elementals")},
+		{"Defaults", "AllLuclinPcModelsOff", "0",
+			"1 = no Luclin player models at all except the Vah Shir's, whatever the UseLuclin keys say;\n"
+			"0 = the UseLuclin keys decide. Default: 0",
+			Check(Page::Display, "All Luclin player models off")},
+		{"Defaults", "LoadVeliousArmorsWithLuclin", "1",
+			"1 = the Velious armor textures load even with Luclin models on; 0 = as eqgame does by default:\n"
+			"with any Luclin model on (bar the Vah Shir's) they don't, and Velious armor shows as leather,\n"
+			"chain or plate. Default: 1",
+			Check(Page::Display, "Velious armor with Luclin models")},
+
+		// ------------------------------------------------------------ Mouse
+		{"Defaults", "InvertMouse", "0",
+			"Invert Y Axis (Mouse tab). 1 = mouse look's up and down are flipped (push forward to look\n"
+			"down); 0 = normal. Default: 0",
+			Check(Page::Mouse, "Invert Y Axis")},
+		{"Defaults", "LookSpring", "0",
+			"Look Spring (Mouse tab). 1 = in first person the view springs back to level once you stop\n"
+			"looking up or down; 0 = it stays where you left it. Default: 0",
+			Check(Page::Mouse, "Look Spring")},
+		{"Defaults", "MouseLook", "1",
+			"Mouse Look (Mouse tab). 1 = holding the right button turns you and looks around; 0 = it\n"
+			"doesn't. Default: 1",
+			Check(Page::Mouse, "Mouse Look")},
+		{"Defaults", "MouseSensitivity", "4",
+			"Mouselook Sensitivity (Mouse tab), 1 to 8: how fast mouse look turns and looks up and down.\n"
+			"4 = the usual speed, 1 = a quarter of it, 8 = twice it. Default: 4, as the real client starts",
+			Range(Page::Mouse, "Mouselook Sensitivity", 1, 8)},
+		{"Defaults", "MousePointerSpeedMod", "0",
+			"/mousespeed, 0 to 10: how many times faster the mouse cursor moves. 0 and 1 = Windows' own\n"
+			"speed. Default: 0",
+			Under(NotOnWindow, Range(Page::Mouse, "Mouse cursor speed", 0, 10))},
+
+		// ------------------------------------------------------------ Filters
+		// The /filter switches, kept as they change and sent to the zone (OP_SetServerFilter).
+		{"Filters", "GuildSay", "1",
+			"Guild Chat (Filters tab). 1 = your guild's chat shows; 0 = it's filtered out. Default: 1",
+			Check(Page::Filters, "Guild Chat")},
+		{"Filters", "Socials", "1",
+			"Socials (Filters tab). 1 = other people's emotes and socials (/dance, /wave...) show; 0 = they\n"
+			"don't. Default: 1",
+			Check(Page::Filters, "Socials")},
+		{"Filters", "GroupSay", "1",
+			"Group Chat (Filters tab). 1 = your group's chat shows; 0 = it's filtered out. Default: 1",
+			Check(Page::Filters, "Group Chat")},
+		{"Filters", "Shouts", "1", "Shouts (Filters tab). 1 = /shout shows; 0 = it's filtered out. Default: 1",
+			Check(Page::Filters, "Shouts")},
+		{"Filters", "Auctions", "1",
+			"Auctions (Filters tab). 1 = /auction shows; 0 = it's filtered out. Default: 1",
+			Check(Page::Filters, "Auctions")},
+		{"Filters", "Ooc", "1",
+			"Out of Character (Filters tab). 1 = /ooc shows; 0 = it's filtered out. Default: 1",
+			Check(Page::Filters, "Out of Character")},
+		{"Filters", "MyMisses", "1",
+			"My Misses (Filters tab). 1 = your own misses show; 0 = they don't. Default: 1",
+			Check(Page::Filters, "My Misses")},
+		{"Filters", "OthersMisses", "0",
+			"Others Misses (Filters tab). 1 = other people's misses show; 0 = they don't. Default: 0",
+			Check(Page::Filters, "Others Misses")},
+		{"Filters", "OthersHits", "1",
+			"Others Hits (Filters tab). 1 = other people's hits show; 0 = they don't. Default: 1",
+			Check(Page::Filters, "Others Hits")},
+		{"Filters", "AttackerMissesMe", "1",
+			"Attacker Missing Me (Filters tab). 1 = what attacks you and misses shows; 0 = it doesn't.\n"
+			"Default: 1",
+			Check(Page::Filters, "Attacker Missing Me")},
+		{"Filters", "DamageShields", "0",
+			"Damage Shields (Filters tab), the other way round from the tab's checkbox: 0 = damage shield\n"
+			"hits show (the box ticked), 1 = they're hidden. Default: 0",
+			Check(Page::Filters, "Hide Damage Shields")},
+		{"Filters", "NpcSpells", "0",
+			"NPC Spells (Filters tab), the other way round from the tab's checkbox: 0 = NPCs' spell casts\n"
+			"show (the box ticked), 1 = they're hidden. Default: 0",
+			Check(Page::Filters, "Hide NPC Spells")},
+		{"Filters", "PcSpells", "0",
+			"PC Spells (Filters tab): whose spell casts show. 0 = All, 1 = Off (none), 2 = Group (only\n"
+			"your group's). Default: 0",
+			Pick(Page::Filters, "PC Spells", PcSpells)},
+		{"Filters", "BardSongs", "0",
+			"Bard Songs (Filters tab): whose songs show. 0 = All, 1 = Me (only yours), 2 = Group, 3 = Off.\n"
+			"Default: 0",
+			Pick(Page::Filters, "Bard Songs", BardSongs)},
+		{"Filters", "CriticalSpells", "0",
+			"Critical Spells (Filters tab): whose critical blasts show. 0 = All, 1 = Me (only yours),\n"
+			"2 = Off. Default: 0",
+			Pick(Page::Filters, "Critical Spells", Criticals)},
+		{"Filters", "CriticalMelee", "0",
+			"Critical Melee (Filters tab): whose critical hits show. 0 = All, 1 = Me (only yours),\n"
+			"2 = Off. Default: 0",
+			Pick(Page::Filters, "Critical Melee", Criticals)},
+		{"Filters", "ServerFilter", "0",
+			"/serverfilter on|off. 1 = the server holds back the spell and combat messages your filters\n"
+			"hide, instead of sending them for Gnomebrew to drop (kinder to a slow connection); 0 = it\n"
+			"sends everything. Default: 0",
+			Under(NotOnWindow, Check(Page::Filters, "Server filter"))},
+		{"Filters", "BadWords", "0",
+			"/filter badword: the bad word filter. 0 = on, 1 = off. Default: 0",
+			Pick(Page::Filters, "Bad word filter", BadWords)},
+
+		// ------------------------------------------------------------ Gnomebrew (ours)
+		{"Paths", "EQDir", "",
+			"The TAKP install folder Gnomebrew reads the art, sounds and zones from (eqfeart*.pak,\n"
+			"eqtext.txt, uifiles, the .s3d files). Only the assets: eqgame.exe and eqclient.ini are never\n"
+			"read. Required: while empty, the start screen asks for it. --eqdir overrides it. Read as\n"
+			"Gnomebrew starts. Default: empty",
+			Field(Page::Gnomebrew, Kind::EqDir, "TAKP install folder", true)},
+		{"Login", "Server", "",
+			"The login server CONNECT logs in to, as host:port (port 6000 if left out; eqhost.txt isn't\n"
+			"read). While empty, CONNECT is greyed out. --login overrides it. Default: empty",
+			Field(Page::Gnomebrew, Kind::LoginServer, "Login server")},
+		{"Login", "User", "",
+			"The account name the login screen fills in: the one you last logged in with. Default: empty",
+			Hidden()},
+		{"SinglePlayer", "Folder", "",
+			"Where SINGLE PLAYER keeps its files: the server it downloads, its database (your characters)\n"
+			"and its logs. Empty = a singleplayer-data folder next to Gnomebrew.exe; a relative path is\n"
+			"taken from there too. Read as Gnomebrew starts. Default: empty",
+			Field(Page::Gnomebrew, Kind::Folder, "Single Player folder", true)},
+		{"SinglePlayer", "Release", "",
+			"The server release SINGLE PLAYER runs: the one you last picked from its question, kept until\n"
+			"you pick another (Gnomebrew writes it). Default: empty",
+			Hidden()},
 		{"SinglePlayer", "Account", "",
-			"The local login Single Player made for you, and its password and the database's (made the\n"
-			"first time; the database won't open without DbPassword).",
+			"The local login SINGLE PLAYER made for you, its password and the database's, made the first\n"
+			"time (the database won't open without DbPassword). Gnomebrew writes them. Default: empty",
 			Hidden()},
 		{"SinglePlayer", "Password", "", "", Hidden()},
 		{"SinglePlayer", "DbPassword", "", "", Hidden()},
-
-		{"Sound", "Sound", "1", "0: no sound at all (eqclient.ini's Sound=FALSE).", Check(Page::Sound, "Sound", true)},
-		{"Sound", "MusicVolume", "10",
-			"The options' music and sound levels, 0 to 20 (10: half, as the real client starts). The\n"
-			"General page's sliders set them, kept as they move.",
-			Range(Page::Sound, "Music volume", 0, 20)},
-		{"Sound", "SoundVolume", "10", "", Range(Page::Sound, "Sound volume", 0, 20)},
-		{"Sound", "SoundRealism", "0",
-			"The General page's Sound Realism, 0 to 20: how much of the sounds around you goes to Miles'\n"
-			"reverb for the room you're in (0: none, as the real client starts).",
-			Range(Page::Sound, "Sound realism", 0, 20)},
-		{"Sound", "Music", "midi",
-			"Where the XMI music (the zones before Luclin) plays. midi: Windows' MIDI synth, like the\n"
-			"real client (the SoundFont without a MIDI out). sf2: our own mix through SoundFont.\n"
-			"The MP3 music and all the sounds always play through our own mix.",
-			Pick(Page::Sound, "Music plays through", MusicOuts, true)},
-		{"Sound", "SoundFont", "synthus2.sf2",
-			"The General MIDI bank for Music=sf2: in the EQ folder, or a full path. synthusr.sf2 if it's\n"
-			"missing.",
-			Field(Page::Sound, Kind::File, "SoundFont", true)},
-
-		{"Defaults", "UISkin", "Default",
-			"The UI skin character select is drawn with: a folder of the EQ folder's uifiles, each file it\n"
-			"hasn't taken from uifiles/default (eqclient.ini's UISkin). In the game each character has its\n"
-			"own, the UI_<name>_<server>.ini's [Main] UISkin, which /loadskin and Load UI Skin set.",
-			Field(Page::Game, Kind::Skin, "Character select UI skin", true)},
-		{"Defaults", "LastCharSel", "0", "The character select slot to start on (0: the first). Kept as you select.", Hidden()},
-		{"Defaults", "ShowNamesLevel", "4",
-			"/shownames: 0 off, 1 first names, 2 with surnames, 3 with guilds, 4 everything (AA titles\n"
-			"too); Zeal's 5 title and first name, 6 title, first and last, 7 first name and guild.\n"
-			"/shownames changes it, kept on exit.",
-			Pick(Page::Graphics, "Names over heads", NameLevels)},
+		{"Display", "Renderer", "d3d11",
+			"What draws the game. d3d11 = the graphics card (Direct3D 11); software = the CPU, about 60 fps\n"
+			"at best. d3d11 falls back to software when Direct3D 11 or d3dcompiler_47.dll is missing\n"
+			"(Gnomebrew.log says why). --renderer overrides it. Read as Gnomebrew starts. Default: d3d11",
+			Pick(Page::Gnomebrew, "Renderer", Renderers, true)},
+		{"Display", "VSync", "1",
+			"1 = frames wait for the monitor's refresh, no tearing (d3d11 only); 0 = as many frames as the\n"
+			"machine can draw. The debug menu (/debug) flips it too. Default: 1",
+			Check(Page::Gnomebrew, "VSync")},
 		{"Defaults", "EnableExtendedNameplateDistance", "1",
-			"1: names over heads as far out as the zone is drawn (as TAKP's eqgame.dll and Zeal do).\n"
-			"0: eqgame's own 70 units.",
-			Check(Page::Graphics, "Names as far as the zone is drawn")},
-		{"Defaults", "VeliousTextures", "1",
-			"1: the Velious armor's own textures (global17..23_amr.s3d, eqclient.ini's LoadArmor17..23).\n"
-			"0: that armor shows as the leather, chain or plate it stands in for.",
-			Check(Page::Models, "Velious armor textures")},
-		{"Defaults", "UseLuclinHumanMale", "0",
-			"1: that race and sex drawn with its Luclin model (global<tag>_chr.s3d: hair, beard and eyes\n"
-			"of its own, armor pieces and robes hung on it), as eqclient.ini's keys of the same names.\n"
-			"0: the old model. An Erudite's needs the Human's animations and a High, Dark or Half Elf's\n"
-			"the Wood Elf's, so those load too (and are what the Human or Wood Elf of that sex look like).",
-			Check(Page::Models, "Human")},
-		{"Defaults", "UseLuclinHumanFemale", "0", "", Second(Page::Models, "Human")},
-		{"Defaults", "UseLuclinBarbarianMale", "0", "", Check(Page::Models, "Barbarian")},
-		{"Defaults", "UseLuclinBarbarianFemale", "0", "", Second(Page::Models, "Barbarian")},
-		{"Defaults", "UseLuclinEruditeMale", "0", "", Check(Page::Models, "Erudite")},
-		{"Defaults", "UseLuclinEruditeFemale", "0", "", Second(Page::Models, "Erudite")},
-		{"Defaults", "UseLuclinWoodElfMale", "0", "", Check(Page::Models, "Wood Elf")},
-		{"Defaults", "UseLuclinWoodElfFemale", "0", "", Second(Page::Models, "Wood Elf")},
-		{"Defaults", "UseLuclinHighElfMale", "0", "", Check(Page::Models, "High Elf")},
-		{"Defaults", "UseLuclinHighElfFemale", "0", "", Second(Page::Models, "High Elf")},
-		{"Defaults", "UseLuclinDarkElfMale", "0", "", Check(Page::Models, "Dark Elf")},
-		{"Defaults", "UseLuclinDarkElfFemale", "0", "", Second(Page::Models, "Dark Elf")},
-		{"Defaults", "UseLuclinHalfElfMale", "0", "", Check(Page::Models, "Half Elf")},
-		{"Defaults", "UseLuclinHalfElfFemale", "0", "", Second(Page::Models, "Half Elf")},
-		{"Defaults", "UseLuclinDwarfMale", "0", "", Check(Page::Models, "Dwarf")},
-		{"Defaults", "UseLuclinDwarfFemale", "0", "", Second(Page::Models, "Dwarf")},
-		{"Defaults", "UseLuclinTrollMale", "0", "", Check(Page::Models, "Troll")},
-		{"Defaults", "UseLuclinTrollFemale", "0", "", Second(Page::Models, "Troll")},
-		{"Defaults", "UseLuclinOgreMale", "0", "", Check(Page::Models, "Ogre")},
-		{"Defaults", "UseLuclinOgreFemale", "0", "", Second(Page::Models, "Ogre")},
-		{"Defaults", "UseLuclinHalflingMale", "0", "", Check(Page::Models, "Halfling")},
-		{"Defaults", "UseLuclinHalflingFemale", "0", "", Second(Page::Models, "Halfling")},
-		{"Defaults", "UseLuclinGnomeMale", "0", "", Check(Page::Models, "Gnome")},
-		{"Defaults", "UseLuclinGnomeFemale", "0", "", Second(Page::Models, "Gnome")},
-		{"Defaults", "UseLuclinIksarMale", "0", "", Check(Page::Models, "Iksar")},
-		{"Defaults", "UseLuclinIksarFemale", "0", "", Second(Page::Models, "Iksar")},
-		{"Defaults", "UseLuclinVahShirMale", "0", "", Check(Page::Models, "Vah Shir")},
-		{"Defaults", "UseLuclinVahShirFemale", "0", "", Second(Page::Models, "Vah Shir")},
-		{"Defaults", "UseLuclinElementals", "0", "1: the Luclin elementals (global5_chr.s3d, races 209..212); 0: they're race 75's.",
-			Check(Page::Models, "Luclin elementals")},
-		{"Defaults", "AllLuclinPcModelsOff", "0", "1: no Luclin player models but the Vah Shir's, whatever the keys above say.",
-			Check(Page::Models, "All Luclin player models off")},
-		{"Defaults", "LoadVeliousArmorsWithLuclin", "1",
-			"1: the Velious armor files load with Luclin models on too; 0: as eqgame does by default, with\n"
-			"any Luclin model on (bar the Vah Shir's) they don't, and that armor shows as leather, chain or plate.",
-			Check(Page::Models, "Velious armor with Luclin models")},
-		{"Defaults", "LoadOldSkeletons", "1",
-			"1: skeletons (race 60 and the like) use the old model from global_chr.s3d; 0: the later one\n"
-			"from global6_chr.s3d, as eqgame shows them. Ours, not eqgame's.",
-			Check(Page::Models, "Old skeletons")},
+			"1 = names over heads show as far out as the zone is drawn (as TAKP's eqgame.dll and Zeal\n"
+			"do); 0 = only within eqgame's own 70 units. Default: 1",
+			Check(Page::Gnomebrew, "Names as far as the zone is drawn")},
+		{"Sound", "Music", "midi",
+			"What plays the older zones' music (the XMI tunes before Luclin). midi = Windows' own MIDI\n"
+			"synth, as the real client; sf2 = our own mix through the SoundFont below. The MP3 music\n"
+			"and all the sounds always play through our mix. Read as Gnomebrew starts. Default: midi",
+			Pick(Page::Gnomebrew, "Music plays through", MusicOuts, true)},
+		{"Sound", "SoundFont", "synthus2.sf2",
+			"The General MIDI bank Music=sf2 plays through: a file in the EQ folder, or a full path.\n"
+			"synthusr.sf2 is used if it's missing. Read as Gnomebrew starts. Default: synthus2.sf2",
+			Field(Page::Gnomebrew, Kind::File, "SoundFont", true)},
 		{"Defaults", "CharSelectAnimWindow", "1",
-			"1: our Animations window at character select (not eqgame's): Combat only or All + emotes\n"
-			"for the animations the character plays now and then (CharSelectEmotes below), and a list of\n"
-			"every animation its model has, to play one. 0: no window.",
-			Check(Page::Game, "Character select's Animations window", true)},
+			"1 = our Animations window at character select (not eqgame's): Combat only or All + emotes\n"
+			"for what the character plays now and then, and every animation its model has, to play one.\n"
+			"0 = no window. Read as Gnomebrew starts. Default: 1",
+			Check(Page::Gnomebrew, "Character select's Animations window", true)},
 		{"Defaults", "CharSelectEmotes", "0",
-			"0: at character select, the character now and then plays one of eqgame's own picks for its\n"
-			"class (its combat moves, casting and the fidget). 1: half of them are a social's instead\n"
-			"(/dance, /wave and the rest: S01..S29, of those its model has). The Animations window's\n"
-			"Combat only and All + emotes set it, kept on exit.",
-			Check(Page::Game, "Character select plays emotes")},
-		{"Defaults", "AttackOnAssist", "0",
-			"/assist on|off: 1 turns auto attack on when /assist sets the target. Kept on exit.",
-			Check(Page::Game, "Attack on /assist")},
-		{"Defaults", "CombatMusic", "1",
-			"/combatmusic on|off: 1 plays the combat music while auto attack is on. Kept on exit.",
-			Check(Page::Game, "Combat music")},
-		{"Defaults", "LootNoDrop", "0",
-			"/lootnodrop: whether looting a NO DROP item asks first. 0 always, 1 only for what you can't\n"
-			"use, 2 never. Kept on exit.",
-			Pick(Page::Game, "Looting NO DROP items", LootNoDrops)},
-		{"Defaults", "FastDrop", "0",
-			"/fastdrop and the General page's Fast Drop: 1 drops an item clicked onto the ground at once,\n"
-			"0 asks first, -1 never drops it. Kept on exit.",
-			Pick(Page::Game, "Dropping items on the ground", FastDrops)},
-		{"Defaults", "ShowDynamicLights", "TRUE",
-			"/dynamiclights: TRUE shows the lights people carry, FALSE doesn't (from the next zone).",
-			Check(Page::Graphics, "Dynamic lights")},
-		{"Defaults", "ShowGrass", "TRUE",
-			"/showgrass: TRUE shows the grass of the zones that have any (some of Luclin's), FALSE doesn't.",
-			Check(Page::Graphics, "Grass")},
-		{"Defaults", "ShowSpellEffects", "1",
-			"/showspelleffects: 1 shows the old spell effects (spells.eff: the spells without a Luclin one),\n"
-			"0 doesn't. The Luclin effects are the Display page's.",
-			Check(Page::Graphics, "Old spell effects")},
-		{"Defaults", "PCNames", "1",
-			"The options window's Display page, kept as it changes. PCNames, NPCNames: 1 names over players'\n"
-			"and NPCs' heads. LevelOfDetail: 1 on. Sky: 0 none, 1 single layer, 2 double layer.\n"
-			"ParticleDensity: 0 off to 3 high. SpellParticleDensity, SpellParticleOpacity: 0 to 1.\n"
-			"SpellParticleNearClipPlane: 2, 4, 6 or 8. Gamma: 1 to 8. ClipPlane: how far the zone is\n"
-			"drawn, 0 to 20.",
-			Check(Page::Graphics, "Player names")},
-		{"Defaults", "NPCNames", "1", "", Check(Page::Graphics, "NPC names")},
-		{"Defaults", "LevelOfDetail", "0", "", Check(Page::Graphics, "Level of detail")},
-		{"Defaults", "Sky", "2", "", Pick(Page::Graphics, "Sky", Skies)},
-		{"Defaults", "ParticleDensity", "3", "", Pick(Page::Graphics, "Particle density", Densities)},
-		{"Defaults", "SpellParticleDensity", "1.000000", "", Pick(Page::Graphics, "Spell particle density", SpellDensities)},
-		{"Defaults", "SpellParticleOpacity", "1.000000", "", Real(Page::Graphics, "Spell particle opacity", 0, 1, 0.05f)},
-		{"Defaults", "SpellParticleNearClipPlane", "2.000000", "", Pick(Page::Graphics, "Spell particle near clip", SpellClips)},
-		{"Defaults", "Gamma", "3.000000", "", Real(Page::Graphics, "Gamma", 1, 8, 0.25f)},
-		{"Defaults", "ClipPlane", "20", "", Range(Page::Graphics, "Clip plane", 0, 20)},
-		{"Defaults", "MouseLook", "1",
-			"The options' Mouse page. MouseLook: 1 the right button held looks around, 0 it doesn't.\n"
-			"MouseSensitivity: 1 to 8, how fast mouse look turns and looks up and down: 4 the usual (as the\n"
-			"real client starts), 1 a quarter of it, 8 twice. InvertMouse: 1 turns up and down over. LookSpring: 1 the view goes back to level in\n"
-			"first person. Kept as they change.",
-			Check(Page::Game, "Mouse look")},
-		{"Defaults", "MouseSensitivity", "4", "", Range(Page::Game, "Mouse look sensitivity", 1, 8)},
-		{"Defaults", "InvertMouse", "0", "", Check(Page::Game, "Invert mouse")},
-		{"Defaults", "LookSpring", "0", "", Check(Page::Game, "Look spring")},
-		{"Defaults", "MousePointerSpeedMod", "0",
-			"/mousespeed: how many times as fast the mouse cursor moves, 0 to 10 (0 and 1: as it does).",
-			Range(Page::Game, "Mouse cursor speed", 0, 10)},
-		{"Defaults", "InspectOthers", "TRUE",
-			"/inspect on|off: TRUE lets the right button on a player inspect them, FALSE doesn't.",
-			Check(Page::Game, "Right click inspects players")},
-		{"Defaults", "TrackPlayers", "TRUE",
-			"/trackplayers and the tracking window: TRUE lists players, FALSE doesn't, GROUP only the group's.",
-			Pick(Page::Game, "Tracking lists players", TrackPlayers)},
-		{"Defaults", "TrackSortType", "NORMAL",
-			"/tracksort (rangers): NORMAL, DISTANCE, CONSIDER, RDISTANCE or RCONSIDER.",
-			Pick(Page::Game, "Tracking sorted by", TrackSorts)},
-		{"Defaults", "TrackFilterType", "0",
-			"The tracking window's hidden NPC colors (rangers), read only: 1 green, 2 blue, 4 white, 8 yellow,\n"
-			"16 red, 32 light blue, added together.",
+			"What the character at character select does now and then. 0 = eqgame's own picks for its\n"
+			"class (combat moves, casting, the fidget); 1 = half of them are socials instead (/dance,\n"
+			"/wave...). The Animations window's Combat only and All + emotes set it. Default: 0",
+			Check(Page::Gnomebrew, "Character select plays emotes")},
+		{"Defaults", "LastCharSel", "0",
+			"The character select slot to start on (0 = the first); kept as you pick one. Default: 0",
 			Hidden()},
-		{"Defaults", "ShowInspectMessage", "TRUE",
-			"TRUE says \"<name> is looking at your equipment...\" when someone inspects you.",
-			Check(Page::Game, "Say when someone inspects you")},
-		{"Defaults", "ShowAlarmWindow", "true",
-			"true shows the alarm window as you first enter the world; its Never show again checkbox\n"
-			"writes false (OK or Cancel).",
-			Check(Page::Game, "Alarm window on entering the world")},
-		{"Defaults", "PlayMusic", "TRUE",
-			"/music on|off writes TRUE or FALSE \"for the next run\"; nothing reads it, as in eqgame.",
-			Hidden()},
-		{"Defaults", "FastItemDestroy", "0",
-			"The General page's Fast Item Destroy: 1 destroys what's on the cursor without asking.",
-			Check(Page::Game, "Destroy items without asking")},
-		{"Defaults", "GuildInvites", "1",
-			"The General page's Receive Guild Invites: off turns down invites to other guilds (msg_invite_guild).",
-			Check(Page::Game, "Receive guild invites")},
-		{"Defaults", "TargetGroupBuff", "",
-			"/targetgroupbuff on|off: 1 or 0, sent to each zone as it starts; empty: never set.",
-			Pick(Page::Game, "Target group buff", GroupBuffs)},
-		{"Defaults", "PlayerTrade", "2",
-			"The General page's Allow trading with: 2 everyone, 1 party members only, 0 no one.",
-			Pick(Page::Game, "Allow trading with", Trades)},
-		{"Defaults", "Log", "FALSE",
-			"/log on|off: TRUE writes the chat to eqlog_<name>_<server>.txt, from the start of each game.",
-			Check(Page::Game, "Chat log")},
+		{"Defaults", "LoadOldSkeletons", "1",
+			"1 = skeletons (race 60 and the like) use the old model from global_chr.s3d; 0 = the later one\n"
+			"from global6_chr.s3d, as eqgame shows them. Ours, not eqgame's. Default: 1",
+			Check(Page::Gnomebrew, "Old skeletons")},
 
-		{"Filters", "DamageShields", "0",
-			"/filter's switches, kept as they change and sent to the zone (OP_SetServerFilter).\n"
-			"DamageShields, NpcSpells: 0 shown, 1 hidden. PcSpells: 0 all, 1 off, 2 your group's.\n"
-			"BardSongs: 0 all, 1 yours, 2 your group's, 3 off. ServerFilter: /serverfilter. GuildSay\n"
-			"through AttackerMissesMe: 1 shown, 0 hidden. CriticalSpells, CriticalMelee: 0 all, 1\n"
-			"yours, 2 off. BadWords: 0 the bad word filter on.",
-			Check(Page::Filters, "Hide damage shields")},
-		{"Filters", "NpcSpells", "0", "", Check(Page::Filters, "Hide NPC spells")},
-		{"Filters", "PcSpells", "0", "", Pick(Page::Filters, "Player spells", PcSpells)},
-		{"Filters", "BardSongs", "0", "", Pick(Page::Filters, "Bard songs", BardSongs)},
-		{"Filters", "ServerFilter", "0", "", Check(Page::Filters, "Server filter")},
-		{"Filters", "GuildSay", "1", "", Check(Page::Filters, "Guild chat")},
-		{"Filters", "Socials", "1", "", Check(Page::Filters, "Socials")},
-		{"Filters", "GroupSay", "1", "", Check(Page::Filters, "Group chat")},
-		{"Filters", "Shouts", "1", "", Check(Page::Filters, "Shouts")},
-		{"Filters", "Auctions", "1", "", Check(Page::Filters, "Auctions")},
-		{"Filters", "Ooc", "1", "", Check(Page::Filters, "Out of character")},
-		{"Filters", "MyMisses", "1", "", Check(Page::Filters, "My misses")},
-		{"Filters", "OthersMisses", "0", "", Check(Page::Filters, "Others' misses")},
-		{"Filters", "OthersHits", "1", "", Check(Page::Filters, "Others' hits")},
-		{"Filters", "AttackerMissesMe", "1", "", Check(Page::Filters, "Attackers missing me")},
-		{"Filters", "CriticalSpells", "0", "", Pick(Page::Filters, "Critical spells", Criticals)},
-		{"Filters", "CriticalMelee", "0", "", Pick(Page::Filters, "Critical melee", Criticals)},
-		{"Filters", "BadWords", "0", "", Pick(Page::Filters, "Bad word filter", BadWords)},
-
+		// ------------------------------------------------------------ Debug
 		{"Debug", "RecordPackets", "0",
-			"1: each zone session's packets go to replays\\<character>-<time>.eqr next to the exe, to\n"
-			"play back with --replay.",
+			"1 = every zone session's packets are saved to replays\\<character>-<time>.eqr next to\n"
+			"Gnomebrew.exe, to play back with --replay; 0 = nothing saved. Read as Gnomebrew starts.\n"
+			"Default: 0",
 			Check(Page::Debug, "Record packets", true)},
+		{"SinglePlayer", "BundleFile", "",
+			"A server bundle zip already on disk for SINGLE PLAYER to use instead of downloading one (for\n"
+			"testing). Read as Gnomebrew starts. Default: empty",
+			Field(Page::Debug, Kind::File, "Single Player bundle zip", true)},
+		{"SinglePlayer", "BundleDir", "",
+			"An unpacked server bundle for SINGLE PLAYER to use as it is (for testing). Read as Gnomebrew\n"
+			"starts. Default: empty",
+			Field(Page::Debug, Kind::Folder, "Single Player bundle folder", true)},
+		// The debug menu's (/debug): kept as they change in it; these defaults are DebugMenu's own.
 		{"Debug", "MenuOpen", "1",
-			"1: the debug menu (/debug) open, its stat card and radar over the zone. This key and the ones\n"
-			"below are the menu's, kept as they change in it.",
+			"1 = the debug menu (/debug) is open: its stat card and radar over the zone; 0 = closed.\n"
+			"Default: 1",
 			Check(Page::Debug, "Debug menu open")},
 		{"Debug", "Folded", "ServerSync,Camera,Packets,Zone",
-			"The stat card's sections folded away, any of Performance, Movement, ServerSync, Camera,\n"
-			"Network, Packets, Zone, Sound, Render, Target and Nearby.",
+			"The stat card sections folded shut, comma separated, any of Performance, Movement,\n"
+			"ServerSync, Camera, Network, Packets, Zone, Sound, Render, Target and Nearby. Default:\n"
+			"ServerSync,Camera,Packets,Zone",
 			Field(Page::Debug, Kind::Text, "Folded sections")},
-		{"Debug", "Wireframe", "0", "1: triangle outlines instead of the scene.", Check(Page::Debug, "Wireframe")},
-		{"Debug", "NoFog", "0", "1: no fog, the zone drawn out to its max clip.", Check(Page::Debug, "No fog")},
-		{"Debug", "CollisionWalls", "0", "1: the collision walls near us outlined.", Check(Page::Debug, "Collision walls")},
-		{"Debug", "FloorMarker", "0", "1: a marker on the floor under our feet.", Check(Page::Debug, "Floor marker")},
-		{"Debug", "NoOcclusionCulling", "0", "1: draw what the zone's occlusion culling hides too.",
+		{"Debug", "Wireframe", "0", "1 = the triangles' outlines instead of the scene. Default: 0",
+			Check(Page::Debug, "Wireframe")},
+		{"Debug", "NoFog", "0", "1 = no fog: the zone drawn all the way out to its farthest clip. Default: 0",
+			Check(Page::Debug, "No fog")},
+		{"Debug", "CollisionWalls", "0", "1 = the collision walls near you outlined. Default: 0",
+			Check(Page::Debug, "Collision walls")},
+		{"Debug", "FloorMarker", "0", "1 = a marker on the floor under your feet. Default: 0",
+			Check(Page::Debug, "Floor marker")},
+		{"Debug", "NoOcclusionCulling", "0",
+			"1 = also draw what the zone's occlusion culling would hide. Default: 0",
 			Check(Page::Debug, "No occlusion culling")},
-		{"Debug", "NoClipPlane", "0", "1: no far clip plane, and no fog at all.", Check(Page::Debug, "No clip plane")},
+		{"Debug", "NoClipPlane", "0", "1 = no far clip plane, and no fog at all. Default: 0",
+			Check(Page::Debug, "No clip plane")},
 		{"Debug", "NoWeatherEffects", "0",
-			"1: no rain or snow drawn, and the zone's own fog, sky and light (the weather's sounds go on).",
+			"1 = no rain or snow, and the zone's own fog, sky and light instead of the weather's (the\n"
+			"weather's sounds go on). Default: 0",
 			Check(Page::Debug, "No weather effects")},
 		{"Debug", "Vision", "-1",
-			"What we see in at night: -1 our own (our race's), 0 none, 1 infravision, 2 ultravision.",
+			"How you see at night: -1 = your race's own, 0 = none, 1 = infravision, 2 = ultravision.\n"
+			"Default: -1",
 			Pick(Page::Debug, "Vision", Visions)},
-		{"Debug", "AllSound", "1", "0: no sound (the four below are off with it).", Check(Page::Debug, "All sound")},
-		{"Debug", "Music", "1", "0: no music.", Check(Page::Debug, "Music")},
-		{"Debug", "ZoneAmbience", "1", "0: none of the zone's ambient sounds.", Check(Page::Debug, "Zone ambience")},
-		{"Debug", "GameSounds", "1", "0: no game sounds (doors, footsteps, creatures).", Check(Page::Debug, "Game sounds")},
-		{"Debug", "WeatherSounds", "1", "0: no weather sounds (rain, wind, thunder).", Check(Page::Debug, "Weather sounds")},
+		{"Debug", "AllSound", "1", "0 = no sound at all (the four below go off with it); 1 = on. Default: 1",
+			Check(Page::Debug, "All sound")},
+		{"Debug", "Music", "1", "0 = no music; 1 = on. Default: 1", Check(Page::Debug, "Music")},
+		{"Debug", "ZoneAmbience", "1", "0 = none of the zone's ambient sounds; 1 = on. Default: 1",
+			Check(Page::Debug, "Zone ambience")},
+		{"Debug", "GameSounds", "1", "0 = no game sounds (doors, footsteps, creatures); 1 = on. Default: 1",
+			Check(Page::Debug, "Game sounds")},
+		{"Debug", "WeatherSounds", "1", "0 = no weather sounds (rain, wind, thunder); 1 = on. Default: 1",
+			Check(Page::Debug, "Weather sounds")},
 	};
+
+	// A new file's sections, in order.
+	constexpr const char *Sections[] = {"Paths", "Login", "Display", "SinglePlayer", "Sound", "Defaults", "Filters",
+		"Debug"};
 
 	// At the top of a new file.
 	const char *const Header =
-		"; my-client's settings. Missing keys are added with their defaults when it starts, and\n"
-		"; lines it doesn't change (comments too) are kept as they are. The start screen's OPTIONS sets\n"
-		"; most of them.\n"
+		"; Gnomebrew's settings. The start screen's OPTIONS screen edits this file: each of its settings\n"
+		"; is a key here, and within each [section] the keys are in the screen's order. Its General,\n"
+		"; Display, Mouse and Filters tabs are eqgame's Options window's, its controls in their places,\n"
+		"; then the keys of eqgame's that the window has no control for (slash commands and ini keys).\n"
+		"; Its Gnomebrew tab is ours, and Debug is the debug menu's.\n"
 		";\n"
-		"; [TextColors] (optional): the chat's text color n, 1..72 as eqgame's, as User_<n>_Red,\n"
-		"; User_<n>_Green and User_<n>_Blue, 0..255. All three, or the built-in color.\n"
+		"; Each key says what its values do and its default. Missing keys are added with their defaults\n"
+		"; as Gnomebrew starts; lines it doesn't change (your own comments too) are kept as they are.\n"
 		";\n"
-		"; [KeyMaps] (written as you bind keys on the Options window's Keyboard page): eqgame's\n"
+		"; Two more sections have no place on OPTIONS:\n"
+		"; [KeyMaps] (the Options window's Keyboard tab writes it as you bind keys): eqgame's\n"
 		"; KEYMAP_<command>=key and KEYMAP_<command>_2=alternate, e.g. KEYMAP_FORWARD=w or\n"
-		"; KEYMAP_HOT1=SHIFT+CONTROL+F1, NOKEY for none. A command with no key here has its default.\n";
+		"; KEYMAP_HOT1=SHIFT+CONTROL+F1, NOKEY for none. A command with no key here has its default.\n"
+		"; [TextColors] (optional; the Options window's Colors tab and /usercolor write it): the chat's\n"
+		"; text color n, 1..72 as eqgame's, as User_<n>_Red, User_<n>_Green and User_<n>_Blue, 0..255.\n"
+		"; All three, or the built-in color.\n";
 
 	bool SameText(std::string_view a, std::string_view b)
 	{
@@ -395,13 +545,11 @@ namespace
 const char *settings::PageName(Page page)
 {
 	switch (page) {
+	case Page::General: return "General";
 	case Page::Display: return "Display";
-	case Page::Graphics: return "Graphics";
-	case Page::Sound: return "Sound";
-	case Page::Models: return "Models";
-	case Page::Game: return "Game";
-	case Page::Filters: return "Chat filters";
-	case Page::Paths: return "Paths & server";
+	case Page::Mouse: return "Mouse";
+	case Page::Filters: return "Filters";
+	case Page::Gnomebrew: return "Gnomebrew";
 	case Page::Debug: return "Debug";
 	default: return "";
 	}
@@ -459,16 +607,15 @@ bool WriteDefaultSettings(const std::string &path, std::string &error)
 			return false;
 		}
 	}
-	bool added = false;
-	std::string section;
-	for (const Setting &setting : Settings) {
-		// A missing section goes in its place among the others.
-		if (setting.section != section) {
-			ini.AddSection(setting.section, section);
-			section = setting.section;
-		}
-		added |= ini.Add(setting.section, setting.key, setting.value, setting.comment);
+	// A missing section goes in its place among the others, a missing key at the end of its section.
+	const char *after = "";
+	for (const char *section : Sections) {
+		ini.AddSection(section, after);
+		after = section;
 	}
+	bool added = false;
+	for (const Setting &setting : Settings)
+		added |= ini.Add(setting.section, setting.key, setting.value, setting.comment);
 	if (added && !ini.Save(path)) {
 		error = "couldn't write " + path;
 		return false;

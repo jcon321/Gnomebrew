@@ -26,6 +26,7 @@ namespace
 	constexpr int ItemH = OptionsScreen::DropItemH; // a drop-down list's row
 	constexpr int DropRows = 10; // the most a drop-down list shows at once
 	constexpr int ScrollW = 8;
+	constexpr size_t HelpLines = 5; // the help under the list, at most: the key, then what it does
 	constexpr uint32_t RowHover = 0x1f1c16;
 
 	std::string Trim(const std::string &value)
@@ -132,7 +133,7 @@ void OptionsScreen::Open(const IniFile &ini, Hooks hooks, bool eq_dir_fixed)
 	m_open = true;
 	m_field_row = m_drag_row = m_drop_row = -1;
 	m_drag_scroll = false;
-	ShowPage(Page::Display);
+	ShowPage(settings::Pages[0]);
 }
 
 void OptionsScreen::Close()
@@ -162,6 +163,12 @@ void OptionsScreen::BuildRows()
 		if (ui.column == 1 && !m_rows.empty() && m_rows.back().b < 0) {
 			m_rows.back().b = static_cast<int>(i);
 			continue;
+		}
+		if (ui.heading) {
+			Row heading;
+			heading.type = Row::Type::Heading;
+			heading.a = static_cast<int>(i);
+			m_rows.push_back(heading);
 		}
 		// Before the first of a run of two-checkbox rows: the buttons that set them all (the Luclin
 		// models'), then the columns' headings.
@@ -448,7 +455,7 @@ void OptionsScreen::Layout(int window_w, int window_h, TextRenderer &text)
 	int list_x = m_rect.x + Pad + TabW + Pad;
 	int list_w = m_rect.Right() - Pad - list_x;
 	m_reset.rect = {list_x, bottom, ButtonW + 20, BoxH};
-	int help_h = 3 * LineHeight(text, Small) + 4;
+	int help_h = HelpLines * LineHeight(text, Small) + 4;
 	m_help = {list_x, bottom - 12 - help_h, list_w, help_h};
 	m_list = {list_x, top, list_w, m_help.y - 12 - top};
 	m_scrollbar = {m_list.Right() - ScrollW, m_list.y, ScrollW, m_list.h};
@@ -460,7 +467,9 @@ void OptionsScreen::Layout(int window_w, int window_h, TextRenderer &text)
 	int y = 0;
 	for (Row &row : m_rows) {
 		row.y = y;
-		row.h = row.type == Row::Type::Header ? LineHeight(text, Body) + 4 : RowH;
+		row.h = row.type == Row::Type::Header    ? LineHeight(text, Body) + 4
+		        : row.type == Row::Type::Heading ? LineHeight(text, Body) + 18 // room over it
+		                                         : RowH;
 		row.label = {14, y, m_label_w - 24, row.h};
 		int box_y = y + (row.h - BoxH) / 2;
 		row.control = row.second = {};
@@ -468,6 +477,8 @@ void OptionsScreen::Layout(int window_w, int window_h, TextRenderer &text)
 			row.preset_on.rect = {control_x, box_y, 160, BoxH};
 			row.preset_off.rect = {control_x + 170, box_y, 160, BoxH};
 		}
+		else if (row.type == Row::Type::Heading)
+			row.label = {14, y + 14, m_list.w - ScrollW - 28, row.h - 14};
 		else if (row.type == Row::Type::Header) {
 			row.control = {control_x, y, SecondX, row.h};
 			row.second = {control_x + SecondX, y, SecondX, row.h};
@@ -498,7 +509,7 @@ void OptionsScreen::Layout(int window_w, int window_h, TextRenderer &text)
 
 	// What the bottom says: the save's trouble, the field's, or what the setting under the mouse
 	// does.
-	std::string help;
+	std::string help, key; // key: the setting's [section] and key, a gold line over the help
 	bool bad = false;
 	if (!m_status.empty()) {
 		help = m_status;
@@ -513,27 +524,40 @@ void OptionsScreen::Layout(int window_w, int window_h, TextRenderer &text)
 				bad = true;
 			}
 			else if (m_rows[row].type == Row::Type::Presets)
-				help = "All Luclin: every race and sex below with its Luclin model. Classic: all of them with the "
-				       "old models.";
+				help = "All Luclin: every race and sex below with its Luclin model (1). All classic: all of them "
+				       "with the old models (0).";
+			else if (m_rows[row].type == Row::Type::Heading)
+				help = "These are eqgame's settings too, but its Options window has no control for them: it keeps "
+				       "them in eqclient.ini, and slash commands set them.";
 			else {
-				help = settings::Help(At(index));
-				if (At(index).ui.restart)
-					help += " Read as Gnomebrew starts: Save offers to start it again.";
+				// The key it is in Gnomebrew.ini, then what it does.
+				const settings::Setting &setting = At(index);
+				key = "[" + std::string(setting.section) + "] " + setting.key;
+				if (m_rows[row].b >= 0)
+					key += ", " + std::string(At(m_rows[row].b).key);
+				else if (setting.ui.kind == Kind::Resolution)
+					key += ", Height";
+				help = settings::Help(setting);
+				if (setting.ui.restart) // its comment says it's read as Gnomebrew starts (parser_tests)
+					help += ". Save offers to start Gnomebrew again.";
 				if (m_field_row == row)
 					help = "Enter keeps it, Esc puts it back. " + help;
 			}
 		}
 		else
-			help = "Point at a setting to see what it does. Kept in Gnomebrew.ini; Save keeps what you changed, "
-			       "Cancel (or Esc) drops it.";
+			help = "Every setting here is a key in Gnomebrew.ini, next to Gnomebrew.exe. Point at one to see its "
+			       "[section] and key, what its values do and its default. Save writes what you changed, Cancel "
+			       "(or Esc) drops it.";
 	}
 	m_help_lines = Wrap(text, help, Small, m_help.w);
-	if (m_help_lines.size() > 3) {
-		m_help_lines.resize(3);
-		m_help_lines.back().text = FitFromStart(text, m_help_lines.back().text + " ...", Small, m_help.w);
-	}
 	for (auto &line : m_help_lines)
 		line.heading = false;
+	if (!key.empty())
+		m_help_lines.insert(m_help_lines.begin(), {FitFromStart(text, key, Small, m_help.w), 0, true});
+	if (m_help_lines.size() > HelpLines) {
+		m_help_lines.resize(HelpLines);
+		m_help_lines.back().text = FitFromStart(text, m_help_lines.back().text + " ...", Small, m_help.w);
+	}
 	m_status_bad = bad;
 	if (m_drop_row >= 0 && m_drop_row < static_cast<int>(m_rows.size())) {
 		Rect control = Scrolled(m_rows[m_drop_row].control);
@@ -602,7 +626,7 @@ void OptionsScreen::Draw(Canvas &canvas, TextRenderer &text, uint64_t now_ms)
 	canvas.Fill(r, Background);
 	canvas.Frame(r, Border);
 	text.Draw(canvas, r.x + Pad, m_title_y, "GNOMEBREW OPTIONS", Title, Gold);
-	std::string note = "Kept in Gnomebrew.ini";
+	std::string note = "These are Gnomebrew.ini's settings, in its order";
 	text.Draw(canvas, r.Right() - Pad - text.Measure(note, Small).w, m_title_y + 6, note, Small, Dim);
 
 	// The tabs, a dot on those with changes.
@@ -628,11 +652,16 @@ void OptionsScreen::Draw(Canvas &canvas, TextRenderer &text, uint64_t now_ms)
 		if (!RowVisible(row))
 			continue;
 		Rect whole = Scrolled({0, row.y, m_list.w - ScrollW - 4, row.h});
-		if (i == m_hover_row && row.type != Row::Type::Header)
+		if (i == m_hover_row && row.type != Row::Type::Header && row.type != Row::Type::Heading)
 			canvas.Fill(whole, RowHover);
 		Rect label = Scrolled(row.label);
 		int label_y = label.y + (label.h - text.Measure("Ag", Body).h) / 2;
 
+		if (row.type == Row::Type::Heading) {
+			canvas.Fill({label.x, label.y - 6, label.w, 1}, BoxBorder);
+			text.Draw(canvas, label.x, label_y, At(row.a).ui.heading, Body, Gold);
+			continue;
+		}
 		if (row.type == Row::Type::Header) {
 			text.Draw(canvas, label.x, label_y, "Luclin models", Body, Gold);
 			Rect male = Scrolled(row.control), female = Scrolled(row.second);

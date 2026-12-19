@@ -6796,9 +6796,25 @@ int OptionsScreenTest(FrontEnd &frontend, Harness &h, const std::string &setting
 		expect(page(which), std::string("page ") + settings::PageName(which));
 		h.Snapshot(std::string("opt-") + std::to_string(static_cast<int>(which)) + "-" + settings::PageName(which));
 	}
+	// The help under the list: the key's [section] and name, then its comment.
+	page(Page::General);
+	Rect drop = find("Defaults", "FastDrop");
+	frontend.OnEvent({InputEvent::Type::MouseMove, drop.x - 40, drop.y + drop.h / 2});
+	h.Render();
+	h.Snapshot("opt-help");
+	page(Page::Display);
+	Rect gnome = find("Defaults", "UseLuclinGnomeMale");
+	frontend.OnEvent({InputEvent::Type::MouseMove, gnome.x - 40, gnome.y + gnome.h / 2});
+	h.Render();
+	h.Snapshot("opt-help-luclin");
+	page(Page::Gnomebrew);
+	Rect renderer = find("Display", "Renderer");
+	frontend.OnEvent({InputEvent::Type::MouseMove, renderer.x - 40, renderer.y + renderer.h / 2});
+	h.Render();
+	h.Snapshot("opt-help-restart");
 
 	// Cancel drops what changed.
-	page(Page::Graphics);
+	page(Page::Display);
 	press(find("Defaults", "PCNames"));
 	expect(screen.Value("Defaults", "PCNames") == "0", "Player names unticked");
 	h.Key(InputEvent::Key::Escape);
@@ -6807,11 +6823,11 @@ int OptionsScreenTest(FrontEnd &frontend, Harness &h, const std::string &setting
 	// Changes on most pages, then Save.
 	h.Click(400 + 114, 0x159 + 17);
 	h.Render();
-	page(Page::Graphics);
+	page(Page::Display);
 	press(find("Defaults", "PCNames"));
 	expect(pick("Defaults", "Sky", "1"), "Sky: Single Layer");
 	expect(pick("Defaults", "SpellParticleDensity", "0.500000"), "Spell particle density: Medium");
-	page(Page::Sound);
+	page(Page::General);
 	Rect music = find("Sound", "MusicVolume");
 	frontend.OnEvent({InputEvent::Type::MouseMove, music.x + 2, music.y + music.h / 2});
 	frontend.OnEvent({InputEvent::Type::MouseDown, music.x + 2, music.y + music.h / 2});
@@ -6820,15 +6836,14 @@ int OptionsScreenTest(FrontEnd &frontend, Harness &h, const std::string &setting
 	expect(screen.Value("Sound", "MusicVolume") == "20", "Music volume dragged to 20");
 	page(Page::Display);
 	expect(pick("Display", "Width", "2560") && screen.Value("Display", "Height") == "1440", "Resolution 2560 x 1440");
-	page(Page::Models);
 	press(find("Defaults", "UseLuclinGnomeMale"));
 	press(find("Defaults", "UseLuclinGnomeFemale"));
 	h.Snapshot("opt-models-changed");
-	page(Page::Game);
+	page(Page::General);
 	expect(pick("Defaults", "LootNoDrop", "2"), "Looting NO DROP: never ask");
 	page(Page::Filters);
 	press(find("Filters", "GuildSay"));
-	page(Page::Paths);
+	page(Page::Gnomebrew);
 	press(find("Login", "Server"));
 	h.Type("not a host:1");
 	h.Key(InputEvent::Key::Enter);
@@ -6869,7 +6884,7 @@ int OptionsScreenTest(FrontEnd &frontend, Harness &h, const std::string &setting
 	// A key read only as Gnomebrew starts: Save says so (no host to start again here).
 	h.Click(400 + 114, 0x159 + 17);
 	h.Render();
-	page(Page::Display);
+	page(Page::Gnomebrew);
 	expect(pick("Display", "Renderer", "software"), "Renderer: software");
 	h.Snapshot("opt-restart-key");
 	press(screen.SaveRect());
@@ -6882,10 +6897,12 @@ int OptionsScreenTest(FrontEnd &frontend, Harness &h, const std::string &setting
 	// Reset page puts a page back to its defaults (Save keeps it).
 	h.Click(400 + 114, 0x159 + 17);
 	h.Render();
-	page(Page::Graphics);
+	page(Page::Display);
 	press(screen.ResetRect());
 	press(screen.SaveRect());
-	expect(ini_value("Defaults", "PCNames") == "1" && ini_value("Defaults", "Sky") == "2", "Graphics reset to defaults");
+	expect(ini_value("Defaults", "PCNames") == "1" && ini_value("Defaults", "Sky") == "2" &&
+	           ini_value("Defaults", "UseLuclinGnomeMale") == "0",
+		"Display reset to defaults");
 	printf("[preview] options: %d failed\n", failures);
 	return failures == 0 ? 0 : 1;
 }

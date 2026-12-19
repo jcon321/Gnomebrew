@@ -1,8 +1,9 @@
 #pragma once
 
 // Gnomebrew.ini: every setting, its default and what it does. A new file is written with each
-// key under a comment saying what it's for; a key missing from an existing file is added the
-// same way, and the rest of the file (the player's own comments too) is left as it is.
+// key under a comment saying what its values do and its default (the raw value, as the file holds
+// it); a key missing from an existing file is added the same way, and the rest of the file (the
+// player's own comments too) is left as it is.
 //
 // The same table is the start screen's OPTIONS screen (ours, `options_screen.*`): each key says
 // which page it's on, what control sets it and whether it waits for Gnomebrew to start again, so a
@@ -18,11 +19,12 @@ class IniFile;
 
 namespace settings
 {
-	// The OPTIONS screen's pages, in order. Hidden: only kept in the file (state Gnomebrew writes
-	// itself, like LastCharSel or Single Player's passwords). Unset: a key nobody placed yet.
-	enum class Page { Unset, Hidden, Display, Graphics, Sound, Models, Game, Filters, Paths, Debug };
-	constexpr Page Pages[] = {Page::Display, Page::Graphics, Page::Sound, Page::Models, Page::Game, Page::Filters,
-		Page::Paths, Page::Debug};
+	// The OPTIONS screen's pages, in order: eqgame's Options window's tabs that have keys here
+	// (General, Display, Mouse, Filters; not Keyboard's [KeyMaps] or Colors' [TextColors]), then ours,
+	// then the debug menu's. Hidden: only kept in the file (state Gnomebrew writes itself, like
+	// LastCharSel or Single Player's passwords). Unset: a key nobody placed yet.
+	enum class Page { Unset, Hidden, General, Display, Mouse, Filters, Gnomebrew, Debug };
+	constexpr Page Pages[] = {Page::General, Page::Display, Page::Mouse, Page::Filters, Page::Gnomebrew, Page::Debug};
 	const char *PageName(Page page);
 
 	enum class Kind
@@ -73,6 +75,7 @@ namespace settings
 		List<Choice> choices;
 		bool restart = false; // read once as Gnomebrew starts: Save offers to start it again
 		int column = 0;       // 1: a second checkbox on the row before it (the same label), as Female
+		const char *heading = nullptr; // a heading over this key's row, starting a group on its page
 	};
 
 	struct Setting
@@ -82,11 +85,11 @@ namespace settings
 		Ui ui;
 	};
 
-	// Every key, in the file's order.
+	// Every key, in the OPTIONS screen's order (pages in turn); the file keeps it within each section.
 	List<Setting> All();
 	const Setting *Find(std::string_view section, std::string_view key);
-	// What the setting does: its own comment, or the one of the key above it that has one (the keys
-	// under one comment share it), on one line each paragraph.
+	// What the setting does: its own comment, or the one of the key above it that has one (the
+	// Luclin model pairs, and Height under Width, share one), on one line.
 	std::string Help(const Setting &setting);
 	// A checkbox's value as the default spells it: 1/0, TRUE/FALSE or true/false.
 	std::string BoolText(const Setting &setting, bool on);

@@ -89,10 +89,11 @@ it in Visual Studio or WinDbg with the exe and its `.pdb`.
 
 All settings live in `Gnomebrew.ini` next to `Gnomebrew.exe`. The EQ folder is only read for
 assets; its `eqclient.ini` is never used. The first run writes the file with a comment on every
-setting (`frontend/settings_file.cpp` has them all, with their defaults). Later runs add any
-missing keys the same way, and keep the rest of the file, your own `;` comments too. Every
-setting is listed except the optional `[TextColors]` and `[KeyMaps]`. The start screen's OPTIONS
-sets most of them (ours, see Custom changes). Without the comments, it looks like this:
+setting: what each raw value does and its `Default:` (`frontend/settings_file.cpp` has them all).
+Later runs add any missing keys the same way, and keep the rest of the file, your own `;` comments
+too; a file from before keeps its old comments. Every setting is listed except the optional
+`[TextColors]` and `[KeyMaps]`. The start screen's OPTIONS sets most of them, in the file's order
+within each section (ours, see Custom changes). Without the comments, it looks like this:
 
 ```ini
 [Paths]
@@ -792,17 +793,22 @@ additions of ours, or ones taken from TAKP's eqgame.dll or Zeal rather than stoc
   screen over the whole window, in the setup panel's look, where eqmain's was the Luclin models by
   race and sex and the texture and memory settings (`handleModelPreferencesOptionsScreen`
   @1001e620, `ShowGraphicsAndMemorySettingsDialog` @1001fc80). It sets every Gnomebrew.ini key
-  `frontend/settings_file.cpp`'s table puts on one of its pages: Display (the resolution from the
-  host's video modes, full screen, renderer, VSync), Graphics (the names and the Display page's
-  keys), Sound, Models (Velious textures, the Luclin models as a race by Male and Female grid with
-  All Luclin and All classic, elementals, old skeletons), Game, Chat filters, Paths & server (the
-  TAKP folder and Single Player's folder with Browse, the login server checked as the setup panel
-  checks it) and Debug. Each key's control, page and label come from the table, so a key added
-  there shows up here (`parser_tests` checks every key is placed or hidden); the hidden ones are
-  state Gnomebrew writes itself (`LastCharSel`, `[Login] User`, Single Player's release and
-  passwords, `TrackFilterType`, `PlayMusic`). The text under the list is the hovered key's comment
-  from the file. Changed keys get a gold mark (and their page's tab); a key read only as Gnomebrew
-  starts says "restart". Save writes only what changed (a bad login server or TAKP folder stops it,
+  `frontend/settings_file.cpp`'s table puts on one of its pages, in the table's order. The first
+  four are the in-game Options window's tabs that have keys (`EQUI_OptionsWindow.xml`: General,
+  Display, Mouse, Filters; Keyboard's `[KeyMaps]` and Colors' `[TextColors]` stay with the in-game
+  window), each with its controls' keys as the tab places them (the left column top to bottom, then
+  the right; the labels and combo choices are the tab's), then, under a "Not on eqgame's Options
+  window" heading, eqgame's keys it has no control for (slash commands, eqclient.ini keys, eqw's
+  FullScreenMode; on Display also the Luclin models as a race by Male and Female grid with All
+  Luclin and All classic). Then Gnomebrew (ours: the TAKP folder, login server, Single Player's
+  folder, renderer, VSync, extended nameplate distance, the music synth and SoundFont, character select's Animations window,
+  old skeletons) and Debug. Each key's control, page, label and heading come from the table, so a
+  key added there shows up here (`parser_tests` checks every key is placed or hidden, and that
+  each placed key's comment gives its `Default:`); the hidden ones are state Gnomebrew writes itself
+  (`LastCharSel`, `[Login] User`, Single Player's release and passwords, `TrackFilterType`,
+  `PlayMusic`). The text under the list is the hovered key's `[section] key` in gold, then its
+  comment from the file. Changed keys get a gold mark (and their page's tab); a key read only as
+  Gnomebrew starts says "restart". Save writes only what changed (a bad login server or TAKP folder stops it,
   in red), then reads back what the front end keeps (`FrontEnd::LoadSettings`,
   `ReadConfigSettings`): the login server, VSync and the resolution change at once, and character
   select's room loads again for new model keys. For a restart key it asks to start Gnomebrew again.
@@ -1111,7 +1117,7 @@ build/frontend_preview EQDIR OUTDIR --options
 Without a server it snapshots the setup panel alone (`0-setup`), the start screen at 1920x1080 and
 1280x720 (CONNECT off), the panel's login server typed in (CONNECT on), then the login screen.
 `--options` writes a fresh `OUTDIR/Gnomebrew.ini`, opens the start screen's OPTIONS (snapshots
-`opt-*`, every page), checks that Esc drops a change, changes keys on most pages (a checkbox, drop-
+`opt-*`, every page, and `opt-help*`, the help for a hovered key), checks that Esc drops a change, changes keys on most pages (a checkbox, drop-
 downs, a slider dragged, the resolution, two Luclin models, a bad and then a good login server),
 saves and checks the file, the front end's values and the mode asked of the host, then a restart
 key's note and Reset page; it prints `ok` or `FAIL` for each and ends non-zero on a failure.

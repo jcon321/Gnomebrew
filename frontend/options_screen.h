@@ -83,7 +83,7 @@ private:
 	};
 	struct Row
 	{
-		enum class Type { Setting, Header, Presets } type = Type::Setting;
+		enum class Type { Setting, Header, Presets, Heading } type = Type::Setting; // Heading: a Ui::heading
 		int a = -1, b = -1; // settings::All() indexes: the setting, and a second checkbox's
 		int y = 0, h = 0;   // from the list's top, unscrolled
 		Rect label, control, second; // unscrolled, in the list's coordinates
@@ -127,7 +127,7 @@ private:
 	bool m_eq_dir_fixed = false;
 	std::vector<std::string> m_values, m_saved; // by settings::All() index
 	std::vector<std::string> m_errors;          // what's wrong with a typed value (empty: nothing)
-	settings::Page m_page = settings::Page::Display;
+	settings::Page m_page = settings::Page::General;
 	std::vector<Row> m_rows;
 	int m_scroll = 0, m_list_h = 0;
 	int m_hover_row = -1;
