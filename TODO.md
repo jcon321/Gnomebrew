@@ -1836,14 +1836,23 @@ rules of its own.
       the world (`m_world_effects`, `m_world_sky`, `ZoneView::SetWorldEffects`), every spell effect
       texture made as they load (`SpellEffects::MakeBlits`, `SpellParticles::LoadTextures`: 424
       textures, about 150 ms and 31 MB decoded) rather than as an effect first plays.
-    - **[PARTLY]** **Memory.**
+    - **[OUT]** **Memory.**
       - **Done:** textures that came as DXT are kept block compressed under Direct3D and ours go
         once the GPU has them (`core/block_compress.*`, `Texture::Release`), and the archives are
         read lazily.
-      - **To do:** still held: each model file's WLD, whole (about 107 MB for the global files with
-        every Luclin model on: `WldFile` reads meshes and tracks from it as models are built), and
-        the zone's geometry. Each global file's textures could now be made as it loads, as eqgfx
-        does (`t3dLoadWorldFile` -> `t3dDefineBMInfo`), at the cost of the compressed copies.
+      - **Left out:** dropping the model files' WLDs, held whole (about 107 MB for the global files
+        with every Luclin model on; `WldFile` reads meshes and tracks from them as models are built).
+        A Luclin race's file is about 4 MB, 90% of it animation keyframes (0x12) already packed as
+        integers; eqgame holds the same, unpacked into eqgfx's own structures, and the exe is 64-bit.
+        Unpacking them all costs more memory (about twice, as floats), and reading a file again or a
+        Luclin race's only when it first appears is a hitch as a new look comes into view.
+      - **Left out:** the zone's geometry is held too: collision and the software `Rasterizer` need
+        it every frame, and it goes with the zone.
+      - **Left out:** each global file's textures made as it loads, as eqgfx does
+        (`t3dLoadWorldFile` -> `t3dDefineBMInfo`): every texture of the global archives (most of
+        their 150 MB) and its GPU copy held at once, and a longer load, against a texture decoded as
+        its model is first built. Worth another look only if `Gnomebrew.log`'s `hitch:` lines show
+        texture decodes, and then by decoding them on the loading thread.
       - **Left out:** sharing a model's geometry between looks isn't worth it (South Qeynos's 101
         looks hold 4.7 MB).
     - **To do:** tests of the WLD fragments (skeletons, animations, regions, lights) on made-up

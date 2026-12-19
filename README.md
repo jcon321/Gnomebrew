@@ -932,6 +932,10 @@ line, as every command without a handler does (`chat_commands.cpp`'s `Command::N
   The same two flags keep `send_shout`, `send_private`, `send_broadcast`, `CastSpell`,
   `DropHeldItemOnGround`, `DoPassageOfTime` and others from sending to the server while offline;
   ours always sends.
+- **The global files' textures made as they load:** eqgfx's `t3dLoadWorldFile` makes every
+  bitmap of a file as it loads (`t3dDefineBMInfo`). Ours make a texture as the first model using it
+  is built (`TextureCache`, the archives read lazily), rather than holding every texture of the
+  global archives and its GPU copy from the start.
 - **Mouse look's rates:** `procMouse` takes a frame's DirectInput count (`GetMouseInputData`, raw,
   past Windows' pointer speed and `/mousespeed`) as a heading speed that `process_physics` turns by
   for the frame's ticks (50 ms each), and pitches 1 of 512 a count. A count's turn grows with the
