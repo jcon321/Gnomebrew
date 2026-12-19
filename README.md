@@ -907,6 +907,16 @@ line, as every command without a handler does (`chat_commands.cpp`'s `Command::N
   D3DXCreateTextureFromFileEx on `SpellEffects\<name>`) the first time one of its emitters draws, a
   hitch the first time each spell lands. Ours makes them all with the definitions
   (`SpellParticles::LoadTextures`), as the zone loads: the same effects, no hitch.
+- **The offline game:** `CEverQuest::ProcessGame` (@00543cb9) takes a branch with no server when
+  `DAT_00798560` is set: "Couldn't connect to network, creating solo player..." as the window's
+  title, a blank `EQ_PC` named from `DAT_00798324` in zone 1, South Qeynos (or the zone
+  `__ServerHost` names), and the game entered offline; with `DAT_00798620` also set, an `EQ_PC`
+  named "Soandso" in zone 0xb7. eqgame.exe only ever writes 0 to either flag (the `CEverQuest`
+  constructor, `DoLogin`, `EQPlayer::DoAttack`; every other use of their addresses in the exe is a
+  read), so the shipped client never takes it. A failed `WorldAuthenticate` doesn't lead there.
+  The same two flags keep `send_shout`, `send_private`, `send_broadcast`, `CastSpell`,
+  `DropHeldItemOnGround`, `DoPassageOfTime` and others from sending to the server while offline;
+  ours always sends.
 - **/mcicontrol** (@004ff739): passes the line to Windows' `mciSendStringA` (the Media Control
   Interface, e.g. `play cdaudio`) and prints "MCI Return: " with its answer and "MCI Error: " with
   `mciGetErrorStringA`'s text, both in color `0x111`. A CD player in the chat line; nothing of the
@@ -2610,10 +2620,8 @@ the rejection).
   for the zone's address after Enter World (`initializeNetworkGame`), 120 s for it zoning
   (`ProcessGameLoop`), 180 s for the profile and our spawn (`GetZoneInfoFromNetwork`); `DoMainLoop`'s
   own waits have no limit. Zoning, `WorldAuthenticate` failing ("World not ready") is a disconnect.
-  The first one failing, `CEverQuest::ProcessGame` (@00543cb9) says "Couldn't connect to network,
-  creating solo player..." and, unless `DAT_00798620`, makes a blank `EQ_PC` (named from
-  `DAT_00798324`, in zone 1, South Qeynos, or the zone `__ServerHost` names) and enters it offline;
-  ours shows eqmain's dialog and goes back to the start screen.
+  `CEverQuest::ProcessGame`'s "Couldn't connect to network, creating solo player..." is an offline
+  game the shipped client never enters, not an answer to a failed `WorldAuthenticate` (Left out).
   Ours does the same on the zone's and the world's errors past server select (from server select
   it's eqmain's dialog, then the start screen).
 
@@ -5732,9 +5740,11 @@ objects, `MusicManager`, the emitters), on our own mix (`audio/mixer.cpp`) inste
     while there's a folder above. The owner hears `WndNotification` 0x20 with 1 or 0 and reads the
     pick from +0x158 (`HandleFileDialogResult` @0041b382). Escape answers "none"
     (`CDisplay_NewUIProcessEscape`, after the quantity window and the text entry). eqstr 3154, when
-    COM didn't load, isn't ours. Ours walks the folders with `std::filesystem` rather than the shell:
-    My Computer holds the drives by letter (`[C:]`; `[/]` alone on Linux, where a name from the root
-    is a whole path too), and names starting '.' are left out.
+    COM didn't load, isn't ours. The music player and its picker are kept portable on purpose, with
+    nothing Windows-only in them even where eqgame's differ (Control Panel, the shell's names for the
+    drives and the hidden attribute are left out). Ours walks the folders with `std::filesystem`
+    rather than the shell: My Computer holds the drives by letter (`[C:]`; `[/]` alone on Linux,
+    where a name from the root is a whole path too), and names starting '.' are left out.
   - Checked in the preview's `music` replay test with the EQ folder's MP3s, not on Windows.
 - **The debug menu's SOUND section** shows the track playing and its number (1 the opening, 4 character
   select, 17 on the zones' music), the voices, the ambient ones by name and distance (of four), the

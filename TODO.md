@@ -1146,11 +1146,14 @@ rules of its own.
         and seek; `CFileSelectionWnd` @0041af9a: Toggle Music Player Window (110), /mp3 and /music
         (`[Defaults] PlayMusic`, which nothing reads), the UI ini's `[MusicPlayerWnd]`, labels
         75..79 and gauge 22.
-      - **To do:** the picker's shell namespace (My Computer's own names for the drives, Control
-        Panel and the other `::` folders, hidden files by their attribute rather than a leading
-        '.'), its multi-select (`showFileSelectionDialog`'s 0x100, which no owner passes), its Z
-        layer (`SetZLayer`), and eqstr 3154 when COM fails.
+      - **To do:** the picker's multi-select (`showFileSelectionDialog`'s 0x100, which no owner
+        passes) and its Z layer (`SetZLayer`).
       - **Not checked:** checking it on Windows (the stream, the drives in the picker).
+      - **Left out:** the picker's Windows shell namespace (My Computer's own names for the drives,
+        Control Panel and the other `::` folders, hidden files by their attribute rather than a
+        leading '.') and eqstr 3154 when COM fails. The music player and its picker stay portable
+        (`std::filesystem`, our own MP3 stream), with nothing tying them to Windows, even where
+        eqgame's differ.
     - **[DONE]** **Load UI skin** (`frontend/loadskin_window.*`).
       - **Done:** `CLoadskinWnd`'s constructor, Activate, `UpdateSkinList` and
         `HandleWindowNotification`, from the options' button; /loadskin @004f8655,
@@ -1382,7 +1385,7 @@ rules of its own.
 
 ## Rendering / presentation
 
-9. **[PARTLY]** **Nameplates** (`frontend/name_sprites.*`, eqgame's name sprites).
+9. **[UNCHECKED]** **Nameplates** (`frontend/name_sprites.*`, eqgame's name sprites).
    - **Done:** lit as renderNameTag does (the world's ambient light +0.4, `NameSpriteLit`), on the
      animated head point (DagHeadPoint, renderSceneHierarchy's lift) and depth tested pixel by pixel
      in the 3D pass (`ZoneView::DrawNameSprites`). A Bazaar trader's "Trader " (5503) in the Bazaar,
@@ -1399,16 +1402,17 @@ rules of its own.
      (`DrawNameLines`, `CharacterSelectView::SetNameSprites`): depth tested, lit by the room.
    - **Not checked:** character select's names on Windows and with real text (checked with
      `scene_preview --name`'s bar: no font on the build machine).
-   - **To do:** a 1-2 pixel size difference from the TAKP client was reported. Ruled out from the
-     decompile: `renderNameTag`'s deferred path (`t3dDeferCachedNameTagTextW`, drawn by
-     `renderFormattedText`) stretches font 5's glyphs into a rectangle sized from
-     `calculateStringDimensions` (the text extent and the font's height, the same `+0x84` the
-     stretch divides by), so a texel is 0.05 units as ours, with the same 20 unit nearest and the
-     1 unit lift. Left: the rectangle's corners truncated to whole pixels (`__ftol`, a pixel at
-     most), our lens against eqgfx's, and GDI's glyphs against ours. Needs the TAKP client and ours
-     at the same resolution, spot and distance, screenshot against screenshot.
    - **Left out:** Zeal's raid shownames isn't the base client's. An HP bar over heads isn't
      eqgame's; leave it to an option if ever.
+   - **Notes:** a 1-2 pixel size difference from the TAKP client was reported, and is accepted as
+     is. Ruled out from the decompile: `renderNameTag`'s deferred path
+     (`t3dDeferCachedNameTagTextW`, drawn by `renderFormattedText`) stretches font 5's glyphs into a
+     rectangle sized from `calculateStringDimensions` (the text extent and the font's height, the
+     same `+0x84` the stretch divides by), so a texel is 0.05 units as ours, with the same 20 unit
+     nearest and the 1 unit lift. What could still differ: the rectangle's corners truncated to
+     whole pixels (`__ftol`, a pixel at most), our lens against eqgfx's, and GDI's glyphs against
+     ours; pinning it down takes the TAKP client and ours at the same resolution, spot and
+     distance, screenshot against screenshot.
 10. **[DONE]** **Target indicator**, as eqgame does it.
     - **Done:** the target's name flashes from white back to its color.
     - **Notes:** the client of this era had no target ring and no hover highlighting.
@@ -1773,28 +1777,37 @@ rules of its own.
     - **Done:** `[Debug] RecordPackets=1` (GUI) or `--record DIR` (console) records; `--replay FILE`
       plays back in the GUI, console and `frontend_preview`.
 17. **[TODO]** **A Linux GUI host** (SDL2 with OpenGL or Vulkan), since the front end is already
-    portable.
-18. **[PARTLY]** **Text rendering** off GDI (`frontend/font_text.*`, FreeType 2.14.2 vendored in
+    portable. The same goes for a macOS one.
+    - **[TODO]** **Fonts off Windows** (`frontend/font_text.*`; Windows always has `arial.ttf` and
+      `arialbd.ttf`, and GDI fills the rest in).
+      - **To do:** ship Liberation Sans (Regular and Bold; SIL OFL, its license in the release's
+        `LICENSES/`, metric-compatible with Arial) and use it when `FontTextRenderer::FindArial`
+        finds no Arial, so text never falls back to boxes (many Linux installs have neither; macOS
+        has Arial only in `/System/Library/Fonts/Supplemental`).
+      - **To do:** GDI's synthetic bold when there's no bold file (`FT_GlyphSlot_Embolden` on the
+        regular face; today bold draws as regular).
+      - **To do:** a fallback face (DejaVu Sans or Noto Sans, shipped) for characters Arial lacks,
+        as GDI's font linking does: today they draw as boxes.
+18. **[UNCHECKED]** **Text rendering** off GDI (`frontend/font_text.*`, FreeType 2.14.2 vendored in
     `third_party/freetype`).
     - **Done:** on Windows and in `frontend_preview` (Arial, or Liberation Sans, found by
       `FontTextRenderer::FindArial`; boxes without either). GDI's layout kept: lfHeight through the
       VDMX table, v35 hinting, hdmx advances, eqgfx's 4-bit glyph cells cut to their advance.
-    - **To do:** ClearType (eqmain's DEFAULT_QUALITY strings are per-channel on a ClearType desktop;
-      ours are greyscale); GDI's synthetic bold when there's no bold file; font linking for
-      characters Arial lacks.
     - **Not checked:** widths checked against GDI on Windows (`GetTextExtentPoint32W` and `tmHeight`
       for heights 12, 14 and 25, both weights).
-19. **[PARTLY]** **Connection handling** (`FrontEnd::ShowLostConnection`; the sessions' `Error`
+    - **Left out:** ClearType (eqmain's DEFAULT_QUALITY strings are per-channel on a ClearType
+      desktop; ours are greyscale). Only eqmain's screens would show it, eqgfx's in-game text is
+      greyscale glyph cells either way, and Linux and macOS draw greyscale by default.
+    - **Notes:** synthetic bold and font linking only matter off Windows: 17's Fonts off Windows.
+19. **[DONE]** **Connection handling** (`FrontEnd::ShowLostConnection`; the sessions' `Error`
     reasons).
     - **Done:** `CEverQuest_DisplayScreen`'s "YOU HAVE BEEN DISCONNECTED." (12353) for 3 s on a lost
       zone or world connection past server select, "THE SERVER IS NOT RESPONDING." (12354) for 2 s
       when the waits for the zone's address (180 s, 120 s zoning) or the profile and our spawn (180
       s) run out, then the game ends, as eqgame's does (it has no reconnect).
-    - **To do:** `CEverQuest::ProcessGame`'s (@00543cb9) "Couldn't connect to network, creating solo
-      player..." when the first `WorldAuthenticate` fails (and `DAT_00798620` is 0): a blank
-      `EQ_PC` named from `DAT_00798324`, in South Qeynos (zone 1, or the zone `__ServerHost`
-      names), and the game entered offline. Ours: eqmain's dialog, then the start screen. An
-      offline game mode, not a message.
+    - **Left out:** `CEverQuest::ProcessGame`'s (@00543cb9) offline game ("Couldn't connect to
+      network, creating solo player..."): a developer's mode the shipped client never enters, since
+      eqgame.exe only ever writes 0 to its flags (44's Playing offline, README's Left out).
 20. **[PARTLY]** **Speed and stability.**
     - **Done:** zones load on `ZoneView`'s thread behind the loading screen; InitWorld's global
       models are loaded once for the world and kept from zone to zone (`m_world_models`,
@@ -1829,7 +1842,8 @@ rules of its own.
 44. **[OUT]** **What stays out**, so the decompile's function list (8128 in eqgame.exe, 5431 past
     the unwind stubs) isn't combed for it again. Ask before taking any of it up:
     - **[OUT]** **The old UI** (46).
-    - **[OUT]** **Playing offline** (`GameState` 1 or `DAT_00798620`): `SpellFizzled`,
+    - **[OUT]** **Playing offline** (`GameState` 1, `DAT_00798560` or `DAT_00798620`):
+      `ProcessGame`'s offline game (19), `SpellFizzled`,
       `CastingRequirementsMet` with `HasEnoughItemsForSpell` and `ExpendItemCharge`,
       `EQSwitch::SwitchWasOpened`, and what the server works out for itself at creation and on a
       level (`EQ_Character::InitMyLanguages` @004ba03a, `InitializeCharacterSkills` @004bce1d,
