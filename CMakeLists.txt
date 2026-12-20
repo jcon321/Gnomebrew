@@ -54,6 +54,7 @@ add_library(eqcore STATIC
     core/zone_names.cpp
     core/spawn_names.cpp
     core/zone_session.cpp
+    core/chat_session.cpp
     core/packet_log.cpp
     core/ini_file.cpp
     core/des.cpp
@@ -151,6 +152,7 @@ add_library(eqfrontend STATIC
     frontend/chat_window.cpp
     frontend/item_tags.cpp
     frontend/chat_commands.cpp
+    frontend/chat_server.cpp
     frontend/chat_text.cpp
     frontend/game_values.cpp
     frontend/game_windows.cpp

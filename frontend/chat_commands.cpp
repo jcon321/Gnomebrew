@@ -31,6 +31,7 @@ namespace
 		ChatFontSize, Language, Note, TrackPlayers, TrackSort, TrackFilter, Help, BugReport, Feedback, Petition, Report,
 		Discipline, Surname, SafeLock, HotButton, MouseSpeed, DynamicLights, ShowSpellEffects, Viewport, ShowGrass,
 		HitsMode, ShowNpcNames, FacePick, Music, Gems, ProperTinting,
+		Chat, Join, Leave, LeaveAll, List, Announce, ChatChannel, AutoJoin, // the chat server's (chat_server.cpp)
 		Gm, // gm_commands.cpp, by its name
 		Debug, // ours
 	};
@@ -69,11 +70,12 @@ namespace
 		{"/becomenpc", 13997, 1, 0, Command::Gm}, {"/searchcorpse", 13998, 1, 0, Command::Gm}, {"/yell", 13999, 0, 1, Command::Yell},
 		{"/motd", 14000, 0, 1, Command::Motd}, {"/corpse", 14001, 0, 1, Command::Corpse}, {"/me", 14002, 0, 1, Command::Emote},
 		{"/location", 14003, 0, 0, Command::Location}, {"/adriver", 14004, 0, 0, Command::SoundDriver}, {"/sdriver", 14005, 0, 0, Command::SoundDriver},
-		{"/chat", 14006, 0, 6, Command::None}, {"/join", 14007, 0, 6, Command::None}, {"/leave", 14008, 0, 6, Command::None},
-		{"/leaveall", 14009, 0, 6, Command::None}, {"/list", 14010, 0, 6, Command::None}, {"/announce", 14011, 0, 6, Command::None},
-		{"/1", 14012, 0, 6, Command::None}, {"/2", 14013, 0, 6, Command::None}, {"/3", 14014, 0, 6, Command::None}, {"/4", 14015, 0, 6, Command::None},
-		{"/5", 14016, 0, 6, Command::None}, {"/6", 14017, 0, 6, Command::None}, {"/7", 14018, 0, 6, Command::None}, {"/8", 14019, 0, 6, Command::None},
-		{"/9", 14020, 0, 6, Command::None}, {"/10", 14021, 0, 6, Command::None}, {"/autojoin", 14022, 0, 6, Command::None}, {"/keys", 7522, 0, 1, Command::Keys},
+		{"/chat", 14006, 0, 6, Command::Chat}, {"/join", 14007, 0, 6, Command::Join}, {"/leave", 14008, 0, 6, Command::Leave},
+		{"/leaveall", 14009, 0, 6, Command::LeaveAll}, {"/list", 14010, 0, 6, Command::List}, {"/announce", 14011, 0, 6, Command::Announce},
+		{"/1", 14012, 0, 6, Command::ChatChannel}, {"/2", 14013, 0, 6, Command::ChatChannel}, {"/3", 14014, 0, 6, Command::ChatChannel},
+		{"/4", 14015, 0, 6, Command::ChatChannel}, {"/5", 14016, 0, 6, Command::ChatChannel}, {"/6", 14017, 0, 6, Command::ChatChannel},
+		{"/7", 14018, 0, 6, Command::ChatChannel}, {"/8", 14019, 0, 6, Command::ChatChannel}, {"/9", 14020, 0, 6, Command::ChatChannel},
+		{"/10", 14021, 0, 6, Command::ChatChannel}, {"/autojoin", 14022, 0, 6, Command::AutoJoin}, {"/keys", 7522, 0, 1, Command::Keys},
 		{"/mp3", 7530, 0, 1, Command::None}, {"/smile", 14023, 0, 2, Command::Social}, {"/hail", 14024, 0, 2, Command::Hail}, {"/frown", 14025, 0, 2, Command::Social},
 		{"/laugh", 14026, 0, 2, Command::Social}, {"/cry", 14027, 0, 2, Command::Social}, {"/chuckle", 14028, 0, 2, Command::Social}, {"/hug", 14029, 0, 2, Command::Social},
 		{"/poke", 14030, 0, 2, Command::Social}, {"/bow", 14031, 0, 2, Command::Social}, {"/bounce", 14032, 0, 2, Command::Social}, {"/panic", 14033, 0, 2, Command::Social},
@@ -975,6 +977,11 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 		return id;
 	};
 
+	// A line starting with ';' is the chat server's (InterpretCmd's do_chat).
+	if (line[0] == ';') {
+		DoChat(line);
+		return;
+	}
 	// The command word: up to a space after a '/', or else just the first character (' and :).
 	std::string args;
 	std::string word;
@@ -1021,12 +1028,19 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 		case 5: command = Command::Ooc; break;
 		case 7: // sprintf("%s %s", the name, the text), then /tell
 			command = Command::Tell;
+			m_channel_target = sender->tell_target; // WndNotification's copy into DAT_0079859c
 			args = sender->tell_target + " " + line;
 			break;
 		case 15: command = Command::RaidSay; break;
-		case 19:
-			ChatOut("/chat isn't supported yet.", ChatType::Default);
+		case 19: {
+			// The window's chat channel by its number on our list (ChatManager_ProcessMessage?), or
+			// the name DAT_0079859c last had when there's none: "#<channel> <text>" to do_chat.
+			std::string name = m_chat_service ? m_chat_service->Channel(sender->chat_channel) : std::string();
+			if (!name.empty())
+				m_channel_target = name;
+			DoChat("#" + m_channel_target + " " + line);
 			return;
+		}
 		default: break;
 		}
 	}
@@ -1100,6 +1114,11 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 		}
 		else
 			to = m_tell_list.front(); // _reply: __LastTell's first
+		if (command == Command::Reply && to.find('.') != std::string::npos) {
+			// do_reply (@004f85c1): a name with a dot is the chat server's: ";tell <name> <text>".
+			ChatServerMessage(PercentConvert(";tell " + to + " " + text));
+			break;
+		}
 		if (m_zone.Silenced()) // CEverQuest::send_tell
 			break;
 		if (Lower(to) == Lower(me.name))
@@ -1495,8 +1514,8 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 			ChatType::Default);
 		break;
 	case Command::Afk: {
-		// /afk (@004fb489): off, on with a message to answer tells with, or toggled. The zone hears
-		// SpawnAppearance 24 (the chat server's "/afk on silent" isn't ours).
+		// /afk (@004fb489): off, on with a message to answer tells with, or toggled. The chat server
+		// hears ";afk on silent" or ";afk off silent", the zone SpawnAppearance 24.
 		std::string off = format(12946, "off", {});
 		bool afk;
 		if (MatchesPrefix(args, off, 3))
@@ -1514,8 +1533,56 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 		ChatOut(afk ? format(13199, "You are now A.F.K. (Away From Keyboard).", {})
 		            : format(13200, "You are no longer A.F.K. (Away From Keyboard).", {}),
 			ChatType::Default);
+		ChatServerMessage(afk ? ";afk on silent" : ";afk off silent");
 		break;
 	}
+	// The chat server's commands, each ChatServerMessage with a ';' command (nothing without a
+	// connection).
+	case Command::Chat: // do_chat
+		DoChat(args);
+		break;
+	case Command::Join: // do_join (@00500106)
+		if (args.empty()) {
+			ChatOut("Usage: /join <channel name>", ChatType::Default);
+			ChatOut("   or  /join <channel name>:<password>", ChatType::Default);
+			ChatOut("You can also specify multiple channels using commas (e.g. /join <channel name>,<channel name>).",
+				ChatType::Default);
+			break;
+		}
+		ChatServerMessage((";join " + args).substr(0, 1023));
+		break;
+	case Command::Leave: // do_leave (@00500186)
+		ChatServerMessage(args.empty() ? std::string(";leave") : (";leave " + args).substr(0, 1023));
+		break;
+	case Command::LeaveAll: // @005001cb
+		ChatServerMessage(";leaveall");
+		break;
+	case Command::List: // do_list (@005001dc)
+		ChatServerMessage(args.empty() ? std::string(";list") : (";list " + args).substr(0, 1023));
+		break;
+	case Command::Announce: // do_announce (@00500221)
+		ChatServerMessage(args.empty() ? std::string(";announce") : (";announce " + args).substr(0, 1023));
+		break;
+	case Command::ChatChannel: { // /1 .. /10, _SendToChannel (@00500266): ";<n> <text>"
+		int number = std::atoi(name + 1);
+		if (args.empty()) {
+			ChatOut("Usage: /" + std::to_string(number) + " <msg>", ChatType::Default);
+			break;
+		}
+		ChatServerMessage(PercentConvert((";" + std::to_string(number) + " " + args).substr(0, 2047)));
+		break;
+	}
+	case Command::AutoJoin: // @0050008a: [Defaults] ChannelAutoJoin, joined as the chat server logs us in
+		if (args.empty()) {
+			ChatOut("Usage: /autojoin <channel name>", ChatType::Default);
+			ChatOut("   or  /autojoin <channel name>:<password>", ChatType::Default);
+			ChatOut("You can also specify multiple channels using commas (e.g. /autojoin <channel name>,<channel name>).",
+				ChatType::Default);
+			break;
+		}
+		SaveSetting("Defaults", "ChannelAutoJoin", args);
+		ChatOut("Set channels to be joined at login.", ChatType::Default);
+		break;
 	case Command::Anonymous:
 		GoAnonymous(m_zone.MySpawnId(), args);
 		break;
@@ -2160,8 +2227,13 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 		std::string shown;
 		ChatManager::Window &active = m_chats.Active();
 		active.channel = picked->channel;
+		if (picked->channel == 7 || picked->channel == 19)
+			m_channel_target = to; // DAT_0079859c
 		if (picked->channel == 7)
 			active.tell_target = to.substr(0, 63);
+		// Chat's number on our list (+0x144), only with a chat server: -1 when we aren't on it.
+		if (picked->channel == 19 && m_chat_service)
+			active.chat_channel = m_chat_service->FindChannel(to);
 		if (picked->channel == 7 || picked->channel == 19) {
 			shown = picked->channel == 7 ? format(13073, "Tell to %1", {to}) : format(13078, "Chat to Channel %1", {to});
 		}

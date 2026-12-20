@@ -1354,6 +1354,8 @@ void FrontEnd::Update(uint64_t now_ms)
 		HandleZoneEvents(zone_events);
 	if (m_lost.shown)
 		return;
+	if (m_screen == Screen::Zone)
+		ChatServerGiveTime(); // DoMainLoop's
 	WorldLoadingFrame(now_ms);
 	LoadingFrame(now_ms);
 	// /safelock's lock let go: the buttons let go of meanwhile. Locked with a button down, eqgame's
@@ -1956,6 +1958,12 @@ void FrontEnd::HandleWorldEvents(const std::vector<WorldSession::Event> &events)
 			}
 			EnterZoneScreen(m_zoning);
 			break;
+		case Type::ChatServer: {
+			// HandleWorldMessage 0x8009: ChatServerConnect with its four fields.
+			ChatService::Server server = ChatService::ParseServer(event.text);
+			ChatServerConnect(server.host, server.port, server.player, server.key);
+			break;
+		}
 		case Type::CharacterCreated: {
 			// The new list is already in; character select starts on the new character.
 			// HandleNameApprovalResponse(1): the dialog goes.
@@ -2091,6 +2099,7 @@ void FrontEnd::EnterCharacterSelect()
 	m_screen = Screen::CharacterSelect;
 	m_submitting = false;
 	m_entering_world = false;
+	ChatServerDisconnect(); // DoCharacterSelection's @00524e0e
 	if (m_config.char_select_anim_window && m_charselect_view && !m_anim_window) {
 		auto window = std::make_unique<CharSelectAnimWindow>();
 		window->SetAllAnimations(m_config.char_select_emotes);

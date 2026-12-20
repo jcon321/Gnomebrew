@@ -419,7 +419,12 @@ void WorldSession::Pump(int timeout_ms, std::vector<Event> &events)
 			Log("[world]    MOTD: " + m_motd);
 			break;
 		case WorldOp::SetChatServer:
-			Log("[world]    chat server: " + CString(packet.data));
+			// HandleWorldMessage 0x8009: "host,port,shortname.character,key", for ChatServerConnect.
+			// EQMacEmu's world sends it as we enter the world (each zone change too) while its chat
+			// server (UCS) is up.
+			m_chat_server = CString(packet.data);
+			Log("[world]    chat server: " + m_chat_server);
+			events.push_back({Event::Type::ChatServer, m_chat_server});
 			break;
 		case WorldOp::ZoneUnavail:
 			m_state = State::CharacterSelect;
@@ -538,6 +543,7 @@ bool RunWorld(const LoginResult &login, const WorldOptions &options, ZoneHandoff
 				handoff.port = session.ZonePort();
 				handoff.guilds = session.Guilds();
 				handoff.guilds_packet = session.GuildsPacket();
+				handoff.chat_server = session.ChatServer();
 				return true;
 			default:
 				break;

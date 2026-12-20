@@ -15,6 +15,7 @@
 #include "charselect_anim_window.h"
 #include "charselect_view.h"
 #include "chat_manager.h"
+#include "chat_session.h"
 #include "chat_text.h"
 #include "chat_window.h"
 #include "creation_rules.h"
@@ -660,6 +661,21 @@ private:
 	void ToggleTarget();
 	// AddNameToTellList (@004f847d): a name to the front, once.
 	void AddNameToTellList(const std::string &name);
+	// The chat server (chat_server.cpp), CEverQuest's ChatService (+0x288, a ChannelServerApi):
+	// ChatServerConnect (@00524cae) with OP_SetChatServer's fields: a new connection unless the one
+	// we have is to the same host and port and logged in (the player and key aren't compared).
+	void ChatServerConnect(const std::string &host, int port, const std::string &player, const std::string &key);
+	// @00524e0e (mislabeled CChatManager::Deactivate): the connection closed and forgotten, as
+	// DoCharacterSelection starts and CEverQuest goes.
+	void ChatServerDisconnect();
+	void ChatServerGiveTime(); // DoMainLoop's, each frame in the game (@00524885)
+	void ChatServerMessage(const std::string &text); // @00524de9: SendMessageA, then GiveTime
+	void CshOnMessage(const ChatService::Event &event); // @00524b2c
+	// ChatServerNotificationAdd (@0052498e) and Flush (@00524a34): who joined or left which channels,
+	// gathered into one line per person (11 channels at most), printed a second after the last.
+	void ChatServerNotificationAdd(bool joined, const std::string &name, const std::string &channel, int index);
+	void ChatServerNotificationFlush();
+	void DoChat(const std::string &args); // do_chat (@004f6439): ';' in front, DoPercentConvert, sent
 	// ExecuteCmd 60 and 61, Cycle reply forward and back (the new UI's branch): while the chat
 	// line is open and starts with /tell or /rtarget, the next (or the last) name of the tell list
 	// after it (CycleNamesInTellList @004f8531).
@@ -1072,6 +1088,25 @@ private:
 	// __LastTell: who sent us tells, the newest first, 50 at most (AddNameToTellList); /reply goes
 	// to the first, Cycle reply steps through them (CycleNamesInTellList's DAT_007cf0dc).
 	std::vector<std::string> m_tell_list;
+	// The chat server (chat_server.cpp): the connection, ChatServerName and its port (+0x84), and
+	// bJoinedChannel (ChannelAutoJoin's /join sent once logged in).
+	std::unique_ptr<ChatService> m_chat_service;
+	std::string m_chat_server_name;
+	int m_chat_server_port = 0;
+	bool m_chat_joined = false;
+	// ChatServerNotificationAdd's lines: joined (+0x298), who (+0x299), each channel's name and number
+	// (+0x399, +0x57c; +0x5a4 how many), when the last came (+0x290).
+	struct ChatNotice
+	{
+		bool joined = false;
+		std::string name;
+		std::vector<std::pair<std::string, int>> channels;
+		uint64_t ms = 0;
+	};
+	ChatNotice m_chat_notice;
+	// DAT_0079859c: the name after /channel tell or chat, and the one a chat window's typing goes to
+	// (CChatWindow::WndNotification copies its tell target, or the name of its chat channel, here).
+	std::string m_channel_target;
 	// The chat window whose default channel and language what's typed goes by (DAT_00798598,
 	// DAT_0079859a: the main window's but while a window's Enter interprets its line).
 	int m_chat_sender = 0;

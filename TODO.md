@@ -491,17 +491,17 @@ rules of its own.
        and Actions).
 3. **[PARTLY]** **A real chat window** (`frontend/chat_window.*`, `chat_text.*`,
    `chat_commands.cpp`).
-   - **[PARTLY]** **More chat windows and the channel map** (`frontend/chat_manager.*`,
+   - **[UNCHECKED]** **More chat windows and the channel map** (`frontend/chat_manager.*`,
      `chat_menus.cpp`).
      - **Done:** `CChatManager` @004100e2, `CreateChatWindow`, `FreeChatWindow` on a close, the
        channel map and `ProcessChatMessage` by `GetChatWindowIndexFromChannelID`, the active and
        locked windows, each window's default channel, tell target and language, [ChatManager] in the
        UI ini; the right-click menu, `InitContextMenu` @0041179c, `UpdateContextMenus` @00412f9b and
        `UpdateTellMenus` @00413439, with its picks from `CChatWindow::WndNotification`; Rename
-       Window through `CTextEntryWnd`, `frontend/text_entry.*`.
-     - **To do:** the chat channel items (Filters' and Channel's Chat Channel, ids 0x70.. and
-       0xcf..) are disabled: they list the chat server's channels (`ChannelManager`), which we don't
-       have.
+       Window through `CTextEntryWnd`, `frontend/text_entry.*`. The Chat Channel submenus (Filters'
+       0x70.., Channel's 0xcf..) list the chat server's channels by name (35), disabled without a
+       connection or with none; a window on channel 19 types `"#<channel> <text>"` to /chat.
+     - **Not checked:** the Chat Channel submenus and a chat channel window's typing on Windows.
      - **Notes:** the language menu's ids and /language number the languages we know by their place
        in that list, and the window keeps that place; what's sent is that place's language
        (`CEverQuest_GetCurrentLanguage`), as eqgame does.
@@ -561,7 +561,7 @@ rules of its own.
        send_social).
      - **Done:** `stripName`'s and `trimName`'s `ConvertNameToLocal` (`core/spawn_names.*`: the pets',
        mounts' and corpses' names in the client's words), and the lines printed through `AddZoneLog`.
-   - **[PARTLY]** **The commands in `chat_commands.cpp`**.
+   - **[UNCHECKED]** **The commands in `chat_commands.cpp`**.
      - **Done:** /consider (OP_Consider, PrintConsiderAssessment's text and con color), /time
        (Norrath's date as EQWorldData::AdvanceTime carries it on, and Earth's), /played (with the
        alarm's time left, 34), /motd, /afk, /anonymous, /assist (OP_Assist; the answer becomes our
@@ -570,9 +570,8 @@ rules of its own.
        tell goes in CEverQuest_GetCurrentLanguage's language with our skill in it whole, not less
        Drunkness / 4 (`ZoneSession::SendChannel`'s `drunk`), and /consider's deity rule lets us off
        as a GM (NotOnSameDeity's GM check is on its second spawn, us here, at EQPlayer+0x109,
-       IsGameMaster).
-     - **To do:** /afk: the chat server's "/afk on silent" (CEverQuest::ChatServerMessage), which
-       waits on a chat server (35).
+       IsGameMaster). /afk also sends the chat server ";afk on silent" or ";afk off silent"
+       (`ChatServerMessage`, 35).
      - **Done:** allowslashcommand whole (`FrontEnd::AllowSlashCommand`: frozen, casting, and the
        merchant, loot, trade and bank windows, 12084) for the twelve commands that ask it and the
        spellbook and sit keys; checked live at a merchant. Socials' 60 is across the ground.
@@ -879,11 +878,11 @@ rules of its own.
         checked by `parser_tests` and on replay (`frontend_preview ... pvp`).
       - **Notes:** two guilded players' swings are let through to the zone, as in eqgame. EQMacEmu
         never sends 0x41cf, and Viscid Roots in HitBySpell does nothing (README).
-    - **[BLOCKED]** **/filter's client side**.
+    - **[DONE]** **/filter's client side**.
       - **Done:** the bad word filter (`Babel::Speak`'s `BadWord`, `bad_word_class` @005054e4's
         list) on channel text (msg_new_text) and emotes (3).
-      - **To do:** the chat channels' filters wait on a chat server (35). (The old UI's hit windows
-        are 46's. /hitsmode and /clearhits are done as the new UI has them.)
+      - **Notes:** the chat channels' filters are the chat windows' Chat Channel menu (3). The old
+        UI's hit windows are 46's; /hitsmode and /clearhits are done as the new UI has them.
     - **[DONE]** **Fatigue's own changes** (`FrontEnd::ProcessFatigue`, `EQ_PC::ProcessFatigue`
       @004d0424, from DoPassageOfTime's 6 s tick).
       - **Done:** up 1 out of food or drink, running and moving, or swimming (5..10); down 10 when
@@ -1211,15 +1210,32 @@ rules of its own.
     - **Not checked:** /discipline checked on replay, `frontend_preview ... slash`, not live: the
       test characters are under 30; /surname the same. /mousespeed not checked on Windows.
       /viewport: the GPU renderer's not checked on Windows.
-    - **[BLOCKED]** **The chat channels**, all through `CEverQuest::ChatServerMessage` (@00524de9)
-      to the chat server the world names (`OP_SetChatServer`; `ChatServerConnect` @00524cae,
-      `ChatServerGiveTime` @00524885 from `DoMainLoop`, `CshOnMessage` @00524b2c, `ChannelServerApi`
-      @0049c3cf, `ChannelManager_ProcessChannelCommand` @0049c6c7): /chat (@004f6439, and a line
-      starting with `;`; usage eqstr 13065), /join (@00500106), /leave, /leaveall, /list, /announce,
-      /1../10 (`_SendToChannel` @00500266, after DoPercentConvert), and /autojoin (@0050008a: the
-      names into `[Defaults] ChannelAutoJoin`, "Set channels to be joined at login.", or three usage
-      lines).
-      - **Notes:** EQMacEmu has no chat server for this client: waits on one.
+    - **[UNCHECKED]** **The chat channels** (EQMacEmu's UCS; `core/chat_session.*`,
+      `frontend/chat_server.cpp`).
+      - **Done:** the connection: `ChannelServerApi` (@0049c3cf) over SOE's UdpLibrary as eqgame
+        sets it up (`ChatService`: session request and response, the keyed CRC, XOR, reliable
+        channel 1 with fragments, acks and resends, combined packets, the 20 ms hold, keepalive,
+        `GiveTime`'s 30 s silence), the login, `ChannelManager_ProcessChannelCommand` (@0049c6c7).
+        `OP_SetChatServer` (`WorldSession`'s `ChatServer` event) to `ChatServerConnect` (@00524cae),
+        `ChatServerGiveTime` (@00524885) each frame in the zone with `ChannelAutoJoin`,
+        `CshOnMessage` (@00524b2c), `ChatServerNotificationAdd` and `Flush` (@0052498e,
+        @00524a34), the connection dropped at character select (@00524e0e). /chat (@004f6439, and
+        a line starting with `;`), /join (@00500106), /leave, /leaveall, /list, /announce, /1../10
+        (`_SendToChannel` @00500266), /autojoin (@0050008a, `[Defaults] ChannelAutoJoin`),
+        `ChatKeepAlive`, /reply to a name with a dot, /afk's line, /channel chat. README's Chat
+        server.
+      - **Not checked:** the front end on Windows. The connection was checked live with the console
+        client (`eqclient --chat`): login, /join, a channel message and its echo, /list,
+        /announce, /leave, a 900-byte message both ways in fragments. Someone else's join and
+        leave lines (two characters on), and the `$` tells (EQMacEmu's UCS has no tell command),
+        not seen.
+      - **Left out:** opcode 6, a buddy's status: eqgame keeps a sorted list
+        (`ChannelManager_UpdateChannelItem`) that nothing reads. Compressed packets (encoding 1):
+        UCS uses none.
+      - **Notes:** EQMacEmu's world names `[server] ucs` from `eqemu_config.json` (host default
+        `eqchat.eqemulator.net`); the server repo's configs have only `chatserver`, so its world
+        sends the default host, not the local UCS. UCS checks the mail key against the address
+        world saw us at.
     - **[DONE]** **The client settings**, each a `[Defaults]` key in eqgame (ours go in
       Gnomebrew.ini):
       - **[OUT]** /mixahead, /reversesound and /audiodebug: left out (README's Custom changes, Left
@@ -1913,7 +1929,7 @@ rules of its own.
     - **To do:** a newer MariaDB in a later bundle opens the old `db/` without `mariadb-upgrade`.
     - **To do:** no GM status for the local account (the server repo's `native/gm.sh` does it
       natively).
-    - **To do:** UCS and QueryServ aren't started (no chat channels, no query logging).
+    - **To do:** QueryServ isn't started (no query logging).
     - **To do:** quitting from the zone without camping: the zone gets Ctrl+C and shuts down, but
       whatever it hadn't saved since the last save is lost (as when a server stops).
     - **Not checked:** everything Windows-only is untested on Windows: `platform_win32.cpp` (WinHTTP
@@ -1921,6 +1937,7 @@ rules of its own.
       `mariadb-install-db.exe`'s flags and its `my.ini`, the folder picker, the restart on a new
       TAKP folder, and the server's MSVC build and bundle (the server repo's `windows/build.ps1`,
       `singleplayer/package.ps1`).
+    - **Left out:** UCS isn't started: single player has no chat channels.
     - **[BLOCKED]** **A first server release** (the list is empty until the server repo pushes a
       `v*` tag).
 

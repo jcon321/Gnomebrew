@@ -67,6 +67,7 @@ public:
 			ZoneUnavailable,
 			CharacterCreated, // the new list follows as a Characters event
 			CreateFailed,     // text says why; the session stays at character select
+			ChatServer,       // OP_SetChatServer: text is "host,port,shortname.character,key"
 			Error,          // the session is over
 		};
 		// Why an Error: the connection closed, a wait for the server ran out, or the server said no
@@ -118,6 +119,7 @@ public:
 	const std::string &ZoneAddress() const { return m_zone_address; }
 	uint16_t ZonePort() const { return m_zone_port; }
 	const std::string &EnteringCharacter() const { return m_entering; }
+	const std::string &ChatServer() const { return m_chat_server; } // the latest OP_SetChatServer
 
 private:
 	void Log(const std::string &line);
@@ -141,6 +143,7 @@ private:
 	GuildNames m_guilds;
 	std::vector<uint8_t> m_guilds_packet;
 	std::string m_entering;
+	std::string m_chat_server;
 	NewCharacter m_new_character;
 	std::string m_zone_address;
 	uint16_t m_zone_port = 0;
@@ -168,6 +171,7 @@ struct ZoneHandoff
 	uint16_t port = 0;
 	GuildNames guilds;                  // the world's OP_GuildsList, for ZoneSession::SetGuilds
 	std::vector<uint8_t> guilds_packet;
+	std::string chat_server;            // OP_SetChatServer's text, empty when none came
 };
 
 // Blocking helper for the console client.

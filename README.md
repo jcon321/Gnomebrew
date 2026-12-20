@@ -496,8 +496,9 @@ eqgame's `OP_MoveItem`.
   /help, /bugreport, /feedback, /petition, /report, /discipline, /surname, /safelock, /hotbutton, /mousespeed, /dynamiclights,
   /showspelleffects, /viewport, /showgrass, /dopropertinting, the
   guild commands (see Guilds under In the zone),
-  the raid commands (see Raids), /filter, /serverfilter and the socials (/smile, /wave and the
-  other 86).
+  the raid commands (see Raids), /filter, /serverfilter, the chat server's (/chat or a line
+  starting `;`, /join, /leave, /leaveall, /list, /announce, /1 to /10, /autojoin; see Chat server)
+  and the socials (/smile, /wave and the other 86).
 - **The default channel:** text typed with no command goes where the chat window's default channel
   says (`CEverquest_InterpretCmd`, after `CChatWindow::WndNotification` puts the window's +0x140 in
   `DAT_00798598`): 0 /guildsay, 2 /gsay, 4 /auction, 5 /ooc, 7 a /tell to the name at +0x148 (`"%s
@@ -513,8 +514,10 @@ eqgame's `OP_MoveItem`.
   the old UI wrote eqclient.ini instead. While a window's Enter interprets its line, `DAT_00798598`,
   the tell name (`DAT_0079859c`) and the language (`DAT_0079859a`) are that window's, then back as
   they were; anything else interpreted (a hot button, a social) goes by the main window's
-  (`EQ_Character::DoPassageOfTime` copies them from it). We have no chat server for 19 (it says
-  /chat isn't supported).
+  (`EQ_Character::DoPassageOfTime` copies them from it). For 19 `WndNotification` copies the name
+  of the window's chat channel (+0x144, its number on the chat server's list) into `DAT_0079859c`
+  (left as it was when there's no such channel), and `InterpretCmd` sends `"#%s %s"` with it to
+  do_chat (see Chat server).
 - **Chat windows (`CChatManager`, `frontend/chat_manager.*`, `chat_menus.cpp`):** up to 32, all on
   the ChatWindow SIDL screen. Window 0 is the main one (layout section [MainChat], font 3 from the
   constructor's `SetChatFont(3)`); `CreateChatWindow` (@00410c5a, @00410e84) takes the first free
@@ -558,8 +561,11 @@ eqgame's `OP_MoveItem`.
     (15038: Your Hits, Your Misses, You Being Hit, You Being Missed, Others Hits, Others MIsses,
     15014..15019, each with Normal 15034, Abbreviated 15035, and Number Only 15036 for a hit or
     Miss Only 15037 for a miss, ids 400 + 10 * the mode + 0..2; nothing checked; a pick sets the
-    chat manager's mode, +0x1d8.., and says "<mode> <value>" in 0x111). The chat channel items need
-    the chat server and stay disabled.
+    chat manager's mode, +0x1d8.., and says "<mode> <value>" in 0x111). The two Chat Channel
+    submenus list the chat server's channels we're on, by name: Filters' 0x70 + n (checked when
+    kind 12 + n maps here), Channel's 0xcf + n (checked when the window types to chat channel n);
+    both are disabled without a chat server connection or with no channels
+    (`EQ_Overlay::IsActive` @0049cdab is mislabeled: it's the channel count).
   - **[ChatManager]** in the UI ini (`CChatManager::Deactivate` @00410871 writes it; the
     constructor reads it, a value starting `*` meaning none): NumWindows (the slots past the main
     one), LockedActiveWindow, ChatWindow<n>_Language (`@42` for a freed slot, which the
@@ -1051,6 +1057,11 @@ build/eqclient -u USER -p PASS [options]
   --create NAME         create a Human Warrior with this name first (for testing)
   --zone SECONDS        with --char: enter the zone, stay this long, then /camp (30 s) and log out
   --say TEXT            with --zone: /say this once in the zone
+  --chat TEXT           with --zone: connect to the chat server the world names (UCS) and send it this
+                        chat command once logged in (";join foo", ";1 hello", ";list"); repeatable,
+                        2 s apart. Prints what the chat server sends
+  --chat-host HOST      with --chat: connect here instead of the host OP_SetChatServer names (the
+                        mail key is checked against the address world saw us at)
   --click-door ID       with --zone: use door ID once in, and print the doors that move (OP_MoveDoor)
   --zone-to ID          with --zone: once in, zone to zone ID (OP_ZoneChange; the zone checks it against
                         its zone points), through world to the next zone, then stay and camp there
@@ -5906,6 +5917,73 @@ A rejected world login gets no error packet. The server just drops the connectio
   `SetTargetRaidPlayer(0)` and `RemoveRaidMember` (`OP_RaidInvite` 5 with our name twice), then
   `ResetRaid`. `ZoneSession` keeps the session open after LogoutReply for these (`FinishLogout`, or
   the next `Pump`, closes it).
+
+**Chat server** (EQMacEmu's UCS, `core/chat_session.*` and `frontend/chat_server.cpp`). The chat
+channels, /chat and its commands go to a server of their own, which world names as we enter it
+(each zone change too): `0x8009` SetChatServer, `"host,port,shortname.character,key"` (the key is
+the mail key world stores for the character and our address, which UCS checks). EQMacEmu's world
+sends it only while UCS is connected to it, with `[server] ucs` from `eqemu_config.json` (host
+default `eqchat.eqemulator.net`, port 7778). `HandleWorldMessage` splits it with
+`ChannelServerApi_GetNextField` (@0049ce9f) and calls `CEverQuest::ChatServerConnect` (@00524cae):
+an existing connection to the same host and port that's logged in is kept (the player and key
+aren't compared), anything else is replaced by a new `ChannelServerApi` (@0049c3cf), and
+`bJoinedChannel` cleared. `@00524e0e` (Ghidra's `CChatManager::Deactivate`) deletes it as
+`DoCharacterSelection` starts (and in `~CDisplay`, `~CEverQuest`).
+
+- **Transport:** not RDP but SOE's UdpLibrary, linked into eqgame (`UdpLibrary_*`, `@005511ec`..
+  `@00555184`); EQMacEmu's `server/common/net/reliable_stream_connection.cpp` is its server side.
+  Packets start with 0 and an opcode, or are application data (a non-zero first byte).
+  `OP_SessionRequest` `00 01 {u32 version 2, u32 connect code (rand() << 16 | rand()), u32 512}`
+  big-endian, sent again every 5 s (the parameters' +0x54) until `OP_SessionResponse` `00 02 {u32
+  code, u32 key, u8 CRC bytes, u8 pass 1, u8 pass 2, u32 max packet}`, given up on after 30 s.
+  After it every packet but those two (and 0x1d, 0x1e) carries the CRC: CRC-32 over the key's four
+  bytes (low first), then the packet, its low CRC bytes big-endian at the end. Encoding passes: 4
+  XOR (each four bytes against the previous four sent, the key first), 1 zlib; UCS uses none.
+  Reliable data on channel 1: `00 09 {u16 seq}` and fragments `00 0d {u16 seq}` (the first with
+  `u32` the whole size), acked with `00 15 {u16 seq}` (all up to it) or `00 11` (that one, out of
+  order); 0x03 holds several packets, each after a length byte; 0x19 application packets the same
+  way (0xff: a u16 length, 0xff 0xff 0xff a u32). `00 06` keepalive, `00 05 {u32 code}`
+  disconnect, `00 1d` unreachable. `ChannelServerApi`'s parameters over
+  `InitializeNetworkConnectionDefaults`': 3 connections, 16 KB buffers, packets held 20 ms (+0x2c)
+  to go out together, a keepalive after 44 s of sending nothing (14.8 s with eqclient.ini's
+  `ChatKeepAlive`, ours in Gnomebrew.ini's [Defaults]), channel 1 with 24 packets and 10000 bytes
+  outstanding and 24 held out of order, resent after 125% of the ping + 200 ms. Its `GiveTime`
+  (@0049ccb0) closes a connection that has heard nothing in 30 s (UCS keeps quiet ones alive every
+  9 s).
+- **Its packets:** a one-byte opcode (EQMacEmu's `chat_opcodes.conf`) and text. Ours: 1 once
+  connected, `{u8 0 (the connect type), "shortname.character\0", "key\0"}`; 2 and a chat command
+  (`ChannelServerApi::SendMessageA` @0049c658: `";join x"`, the `;` sent too, which UCS skips),
+  sent at once. The server's, read by `ChannelManager_ProcessChannelCommand` (@0049c6c7), which
+  takes our `shortname.` off the names it shows: 1 `{u8 logged in}`; 2 the channels we're on,
+  `"a,b,c"` (the numbers /1../10 and the menus use); 3 `channel\0 sender\0 text\0` (channel ""
+  for the server's own lines, `$name` for a tell); 4 and 5 `channel\0 name\0`, someone joined
+  or left a channel we're on; 6 `{u8 status} name`, a buddy (kept in a sorted list nothing reads,
+  left out); 7 a message with data (nothing). UCS sends 0x15 for /ignore changes, which eqgame
+  doesn't take. `GetStatus` (@0049c632): 1 logged in, 2 connecting, 3 connected, 0 none.
+- **What CEverQuest does with it** (its handlers at vtable 0x5e8d74 +0..+0x18; +0, +8, +0x14 and
+  +0x18 are empty): `ChatServerGiveTime` (@00524885) runs from `DoMainLoop` each frame: the
+  connection's work, the join and leave lines a second after the last, and once logged in
+  `[Defaults] ChannelAutoJoin` (`*NONE*` none) sent as `";join <it>"` after "Autojoining
+  channels..." (0x122), once. `CshOnMessage` (@00524b2c) prints a message: a channel's `"%s tells
+  %s:%d, '%s'"` (sender, channel, its number from 1) in 0x123 + its number, ours `"You tell
+  %s:%d, '%s'"` in 0x13b + it, a line without a sender as it is; the server's own lines as they
+  are in 0x122; a tell to us `"%s told you, '%s'"` (its sender on the tell list, a `.` in front
+  when it has none), `"You told %s, '%s'"` / `"%s told %s, '%s'"`, a channel we're not on
+  `"%s tells #%s, '%s'"`, all 0x122; anyone ignored left out. `ChatServerNotificationAdd`
+  (@0052498e) gathers the same person's joins (or leaves), up to 11, into one line that
+  `ChatServerNotificationFlush` (@00524a34) prints, `"* %s has entered channel "` (or `"has left
+  channel "`) and `"%s:%d"` each (the number from 0 here), in 0x122.
+- **The commands** (`ChatServerMessage` @00524de9: `SendMessageA` then `GiveTime`): /chat
+  (`do_chat` @004f6439, and a line starting with `;`: a `;` in front if it has none,
+  `DoPercentConvert`; nothing typed, 13065), /join (@00500106, `";join %s"`; nothing typed, three
+  usage lines), /leave (`";leave"`, `";leave %s"`), /leaveall, /list, /announce (the same way),
+  /1 to /10 (`_SendToChannel` @00500266, `";%d %s"`, `DoPercentConvert`; nothing typed, `"Usage:
+  /%d <msg>"`), /autojoin (@0050008a: writes `ChannelAutoJoin` and says "Set channels to be
+  joined at login.", or three usage lines), /afk (`";afk on silent"` or `";afk off silent"` after
+  its line), /reply to a name with a `.` (`do_reply` @004f85c1: `";tell %s %s"`), and a chat
+  window whose default channel is 19 (`"#<channel> <text>"`). `/channel chat <name>` sets the
+  window's chat channel to the name's number on our list (-1 when we aren't on it). All 0x111 for
+  the usage lines. Nothing is sent without a logged-in connection.
 
 
   ## Thanks

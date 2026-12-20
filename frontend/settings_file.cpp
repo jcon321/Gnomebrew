@@ -175,6 +175,14 @@ namespace
 			"true = the alarm window opens as you first enter the world; its \"Never show again\" checkbox\n"
 			"writes false. Default: true",
 			Check(Page::General, "Alarm window on entering the world")},
+		{"Defaults", "ChannelAutoJoin", "*NONE*",
+			"/autojoin: the chat server's channels you join as you enter the game, written as /join takes\n"
+			"them (\"name\", \"name:password\", several with commas). *NONE* = none. Default: *NONE*",
+			Field(Page::General, Kind::Text, "Chat channels joined on entering")},
+		{"Defaults", "ChatKeepAlive", "0",
+			"1 = keep the chat server's connection alive with a packet after 14.8 s of sending nothing;\n"
+			"0 = after 44 s. Read as it connects. Default: 0",
+			Check(Page::General, "Chat server keepalive every 15 s")},
 
 		// ------------------------------------------------------------ Display
 		{"Defaults", "PCNames", "1",

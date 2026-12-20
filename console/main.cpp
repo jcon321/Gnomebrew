@@ -1,5 +1,6 @@
 // Headless EQMac (TAKP) client: login server -> world server -> zone handoff.
 
+#include "chat_session.h"
 #include "inventory.h"
 #include "login_client.h"
 #include "opcodes.h"
@@ -15,6 +16,7 @@
 #include <ctime>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -34,6 +36,10 @@ namespace
 			"  --idle SECONDS        without --char, stay at character select this long (default 0)\n"
 			"  --zone SECONDS        with --char, enter the zone, stay this long, then /camp (30s) and log out\n"
 			"  --say TEXT            with --zone, /say this once in the zone\n"
+			"  --chat TEXT           with --zone, connect to the chat server the world named (UCS) and send it this\n"
+			"                        chat command once logged in (\";join foo\", \";1 hello\", \";list\"); repeatable, 2 s\n"
+			"                        apart. Prints what the chat server sends\n"
+			"  --chat-host HOST      with --chat, connect here rather than to the host OP_SetChatServer names\n"
 			"  --click-door ID       with --zone, use door ID once in the zone and print the doors that move\n"
 			"  --pickup DROP|far     with --zone, once in, pick up ground item DROP (\"far\": the farthest one that can\n"
 			"                        be picked up) with no range check, and print the zone's answer and the cursor\n"
@@ -140,7 +146,13 @@ namespace
 			world.Pump(100, events);
 			for (const auto &event : events) {
 				if (event.type == WorldSession::Event::Type::ZoneServer) {
-					handoff = {world.EnteringCharacter(), world.ZoneAddress(), world.ZonePort()};
+					handoff = ZoneHandoff();
+					handoff.character = world.EnteringCharacter();
+					handoff.address = world.ZoneAddress();
+					handoff.port = world.ZonePort();
+					handoff.guilds = world.Guilds();
+					handoff.guilds_packet = world.GuildsPacket();
+					handoff.chat_server = world.ChatServer();
 					return true;
 				}
 				if (event.type == WorldSession::Event::Type::Error || event.type == WorldSession::Event::Type::ZoneUnavailable) {
@@ -159,6 +171,8 @@ namespace
 	int g_click_link = -1; // --click-link
 	std::string g_replay_path;
 	std::vector<std::string> g_moves; // --move
+	std::vector<std::string> g_chat;  // --chat
+	std::string g_chat_host;          // --chat-host
 	std::vector<int> g_casts;         // --cast, gems from 1
 	std::vector<int> g_cast_spells;   // --cast GEM:SPELL's spell (0 the gem's)
 	std::string g_pickup;             // --pickup: a drop id or "far"
@@ -343,7 +357,38 @@ namespace
 		uint64_t aa_at = 0; // when the next --aa step goes
 		uint64_t answer_at = 0; // when --answer answers
 		ZoneSession::Event question;
+		// --chat: CEverQuest::ChatServerConnect with the world's OP_SetChatServer.
+		std::unique_ptr<ChatService> chat;
+		size_t next_chat = 0;
+		uint64_t chat_at = 0;
+		if (!g_chat.empty()) {
+			ChatService::Server server = ChatService::ParseServer(handoff.chat_server);
+			if (!g_chat_host.empty() && !server.host.empty())
+				server.host = g_chat_host;
+			if (server.host.empty() || server.port == 0)
+				printf("[chat] the world named no chat server\n");
+			else {
+				printf("[chat] connecting to %s:%d as %s\n", server.host.c_str(), server.port, server.player.c_str());
+				chat = std::make_unique<ChatService>(server.host, static_cast<uint16_t>(server.port), server.player, server.key, false);
+				chat->SetLogger([](const std::string &line) { printf("%s\n", line.c_str()); });
+			}
+		}
 		for (;;) {
+			if (chat) {
+				std::vector<ChatService::Event> chat_events;
+				chat->GiveTime(NowMs(), chat_events);
+				for (const auto &e : chat_events) {
+					const char *kind = e.type == ChatService::Event::Type::Message ? "message"
+					                   : e.type == ChatService::Event::Type::Joined ? "joined" : "left";
+					printf("[chat] %s: channel '%s' (%d) from '%s'%s: %s\n", kind, e.channel.c_str(), e.index, e.sender.c_str(),
+						e.from_me ? " (me)" : "", e.text.c_str());
+				}
+				if (chat->GetStatus() == ChatService::LoggedIn && next_chat < g_chat.size() && NowMs() >= chat_at) {
+					printf("[chat] sending '%s'\n", g_chat[next_chat].c_str());
+					chat->SendChat(g_chat[next_chat++]);
+					chat_at = NowMs() + 2000;
+				}
+			}
 			std::vector<ZoneSession::Event> events;
 			zone.Pump(100, events);
 			for (const auto &event : events) {
@@ -863,6 +908,10 @@ int main(int argc, char **argv)
 			zone_seconds = atoi(next().c_str());
 		else if (arg == "--say")
 			say_text = next();
+		else if (arg == "--chat")
+			g_chat.push_back(next());
+		else if (arg == "--chat-host")
+			g_chat_host = next();
 		else if (arg == "--aa")
 			g_aa_steps.push_back({1, next()});
 		else if (arg == "--say-more")

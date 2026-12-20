@@ -116,8 +116,19 @@ void FrontEnd::UpdateChatMenus(const std::string &screen)
 	auto filter = [&](uint32_t text_id, const char *fallback, int id) {
 		return item(EqString(text_id, fallback), id, m_chats.ChannelMap(id - FilterFirst) == index);
 	};
-	// The chat channels (+0x70.., +0xcf..) come from the chat server, which we don't have: their
-	// items are disabled (UpdateContextMenus without a ChatService).
+	// The chat channels (+0x70.., +0xcf..): the chat server's list of the channels we're on, each
+	// by name; the submenus disabled without a ChatService or with no channels (UpdateContextMenus).
+	// A channel's filter is checked when its lines (channel map 12 + its number) come here, its
+	// default channel item when this window types to it (19 and +0x144).
+	int channels = m_chat_service ? m_chat_service->ChannelCount() : 0;
+	std::vector<Item> chat_filters, chat_channels;
+	for (int i = 0; i < channels && i < 10; ++i) {
+		std::string name = m_chat_service->Channel(i);
+		chat_filters.push_back(item(name, 0x70 + i, m_chats.ChannelMap(0x70 + i - FilterFirst) == index));
+		chat_channels.push_back(item(name, 0xcf + i, window->channel == 19 && window->chat_channel == i));
+	}
+	m_windows.SetMenu(m_chat_menus.chat_filter, std::move(chat_filters));
+	m_windows.SetMenu(m_chat_menus.chat_channel, std::move(chat_channels));
 	m_windows.SetMenu(m_chat_menus.melee, {
 		filter(15014, "Your Hits", 0x6d), filter(15015, "Your Misses", 0x7b), filter(15016, "You Being Hit", 0x7c),
 		filter(15017, "You Being Missed", 0x7d), filter(15018, "Others Hits", 0x7e), filter(15019, "Others MIsses", 0x7f),
@@ -130,7 +141,7 @@ void FrontEnd::UpdateChatMenus(const std::string &screen)
 	m_windows.SetMenu(m_chat_menus.filters, {
 		filter(6630, "Say", 0x64), filter(6631, "Tell", 0x65), filter(6632, "Group", 0x66), filter(5113, "Raid", 0x67),
 		filter(6633, "Guild", 0x68), filter(6634, "OOC", 0x69), filter(6635, "Auction", 0x6a), filter(6636, "Shout", 0x6b),
-		filter(6637, "Emotes", 0x6c), submenu(EqString(6638, "Chat Channel"), m_chat_menus.chat_filter, false),
+		filter(6637, "Emotes", 0x6c), submenu(EqString(6638, "Chat Channel"), m_chat_menus.chat_filter, channels > 0),
 		submenu(EqString(6639, "Melee "), m_chat_menus.melee), submenu(EqString(6640, "Spells"), m_chat_menus.spells),
 		filter(6641, "Skills", 0x6f), filter(6642, "Other", 0x7a)});
 	// The default channel's item checked.
@@ -140,7 +151,7 @@ void FrontEnd::UpdateChatMenus(const std::string &screen)
 	m_windows.SetMenu(m_chat_menus.channel, {
 		channel(6630, "Say", 0xc8, 8), channel(6631, "Tell", 0xc9, 7), channel(6632, "Group", 0xca, 2),
 		channel(5113, "Raid", 0xd9, 15), channel(6633, "Guild", 0xcb, 0), channel(6634, "OOC", 0xcc, 5),
-		channel(6635, "Auction", 0xcd, 4), submenu(EqString(6638, "Chat Channel"), m_chat_menus.chat_channel, false)});
+		channel(6635, "Auction", 0xcd, 4), submenu(EqString(6638, "Chat Channel"), m_chat_menus.chat_channel, channels > 0)});
 	// The languages we know (skill not 0), numbered by their place in that list, as /language
 	// numbers them; this window's checked.
 	std::vector<Item> languages;
