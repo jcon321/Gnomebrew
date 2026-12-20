@@ -5923,7 +5923,8 @@ channels, /chat and its commands go to a server of their own, which world names 
 (each zone change too): `0x8009` SetChatServer, `"host,port,shortname.character,key"` (the key is
 the mail key world stores for the character and our address, which UCS checks). EQMacEmu's world
 sends it only while UCS is connected to it, with `[server] ucs` from `eqemu_config.json` (host
-default `eqchat.eqemulator.net`, port 7778). `HandleWorldMessage` splits it with
+default `eqchat.eqemulator.net`, port 7778); the Gnomebrew server sends a local (LAN) client
+`[server.world] localaddress` instead, as it does the zone address. `HandleWorldMessage` splits it with
 `ChannelServerApi_GetNextField` (@0049ce9f) and calls `CEverQuest::ChatServerConnect` (@00524cae):
 an existing connection to the same host and port that's logged in is kept (the player and key
 aren't compared), anything else is replaced by a new `ChannelServerApi` (@0049c3cf), and

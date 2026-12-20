@@ -1232,10 +1232,10 @@ rules of its own.
       - **Left out:** opcode 6, a buddy's status: eqgame keeps a sorted list
         (`ChannelManager_UpdateChannelItem`) that nothing reads. Compressed packets (encoding 1):
         UCS uses none.
-      - **Notes:** EQMacEmu's world names `[server] ucs` from `eqemu_config.json` (host default
-        `eqchat.eqemulator.net`); the server repo's configs have only `chatserver`, so its world
-        sends the default host, not the local UCS. UCS checks the mail key against the address
-        world saw us at.
+      - **Notes:** EQMacEmu's world names `[server] ucs`'s host from `eqemu_config.json` (default
+        `eqchat.eqemulator.net`), and the server repo's world gives a local (LAN) client
+        `[server.world] localaddress` instead, as for the zone address. UCS checks the mail key
+        against the address world saw us at.
     - **[DONE]** **The client settings**, each a `[Defaults]` key in eqgame (ours go in
       Gnomebrew.ini):
       - **[OUT]** /mixahead, /reversesound and /audiodebug: left out (README's Custom changes, Left
