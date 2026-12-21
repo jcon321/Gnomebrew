@@ -347,6 +347,21 @@ namespace render
 					object.type = 8;
 				else
 					object.type = object.radius <= 80 ? 7 : 4;
+				// calculateBoundingBox: the actor's first sprite's mesh, its vertices' least and most
+				// (about its center), the 8 corners through the actor's transform.
+				if ((placement.flags & 0x200) && (object.type == 7 || object.type == 8) &&
+				    m_object_models.ActorSkeleton(actor) < 0 && !meshes.empty() && !meshes[0].positions.empty()) {
+					Vec3 low = ToVec(meshes[0].positions[0]), high = low;
+					for (const auto &position : meshes[0].positions) {
+						Vec3 v = ToVec(position);
+						low = {std::min(low.x, v.x), std::min(low.y, v.y), std::min(low.z, v.z)};
+						high = {std::max(high.x, v.x), std::max(high.y, v.y), std::max(high.z, v.z)};
+					}
+					for (int i = 0; i < 8; ++i)
+						object.corners[i] = transform.Apply({i & 1 ? high.x : low.x, i & 2 ? high.y : low.y,
+							i & 4 ? high.z : low.z});
+					object.box = true;
+				}
 				m_objects.push_back(std::move(object));
 			}
 			for (const auto &[name, count] : unknown)

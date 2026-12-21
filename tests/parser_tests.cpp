@@ -901,6 +901,64 @@ TEST(RegionPvsDecodes)
 	CHECK((decode(0, {0x01, 0x00, 0x05, 0x00}, 2) == std::vector<int>{1, 3, 5}));
 }
 
+TEST(RegionsTouchedByABox)
+{
+	// updateActorRegionCollisions: a split at x = 0, region 1 in front, 2 behind. A box across it
+	// is in both, one wholly on a side in that side's only; a corner on the plane counts as front.
+	WldRegionMap map;
+	map.region_count = 2;
+	map.regions.resize(2);
+	WldRegionMap::Node split;
+	split.normal = {1, 0, 0};
+	split.front = 2;
+	split.back = 3;
+	WldRegionMap::Node front, back;
+	front.region = 1;
+	back.region = 2;
+	map.nodes = {split, front, back};
+	render::ZoneRegions regions;
+	regions.Load(map);
+	auto box = [&](float x0, float x1) {
+		std::array<render::Vec3, 8> corners;
+		for (int i = 0; i < 8; ++i)
+			corners[i] = {i & 1 ? x1 : x0, i & 2 ? 1.0f : -1.0f, i & 4 ? 1.0f : -1.0f};
+		return regions.RegionsTouched(corners);
+	};
+	CHECK((box(-1, 1) == std::vector<int>{0, 1}));
+	CHECK((box(1, 2) == std::vector<int>{0}));
+	CHECK((box(-2, -1) == std::vector<int>{1}));
+	CHECK((box(-2, 0) == std::vector<int>{0, 1}));
+}
+
+TEST(ZoneObjectsCarryTheirMeshBox)
+{
+	// Oasis' palms (type 8, GetNearestActorTag's for Illusion: Tree): placed with 0x200 and a mesh,
+	// so each has its box, and its regions by the box are found.
+	const char *eq_dir = std::getenv("MYCLIENT_EQDIR");
+	if (!eq_dir) {
+		printf("  (MYCLIENT_EQDIR not set: skipped)\n");
+		return;
+	}
+	render::ZoneScene scene;
+	std::string error;
+	CHECK(scene.Load(eq_dir, "oasis", error));
+	int palms = 0, boxed = 0, differ = 0;
+	for (const render::ZoneObject &object : scene.Objects()) {
+		if (object.type != 8)
+			continue;
+		++palms;
+		if (!object.box)
+			continue;
+		++boxed;
+		std::vector<int> by_box = scene.Regions().RegionsTouched(object.corners);
+		std::vector<int> by_sphere = scene.Regions().RegionsTouched(object.position, object.radius * object.scale);
+		CHECK(!by_box.empty());
+		differ += by_box != by_sphere ? 1 : 0;
+	}
+	printf("  oasis: %d palms, %d with a box, %d in other regions by it than by the sphere\n", palms, boxed, differ);
+	CHECK(palms > 0 && boxed == palms);
+}
+
 TEST(SetupPanelChecksItsFields)
 {
 	// [Login] Server as the setup panel takes it: host[:port], tidied; anything else isn't one.

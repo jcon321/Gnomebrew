@@ -564,6 +564,7 @@ std::vector<WldPlacement> WldFile::Placements() const
 		if (placement.actor.empty())
 			continue;
 		uint32_t flags = Get<uint32_t>(f.offset + 4);
+		placement.flags = flags;
 		size_t p = f.offset + 12, end = f.offset + f.size;
 		if (flags & 0x01)
 			p += 4;

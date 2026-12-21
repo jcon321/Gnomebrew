@@ -9,6 +9,7 @@
 #include "textures.h"
 #include "zone_regions.h"
 
+#include <array>
 #include <functional>
 #include <map>
 #include <string>
@@ -69,6 +70,12 @@ namespace render
 		float radius = 0;  // the definition's bounding radius (t3dComputeActorDefinitionBoundingRadius), unscaled
 		float heading = 0; // the placement's rotation about z, 0..512 (t3dGetActorLocation's heading)
 		int type = 4;
+		// t3dUpdateTouchedRegions (eqgfx @10001000): a placement with 0x200 whose sprite is a mesh
+		// (0x48, its definition's box from calculateBoundingBox, flag 0x400000) is in the regions its
+		// box reaches (`corners`, in place); the rest, a skeleton's too, by the scaled sphere. Kept
+		// only for types 7 and 8, the ones GetNearestActorTag looks for.
+		bool box = false;
+		std::array<Vec3, 8> corners{};
 		// A ladder's (type 6) triangles where it stands, 3 vertices each, for a click on it
 		// (t3dGetClickedActor's ray against the actor's mesh); empty for the rest.
 		std::vector<Vec3> triangles;

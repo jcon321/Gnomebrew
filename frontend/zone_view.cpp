@@ -2664,8 +2664,9 @@ bool ZoneView::NearestActorTagAt(const render::Vec3 &at, int type, bool small, s
 	// place's region can see (s3dDecodePVSForRegion), those whose bounding sphere reaches within
 	// that, and the actors in them reaching within it too (their scaled bounding radius counted).
 	// Of those typed `type` (and for race 142 no bigger than 20), the nearest's definition. Outside
-	// every region, none. An object is in the regions its bounding sphere touches
-	// (updateRegionCollisions; eqgfx takes a collision mesh's own regions for one that has one).
+	// every region, none. An object is in the regions its mesh's box reaches
+	// (updateActorRegionCollisions, ZoneObject::box), else those its bounding sphere touches
+	// (updateRegionCollisions).
 	tag.clear();
 	if (!m_loaded || !m_error.empty())
 		return false;
@@ -2691,7 +2692,9 @@ bool ZoneView::NearestActorTagAt(const render::Vec3 &at, int type, bool small, s
 		if (distance >= reach + radius || (small && radius > 20))
 			continue;
 		bool visible = false;
-		for (int region : regions.RegionsTouched(object.position, radius))
+		std::vector<int> touched =
+			object.box ? regions.RegionsTouched(object.corners) : regions.RegionsTouched(object.position, radius);
+		for (int region : touched)
 			if (seen.count(region)) {
 				visible = true;
 				break;

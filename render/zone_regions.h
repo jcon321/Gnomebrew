@@ -14,6 +14,7 @@
 #include "math3d.h"
 #include "wld.h"
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -41,6 +42,10 @@ namespace render
 		int RegionAt(const Vec3 &point) const; // 0-based; -1 outside every region
 		// The regions a sphere reaches (traverseBspTree, as a light is put in them), sorted.
 		std::vector<int> RegionsTouched(const Vec3 &center, float radius) const;
+		// The regions a box reaches, from its 8 corners in place (eqgfx's
+		// updateActorRegionCollisions @10008b60): down the front of a split when any corner is in
+		// front of it, the back too when any is behind; all behind, the back only. Sorted.
+		std::vector<int> RegionsTouched(const std::array<Vec3, 8> &corners) const;
 		// s3dDecodePVSForRegion (eqgfx @100283b0): the regions `region` can see, 0-based, in order;
 		// a plain list has `region` put in its place among them.
 		std::vector<int> VisibleRegions(int region) const;

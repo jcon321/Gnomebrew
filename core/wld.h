@@ -79,6 +79,9 @@ struct WldMesh
 struct WldPlacement
 {
 	std::string actor; // actor definition name in the zone's _obj.s3d
+	// The 0x15's flags. 0x200: createActorFromFileContext's t3dCreateActorEx flag, the actor's
+	// 0x10000000, which puts a mesh's actor in the regions its bounding box reaches.
+	uint32_t flags = 0;
 	WldVec3 position;
 	WldVec3 rotation; // 0..512 units: [0] about z (heading), [1] about y, [2] about x
 	float scale = 1;

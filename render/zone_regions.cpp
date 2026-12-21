@@ -130,6 +130,44 @@ namespace render
 		return regions;
 	}
 
+	std::vector<int> ZoneRegions::RegionsTouched(const std::array<Vec3, 8> &corners) const
+	{
+		std::vector<int> regions;
+		std::vector<int32_t> pending;
+		if (!m_nodes.empty())
+			pending.push_back(1);
+		while (!pending.empty()) {
+			int32_t index = pending.back();
+			pending.pop_back();
+			if (index < 1 || index > static_cast<int32_t>(m_nodes.size()))
+				continue;
+			const WldRegionMap::Node &node = m_nodes[index - 1];
+			if (node.region != 0) {
+				regions.push_back(node.region - 1);
+				continue;
+			}
+			bool front = false, back = false;
+			for (const Vec3 &c : corners) {
+				if (c.x * node.normal.x + c.y * node.normal.y + c.z * node.normal.z + node.distance < 0)
+					back = true;
+				else
+					front = true;
+				if (front && back)
+					break;
+			}
+			if (!front) {
+				pending.push_back(node.back);
+				continue;
+			}
+			if (back)
+				pending.push_back(node.back);
+			pending.push_back(node.front);
+		}
+		std::sort(regions.begin(), regions.end());
+		regions.erase(std::unique(regions.begin(), regions.end()), regions.end());
+		return regions;
+	}
+
 	std::vector<int> ZoneRegions::VisibleRegions(int region) const
 	{
 		std::vector<int> out;

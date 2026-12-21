@@ -22,7 +22,7 @@ rules of its own.
 
 ## UI
 
-1. **[PARTLY]** **In-game SIDL windows.**
+1. **[UNCHECKED]** **In-game SIDL windows.**
    - **Done:** `frontend/window_manager.*` (drag, resize, close, minimize, focus order, fading,
      `UI_<char>_<server>.ini`, BGTint and BGType drawn, the window menu and the color picker:
      `CContextMenuManager`, `CColorPickerWnd`).
@@ -41,7 +41,7 @@ rules of its own.
      - **Done:** `WindowManager::SetLockable`: 1 from `CXWnd::CXWnd`, 0 for the bag windows
        (`CContainerWnd::CContainerWnd`, `Containers::AddWindows`); the window menu's Lock disabled
        for them (`WarnDefaultMenu`) and its pick doing nothing (`HandleWindowMenuCommands` 0x10).
-   - **[PARTLY]** **The keys' window** (`WindowManager::Focused`, `FocusedControl`, `HasKeys`,
+   - **[DONE]** **The keys' window** (`WindowManager::Focused`, `FocusedControl`, `HasKeys`,
      `SetFocus`).
      - **Done:** HandleLButtonDown's SetFocusWnd of what FindWnd found (the window on its title bar
        or border, else the deepest control under the press), CXWnd::SetFocus from the book's and the
@@ -490,7 +490,7 @@ rules of its own.
        0x5f, 0x5e and 0x68), then bring the selector to the top.
      - **Not checked:** by a click on Help or on Inventory while busy (the preview clicks Inventory
        and Actions).
-3. **[PARTLY]** **A real chat window** (`frontend/chat_window.*`, `chat_text.*`,
+3. **[UNCHECKED]** **A real chat window** (`frontend/chat_window.*`, `chat_text.*`,
    `chat_commands.cpp`).
    - **[UNCHECKED]** **More chat windows and the channel map** (`frontend/chat_manager.*`,
      `chat_menus.cpp`).
@@ -543,8 +543,9 @@ rules of its own.
      - **Done:** English's four rules (`GrammarRulesClass::Resolve` @0054bf5c), arguments expanded in
        their turn, and a string within itself emptying the line. Checked by `parser_tests`.
      - **Left out:** the Korean, French and German rules, for those clients.
-   - **[PARTLY]** **The commands that still say they aren't supported** (35).
-   - **[PARTLY]** **/who and /follow**.
+   - **[OUT]** **The commands that still say they aren't supported**: each is left out (35's
+     Notes).
+   - **[UNCHECKED]** **/who and /follow**.
      - **Done:** /who (CEverQuest::Who: this zone's players filtered by class, race, levels, GM,
        LFG, guild or name, and our corpses, in the spawn list's order: pinstSpawnList from its head,
        newest first by `ZoneSpawn::created`, us last; `all` through OP_WhoAllRequest and
@@ -758,7 +759,7 @@ rules of its own.
       prints the box's place).
     - **Not checked:** the face picker in the zone (/facepick, `FrontEnd::ActivateFacePick`,
       `frontend/face_pick.*`, which character creation shares): not checked live (`OP_FaceChange`).
-24. **[PARTLY]** **Auto attack and melee** (`frontend/combat.*`, `FrontEnd::ToggleAutoAttack`).
+24. **[UNCHECKED]** **Auto attack and melee** (`frontend/combat.*`, `FrontEnd::ToggleAutoAttack`).
     - **Done:** auto attack (`__Attack`) goes on and off by the Autoattack key, the Actions window's
       Attack button (CombatPageWndNotification) and /attack (ExecuteCmd 8's checks and eqstr
       12368..12371), off sitting or otherwise not standing (DoPassageOfTime), opening a bank or
@@ -928,15 +929,11 @@ rules of its own.
       ChangeStance(100) on a horse, after the book's closed and sitting or kneeling stood up.
       Checked live riding (the Luclin models): no sitting on the horse, so standing it changes
       nothing, as in eqgame.
-    - **[PARTLY]** **Disarm's answer** (`msg_disarm` @004dfc2a, `Abilities::ZoneEvent`'s
+    - **[DONE]** **Disarm's answer** (`msg_disarm` @004dfc2a, `Abilities::ZoneEvent`'s
       `DisarmAnswered`).
       - **Done:** says 12890 and 12891.
       - **Notes:** its `EQ_PC_CheckSkillImprove` 16 on a success isn't ours (the zone's
-        `OP_SkillUpdate` is). Its status 0xff is us being disarmed, which the client rolls itself
-        (their skill less ours with the weapon + 10, held to 5..20, against 1..100; the primary,
-        secondary or range item to a free slot or a bag it fits, 0x41b2 with our name when the
-        cursor's full, `UpdateItemSlot`, `UpdateLight`, eqstr 12889, and the answer sent back):
-        EQMacEmu disarms on its own side and never sends that.
+        `OP_SkillUpdate` is). Its status 0xff, us being disarmed, is never sent (37).
     - **[OUT]** **`EQ_Character::GetSkillBaseDamage`** (@004bdc9c, with `CheckRaceFactionBonus` and
       `ElementResistDmg`).
       - **Notes:** DoAttack writes it to the fist item's damage (+0xfa of DAT_0079129c) for a
@@ -1105,7 +1102,7 @@ rules of its own.
       `msg_duel` (@004e31b7, `OP_DuelResponse`, the ignore check), HandleWorldMessage's 0x40d0 and
       0x4029 branches, ReportDeath's (12100, 12101, 0x415e) and AllowedToAttack's duel branches (24).
       Checked live with Claudebot (`frontend_preview ... duel`).
-33. **[PARTLY]** **The Bazaar** (`frontend/bazaar_window.*`, `frontend/bazaar_search.*`).
+33. **[UNCHECKED]** **The Bazaar** (`frontend/bazaar_window.*`, `frontend/bazaar_search.*`).
     - **Done:** the bazaar window (eqgame's CBazaarWnd: /trader, the satchels' items, prices in
       `BZR_<name>_<server>.ini`, Set Price, Clear, Add, Remove, Start under the stalls
       (`IsSpecialBazaarSpot`), End, List, `OP_Trader`'s answers and `bzrlog_*.txt`), the search
@@ -1127,8 +1124,12 @@ rules of its own.
       the zone counts, a spell's too (`SpellCast::AnyWait`). Checked on a replay of a ship
       (`frontend_preview ... boats`).
     - **Notes:** `msg_snd_trader_eq`, 0x4217, is the old UI's: 46.
-    - **Not checked:** a trader's stack's count in the merchant window's slot (ours shows 1), and
-      Request Item and the right button on a result live.
+    - **Not checked:** Request Item and the right button on a result live.
+    - **Notes:** a trader's stack shows 1 in the merchant window's slot, which is what the zone
+      sends: EQMacEmu's `Client::BulkSendTraderInventory` takes the trader's count only for an item
+      with charges (`ItemQuantityType` Quantity_Charges), leaves a stacking one's Charges at 1, and
+      the Mac serializer (`common/patches/mac.cpp`) never sends `MerchantCount`. Buying is
+      unaffected (the quantity window offers up to `MaxBuy`; the zone checks the trader's stack).
     - **Notes:** EQMacEmu builds `OP_MoneyUpdate` for a sale but never sends it: the trader's coins
       come as `OP_TradeMoneyUpdate`. RightClickedOnPlayer's "with a customer" (1468) reads an
       ActorInfo field nothing in eqgame sets; we always ask.
@@ -1184,11 +1185,15 @@ rules of its own.
       - **Not checked:** not played on Windows.
       - **Notes:** a diagonal check off the field's start reads before it in eqgame (ours: no
         match).
-35. **[PARTLY]** **The other slash commands** that still say they aren't supported, not under
+35. **[UNCHECKED]** **The other slash commands** that still say they aren't supported, not under
     another item.
     - **Notes:** the table is at 0x609af8: 277 entries of {label eqstr, name, localized name, the
       handler, the GM level, the /help kind}. Ghidra missed the handlers only the table points at;
       they're read from the exe's disassembly.
+    - **Notes:** the commands that still answer "<name> isn't supported yet." (`Command::None` in
+      `frontend/chat_commands.cpp`) are all left out: /mixahead, /reversesound, /audiodebug,
+      /mcicontrol, /webupdate, /voice, /microphone and /vrdelay (below), /edit, /wincolor,
+      /invwinlabels and /newui (the old UI, 46), and /mp3 (the music player, 34).
     - **Done:** /split (`CEverQuest_DoSplit`; it doesn't close the windows DoSplit puts away,
       `DAT_007914a4` and `DAT_007952f4`), /yell with `msg_yell`'s directions, /loot, /charinfo
       (`FullZoneName` of the bind), /ttell (@004f839a: the target's name to its apostrophe, eqstr
@@ -1343,6 +1348,12 @@ rules of its own.
     - **[BLOCKED]** **Named in `patch_Mac.conf` and handled by eqgame, but EQMacEmu only receives
       them:** `OP_ShopEnd`, `OP_GroupDisband`, `OP_FeignDeath`, `OP_Consent`, `OP_CorpseDrag`,
       `OP_LogoutWorld` (0x4134) and `OP_ResetModulationTimer` (0x426a). Worth a look only if the server starts sending them.
+    - **[BLOCKED]** **Sent by EQMacEmu, but never in the form eqgame handles:** `OP_Disarm`'s
+      status 0xff (`msg_disarm` @004dfc2a, 24): us being disarmed, which the client rolls itself
+      (their skill less ours with the weapon + 10, held to 5..20, against 1..100; the primary,
+      secondary or range item to a free slot or a bag it fits, 0x41b2 with our name when the
+      cursor's full, `UpdateItemSlot`, `UpdateLight`, eqstr 12889, and the answer sent back).
+      EQMacEmu disarms on its own side and sends only the result.
     - **[UNCHECKED]** **`OP_Illusion`'s leftovers:**
       - **Done:** `GetNearestActorTag`'s list as `s3dGetWorldVisibleActorList` makes it: the place's
         region's PVS (0x22, `s3dDecodePVSForRegion`: `WldFile::ReadRegionMap`,
@@ -1350,14 +1361,22 @@ rules of its own.
         (`ZoneView::NearestActorTagAt`). `SetHeights`' `ModelHeightOffset` 0.1 for races 142 and
         143 (`render::ModelHeightOffset`): the server's z on the object's foot, ours, a spawn's and
         `PlayerMovement`'s.
+      - **Done:** an object's regions as `t3dUpdateTouchedRegions` (@10001000) puts it in them: a
+        placement with 0x200 (`WldPlacement::flags`, `t3dCreateActorEx`'s 0x10000000) whose sprite
+        is a mesh by its box (`calculateBoundingBox`'s least and most vertex, the 8 corners in
+        place: `ZoneObject::box`, `corners`; `updateActorRegionCollisions` @10008b60,
+        `ZoneRegions::RegionsTouched(corners)`), the rest, a skeleton's too, by the scaled sphere
+        (`updateRegionCollisions` @100087d0). 91% of TAKP's placements have 0x200; the corners are
+        kept only for types 7 and 8 (1.3 ms of Emerald Jungle's load). `parser_tests`'
+        RegionsTouchedByABox and ZoneObjectsCarryTheirMeshBox.
       - **Done:** `do_change_form`'s old (`spells.eff`) clouds on the spawn's bones go with the old
         actor (`t3dDestroyHierarchicalSprite`), the sprites and the clouds on the floor stay
         (`SpellEffects::ChangeForm`, `parser_tests`' FormChangesTakeTheCloudsOnTheirBones).
       - **Not checked:** an illusion taking an old effect's clouds, live.
-      - **Not checked:** an illusion into a tree or a lantern live with the PVS and the new height.
-      - **Notes:** an object is in the regions its bounding sphere touches (eqgfx's
-        `updateRegionCollisions`); one with a collision mesh is put in the mesh's regions
-        (`updateActorRegionCollisions`), which ours doesn't do.
+      - **Not checked:** an illusion into a tree or a lantern live with the PVS and the new height,
+        and the box's picks against the TAKP client: offline, Oasis' safe point keeps
+        `ISLANDPALM1_ACTORDEF` for 143 and refuses 142; Qeynos' safe point gives 142
+        `RUG3_ACTORDEF` by the box where the sphere gave `CRATEA_ACTORDEF`.
       - **Notes:** a dwarf's, halfling's or gnome's z + 1 going to another zone (`DoTeleportB`)
         isn't sent anywhere and isn't ours.
     - **[BLOCKED]** **Not sent by EQMacEmu** (no `OP_` name in `patch_Mac.conf`; their original

@@ -3188,10 +3188,16 @@ eqgame's `OP_MoveItem`.
   `CharacterModels::BuildObject` (from `<zone>_obj.s3d`), `render::ModelHeightOffset` (ours, a
   spawn's and `PlayerMovement`'s); `s3dGetWorldVisibleActorList`'s regions are the place's region's
   PVS whose spheres reach within the distance (outside every region, nothing), an object being in
-  the regions its bounding sphere touches (eqgfx's `updateRegionCollisions`; one with a collision
-  mesh takes the mesh's). Checked live: Illusion: Tree (601) in Oasis wears `ISLANDPALM1`, in South
-  Qeynos is refused; Minor Illusion (287) at Qeynos' safe point wears `LANTERN1` (the rain barrel
-  nearer is too big), in Oasis is refused (the nearest small object is 815 away, past 700).
+  the regions its box reaches when its placement (0x15) has flag 0x200 and its sprite is a mesh
+  (eqgfx's `t3dUpdateTouchedRegions` @10001000: `t3dCreateActorEx`'s 0x10000000, the mesh
+  definition's 0x400000 box from `calculateBoundingBox`, the least and most of its vertices about
+  its center; `updateActorRegionCollisions` @10008b60 takes the 8 corners through the actor's
+  matrix down the BSP, the front of a split when any corner is in front, the back too when any is
+  behind), else the regions its scaled bounding sphere touches (`updateRegionCollisions`
+  @100087d0; a skeleton's always). Checked live (by the sphere, before the box): Illusion: Tree
+  (601) in Oasis wears `ISLANDPALM1`, in South Qeynos is refused; Minor Illusion (287) at Qeynos'
+  safe point wears `LANTERN1` (the rain barrel nearer is too big), in Oasis is refused (the
+  nearest small object is 815 away, past 700).
 - **OP_ManaUpdate** (0x4219, {u16 spawn, u16 mana}) sets our mana, whoever it names. **OP_DespawnDoor**
   (0x409b, no body) deletes every door and switch. **OP_PlaySound** (0x4048, {u16 spawn, u16 sound})
   plays the wave where the spawn is, full to 100 and silent past it.
