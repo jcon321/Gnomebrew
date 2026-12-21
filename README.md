@@ -727,6 +727,169 @@ map window, /showhelm, raid shownames) aren't eqgame's, so they stay out of the 
   - /audiodebug (@004f60f6, only in the command table): on or off into the byte at `0x809484`,
     eqstr 13051 or 13052. Nothing else in eqgame reads it.
 
+### Packets EQMacEmu never sends
+
+What `CEverQuest::HandleWorldMessage` (@004e829f, and its second half @004ebe1c) handles that never
+reaches a client on EQMacEmu, or never in a form eqgame can use. `ZoneSession` has no case for
+them. Worth a look only if the server starts sending one.
+
+With an `OP_` name in the server's `patch_Mac.conf`:
+
+| Opcode | Packet | What eqgame does | EQMacEmu |
+|---|---|---|---|
+| 0x4008 | OP_MoneyUpdate | coins picked up off the ground | built for a trader's sale, never sent |
+| 0x4014 | OP_MultiLineMsg | prints the text a line at a time | nothing asks the zone for one |
+| 0x4037 | OP_ShopEnd | closes the merchant window | only receives it |
+| 0x4044 | OP_GroupDisband | nothing (an empty case) | only receives it |
+| 0x40ac | OP_FeignDeath | "%1 has fallen to the ground." or "%1 has been slain by %2!" (eqstr 1456, 12114) | only receives it |
+| 0x40d4 | OP_SetTitle | copies a title into our profile | sent, in another layout |
+| 0x4114 | OP_CorpseDrag | "%1 has permission to drag corpse %2." (eqstr 1405) | only receives it |
+| 0x4134 | OP_LogoutWorld | writes a debug log line | only receives it |
+| 0x426a | OP_ResetModulationTimer | sets when spell 236's 300 s recast began | only receives it |
+
+With no name there, under Sony's (`server/utils/structs/opcodes.h` in the server repo, whose values
+are byte-swapped; MSG_ left off):
+
+**Items and coins**
+
+| Opcode | Name | What eqgame does |
+|---|---|---|
+| 0x4007 | ADD_MLIST | puts coins on the ground (`EQMoneyList`) |
+| 0x4030 | SND_ICON | gives us a container |
+| 0x4034 | SND_INOTES | gives us a note or book |
+| 0x403e | GIVE_ITEM | gives us an item |
+| 0x403f | GIVE_MONEY | gives us coins |
+| 0x405e | CREATE_ITEM | only ends a wait for the server (`DAT_007d0254`) |
+| 0x407b | MOD_INVENTORY | sends our inventory back to whoever asked (0x407c) |
+| 0x407d | DEL_INVENTORY | deletes our whole inventory |
+| 0x407e | NPC_ITEM | only ends a wait |
+| 0x407f | NPC_MONEY | only ends a wait |
+| 0x40fc | SND_WNOTES | a note in an open world container |
+| 0x413e | TRADEFINAL_IEQ | an item from a finished trade |
+| 0x4152 | EQ_CLIENTUSECHARGE | sets hunger and thirst, and may use a charge |
+| 0x4190 | EXPENDITEMCHARGE | uses an item's charge |
+| 0x41ae | DELETE_IITEM | deletes an inventory item |
+| 0x41b0 | DELETE_IMONEY | takes carried coins |
+| 0x41b4 | DELETE_BITEM | deletes a bank item |
+| 0x41b5 | DELETE_BMONEY | takes bank coins |
+| 0x41f9 | RESET_PMONEY | sets the four carried coin counts |
+| 0x4217 | SND_TRADER_EQ | a trader's item (the old UI's) |
+
+**Corpses and limbo**
+
+| Opcode | Name | What eqgame does |
+|---|---|---|
+| 0x4022 | RESURRECT_REJECT | "You were unable to restore the corpse to life..." (eqstr 1379) |
+| 0x404c | DUST_CORPSE | removes a corpse, closing its loot window |
+| 0x4053 | SND_CORPSE_CON | a container in a corpse's loot |
+| 0x4056 | SND_CORPSE_NOTES | a note in a corpse's loot |
+| 0x4179 | LIMBO_ICON | a container back from limbo |
+| 0x417a | LIMBO_INOTES | a note back from limbo |
+| 0x419a | LIMBOMONEY | adds to the limbo coin totals |
+
+**Group, chat and HP**
+
+| Opcode | Name | What eqgame does |
+|---|---|---|
+| 0x4017 | GSAY | "%1 tells the party,'%2'." (eqstr 1451) |
+| 0x4043 | GROUP | nothing (an empty case) |
+| 0x409a | PARTY_EXPERIENCE | "You gain party experience!!" (eqstr 1395) |
+| 0x4183 | CURHP | sets a spawn's HP, and ours |
+| 0x4243 | TOKEN_SOCIAL | a social's text built from the string table |
+| 0x425e | NPC_SAY_TEXT | an NPC's say or shout in its language (`msg_npc_say_text` @004e07b9) |
+
+**Doors, traps and objects**
+
+| Opcode | Name | What eqgame does |
+|---|---|---|
+| 0x4095 | ADD_SWITCH | adds a door |
+| 0x40f6 | ADD_OBJECT | adds an object |
+| 0x4115 | REQ_KEYNUMBER | puts a key number on the matching item we carry |
+| 0x4116 | REQ_SWITCHNAME | "The door says, '%1'." (eqstr 1459) |
+| 0x4122 | SWITCHSPELLNUM | sets a door's spell |
+| 0x414b | SUCCESSFUL_SKILL_USE | lock picked or trap disarmed (eqstr 1457, 1458) |
+| 0x41f4 | TRAP_LOCATION | turns us to a trap: "You sense a trap in this direction." (eqstr 1369) |
+
+**Player and world**
+
+| Opcode | Name | What eqgame does |
+|---|---|---|
+| 0x402a | EQ_UPDATEPLAYER | replaces a spawn's data and redraws it |
+| 0x4097 | CONTINUE_ROUTE | nothing (an empty case) |
+| 0x40c1 | UNCONTROL_PLAYER | gives us back control (0x40be takes it) |
+| 0x412b | CREATE_GUILD | guild created, or failed (eqstr 1396, 1397) |
+| 0x4130 | REQ_TIME_PLAYED | answers with our time played |
+| 0x41e2 | ZONE_SKY | changes the sky |
+| 0x4222 | PC_MONSTER_OK | shows the old character select's "Monster" button (eqstr 1872) |
+| 0x426d | (no name) | prints a character's expansion settings |
+
+**GM**
+
+| Opcode | Name | What eqgame does |
+|---|---|---|
+| 0x400f | PQ_UPDATE | updates the petition queue |
+| 0x407a | SNOOP_SET | keeps the name being snooped, which the chat checks |
+| 0x408c | NAME_APPROVE | asks a GM to approve a name |
+| 0x4102 | SNOOP_CLEAR | clears the snooped name |
+| 0x4144 | RELEASE_GM | nothing |
+| 0x41c1 | GMEXPGIVE | nothing |
+| 0x41c2 | GMEXPSET | "You are now level %1." (eqstr 4001) with the level we already have: the setter is a stub |
+| 0x4247 | GMDEBUG_MESSAGE | prints debug text |
+
+**Housing and message board**
+
+| Opcode | Name | What eqgame does |
+|---|---|---|
+| 0x410a | SEND_HDR | one message's header |
+| 0x410b | SEND_MSG | a message's text |
+| 0x410e | HDRS_SENT | the headers are all in: shows the board |
+| 0x4110 | HOUSE_LOCK | nothing |
+| 0x4111 | HOUSE_MONEY | a house's coins |
+| 0x4112 | HOUSE_ITEM | an item in a house |
+
+**Connection**
+
+| Opcode | Name | What eqgame does |
+|---|---|---|
+| 0x401d | REJECT_PC | no handling of its own found (the fallback @004e9eca) |
+| 0x4025 | PROHIBITEXES | keeps a list of banned program names (`fillEvilProcessNames` @0055890c) |
+| 0x40d9 | LOGOUT_PLAYER | disconnects and closes the game |
+| 0x416d | CHEATER_NOTIFY | disconnects from the zone |
+| 0x4181 | REJECT_ADDPLAYER | as REJECT_PC |
+
+**What EQMacEmu does instead**, for those whose job still matters in play (the rest have no
+replacement worth noting):
+
+| Packet | EQMacEmu's way |
+|---|---|
+| OP_FeignDeath | a failed feign: eqstr 1456 to those within 200, as `OP_FormattedMessage`. One that works: the client's own `OP_SpawnAppearance` (lying), passed on to the others; no line. The "slain by" line isn't sent for a feign |
+| OP_ShopEnd | `OP_ShopEndConfirm` (0x4146) |
+| OP_GroupDisband | `OP_GroupUpdate` (0x2026): action 1 (left) to the rest, 5 (disbanded) to the one leaving |
+| OP_CorpseDrag | the drag: `OP_CorpsePosition` (0x4021) as the corpse is pulled along, with eqstr 4061 to 4066, which TAKP's `eqstr_en.txt` does not have. Permission: `OP_ConsentResponse` (0x40d5) |
+| OP_ResetModulationTimer | nothing as it's used; the profile has the last use as we zone in, and the zone refuses a cast inside the 300 s |
+| OP_LogoutWorld | nothing; a kick is `OP_GMKick` (0x406d) |
+| GSAY | `OP_ChannelMessage` (0x4107), group channel |
+| NPC_SAY_TEXT | `OP_FormattedMessage` (0x4236); no language |
+| PARTY_EXPERIENCE | eqstr 139, the same text, with `OP_ExpUpdate` |
+| CURHP | `OP_HPUpdate` (0x40b2); a percentage for anyone but us |
+| GIVE_ITEM, SND_ICON, SND_INOTES | `OP_SummonedItem` (0x4178) on the cursor, `OP_MerchantItemPacket` (0x4031) or the item, container and book packets into a slot |
+| TRADEFINAL_IEQ | the same item packets, as the trade ends |
+| GIVE_MONEY | `OP_TradeMoneyUpdate` (0x413d), or `OP_Reward` (0x4080) from a quest |
+| DELETE_IITEM | `OP_MoveItem` (0x412c) to slot -1 |
+| EXPENDITEMCHARGE | `OP_DeleteCharge` |
+| DELETE_IMONEY, RESET_PMONEY | nothing: `TakeMoneyFromPP` changes the purse only on the server |
+| EQ_CLIENTUSECHARGE | `OP_Stamina` (0x4157) for hunger and thirst |
+| DUST_CORPSE | `OP_DeleteSpawn` (0x4029) |
+| SND_CORPSE_CON, SND_CORPSE_NOTES | `OP_LootItemPacket` (0x4052) for every kind of item |
+| RESURRECT_REJECT | eqstr 1379, the same text |
+| ADD_SWITCH, ADD_OBJECT | `OP_SpawnDoor` (0x41f7), `OP_GroundSpawn` (0x402c) |
+| SUCCESSFUL_SKILL_USE | eqstr 1457 for a lock, 305 ("You have disarmed the trap.") for a trap |
+| TRAP_LOCATION | eqstr 12475, the same text, and `MovePC` to turn us |
+| EQ_UPDATEPLAYER | the part that changed: `OP_SpawnAppearance`, `OP_WearChange`, `OP_Illusion` |
+| UNCONTROL_PLAYER | `OP_UnfreezeClientControl` (0x406b), then `OP_ReturnClientControl` (0x40b0) |
+| CREATE_GUILD | a plain "Your guild was created." |
+| ZONE_SKY | `OP_NewZone` (0x405b) again with the new sky (quests' `set_sky`) |
+
 ## Console client
 
 ```

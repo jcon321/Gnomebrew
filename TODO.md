@@ -1278,7 +1278,7 @@ rules of its own.
 37. **[PARTLY]** **What the zone sends that isn't handled yet.**
     - **Notes:** eqgame's dispatchers (`CEverQuest::HandleWorldMessage` @004e829f and its second
       half `FUN_004ebe1c`; Ghidra's split-off copies of the tail, `FUN_004e9eca` and its kin, add
-      none) take 254 opcodes; `ZoneSession` takes 164, 162 of them eqgame's.
+      none) take 253 opcodes; `ZoneSession` takes 164, 162 of them eqgame's.
     - **Done:** from earlier lists: `OP_ManaUpdate`, `OP_PlaySound`, `OP_DespawnDoor`,
       `OP_CancelSneakHide` (`CEverQuest_CancelSneakHide`), `OP_ShopEndConfirm` (the merchant
       window's Deactivate), `OP_BerserkStart` and `OP_BerserkEnd` (under 24), `OP_CorpsePosition`
@@ -1346,8 +1346,9 @@ rules of its own.
       - **Notes:** an empty case: `OP_DuelAccept` (0x415d), passed on to the challenger by
         `Handle_OP_DuelAccept`.
     - **[BLOCKED]** **Named in `patch_Mac.conf` and handled by eqgame, but EQMacEmu only receives
-      them:** `OP_ShopEnd`, `OP_GroupDisband`, `OP_FeignDeath`, `OP_Consent`, `OP_CorpseDrag`,
-      `OP_LogoutWorld` (0x4134) and `OP_ResetModulationTimer` (0x426a). Worth a look only if the server starts sending them.
+      them:** `OP_ShopEnd`, `OP_GroupDisband`, `OP_FeignDeath`, `OP_CorpseDrag`, `OP_LogoutWorld`
+      (0x4134) and `OP_ResetModulationTimer` (0x426a). Worth a look only if the server starts
+      sending them (README's Left out, Packets EQMacEmu never sends).
     - **[BLOCKED]** **Sent by EQMacEmu, but never in the form eqgame handles:** `OP_Disarm`'s
       status 0xff (`msg_disarm` @004dfc2a, 24): us being disarmed, which the client rolls itself
       (their skill less ours with the weapon + 10, held to 5..20, against 1..100; the primary,
@@ -1379,16 +1380,15 @@ rules of its own.
         `RUG3_ACTORDEF` by the box where the sphere gave `CRATEA_ACTORDEF`.
       - **Notes:** a dwarf's, halfling's or gnome's z + 1 going to another zone (`DoTeleportB`)
         isn't sent anywhere and isn't ours.
-    - **[BLOCKED]** **Not sent by EQMacEmu** (no `OP_` name in `patch_Mac.conf`; their original
-      names from `../my-eqmac-server/server/utils/structs/opcodes.h`, byte-swapped): 75 more opcodes
-      eqgame's dispatchers handle. EQMacEmu does most of their jobs through other packets
-      (MSG_GSAY, MSG_SHOUT, MSG_CURHP, MSG_BUFF, MSG_ZONE_SKY); the rest are Sony's GM (36),
-      housing, message board and limbo features. Worth a look if the server ever sends them:
+    - **[BLOCKED]** **Not sent by EQMacEmu** (no `OP_` name in `patch_Mac.conf`): 67 more opcodes
+      eqgame's dispatchers handle, each with what it does in README's Left out (Packets EQMacEmu
+      never sends). EQMacEmu does most of their jobs through other packets; the rest are Sony's GM
+      (36), housing, message board and limbo features. Worth a look if the server ever sends them:
       MSG_TRAP_LOCATION (0x41f4), MSG_NPC_SAY_TEXT (0x425e, `msg_npc_say_text` @004e07b9: an NPC's
       say or shout with its language through `HearBabel`, eqstr 1032, 1034, 1410, 1420),
-      MSG_SND_CORPSE_CON (0x4053) and its notes (2), MSG_DUST_CORPSE (0x404c), MSG_INVITE_OK
-      (0x4042, group follow 2, under 2), the inventory's `msg_del_inventory` (@004e7ab9),
-      `msg_mod_inventory` (@004e7d13), `msg_delete_item` (@004e3c33) and its bank and coin kin.
+      MSG_SND_CORPSE_CON (0x4053) and its notes (2), MSG_DUST_CORPSE (0x404c), the inventory's
+      `msg_del_inventory` (@004e7ab9), `msg_mod_inventory` (@004e7d13), `msg_delete_iitem`
+      (@004e3c33) and its bank and coin kin.
 40. **[UNCHECKED]** **Camping** (`FrontEnd::StartCamp`, `CampPassageOfTime`, `ZoneSession::Camp` and
     `CancelCamp`).
     - **Done:** `CEverQuest_Camp` (@00530c7b)'s checks (frozen, mesmerized 12368, not sitting 12291,
