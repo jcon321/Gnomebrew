@@ -436,8 +436,9 @@ rules of its own.
      - **Left out:** spellsets and memorizing a whole page are later eras (the default UI's "Mem.
        This Page" buttons are zero-sized and eqgame ignores them).
      - **Notes:** fizzles and channeling are the zone's (eqgame's `SpellFizzled` and
-       `CastingRequirementsMet` run only offline, see README Spells). A bard's song interrupted by a
-       hit is only `ApplyDamage`'s, which needs an attacker and so never runs online (the zone's).
+       `CastingRequirementsMet` run only offline, see GameLogic.md's Spells). A bard's song
+       interrupted by a hit is only `ApplyDamage`'s, which needs an attacker and so never runs
+       online (the zone's).
    - **[DONE]** **Our own stance**.
      - **Done:** /sit, /stand and the Actions window's Sit and Stand (EQPlayer::ChangeStance), our
        model sitting down (P02) and getting up. Sitting, nothing moves us and Space doesn't jump
@@ -877,7 +878,7 @@ rules of its own.
       - **Not checked:** live against another player, on a server with a ruleset, or in an arena:
         checked by `parser_tests` and on replay (`frontend_preview ... pvp`).
       - **Notes:** two guilded players' swings are let through to the zone, as in eqgame. EQMacEmu
-        never sends 0x41cf, and Viscid Roots in HitBySpell does nothing (README).
+        never sends 0x41cf, and Viscid Roots in HitBySpell does nothing (GameLogic.md).
     - **[DONE]** **/filter's client side**.
       - **Done:** the bad word filter (`Babel::Speak`'s `BadWord`, `bad_word_class` @005054e4's
         list) on channel text (msg_new_text) and emotes (3).
@@ -1222,7 +1223,7 @@ rules of its own.
         @00524a34), the connection dropped at character select (@00524e0e). /chat (@004f6439, and
         a line starting with `;`), /join (@00500106), /leave, /leaveall, /list, /announce, /1../10
         (`_SendToChannel` @00500266), /autojoin (@0050008a, `[Defaults] ChannelAutoJoin`),
-        `ChatKeepAlive`, /reply to a name with a dot, /afk's line, /channel chat. README's Chat
+        `ChatKeepAlive`, /reply to a name with a dot, /afk's line, /channel chat. GameLogic.md's Chat
         server.
       - **Not checked:** the front end on Windows. The connection was checked live with the console
         client (`eqclient --chat`): login, /join, a channel message and its echo, /list,
@@ -1793,7 +1794,7 @@ rules of its own.
       `sharvahl`, 300 in `shadowhaven`, 600 elsewhere, 250 at character select. Only eqgfx's
       region-list path in `t3dRenderPartialScene` reads it (the regions whose bounding sphere is
       past it don't draw their actors); with `UseUmbra` on (eqclient.ini's default, and ours,
-      README's Occlusion culling) the dPVS path draws them whatever it is.
+      GameLogic.md's Occlusion culling) the dPVS path draws them whatever it is.
     - **[OUT]** **`CDisplay::renderDoll`** is the old UI's (46).
 47. **[UNCHECKED]** **Spawn visibility** (`CDisplay::UpdatePlayerVisibility` @004af894, each frame
     from `RealRender_World`).

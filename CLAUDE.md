@@ -48,7 +48,8 @@ After any source change, build both, and run `ctest --test-dir build` (`parser_t
 
 ## Headless testing
 
-There's no GUI on Linux, so check changes with the tools (full flags in `README.md`):
+There's no GUI on Linux, so check changes with the tools (full flags and modes in `README.md`'s
+Preview tools):
 
 - **Live server:** `build/eqclient -u replaytest -p replaytest --char Replaytest --zone 30` logs in,
   enters the zone and camps out. In the zone, `--say`, `--cast`, `--move`, `--click-door`,
@@ -84,7 +85,11 @@ publishes `Gnomebrew-<tag>-win64.zip` as the tag's release. Pushing the tag agai
 
 ## Docs
 
-- `README.md` is the reference on how the original client works, as recovered from the decompile:
-  game logic, formulas, file formats, packets, eqgame function names and addresses. Read the
-  relevant section before porting something. Keep it current with the `update-readme` skill.
+- `GameLogic.md` is the reference on how the original client works, as recovered from the
+  decompile: game logic, formulas, file formats, packets, eqgame function names and addresses.
+  Read the relevant section before porting something (its Contents lists them).
+- `README.md` is building and usage: Layout, the `Gnomebrew.ini` keys, the console client's and
+  preview tools' flags, plus **Custom changes** (what we do that eqgame doesn't) and **Left out**
+  (what eqgame does that we don't port). Check both before calling something a bug or a gap.
+- Keep both current with the `update-readme` skill.
 - `TODO.md` is what the client doesn't do yet. Keep it current with the `update-todo` skill.
