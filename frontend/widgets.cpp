@@ -171,6 +171,94 @@ void CheckBox::Draw(Canvas &canvas) const
 		canvas.Blit(*image, rect.x, rect.y, true);
 }
 
+namespace
+{
+	constexpr int BannerFont = 0x14; // setFontForTextRendering 2
+}
+
+size_t BannerTicker::NextChar(size_t at) const
+{
+	++at;
+	while (at < m_text.size() && (static_cast<uint8_t>(m_text[at]) & 0xc0) == 0x80)
+		++at;
+	return at;
+}
+
+void BannerTicker::Show(const std::string &text, TextRenderer &renderer)
+{
+	m_text = text;
+	size_t end = 0;
+	for (size_t i = 0; i < MaxChars && end < m_text.size(); ++i)
+		end = NextChar(end);
+	m_text.resize(std::min(end, m_text.size()));
+	m_last_ms = 0;
+	Restart(renderer);
+}
+
+void BannerTicker::Restart(TextRenderer &renderer)
+{
+	m_first = 0;
+	m_x = Right;
+	m_width = 0;
+	m_extent = renderer.Measure(m_text, BannerFont, EqmainBold).w;
+}
+
+void BannerTicker::Advance(uint64_t now_ms, bool paused, TextRenderer &renderer)
+{
+	if (!Shown() || paused || m_last_ms == 0) {
+		m_last_ms = now_ms;
+		return;
+	}
+	uint64_t steps = (now_ms - m_last_ms) / StepMs;
+	m_last_ms += steps * StepMs;
+	for (steps = std::min<uint64_t>(steps, 100); steps > 0; --steps) // no long catching up after a stall
+		Step(renderer);
+}
+
+void BannerTicker::Step(TextRenderer &renderer)
+{
+	if (!Shown())
+		return;
+	--m_x;
+	if (m_width < m_extent)
+		++m_width;
+	if (m_x >= Left)
+		return;
+	// The first character's gone behind the left edge: on from the next, or from the start again.
+	size_t next = NextChar(m_first);
+	if (renderer.Measure(m_text.substr(m_first, next - m_first), BannerFont, EqmainBold).w > Left + 1 - m_x)
+		return;
+	m_x = Left;
+	m_first = next;
+	if (m_first >= m_text.size())
+		Restart(renderer);
+	else
+		m_extent = renderer.Measure(Rest(), BannerFont, EqmainBold).w;
+}
+
+void BannerTicker::Draw(Canvas &canvas, TextRenderer &renderer) const
+{
+	if (!Shown() || !image)
+		return;
+	canvas.BlitPart(*image, {0, 0, 0x280, 0x31}, 0, 0);
+	if (overlay)
+		canvas.Blit(*overlay, 0, 0, true);
+	// Each pass puts the slot, and the edge the text runs behind, back from sbanner.bmp.
+	canvas.BlitPart(*image, {Left, Top, Right - Left, 0x13}, Left, Top);
+	canvas.BlitPart(*image, {0, 0, Left, 0x31}, 0, 0);
+	int right = std::min(m_x + m_width, Right);
+	if (right <= Left)
+		return;
+	const Rect clip = canvas.Clip();
+	int x0 = std::max(clip.x, Left), y0 = std::max(clip.y, Top);
+	int x1 = std::min(clip.Right(), right), y1 = std::min(clip.Bottom(), Top + BannerFont);
+	if (x1 > x0 && y1 > y0) {
+		canvas.SetClip({x0, y0, x1 - x0, y1 - y0});
+		renderer.Draw(canvas, m_x, Top, Rest(), BannerFont, Colors::Blue, EqmainBold);
+		canvas.SetClip(clip);
+	}
+}
+
 int FitTextHeight(TextRenderer &text, const std::vector<std::string> &labels, int w, int h, int start)
 {
 	for (int height = start; height > 6; --height) {

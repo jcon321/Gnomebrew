@@ -1008,6 +1008,7 @@ private:
 
 	// server select
 	Button m_exit, m_news, m_play;
+	BannerTicker m_banner;
 	ScrollList m_names, m_statuses;
 	Scrollbar m_scrollbar;
 	CheckBox m_sort_name, m_sort_population;

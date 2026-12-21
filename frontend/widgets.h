@@ -152,6 +152,42 @@ public:
 	void Draw(Canvas &canvas) const;
 };
 
+// The login server's banner (OP_LoginBanner) over the top of server select: sbanner.bmp with the
+// text running right to left through its slot, over and over (displayUIBanner @100012d0,
+// initializeBannerAnimation @10001240, updateUIBannerAnimation @10001300).
+class BannerTicker
+{
+public:
+	static constexpr int Left = 0x16, Right = 0x198, Top = 0x14; // the slot
+	static constexpr size_t MaxChars = 0x80;                     // loadBannerStrings' buffer
+	// A pixel each pass of displayServerSelectionScreen's loop, which waits 10 ms for a packet.
+	static constexpr uint64_t StepMs = 10;
+
+	const Image *image = nullptr;
+	const Image *overlay = nullptr;
+
+	void Show(const std::string &text, TextRenderer &renderer); // empty: no banner
+	bool Shown() const { return !m_text.empty(); }
+	// Moves the text on to now_ms. Paused (a dialog up, whose own loop runs in eqmain), it stays.
+	void Advance(uint64_t now_ms, bool paused, TextRenderer &renderer);
+	void Step(TextRenderer &renderer);
+	void Draw(Canvas &canvas, TextRenderer &renderer) const;
+
+	int X() const { return m_x; }
+	std::string Rest() const { return m_text.substr(m_first); } // what hasn't run off the left yet
+
+private:
+	void Restart(TextRenderer &renderer);
+	size_t NextChar(size_t at) const; // past the UTF-8 character at `at`
+
+	std::string m_text;
+	size_t m_first = 0;  // the first character still in the slot (DAT_1005e020)
+	int m_x = Right;     // where it's drawn (DAT_1005e014)
+	int m_width = 0;     // how much of the text shows (DAT_1005e010)
+	int m_extent = 0;    // the text's width from m_first (DAT_1005e018)
+	uint64_t m_last_ms = 0;
+};
+
 // The largest font height <= start at which every label fits w x h
 // (drawTextWithVerticalAdjustment run over a group of buttons).
 int FitTextHeight(TextRenderer &text, const std::vector<std::string> &labels, int w, int h, int start = FontSize::Large);

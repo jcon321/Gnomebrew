@@ -685,6 +685,27 @@ map window, /showhelm, raid shownames) aren't eqgame's, so they stay out of the 
   license agreements (`displayLicenseAgreements` @100267a0), and the adapter and language pickers
   (`displayAdapterSelectionScreen` @1001c8d0, `displayLanguageSelectionScreen` @1001cba0). The
   front end starts on its start screen.
+- **eqmain's chat, at server select** (`handleChatInterface` @1001bc40): Sony's login service had
+  chat channels of its own, for before a server is picked, apart from the in-game ones (UCS, which
+  are ported). Server select's
+  CHAT button (between EXIT and NEWS) opened it, but only when the server list ended with a chat
+  server's address (`processServerInformation` @10028b50); EQMacEmu's login server leaves that
+  empty, so eqmain doesn't draw the button there either.
+  - `attemptChatLogin` (@1001bb30) drops the login server, says so on a status screen and logs in to
+    the chat server with the same name and password; a failure says so and logs back in to the login
+    server. Going back to server select logs back in too (`logoutAndResetStatus`
+    @1001bbf0).
+  - The screen (`chat.bmp`, `txchat.bmp`): the chat at (38, 76), 348x274, the channels at (471, 73)
+    and who's in ours at (471, 210), a scrollbar each, a line to type in at (24, 395), five buttons
+    along the bottom, and the banner server select has, on `chattop1.bmp`. A click on a channel joins
+    it (`handleChatChannelSelection` @1002d260); a click on a name puts it in the line.
+  - The packets (`processChatNetworkMessages` @1002e330, `sendChatMessage` @1002df80) are u16 opcodes
+    on the login connection's protocol, among them 6 (the channels, answered with 7 for the first and
+    0x52 for the banner), 7 and 0x10 (who's in the channel), 9 (a line of chat, both ways), 0xc (a
+    channel joined, or not), 0xd and 0xe (someone in, someone gone).
+  - The rest was for Sony's use: 0x27 and 0x86 sent details of the player's computer
+    (`collectAndSendSystemInfo`), 0x61 ran a tracert (`executeTracertCommand`), 0x4c fetched a file
+    (`processFileDownloadRequest`).
 - **The music player** (`MusicPlayerWnd` @004285e3, `HandleMusicPlayerWndNotification` @0042898d,
   Toggle Music Player Window, ExecuteCmd 110, Alt+K) and its file picker (`CFileSelectionWnd`
   @0041af9a, only the music player's): a play-list of the player's own `.mp3`, `.wav` and `.m3u`
@@ -742,6 +763,7 @@ With an `OP_` name in the server's `patch_Mac.conf`:
 | 0x4037 | OP_ShopEnd | closes the merchant window | only receives it |
 | 0x4044 | OP_GroupDisband | nothing (an empty case) | only receives it |
 | 0x40ac | OP_FeignDeath | "%1 has fallen to the ground." or "%1 has been slain by %2!" (eqstr 1456, 12114) | only receives it |
+| 0x40aa | OP_Disarm, status 0xff | us being disarmed, which the client rolls itself (`msg_disarm` @004dfc2a): their skill less ours with the weapon + 10, held to 5..20, against 1..100; then the primary, secondary or range item to a free slot or a bag it fits (0x41b2 with our name when the cursor's full), eqstr 12889, and the answer sent back | disarms on its own side and sends only the result |
 | 0x40d4 | OP_SetTitle | copies a title into our profile | sent, in another layout |
 | 0x4114 | OP_CorpseDrag | "%1 has permission to drag corpse %2." (eqstr 1405) | only receives it |
 | 0x4134 | OP_LogoutWorld | writes a debug log line | only receives it |

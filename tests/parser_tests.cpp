@@ -17,6 +17,7 @@
 #include "spell_file.h"
 #include "textures.h"
 #include "tga.h"
+#include "widgets.h"
 #include "wld.h"
 #include "xml.h"
 #include "zone_regions.h"
@@ -1744,6 +1745,41 @@ TEST(FogInsideLiquids)
 	CHECK(FogInLiquid(Environment::VWater, seen, Vision::Ultravision, 0, fog) && fog.color == 0x01011f);
 	CHECK(FogInLiquid(Environment::Water, noon, Vision::Infravision, 1, fog) && fog.color == 0x0d2015);
 	CHECK(FogInLiquid(Environment::Water2, noon, Vision::Infravision, 1, fog) && fog.color == 0x1c1d22);
+}
+
+// The server select banner's text, a pixel at a time (updateUIBannerAnimation).
+TEST(BannerTickerRunsAndRepeats)
+{
+	struct Fixed : TextRenderer // 10 pixels a character
+	{
+		TextSize Measure(const std::string &text, int, int) override { return {static_cast<int>(text.size()) * 10, 20}; }
+		void Draw(Canvas &, int, int, const std::string &, int, uint32_t, int) override {}
+		void DrawWrapped(Canvas &, const Rect &, const std::string &, int, uint32_t, int) override {}
+	} text;
+	BannerTicker banner;
+	banner.Show("", text);
+	CHECK(!banner.Shown());
+	banner.Show(std::string(200, 'x'), text);
+	CHECK(banner.Rest().size() == BannerTicker::MaxChars);
+
+	banner.Show("ab", text);
+	CHECK(banner.Shown() && banner.X() == 0x198);
+	for (int i = 0; i < 0x198 - 0x16; ++i)
+		banner.Step(text);
+	CHECK(banner.X() == 0x16 && banner.Rest() == "ab");
+	for (int i = 0; i < 9; ++i) // its 10 pixels are off at 0x17 - 10
+		banner.Step(text);
+	CHECK(banner.X() == 0x16 && banner.Rest() == "b");
+	for (int i = 0; i < 9; ++i)
+		banner.Step(text);
+	CHECK(banner.X() == 0x198 && banner.Rest() == "ab");
+
+	banner.Advance(1000, false, text);
+	banner.Advance(1055, false, text);
+	CHECK(banner.X() == 0x198 - 5);
+	banner.Advance(5000, true, text); // a dialog up
+	banner.Advance(5010, false, text);
+	CHECK(banner.X() == 0x198 - 6);
 }
 
 int main()

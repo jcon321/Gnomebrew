@@ -132,7 +132,7 @@ rules of its own.
        (`CXWndManager::GetCursorToDisplay` @005a0690, `FrontEnd::DrawDefaultCursor`); eqmain's
        screens keep `cursor.bmp`.
      - **Not checked:** on Windows, or on a replay (no recording or server was at hand).
-2. **[PARTLY]** **Display-only windows**, showing what the server already sends:
+2. **[UNCHECKED]** **Display-only windows**, showing what the server already sends:
    - **[DONE]** **Player window** and **target window** (`frontend/game_values.*`, gauges in
      `sidl.cpp`).
      - **Done:** targeting ourselves: F1 and clicking our model in the chase view. The XP and AA
@@ -337,7 +337,7 @@ rules of its own.
        clicks while casting but a bard's song (`CInvSlot::HandleLButtonUp`).
      - **Not checked:** none of these checked live.
      - **Left out:** /showhelm is Zeal's, not eqgame's: out of the base client.
-   - **[PARTLY]** **The item on the cursor**.
+   - **[UNCHECKED]** **The item on the cursor**.
      - **Done:** clicking a spawn with it (or coins) gives it to them through a trade
        (`DropItemOrMoneyOnPlayer`, below), clicking the ground drops it (item 11), and AutoInventory
        with no room drops it (AutoGenInventory: "There was no place to put that!", eqstr 12937; a NO
@@ -586,7 +586,7 @@ rules of its own.
      - **Done:** under SPA 0x4b (Voice Graft) a say to our targeted pet is sent in its name
        (SendNewText @00538a4f, `ZoneSession::SendChannel`'s `sender`).
      - **Not checked:** the sender and the echo under SPA 0x4b, live.
-4. **[PARTLY]** **Cursor and dragging.** EQ's own cursors. (An item on the cursor follows it:
+4. **[UNCHECKED]** **Cursor and dragging.** EQ's own cursors. (An item on the cursor follows it:
    `DrawCursorAttachment`.)
    - **[UNCHECKED]** **Tooltips** (`WindowManager::DrawTooltip`, eqgame's DrawWindows and
      DrawTooltipAtPoint).
@@ -600,7 +600,7 @@ rules of its own.
        GetNoHelpTextString), in the system font. The world container's slots show their items' names
        as every bag window's do.
      - **Not checked:** the close and minimize boxes' help texts on a replay or on Windows.
-5. **[PARTLY]** **Options window** (`frontend/options_window.*`).
+5. **[DONE]** **Options window** (`frontend/options_window.*`).
    - **[DONE]** **The pages.**
      - **Done:** the Keyboard page (COptionsWnd's keyboard page; see 6), with a combo box
        (CComboWnd) in `frontend/sidl.*`, and the Colors page (ColorPageWndNotification, SaveColors,
@@ -1133,7 +1133,7 @@ rules of its own.
     - **Notes:** EQMacEmu builds `OP_MoneyUpdate` for a sale but never sends it: the trader's coins
       come as `OP_TradeMoneyUpdate`. RightClickedOnPlayer's "with a customer" (1468) reads an
       ActorInfo field nothing in eqgame sets; we always ask.
-34. **[PARTLY]** **The smaller windows**, each opened by its command or key:
+34. **[UNCHECKED]** **The smaller windows**, each opened by its command or key:
     - **[UNCHECKED]** **Breath** (`FrontEnd::BreathPassageOfTime`, `CBreathWnd`).
       - **Done:** `CanIBreathe`, `MaxAirSupply`, `ProcessAirSupply` and drowning's `ApplyDamage`;
         `AirSupply` from each profile.
@@ -1275,7 +1275,8 @@ rules of its own.
       TAKP's UI files don't have.
     - **Notes:** EQMacEmu sends `PetitionUpdate_Struct` and `Petition_Struct` with a 64-bit
       `time_t`, so on a 64-bit server they don't match eqgame's 0xb8 and 0x8ac byte layouts.
-37. **[PARTLY]** **What the zone sends that isn't handled yet.**
+37. **[UNCHECKED]** **What the zone sends.** Everything EQMacEmu sends that eqgame acts on is handled;
+    the rest is in README's Left out (Packets EQMacEmu never sends).
     - **Notes:** eqgame's dispatchers (`CEverQuest::HandleWorldMessage` @004e829f and its second
       half `FUN_004ebe1c`; Ghidra's split-off copies of the tail, `FUN_004e9eca` and its kin, add
       none) take 253 opcodes; `ZoneSession` takes 164, 162 of them eqgame's.
@@ -1345,16 +1346,6 @@ rules of its own.
         the zone by `Handle_OP_FaceChange`); eqgame only sends it (`CFacePick::WndNotification`).
       - **Notes:** an empty case: `OP_DuelAccept` (0x415d), passed on to the challenger by
         `Handle_OP_DuelAccept`.
-    - **[BLOCKED]** **Named in `patch_Mac.conf` and handled by eqgame, but EQMacEmu only receives
-      them:** `OP_ShopEnd`, `OP_GroupDisband`, `OP_FeignDeath`, `OP_CorpseDrag`, `OP_LogoutWorld`
-      (0x4134) and `OP_ResetModulationTimer` (0x426a). Worth a look only if the server starts
-      sending them (README's Left out, Packets EQMacEmu never sends).
-    - **[BLOCKED]** **Sent by EQMacEmu, but never in the form eqgame handles:** `OP_Disarm`'s
-      status 0xff (`msg_disarm` @004dfc2a, 24): us being disarmed, which the client rolls itself
-      (their skill less ours with the weapon + 10, held to 5..20, against 1..100; the primary,
-      secondary or range item to a free slot or a bag it fits, 0x41b2 with our name when the
-      cursor's full, `UpdateItemSlot`, `UpdateLight`, eqstr 12889, and the answer sent back).
-      EQMacEmu disarms on its own side and sends only the result.
     - **[UNCHECKED]** **`OP_Illusion`'s leftovers:**
       - **Done:** `GetNearestActorTag`'s list as `s3dGetWorldVisibleActorList` makes it: the place's
         region's PVS (0x22, `s3dDecodePVSForRegion`: `WldFile::ReadRegionMap`,
@@ -1380,15 +1371,9 @@ rules of its own.
         `RUG3_ACTORDEF` by the box where the sphere gave `CRATEA_ACTORDEF`.
       - **Notes:** a dwarf's, halfling's or gnome's z + 1 going to another zone (`DoTeleportB`)
         isn't sent anywhere and isn't ours.
-    - **[BLOCKED]** **Not sent by EQMacEmu** (no `OP_` name in `patch_Mac.conf`): 67 more opcodes
-      eqgame's dispatchers handle, each with what it does in README's Left out (Packets EQMacEmu
-      never sends). EQMacEmu does most of their jobs through other packets; the rest are Sony's GM
-      (36), housing, message board and limbo features. Worth a look if the server ever sends them:
-      MSG_TRAP_LOCATION (0x41f4), MSG_NPC_SAY_TEXT (0x425e, `msg_npc_say_text` @004e07b9: an NPC's
-      say or shout with its language through `HearBabel`, eqstr 1032, 1034, 1410, 1420),
-      MSG_SND_CORPSE_CON (0x4053) and its notes (2), MSG_DUST_CORPSE (0x404c), the inventory's
-      `msg_del_inventory` (@004e7ab9), `msg_mod_inventory` (@004e7d13), `msg_delete_iitem`
-      (@004e3c33) and its bank and coin kin.
+    - **[OUT]** **What eqgame handles and EQMacEmu never sends**, or never in a form eqgame can use:
+      README's Left out, Packets EQMacEmu never sends, has each one, what eqgame does with it and
+      what EQMacEmu does instead. Worth a look only if the server starts sending one.
 40. **[UNCHECKED]** **Camping** (`FrontEnd::StartCamp`, `CampPassageOfTime`, `ZoneSession::Camp` and
     `CancelCamp`).
     - **Done:** `CEverQuest_Camp` (@00530c7b)'s checks (frozen, mesmerized 12368, not sitting 12291,
@@ -1402,7 +1387,7 @@ rules of its own.
       never read.
 43. **[PARTLY]** **The front end's other screens** (eqmain.dll's `new_dll_main` @10025300).
     - **Notes:** the start screen's CREDITS and server select's NEWS say "not implemented"
-      (`SISATEXT_NOT_IMPLEMENTED`), and server select's CHAT button isn't drawn.
+      (`SISATEXT_NOT_IMPLEMENTED`).
       (ACCOUNT is our SINGLE PLAYER, 45; the TAKP folder and login server are set in our setup
       panel.)
     - **[TODO]** **Credits** (`displayCreditsScreen` @10021eb0, `processNextCreditLine` @10021df0,
@@ -1426,11 +1411,24 @@ rules of its own.
         Player's test bundle): keep it, hide it behind a flag such as `--dev`, or drop it.
       - **Not checked:** on Windows: the Browse pickers (`PickPath`), the resolution switch through
         the host, and Save's restart.
-    - **[TODO]** **News** (`displayAccountNewsScreen` @10019f90, `processNewsItems` @1001a1b0,
-      `checkAndDisplayNewsUpdates` @10026af0; the login server's `OP_LoginBanner` is the only news
-      EQMacEmu has).
-    - **[BLOCKED]** **The login server's chat** (`handleChatInterface` @1001bc40, `attemptChatLogin`
-      @1001bb30): EQMacEmu's login server has none.
+    - **[UNCHECKED]** **Server select's banner** (`BannerTicker` in `frontend/widgets.*`).
+      - **Done:** the login server's `OP_LoginBanner` (0x52) running through `sbanner.bmp` over the
+        top of server select, as `displayUIBanner` (@100012d0), `initializeBannerAnimation`
+        (@10001240) and `updateUIBannerAnimation` (@10001300) do it: 1 pixel each 10 ms, stopped
+        while a dialog's up. `parser_tests`' BannerTickerRunsAndRepeats; checked in the preview
+        against EQMacEmu's login server ("Welcome to EQMacEmu", its default with no `ticker` in
+        `login.json`'s `worldservers`).
+      - **Not checked:** on Windows: its speed and the bold Arial against the TAKP client.
+    - **[TODO]** **News**: server select's NEWS button.
+      - **To do:** the folder's `eqnews.txt` in a scrolling text box (`new_dll_main`'s state 5,
+        `displayTextWithScrollbar` @100268b0: `news.bmp` with `txnews2.bmp`, the text at (52, 74),
+        530x326, the scrollbar at (613, 61), OK).
+      - **To do:** the same screen by itself before server select when `eqnews.txt` has changed
+        (`checkAndDisplayNewsUpdates` @10026af0: the sum of its characters kept in `equchk.txt`).
+      - **Left out:** the account news (`displayAccountNewsScreen` @10019f90, `processNewsItems`
+        @1001a1b0): asked of Sony's login server (0x39); EQMacEmu's has none.
+    - **[OUT]** **The login server's chat** (`handleChatInterface` @1001bc40): chat channels for
+      before a server is picked, on a chat server of Sony's, from server select's CHAT button; EQMacEmu has none (README's Left out).
     - **[OUT]** **The splash and the intro** (`displaySplashScreen` @10021820, `playIntroVideo`
       @10025db0 with `processSmackVideoFrame`, `displayLicenseAgreements` @100267a0), the adapter
       and language pickers (`displayAdapterSelectionScreen` @1001c8d0,
@@ -1943,7 +1941,7 @@ rules of its own.
       writes the servers' config and starts MariaDB, the login server, world and `eqlaunch
       singleplayer` on 127.0.0.1; the front end logs in by itself and picks the world. Checked on
       Linux end to end (`sp_check`, `frontend_preview --singleplayer`, fake releases from the native
-      server build, and GitHub's real, still empty, list).
+      server build).
     - **To do:** the plan's database and `runtime/` sizes are estimates measured once (about 400 and
       20 MB), not the release's own.
     - **To do:** a download that stops starts over (no HTTP range resume).
@@ -1953,14 +1951,13 @@ rules of its own.
     - **To do:** QueryServ isn't started (no query logging).
     - **To do:** quitting from the zone without camping: the zone gets Ctrl+C and shuts down, but
       whatever it hadn't saved since the last save is lost (as when a server stops).
+    - **Not checked:** the published release (v0.1) downloaded and run from the start screen.
     - **Not checked:** everything Windows-only is untested on Windows: `platform_win32.cpp` (WinHTTP
       for GitHub's API and the downloads, the job object, Ctrl+C through `AttachConsole`),
       `mariadb-install-db.exe`'s flags and its `my.ini`, the folder picker, the restart on a new
       TAKP folder, and the server's MSVC build and bundle (the server repo's `windows/build.ps1`,
       `singleplayer/package.ps1`).
     - **Left out:** UCS isn't started: single player has no chat channels.
-    - **[BLOCKED]** **A first server release** (the list is empty until the server repo pushes a
-      `v*` tag).
 
 ## Old UI
 

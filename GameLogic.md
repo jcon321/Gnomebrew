@@ -47,6 +47,14 @@ Layouts, art names, fonts and colors come from the `eqmain.dll` decompile (TAKP-
   select.
 - **Art:** `eqfeart1.pak` to `eqfeart17.pak`, searched in load order. Each is a PFS archive of
   24-bit BMPs, with magenta (`#FF00FF`) as the transparent color key.
+- **Server select's banner** (`displayUIBanner` @100012d0, as `0x0052` comes; `BannerTicker` in
+  `frontend/widgets.*`): `sbanner.bmp` over the top 640x49, `sbanner_overlay.bmp` on it, and the
+  text in Arial 20 weight 600, `0xc81000` (blue), running through the slot from x 408 to 22 at y 20.
+  `updateUIBannerAnimation` (@10001300) moves it a pixel each pass of the screen's loop, which waits
+  up to 10 ms for a packet (`receiveMessageFromDomain`'s 10), so about 100 pixels a second at most.
+  Past the left edge a character is dropped as its width is up (`width <= 23 - x`, x back to 22), and
+  after the last the text starts again from the right. A dialog runs its own loop, and the banner
+  stops under it.
 - **Buttons:** the `createStandardButton` styles at 0x100550e8 are `sbutton`, `mbutton`,
   `button`, `eqbutton` and `lsb`. Each has three images: normal, hover, pressed.
 - **Strings:** `eqtext.txt`, loaded by `loadLocalizedTextStrings` @10032ff0. Every quoted
@@ -4868,7 +4876,7 @@ vendored `third_party/rdplib` and sets it up the way `net_connect` (eqgame.exe `
 |------|--------------|----------------|
 | 1 | `0x0059` SessionReady | `0x0059` with a build date string |
 | 2 | `0x0001` LoginPC: 40 bytes, `{user[20], pass[20]}` DES-CBC with Verant's key as key and IV | `0x0004` LoginAccepted with `"LS#<id>"`, or `0x0002` ClientError with text |
-| 3 | `0x0052` LoginBanner | `0x0052`: 4 bytes, then the banner text |
+| 3 | `0x0052` LoginBanner | `0x0052`: a u32 count (EQMacEmu: 1), then each text and its zero; eqmain shows the first (`loadBannerStrings` @100011e0, 128 characters) |
 | 4 | `0x0046` ServerListRequest | `0x0046`: `u16 count, pad[2], u8 showcount`, then per world `name\0 ip\0` and 13 bytes of flags |
 | 5 | `0x0047` PlayEverquestRequest with the world IP string | `0x0047`: 17 bytes, the 10-character key at offset 1 |
 

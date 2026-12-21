@@ -9063,6 +9063,7 @@ int main(int argc, char **argv)
 			fprintf(stderr, "[preview] never reached server select\n");
 			return 1;
 		}
+		h.RunUntil([] { return false; }, 2500); // the banner's text well into its slot
 		h.Snapshot("6-server-select");
 
 		h.Key(InputEvent::Key::Enter); // PLAY the selected server

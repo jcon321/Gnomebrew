@@ -27,6 +27,9 @@ struct TextStats
 	int rasterized = 0;
 };
 
+// eqmain's bold (setFontForTextRendering's 600): drawn a string at a time, as its weight 0 is.
+constexpr int EqmainBold = 600;
+
 class TextRenderer
 {
 public:
@@ -35,7 +38,7 @@ public:
 	TextStats stats;
 
 	// height is CreateFont's lfHeight in pixels. weight 0 is one of eqmain's fonts (default weight),
-	// drawn a string at a time. Any other weight is one of eqgfx's cached fonts, the in-game
+	// drawn a string at a time, and EqmainBold its bold. Any other weight is one of eqgfx's cached fonts, the in-game
 	// SIDL fonts (100 or 700, SidlFontWeight), built and drawn glyph by glyph as eqgfx does.
 	virtual TextSize Measure(const std::string &utf8, int height, int weight = 0) = 0;
 	// Top-left aligned, transparent background.

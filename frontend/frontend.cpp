@@ -560,6 +560,11 @@ void FrontEnd::EnterServerSelect()
 	m_sort_name.rect = {0xbe, 0x52, 16, 16};
 	m_sort_population.rect = {0x136, 0x52, 16, 16};
 
+	// The banner's answer comes before the server list (LoginSession asks for it first).
+	m_banner.image = &m_art.Get("sbanner.bmp");
+	m_banner.overlay = &m_art.Get("sbanner_overlay.bmp");
+	m_banner.Show(m_session.Banner(), m_text);
+
 	m_last_list_request_ms = m_now_ms;
 	RebuildServerLists();
 	m_overlay_message = m_strings.Get("GREEN_SERVER_SHORT");
@@ -1643,6 +1648,8 @@ void FrontEnd::Update(uint64_t now_ms)
 			SaveUiLayout();
 	}
 
+	if (m_screen == Screen::ServerSelect)
+		m_banner.Advance(now_ms, m_dialog.open, m_text);
 	if (m_screen == Screen::ServerSelect && !m_submitting && now_ms - m_last_list_request_ms > ServerListRefreshMs) {
 		m_last_list_request_ms = now_ms;
 		m_session.RequestServerList();
@@ -1736,6 +1743,7 @@ void FrontEnd::RenderLogin(Canvas &canvas, uint64_t now_ms)
 void FrontEnd::RenderServerSelect(Canvas &canvas)
 {
 	canvas.Blit(m_art.Get("selserver.bmp"), 0, 0);
+	m_banner.Draw(canvas, m_text);
 
 	m_text.Draw(canvas, 0xd2, 0x52, m_strings.Get("SISATEXT_SERVER_NAME"), FontSize::Normal, Colors::Label);
 	m_text.Draw(canvas, 0x14a, 0x52, m_strings.Get("SISATEXT_SERVER_PLAYERS"), FontSize::Normal, Colors::Label);

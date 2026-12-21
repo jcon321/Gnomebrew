@@ -12,7 +12,7 @@
 //   says. Weight 600 and up is the bold file (arialbd.ttf).
 // - Coverage is FreeType's 8-bit greyscale, not ClearType's per channel.
 //
-// Weight 0 is one of eqmain's fonts, a string drawn whole; any other weight is one of eqgfx's
+// Weight 0 is one of eqmain's fonts (EqmainBold its bold), a string drawn whole; any other weight is one of eqgfx's
 // cached fonts (see text.h, GameLogic.md "In-game text"): each glyph cut to its advance and the
 // font's height, its coverage kept to four bits.
 

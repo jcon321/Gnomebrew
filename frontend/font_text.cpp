@@ -362,7 +362,7 @@ TextSize FontTextRenderer::Measure(const std::string &utf8, int height, int weig
 	if (!font)
 		return {};
 	std::u32string text = Decode(utf8);
-	if (weight == 0) // GetTextExtentPoint32: every character's advance, on one line
+	if (weight == 0 || weight == EqmainBold) // GetTextExtentPoint32: every character's advance, on one line
 		return {Advance(*font, text, 0, text.size()), font->height};
 	// calculateTextWidth: the sum of the glyphs' widths, the widest line's.
 	int width = 0, line = 0;
@@ -444,7 +444,7 @@ void FontTextRenderer::Draw(Canvas &canvas, int x, int y, const std::string &utf
 	if (!font)
 		return;
 	std::u32string text = Decode(utf8);
-	if (weight != 0)
+	if (weight != 0 && weight != EqmainBold)
 		DrawCells(canvas, *font, x, y, text, rgb);
 	else
 		DrawRun(canvas, *font, x, y, text, 0, text.size(), rgb);
