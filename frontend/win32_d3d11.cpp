@@ -1152,10 +1152,12 @@ bool D3d11Device::Create(HWND window, int width, int height, bool vsync, std::st
 	       SUCCEEDED(device->CreateBuffer(&pass, nullptr, &m->background_pass)) &&
 	       SUCCEEDED(device->CreateBuffer(&batch, nullptr, &m->batch_constants));
 
-	// Bilinear with mipmaps, like eqgfx's D3DTEXF_LINEAR, repeating.
+	// Bilinear with mipmaps, like eqgfx's D3DTEXF_LINEAR, repeating, each mip taken a level sharper
+	// than its size on the screen (initializeRenderDeviceState @1006f010's D3DTSS_MIPMAPLODBIAS -1).
 	D3D11_SAMPLER_DESC sampler{};
 	sampler.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
 	sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
+	sampler.MipLODBias = -1.0f;
 	sampler.ComparisonFunc = D3D11_COMPARISON_NEVER;
 	sampler.MaxLOD = D3D11_FLOAT32_MAX;
 	made = made && SUCCEEDED(device->CreateSamplerState(&sampler, &m->sampler));

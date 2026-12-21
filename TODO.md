@@ -1587,6 +1587,8 @@ rules of its own.
     - **Done:** the video modes window lists the modes again each time it opens, for the monitor
       it's on (ours: eqgame's Init runs once; README's Custom changes).
     - **Not checked:** the list after a monitor change, on Windows.
+    - **Not checked:** the mip bias of -1 (GameLogic.md, Texture filtering) on Windows, against the TAKP
+      client: distant ground and walls as sharp as its.
     - **Left out:** `s3dAdjustDMSpriteMeshDetail` (@100159b0), the mesh half of the dynamic LOD: a
       far mesh's progressive edge collapses (the 0x36 fragment's ops), coarser for 2001's
       hardware; ours draws meshes whole (README's Left out).
