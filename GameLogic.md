@@ -2561,8 +2561,8 @@ eqgame's `OP_MoveItem`.
   "%s has triggered your sentinel." (`trimName`) for anyone else (a horse's rider), chat 0x108
   (`Missiles::SetDown`, `FrontEnd`'s frame). Any other spell checks us every 3 s (within its AE
   range, the caster seeing us), but `HitActor` does nothing for a missile the zone sent (+0x300
-  is only set on `DoAttack`'s own). Upstream EQMacEmu never sends one: its `SE_Sentinel` does
-  nothing and no spell calls `ProjectileAnimation`. Ours (`../my-eqmac-server`,
+  is only set on `DoAttack`'s own). Upstream EQMacEmu never sends a kind 9: its `SE_Sentinel`
+  does nothing, and its bolts come as kind 28 (below). Ours (`../my-eqmac-server`,
   `Client::SendSentinelProjectile`) sends the caster one as the spell is cast: kind 9, the spell,
   source the caster, target the spell's, no speed, model IT68 (the original's isn't known; none
   draws IT63, a bag). Checked on a replay with an injected Sentinel (`... fall`), and live that
@@ -2570,8 +2570,11 @@ eqgame's `OP_MoveItem`.
   Two things differ from eqgame so it glides onto its target: it's
   drawn on along its push between the 32 ms steps (eqgame's sits still between them), and a climb
   off by under 16 is stepped too (eqgame leaves it until the last 32 units, then snaps).
-  - **This server's bolts** (`Mob::ProjectileAnimation`): kind 28 rather than 9, object 0 rather than
-    the spell, model `IT68` (a small orb) with light 8, speed 1, not aimed, level. So no spell
+  - **EQMacEmu's bolts** (upstream and ours alike): a travel type 3 spell (`spells_en.txt` field
+    109: the bolts, Blazing Comet, the fireworks and a few more) launches a `Beacon::BoltSpell`
+    that lands the spell when it gets there, and `Mob::ProjectileAnimation(target, 0, false, 1.0f)`
+    sends everyone in the zone the OP_Projectile to see it by: kind 28 rather than 9, object 0
+    rather than the spell, model `IT68` (a small orb) with light 8, speed 1, not aimed, level. So no spell
     effect rides on them, and the caster swings (animation 5, skill 0's) rather than casting.
     Speed 1 not aimed settles at 5.33 units a 50 ms step, 107 a second, against the zone's own bolt
     (`Beacon::BoltSpell`) at 100. `SpellsNew.eff` has no missile stage for any bolt (only the

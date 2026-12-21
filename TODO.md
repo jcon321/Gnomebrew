@@ -1498,9 +1498,10 @@ rules of its own.
       injected Sentinel (`frontend_preview ... fall`).
     - **Notes:** the other spells' check (us every 3 s within the AE range) ends in `HitActor`, which
       does nothing for the zone's missiles (`EQPMInfo`+0x300 is set only on `DoAttack`'s own).
-      Upstream EQMacEmu never sends a spell missile (`SE_Sentinel` does nothing, no spell calls
-      `ProjectileAnimation`); `../my-eqmac-server` sends the caster a Sentinel's (kind 9, the spell,
-      IT68, still at the target), checked live (`#cast 299`).
+      Upstream EQMacEmu never sends a kind 9 spell missile (`SE_Sentinel` does nothing; its bolts
+      come as kind 28, IT68, through `Mob::ProjectileAnimation`, GameLogic.md "Missiles");
+      `../my-eqmac-server` sends the caster a Sentinel's (kind 9, the spell, IT68, still at the
+      target), checked live (`#cast 299`).
     - **Notes:** our own arrows and throws come back from the zone as OP_Projectile (EQMacEmu sends
       them to the shooter too); DoAttack's own EQMissile is only for a shot with no target, which
       `CanIHitTarget` stops online.
