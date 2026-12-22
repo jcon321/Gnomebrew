@@ -225,8 +225,9 @@ stay gets only jobs it can do from there.
 It heals whoever is expected to fall below their limit, tanks first, choosing the healer who is in range, has the mana, and
 whose spell lands in time and wastes least. With one healer, that comes down to who to heal first
 and which spell saves the most mana. In a raid, a boss tank gets a rotation of evenly spaced long heals, with a fast healer
-in reserve. If a heal is no longer needed, that healer stops the cast and saves the mana, where
-the game allows it (check how a client cancels a cast; the code found so far is for bard songs).
+in reserve. If a heal is no longer needed, that healer stops the cast and saves the mana:
+`ZoneSession::StopCasting()` (an empty `OP_ManaChange`) makes the server interrupt any spell, not only a song, and
+mana is only spent when a spell finishes.
 
 A job isn't changed without a good reason, so bots don't dither between two targets.
 
@@ -256,6 +257,18 @@ First classes: warrior, cleric, enchanter and wizard. They cover tanking, healin
 
 Your own character is in the shared picture too, so bots heal and protect you. The leader gives you no jobs, but counts
 the role you fill.
+
+### When the party dies
+
+This will happen often in dungeons, so it's part of a good group, not an extra. Proposed:
+
+- **Someone can still resurrect:** the leader waits until the fight is over, then has the best resurrecter bring people
+  back, other resurrecters and healers first. Bots accept a resurrection by themselves.
+- **Nobody can:** each bot returns to its bind point and waits there. Bots don't run back on their own. You give the
+  order, and they travel with you, as they do anywhere else.
+- **Corpses:** a bot back at its own corpse loots it and puts its gear back on without being told. This is the one
+  exception to "bots loot only when told". The window lists each corpse still out there, and its zone.
+- **Bind points:** bots should be bound where you are, or a wipe scatters them over several zones.
 
 ### Seeing why
 
@@ -317,7 +330,11 @@ also need their name typed.
 - Tradable items go through a normal trade that Gnomebrew runs from both sides, so the server needs nothing. The two
   characters must be close together.
 - No-drop items are assigned from the corpse: you pick a bot in the loot window and it loots the item itself. No-drop
-  trading stays off. Check who the server allows to loot in a raid.
+  trading stays off.
+- In a group, every member may loot. A new raid starts at loot type 1, where only the raid leader can. Gnomebrew sets
+  type 3 (leader and named looters) when it forms a raid, and adds you and the bots as looters.
+- Raid leadership stays with the character that has it when you switch, so the character you switch to needs to be a
+  looter too.
 
 ## Movement
 
@@ -329,7 +346,8 @@ also need their name typed.
    - `.map` gives line of sight and the floor height.
 3. **Stuck:** no progress for a few seconds means repath, then ask the player. Warping is a last resort and a setting.
 
-Bots move at their real run speed. The server's warp detector is off by default, but others in its cheat rules are on.
+Bots move at their real run speed. The server's warp detector is off by default. The zone,
+gate and fast-memorize detectors are on, but they only log, so they won't block a bot.
 
 **Zoning:** the bots see which zone you're entering and where you crossed. Each one walks to that spot
 and asks to zone. If the zone refuses, the bot retries. The bundle's three dynamic zones are enough while the
@@ -372,8 +390,9 @@ Armor comes from a short hand-picked list by armor type and level range. Use no-
 make platinum.
 
 **Keys and flags follow you.** If you can enter a zone, your bots can. The sync copies them from your character, so it has
-to name you, and the server should check that you're both on this Single Player server. How this server stores keys and
-flags still needs looking up. Alternate abilities don't follow: bots earn them by playing.
+to name you, and the server should check that you're both on this Single Player server. Keys are in `character_keyring`
+and zone flags in `character_zone_flags`. Lua can check and add both (`KeyRingCheck`, `KeyRingAdd`, `HasZoneFlag`,
+`SetZoneFlag`), but no call to list keys was found, so the handler loops over a list of known keys and zones. Alternate abilities don't follow: bots earn them by playing.
 
 **Experience** is split by the normal rules, with a Single Player setting to raise the rate. The server already has the
 rules: `Character:ExpMultiplier`, `GroupExpMultiplier`, `RaidExpMultiplier` (0.6 by default) and `AAExpMultiplier`.
@@ -404,7 +423,9 @@ The aim is to jump into any bot in the same zone, mid-fight, with no loading scr
 3. The screen attaches to the new session and rebuilds its windows.
 4. The party follows whoever you are now.
 
-**What makes it hard:** front-end modules attach to one `ZoneSession`, and some keep their own state. Spawns, items and
+**What makes it hard:** `Frontend` owns its `LoginSession`, `WorldSession` and `ZoneSession` by value
+(`frontend/frontend.h`), and about 20 modules keep a pointer to that one zone session. The session has to become
+replaceable everywhere before anything can switch. Some modules also keep their own state. Spawns, items and
 the profile live in the session, so they come along. Buffs, casting, group, raid and ability timers live in the
 modules, so the bot has to keep the same things and hand them over.
 
@@ -434,19 +455,29 @@ The group comes first, and is worth having even if raids never work out. Raid wo
 in something you can run.
 
 ### 1. One bot, and a switch
-The `bots/` library and `gnomebrew-bots`. One cleric joins your group, follows, assists and heals. Then a rough
-switch into it inside Gnomebrew.
-**Done when** the cleric survives ten zone lines and a death, and you can switch into it and back in a fight.
+
+**1a. One cleric.** The `bots/` library and `gnomebrew-bots`. One cleric joins your group, follows, assists and heals.
+**Done when** the cleric survives ten zone lines and a death.
+
+**1b. Early load check.** 6, 12 and 24 simple bots that follow and cast, with `gnomebrew-bots`. It's a warning, not the
+final answer: phase 6 is the full test.
+**Done when** the client CPU, zone CPU and action delay at each size are written down here, and nothing rules out 24.
+
+**1c. The switch.** Make the front end's session replaceable, with no change to normal play. Switch between two idle
+characters first, then in a fight.
+**Done when** you can switch into the cleric and back in a fight, with buffs, casts and timers right.
 This decides mid-fight or out-of-combat switching.
 
 ### 2. A good group
-The shared picture and the leader, with warrior, cleric, enchanter and wizard tables, `.nav` and `.path` movement, camp and
-crawl, and mana breaks.
+First `#botsync` with basic armor and spell sets, run by hand, because testing a group needs leveled, equipped bots.
+Then the shared picture and the leader, with warrior, cleric, enchanter and wizard tables, `.nav` and `.path` movement, camp and
+crawl, mana breaks, and recovering from a wipe.
 **Done when** you and five bots clear a dungeon and hold a camp on auto, with you as the tank, as the healer and as
-damage, and again with no enchanter.
+damage, and again with no enchanter. After a full wipe, the party gets back to its corpses, has its gear on
+and carries on, with no more than a few orders from you.
 
 ### 3. Hiring and the roster
-`#botsync`, basic armor, spell sets, hire, bench, catch-up, dismiss and saved groups, in a window that looks like our
+Hire (which runs `#botsync` for you), bench, catch-up, dismiss and saved groups, in a window that looks like our
 OPTIONS screen.
 **Done when** you can hire a cleric at level 20 and have it fighting beside you without typing a command.
 
@@ -480,8 +511,8 @@ Healer and tank assignments, off-tanks, raid group orders, and saved boss plans.
 
 | Risk | Plan |
 |---|---|
-| Mid-fight switching is too hard | Tested in phase 1, with two fallbacks |
-| A raid of fighting bots is too much for the PC or the zone | Measured in phase 6. Groups don't depend on it |
+| Mid-fight switching is too hard | Tested in phase 1c, with two fallbacks |
+| A raid of fighting bots is too much for the PC or the zone | Early check in phase 1b, measured in phase 6. Groups don't depend on it |
 | The brain grows without end | Class data in tables, four classes first |
 | Raid needs make the group worse | The group is built and finished first; raid extras stay off in a group |
 | One bad decision affects the whole party | Logged reasons, replayable pictures, reflexes in each bot |
@@ -499,7 +530,7 @@ Healer and tank assignments, off-tanks, raid group orders, and saved boss plans.
 - Mid-fight switching is the aim; out of combat is acceptable.
 - The bot window looks like our OPTIONS screen.
 - One central brain runs the party at any size; bots carry out jobs.
-- Experience follows the normal rules, with a setting to raise the rate.
+- Experience follows the normal rules, with a setting to raise the rate. The default raid rate is fine for now.
 - Keys and flags follow you. Bots earn alternate abilities.
 - No-drop loot is assigned to a bot from the corpse.
 - "Go here" works from where you stand first, then by clicking the ground.
@@ -509,10 +540,9 @@ Healer and tank assignments, off-tanks, raid group orders, and saved boss plans.
 
 ## To find out
 
-1. Who can loot a corpse in a raid, and how a bot is given one item.
-2. How the server stores keys and zone flags.
-3. How a client cancels its own cast.
-4. How closely aggro can be estimated from what clients see.
+1. How closely aggro can be estimated from what clients see. A rough estimate is enough to start.
+2. Whether some zone access depends on quest globals or other quest state, which `#botsync` would have to copy too.
+3. How bots get bound near you: a caster in the party, or `#botsync`.
 
 ## References
 
