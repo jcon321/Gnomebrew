@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <sstream>
 
 namespace
 {
@@ -11,6 +12,42 @@ namespace
 		return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
 			std::chrono::steady_clock::now().time_since_epoch()).count());
 	}
+
+	std::string Lower(std::string text)
+	{
+		std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+		return text;
+	}
+
+	std::string Describe(const std::string &name, int class_id, int race, int level)
+	{
+		return name + ", level " + std::to_string(level) + " " + RaceName(static_cast<uint16_t>(race)) + " " +
+			ClassName(static_cast<uint8_t>(class_id));
+	}
+}
+
+std::vector<KnownBot> ReadRoster(const std::string &text)
+{
+	std::vector<KnownBot> roster;
+	std::istringstream in(text);
+	for (std::string entry; std::getline(in, entry, ',');) {
+		std::istringstream fields(entry);
+		KnownBot bot;
+		char c1 = 0, c2 = 0;
+		if (std::getline(fields >> std::ws, bot.name, ':') && fields >> bot.class_id >> c1 >> bot.race >> c2 >> bot.level &&
+			!bot.name.empty() && c1 == ':' && c2 == ':')
+			roster.push_back(bot);
+	}
+	return roster;
+}
+
+std::string WriteRoster(const std::vector<KnownBot> &roster)
+{
+	std::string text;
+	for (const KnownBot &bot : roster)
+		text += (text.empty() ? "" : ",") + bot.name + ":" + std::to_string(bot.class_id) + ":" + std::to_string(bot.race) + ":" +
+			std::to_string(bot.level);
+	return text;
 }
 
 BotRunner::BotRunner(const SpellFile *spells, Log log)
@@ -70,7 +107,8 @@ void BotRunner::TellNews()
 		if (std::string line = bot->TakeNews(); !line.empty())
 			news.push_back(line);
 		const BotAccount &account = connection.Account();
-		if (connection.Finished() && before != State::Camping && account.create_class == 0 && connection.ZonesEntered() == 0) {
+		Remember(*bot);
+		if (connection.Finished() && connection.NoCharacter()) {
 			m_log("bot " + bot->Name() + ": " + connection.Problem());
 			news.push_back("There's no bot called " + bot->Name() + " yet.  /bot add " + bot->Name() + " <class> [race] makes one.");
 			m_told.erase(bot.get());
@@ -147,7 +185,7 @@ std::string BotRunner::Add(const BotAccount &account)
 			here->Come();
 			return {};
 		}
-		return account.character + " is already in: " + Status(*here) + ".";
+		return account.character + " is " + Status(*here) + ".";
 	}
 	Bot &bot = m_party.AddBot(account);
 	bot.Come();
@@ -165,15 +203,72 @@ std::string BotRunner::Add(const BotAccount &account)
 
 std::string BotRunner::Status(const Bot &bot)
 {
+	using State = BotConnection::State;
 	const BotConnection &connection = bot.Connection();
-	if (connection.InZone())
-		return (bot.Doing().empty() ? std::string("waiting") : bot.Doing()) + ", in " + connection.Zone().Info().long_name;
 	if (connection.MakingAccount())
 		return "being made";
-	std::string line = BotConnection::StateName(connection.GetState());
-	if (connection.GetState() == BotConnection::State::Failed)
-		line += ": " + connection.Problem();
-	return line;
+	switch (connection.GetState()) {
+	case State::InZone:
+		return "online, " + (bot.Doing().empty() ? std::string("waiting") : bot.Doing()) + ", in " + connection.Zone().Info().long_name;
+	case State::Zoning: return "online, between zones";
+	case State::Camping: return "online, camping";
+	case State::LoggingIn:
+	case State::AtWorld:
+	case State::Entering: return "logging in";
+	case State::Failed: return "offline, trying again (" + connection.Problem() + ")";
+	default: return "offline";
+	}
+}
+
+void BotRunner::Remember(const Bot &bot)
+{
+	// Not the player's own character, left to us by a switch: its account isn't a bot's.
+	const BotConnection &connection = bot.Connection();
+	if (!connection.InZone() || connection.Account().user != "bot" + Lower(bot.Name()))
+		return;
+	const ZoneProfile &me = connection.Zone().Profile();
+	KnownBot now{bot.Name(), me.class_id, me.race, me.level};
+	auto known = std::find_if(m_roster.begin(), m_roster.end(), [&](const KnownBot &k) { return k.name == now.name; });
+	if (known == m_roster.end())
+		known = m_roster.insert(m_roster.end(), KnownBot{now.name});
+	if (known->class_id == now.class_id && known->race == now.race && known->level == now.level)
+		return;
+	*known = now;
+	m_roster_changed = true;
+}
+
+std::vector<std::string> BotRunner::List()
+{
+	std::string you;
+	{
+		std::lock_guard<std::mutex> lock(m_you_mutex);
+		you = m_you.in_game ? m_you.name : "";
+	}
+	std::vector<std::string> lines;
+	for (const KnownBot &known : m_roster) {
+		const Bot *bot = m_party.Find(known.name);
+		lines.push_back(Describe(known.name, known.class_id, known.race, known.level) + ": " +
+			(bot ? Status(*bot) : known.name == you ? "online, played by you" : "offline"));
+	}
+	for (const auto &bot : m_party.Bots()) { // your own character while you're someone else, and any being made
+		if (std::any_of(m_roster.begin(), m_roster.end(), [&](const KnownBot &k) { return k.name == bot->Name(); }))
+			continue;
+		std::string who = bot->Name();
+		if (bot->Connection().InZone()) {
+			const ZoneProfile &me = bot->Connection().Zone().Profile();
+			who = Describe(who, me.class_id, me.race, me.level);
+		}
+		lines.push_back(who + ": " + Status(*bot));
+	}
+	return lines;
+}
+
+std::string BotRunner::Absent(const std::string &name) const
+{
+	for (const KnownBot &known : m_roster)
+		if (Lower(known.name) == Lower(name))
+			return known.name + " is offline.  /bot add " + known.name + " brings them in.";
+	return "There's no bot called " + name + ".";
 }
 
 BotHooks BotRunner::Hooks()
@@ -192,14 +287,14 @@ BotHooks BotRunner::Hooks()
 		std::lock_guard<std::mutex> lock(m_mutex);
 		Bot *bot = m_party.Find(name);
 		if (!bot)
-			return "There's no bot called " + name + ".";
+			return Absent(name);
 		bot->Dismiss();
 		return {};
 	};
 	hooks.can_switch = [this](const std::string &name) -> std::string {
 		std::lock_guard<std::mutex> lock(m_mutex);
 		const Bot *bot = m_party.Find(name);
-		return bot ? bot->CantSwitch() : "There's no bot called " + name + ".";
+		return bot ? bot->CantSwitch() : Absent(name);
 	};
 	hooks.swap = [this](const std::string &name, ZoneSession &zone, CharacterState &state) {
 		std::lock_guard<std::mutex> lock(m_mutex);
@@ -213,11 +308,15 @@ BotHooks BotRunner::Hooks()
 	};
 	hooks.list = [this] {
 		std::lock_guard<std::mutex> lock(m_mutex);
-		std::vector<std::string> lines;
-		for (const auto &bot : m_party.Bots()) {
-			lines.push_back(bot->Name() + ": " + Status(*bot));
-		}
-		return lines;
+		return List();
+	};
+	hooks.set_roster = [this](const std::string &text) {
+		std::lock_guard<std::mutex> lock(m_mutex);
+		m_roster = ReadRoster(text);
+	};
+	hooks.roster_changed = [this]() -> std::string {
+		std::unique_lock<std::mutex> lock(m_mutex, std::try_to_lock); // each frame: never waits for a step
+		return lock && std::exchange(m_roster_changed, false) ? WriteRoster(m_roster) : std::string();
 	};
 	hooks.news = [this] {
 		std::lock_guard<std::mutex> lock(m_you_mutex);

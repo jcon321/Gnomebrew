@@ -1051,6 +1051,12 @@ namespace
 				h.Key(InputEvent::Key::Enter);
 				run(700);
 			}
+			else if (verb == "quick") { // "say", and on at once: for a picture of what it starts
+				h.Key(InputEvent::Key::Enter);
+				h.Type(arg);
+				h.Key(InputEvent::Key::Enter);
+				run(50);
+			}
 			else if (verb == "wait")
 				run(std::atoi(arg.c_str()));
 			else if (verb == "skill") {
@@ -7178,6 +7184,8 @@ int main(int argc, char **argv)
 		ui.video_mode = [] { return VideoMode{0, 0, 60, 0x16}; };
 	}
 	// The bots (/bot), with any login here; $GB_BOT, USER:PASS:NAME, is brought in once we're in a zone.
+	if (std::getenv("GB_BOT") && config.settings_ini.empty())
+		config.settings_ini = std::string(argv[2]) + "/Gnomebrew.ini"; // where the bots there are is kept
 	BotRunner bots(&spells, [](const std::string &line) { printf("[bots] %s\n", line.c_str()); });
 	bots.SetStringTable(ui.eqstr);
 	if (!replay) {
@@ -9532,7 +9540,13 @@ int main(int argc, char **argv)
 				int result = VerifyTest(frontend, h, verify_steps ? verify_steps : "");
 				// The bots camp when we do, but one that was zoning starts late: left behind, it's linkdead.
 				auto list = bots.Hooks().list;
-				if (!h.RunUntil([&] { return list().empty(); }, 45000))
+				auto gone = [&] {
+					for (const std::string &line : list())
+						if (line.size() < 9 || line.compare(line.size() - 9, 9, ": offline") != 0)
+							return false;
+					return true;
+				};
+				if (!h.RunUntil(gone, 45000))
 					printf("[preview] a bot is still in\n");
 				return result;
 			}

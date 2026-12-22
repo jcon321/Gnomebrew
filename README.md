@@ -534,7 +534,8 @@ named in them ("see The ground", "see Keymap") are GameLogic.md's:
   race picked at random if none's given; `/bot add NAME` brings back one that's made. It comes to where you are,
   whatever zone it's in (the server's `#botcome`: its `quests/lua_modules/gnomebrew-bots`, which SINGLE PLAYER turns
   on; an older server hasn't got it), and `/bot add NAME` again fetches it from another zone. Invite it to your group. `/bot switch NAME` makes
-  you that character and leaves the one you were to the bots; `/bot camp NAME` sends one out; `/bot` lists them.
+  you that character and leaves the one you were to the bots; `/bot camp NAME` sends one out; `/bot` lists
+  every bot you've made, online or offline (kept in `[SinglePlayer] Bots`).
 - **SINGLE PLAYER** (`singleplayer/`, its README): a private server on this PC. Clicked, it asks,
   every time: a list of the server releases (Gnomebrew-SinglePlayer-Server's GitHub releases, the
   newest first, read as the question opens, with what's already downloaded even offline), the
@@ -1172,7 +1173,7 @@ does something else instead:
   - `$GB_BOT` (`USER:PASS:NAME[:CLASS [RACE]]`) brings a bot in first. `inzone NAME` waits for a player to be here, `me` prints
     who we are with the cast, gems and buffs and their times left, `gem N` clicks a gem (0 to 7), `until TEXT` waits for a chat line, and `say /bot
     switch NAME` switches
-  - `say TEXT`: the chat line (a slash command, or a GM's `#level 30`, `#set skill_all_max`,
+  - `say TEXT`: the chat line (`quick TEXT` goes on after 50 ms) (a slash command, or a GM's `#level 30`, `#set skill_all_max`,
     `#summonitem 8009`, `#summon`, `#zone qeynos2`); `wait MS`; `state`; `snap NAME`
   - `skill N` (`UseSkill`), `attack`, `casts` (a gem's, an ability's and an item's cast tried:
     whether `CastSpell` lets each go)

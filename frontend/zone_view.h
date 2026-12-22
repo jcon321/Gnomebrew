@@ -197,7 +197,8 @@ public:
 	// lying (D05, held as a death is) go down and stay there; 100 from them gets up (kneeling's
 	// P05 backwards, the others' P02), all of it, even as we move off. In first person the view
 	// goes down and up with our head.
-	void SetStance(uint8_t stance);
+	// `already`: we're like that as we appear, with nothing played (a switch into someone sitting).
+	void SetStance(uint8_t stance, bool already = false);
 	bool StandingUp() const { return m_standing_up; } // getting up: the pose backwards hasn't finished
 	// EQPlayer::IWasHit: a hit's push on us, `force` along `heading` (512ths) and up at `pitch`.
 	void Push(float force, float heading, float pitch);

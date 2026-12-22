@@ -424,6 +424,10 @@ namespace
 			"time (the database won't open without DbPassword). Gnomebrew writes them. Default: empty",
 			Hidden()},
 		{"SinglePlayer", "Password", "", "", Hidden()},
+		{"SinglePlayer", "Bots", "",
+			"The bots you've made (/bot add), for /bot to list the ones that aren't in the game: name, class,\n"
+			"race and last level seen. Gnomebrew writes it. Default: empty",
+			Hidden()},
 		{"SinglePlayer", "DbPassword", "", "", Hidden()},
 		{"Display", "Renderer", "d3d11",
 			"What draws the game. d3d11 = the graphics card (Direct3D 11); software = the CPU, about 60 fps\n"

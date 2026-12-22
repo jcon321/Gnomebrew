@@ -24,6 +24,7 @@ void FrontEnd::LoggingIn(const std::string &user, const std::string &password, b
 {
 	m_account_user = user;
 	m_account_password = password;
+	m_single_player = single_player;
 	m_bots_allowed = single_player || m_ui.bots.any_login;
 }
 
@@ -53,6 +54,8 @@ void FrontEnd::BotFrame()
 		}
 	}
 	m_ui.bots.frame(you);
+	if (std::string roster = m_ui.bots.roster_changed(); !roster.empty())
+		SaveSetting("SinglePlayer", "Bots", roster);
 	if (you.in_game)
 		for (const std::string &line : m_ui.bots.news())
 			ChatOut(line, ChatType::Default);
@@ -78,7 +81,7 @@ void FrontEnd::BotCommand(const std::string &args)
 			return;
 		}
 		BotHooks::Login login;
-		bool single_player = m_sp.login.user == m_account_user && !m_sp.login.host.empty();
+		bool single_player = m_single_player && !m_sp.login.host.empty(); // whichever of them we are now
 		login.host = single_player ? m_sp.login.host : m_config.login_host;
 		login.port = single_player ? m_sp.login.port : m_config.login_port;
 		login.world_port = m_config.world_port;
@@ -285,7 +288,7 @@ void FrontEnd::SwitchCharacter(const std::string &name)
 	}
 	if (m_zone_view) {
 		m_zone_view->SetPlayerPosition(me.x, me.y, me.z, me.heading);
-		m_zone_view->SetStance(m_zone.Self().stance);
+		m_zone_view->SetStance(m_zone.Self().stance, true);
 		if (state.knocked_out)
 			m_zone_view->SetOverheadView();
 		else if (was_down)

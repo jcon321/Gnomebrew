@@ -1328,7 +1328,7 @@ void ZoneView::Push(float force, float heading, float pitch)
 	m_movement.Push({std::cos(a) * force, std::sin(a) * force, std::sin(p) * force});
 }
 
-void ZoneView::SetStance(uint8_t stance)
+void ZoneView::SetStance(uint8_t stance, bool already)
 {
 	m_stance = stance;
 	std::string pose = stance == 110 ? "P02" : stance == 105 ? "P05" : stance == 115 ? "D05" : "";
@@ -1346,6 +1346,10 @@ void ZoneView::SetStance(uint8_t stance)
 	else if (!pose.empty()) {
 		m_animation.clear(); // going down starts the pose over
 		m_action.clear();
+		if (already) { // at its end, which is as far as ChooseAnimation lets it go
+			m_animation = pose;
+			m_animation_ms = 1e6;
+		}
 	}
 }
 

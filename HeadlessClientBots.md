@@ -544,6 +544,7 @@ How it works:
   (`frontend/bot_hooks.h`), and tells it each frame how you are. The swap runs between two steps, under the lock.
 - In the game, after a SINGLE PLAYER login: `/bot add NAME CLASS [RACE]`, `/bot switch NAME`, `/bot camp NAME`, `/bot`. A bot's
   account is `bot` and its name, with your password. Bots camp when you do, and stop if you do.
+- `/bot` lists every bot made on this PC, online or offline: `[SinglePlayer] Bots` keeps them, from the first time each is in.
 - Refused for now: between zones, dead, camping, in a raid, on a boat.
 - A bot leaves your own character's spells alone; it only scribes and memorizes for characters that came in as bots.
 - A bot that's added comes to you from any zone: it sends `#botcome` with where you are, and the server's Lua moves it

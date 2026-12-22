@@ -161,8 +161,10 @@ void BotConnection::PumpLogin(uint64_t now_ms)
 		if (event.type == Type::Error) {
 			// The login server makes a new account at its first login, which it still turns down.
 			bool rejected = event.error == LoginSession::Event::Error::Rejected;
-			if (rejected)
+			if (rejected) {
 				++m_rejections;
+				m_no_character = m_account.create_class == 0;
+			}
 			Fail(now_ms, "login: " + event.text, !rejected || (m_account.create_class != 0 && m_rejections < 3));
 			return;
 		}
@@ -253,6 +255,7 @@ void BotConnection::PumpWorld(uint64_t now_ms)
 			if (have)
 				m_world->EnterWorld(m_account.character);
 			else if (!m_created && !Create()) {
+				m_no_character = true;
 				Fail(now_ms, "the account has no " + m_account.character, false);
 				return;
 			}

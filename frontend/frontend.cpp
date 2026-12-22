@@ -94,6 +94,8 @@ namespace
 FrontEnd::FrontEnd(FrontEndArt &art, const EqText &strings, TextRenderer &text, const FrontEndConfig &config, GameData ui)
 	: m_art(art), m_strings(strings), m_text(text), m_config(config), m_ui(std::move(ui))
 {
+	if (IniFile ini; m_ui.bots && !m_config.settings_ini.empty() && ini.Load(m_config.settings_ini))
+		m_ui.bots.set_roster(ini.Get("SinglePlayer", "Bots"));
 	m_skin_name = m_ui.skin;
 	m_ui_message = m_ui.skin_message;
 	m_session.SetLogger([this](const std::string &line) { Log(line); });

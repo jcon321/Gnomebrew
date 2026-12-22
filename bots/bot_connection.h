@@ -54,6 +54,7 @@ public:
 	bool LoggingIn() const; // between the login server and the first zone
 	bool InZone() const { return m_state == State::InZone; }
 	bool Finished() const { return m_state == State::Offline && !m_wanted; }
+	bool NoCharacter() const { return m_no_character; } // the last login found none, and we weren't to make one
 	bool GivenUp() const { return !m_wanted; } // on its way out, or failed for good
 	const std::string &Problem() const { return m_problem; } // the last failure
 	// The last failure is only the login server making our account, which it turns down that once.
@@ -84,6 +85,7 @@ private:
 	bool m_wanted = false;     // we're to be in the game
 	bool m_played = false;     // the login server's asked for the world
 	bool m_created = false;
+	bool m_no_character = false;
 	int m_rejections = 0;      // a new account's first login is always one
 	bool m_dead = false;       // since the zone was entered
 	int m_failures = 0;        // in a row

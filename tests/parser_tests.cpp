@@ -4,6 +4,7 @@
 
 #include "bot_connection.h"
 #include "party.h"
+#include "bot_runner.h"
 #include "new_bot.h"
 #include "healing.h"
 #include "trail.h"
@@ -2039,6 +2040,28 @@ TEST(BotsStayLocal)
 	CHECK(here.Start(0) && !here.Finished());
 	NewCharacter cleric = MakeCharacter("Test", 2);
 	CHECK(cleric.class_id == 2 && cleric.wis > 75 && cleric.deity != 0);
+}
+
+// The bots there are, as Gnomebrew.ini keeps them.
+TEST(BotRoster)
+{
+	auto roster = ReadRoster("Fernleaf:6:11:4,, Druid:2:1:1,broken,Bad:x:1:1");
+	CHECK(roster.size() == 2 && roster[0].name == "Fernleaf" && roster[0].class_id == 6 && roster[0].race == 11 &&
+		roster[0].level == 4 && roster[1].name == "Druid");
+	CHECK(WriteRoster(roster) == "Fernleaf:6:11:4,Druid:2:1:1");
+	BotRunner runner(nullptr, [](const std::string &) {});
+	BotHooks hooks = runner.Hooks();
+	hooks.set_roster(WriteRoster(roster));
+	BotHooks::You you;
+	you.name = "Druid";
+	you.in_game = true;
+	hooks.frame(you);
+	auto lines = hooks.list();
+	CHECK(lines.size() == 2 && lines[0] == "Fernleaf, level 4 Halfling Druid: offline");
+	CHECK(lines.size() == 2 && lines[1] == "Druid, level 1 Human Cleric: online, played by you");
+	CHECK(hooks.roster_changed().empty());
+	CHECK(hooks.can_switch("fernleaf").find("offline") != std::string::npos);
+	CHECK(hooks.dismiss("Nobody").find("no bot") != std::string::npos);
 }
 
 // /bot add's class and race, and a character for each that can be.

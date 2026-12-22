@@ -42,7 +42,10 @@ struct BotHooks
 	std::function<std::string(const std::string &name)> can_switch;
 	// The bot's character into `zone` and `state`, and the one that was there to the bot.
 	std::function<std::string(const std::string &name, ZoneSession &zone, CharacterState &state)> swap;
-	std::function<std::vector<std::string>()> list; // a line each
+	std::function<std::vector<std::string>()> list; // a line each, the ones that aren't in the game too
+	// The bots there are, as Gnomebrew.ini keeps them: what it had, and what to keep now, "" for no change.
+	std::function<void(const std::string &)> set_roster;
+	std::function<std::string()> roster_changed;
 	std::function<std::vector<std::string>()> news; // what's happened since the last call
 
 	// For the preview tools: with any login, not only SINGLE PLAYER's. The bots still refuse a server that

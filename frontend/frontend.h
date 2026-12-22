@@ -1372,6 +1372,7 @@ private:
 	std::string m_account_user, m_account_password;
 	LoginResult m_login;
 	bool m_hired = false;       // the character we play came in as a bot
+	bool m_single_player = false; // logged in by SINGLE PLAYER
 	bool m_bots_allowed = false; // this login is SINGLE PLAYER's (BotHooks::any_login: any)
 	bool m_logged_out = false;  // the zone's let us go: the bots go too
 	bool m_switching = false;   // BuildZoneWindows is for another character of the same game

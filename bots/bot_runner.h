@@ -10,6 +10,15 @@
 #include <mutex>
 #include <thread>
 
+// A bot that's been made. The list as text: "Fernleaf:6:11:4,..." (name, class, race, level).
+struct KnownBot
+{
+	std::string name;
+	int class_id = 0, race = 0, level = 0;
+};
+std::vector<KnownBot> ReadRoster(const std::string &text);
+std::string WriteRoster(const std::vector<KnownBot> &roster);
+
 class BotRunner
 {
 public:
@@ -26,7 +35,10 @@ private:
 	void Run();
 	void TellNews(); // what changed since the last step, for the player
 	std::string Add(const NewBot &bot, const BotHooks::Login &login);
-	static std::string Status(const Bot &bot); // "waiting, in North Qeynos"
+	static std::string Status(const Bot &bot); // "online, waiting, in North Qeynos"
+	std::vector<std::string> List();
+	std::string Absent(const std::string &name) const; // why there's no such bot in the party
+	void Remember(const Bot &bot);
 
 	const EqStr *m_strings = nullptr;
 	std::string m_record_dir;
@@ -43,6 +55,9 @@ private:
 	BotHooks::You m_you;
 	std::vector<Crossing> m_crossed;
 	std::vector<std::string> m_news;
+
+	std::vector<KnownBot> m_roster; // every bot there is, in the game or not
+	bool m_roster_changed = false;
 
 	std::thread m_thread; // from the first bot on
 };
