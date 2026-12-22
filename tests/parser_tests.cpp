@@ -14,6 +14,7 @@
 #include "ini_file.h"
 #include "packet_log.h"
 #include "pfs.h"
+#include "held_cursor.h"
 #include "spell_book.h"
 #include "spell_file.h"
 #include "textures.h"
@@ -1255,6 +1256,22 @@ TEST(MeleeClassesHaveNoSpellGems)
 {
 	for (int c = 1; c <= 15; ++c)
 		CHECK(IsSpellcaster(c) == (c != 1 && c != 7 && c != 9));
+}
+
+TEST(HeldCursorMovesOnlyWithTheMouse)
+{
+	HeldCursor held;
+	bool still = true;
+	for (int i = 0; i < 100; ++i)
+		still = still && held.X(0, 1366, 1920) == 0 && held.Y(0, 768, 1080) == 0;
+	CHECK(still); // put back where it was: no move
+	int there = 0, back = 0;
+	for (int i = 0; i < 1920; ++i)
+		there += held.X(1, 1366, 1920); // a pixel at a time, none lost
+	for (int i = 0; i < 1920; ++i)
+		back += held.X(-1, 1366, 1920);
+	CHECK(there == 1366 && back == -1366);
+	CHECK(held.Y(7, 1080, 1080) == 7 && held.Y(-3, 1080, 1080) == -3);
 }
 
 TEST(MouseTurnIsToldAndEnds)

@@ -795,6 +795,12 @@ private:
 	std::unique_ptr<render::CharacterModel> m_model;
 	render::HeldParticles m_held; // our torch's flame and smoke
 	bool m_model_shown = false;
+	// DoCamAi's first person while a combat animation plays or we ride: the camera's at our head
+	// point, and we see ourselves (not to click on, nor our name).
+	bool m_head_camera = false;
+	render::Vec3 m_head_position;
+	void PlaceHeadCamera();
+	render::Transform MyDrawnPlacement() const; // MyPlacement, leaning with the look for the head camera
 	bool m_self_hidden = false; // SetSelfHidden
 	render::Vec3 m_server_position; // x, y, z as the server sends them
 	float m_heading = 0;

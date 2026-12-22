@@ -13,6 +13,7 @@
 //   Gnomebrew.exe --eqdir C:\TAKP --login 192.168.0.18:6000 --size 1920x1080
 //   Gnomebrew.exe --replay replays\Name-20261022-124815.eqr   (straight into the recorded zone, no server)
 
+#include "held_cursor.h"
 #include "eqstr.h"
 #include "spell_file.h"
 #include "frontend.h"
@@ -60,6 +61,7 @@ namespace
 		bool tracking_mouse = false;
 		bool grabbed = false; // FrontEnd::MouseGrab: the cursor is held at grab_x, grab_y
 		int grab_x = 0, grab_y = 0;
+		HeldCursor held; // the moves meanwhile
 		FrontEnd *frontend = nullptr;
 		SetupPanel *setup = nullptr; // the setup screen's panel, before there's a front end
 		bool restart = false;        // a new TAKP folder: start again once everything's closed
@@ -163,6 +165,8 @@ namespace
 		}
 		if (grabbed || g_app.grabbed)
 			PlaceCursor(g_app.grab_x, g_app.grab_y);
+		if (!grabbed)
+			g_app.held.LetGo();
 		g_app.grabbed = grabbed;
 	}
 
@@ -172,7 +176,15 @@ namespace
 		event.type = type;
 		event.x = static_cast<short>(LOWORD(lparam));
 		event.y = static_cast<short>(HIWORD(lparam));
-		ClientToGame(event.x, event.y);
+		if (g_app.grabbed) {
+			// From where PlaceCursor put it.
+			int x = g_app.grab_x, y = g_app.grab_y;
+			GameToClient(x, y);
+			event.x = g_app.grab_x + g_app.held.X(event.x - x, g_app.surface.width, g_app.client_w);
+			event.y = g_app.grab_y + g_app.held.Y(event.y - y, g_app.surface.height, g_app.client_h);
+		}
+		else
+			ClientToGame(event.x, event.y);
 		event.shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
 		event.ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
 		event.alt = (GetKeyState(VK_MENU) & 0x8000) != 0;

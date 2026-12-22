@@ -460,6 +460,12 @@ rules of its own.
        spawn) are done, and a spawn first seen lying holds D05 (`SpawnActor::Animate`). The zone
        freezing us (a charm's `OP_FreezeClientControl`, `OP_UnfreezeClientControl` and
        `OP_ReturnClientControl`) is done (37).
+     - **Done:** first person while a swing plays or we ride: the camera at our head bone and our own
+       body in view, as `DoCamAi`'s (`ZoneView::PlaceHeadCamera`). Checked with `scene_preview
+       --first-person --act`.
+     - **Done:** mouse look with the picture stretched over the window no longer drifts left or up a
+       pixel a move (`HeldCursor`).
+     - **Not checked:** both, live on Windows.
      - **Done:** the mouse's turn shuffles as the keys' does, for the others too (`MouseTurnSpeed`); walking or running goes on in the legs
        under a cast or a swing (`PlayAnimationTrack2`: `ZoneView::MoveLegs`, `SpawnActor::MoveLegs`
        for other humanoids), and moving cuts an emote short (`isKeyEventValid`).

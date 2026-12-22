@@ -963,6 +963,12 @@ the rejection).
   (`ActorInfo::DagHeadPoint`) only for a combat swing (animations 1..11), riding (`Mount`),
   sitting (P02, 0x21) or kneeling (P05, 0x24); otherwise, dead (D05) included, at
   `Position.z - ModelHeightOffset + CameraHeightOffset`, the standing eye.
+  For a swing or riding `DoCamAi` (@004db384) also shows our actor (`t3dSetActorInvisible` 0; any other
+  time in view 0 it hides it, so there are no feet to see walking), puts the camera 0.5 ahead of the
+  bone for races 1, 2 and 128, 1 for 9, 10, 42 and 120, and 1 more riding, and looking down past 16
+  leans the actor with the look, 16 behind. The lens's near distance is 1 (`CDisplay`+0x289c), so our
+  own face isn't in the way. Ours (`ZoneView::PlaceHeadCamera`) does the same; our near distance is
+  0.3 otherwise, and here too with a wall inside 1.
 - **Moving** (`frontend/player_movement.cpp`), ported from `CEverQuest::ProcessControls` (@0053f337) and
   `process_physics` (@0054d964): Up/W runs (or walks: Ctrl+R, `/walk`, `/run`) at the zone entry's
   `runspeed` (0.7) or `walkspeed` (0.46), Down/S backs up at the walk speed, Left/A and Right/D turn,

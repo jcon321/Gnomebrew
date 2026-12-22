@@ -2163,6 +2163,46 @@ ZoneMovement ZoneView::Movement() const
 	return m;
 }
 
+render::Transform ZoneView::MyDrawnPlacement() const
+{
+	render::Transform placement = MyPlacement();
+	if (!m_head_camera)
+		return placement;
+	// Looking down past 16 (of 512) the body leans with it, 16 behind, so we don't look into it.
+	const float lean = PlayerPitch() + 16;
+	if (lean < 0)
+		placement.rotation = placement.rotation * render::AxisAngle({0, 1, 0}, -lean * 2 * render::Pi / 512);
+	return placement;
+}
+
+void ZoneView::PlaceHeadCamera()
+{
+	// CDisplay::DoCamAi (@004db384), view 0: with animation 1 to 11 or a Mount, the camera's at
+	// DagHeadPoint, a little ahead for the bigger heads, and our actor shows; otherwise it's at the
+	// standing eye and the actor's hidden.
+	m_head_camera = false;
+	if (!m_model || m_cam->view != CameraView::FirstPerson || m_view_actor != 0 || m_driven || m_self_hidden || m_dead)
+		return;
+	const int playing = render::AnimationNumber(m_animation);
+	if (!m_horse && (playing < 1 || playing > 11))
+		return;
+	float lift;
+	const int bone = HeadPoint(*m_model, lift);
+	if (bone < 0)
+		return;
+	m_head_camera = true;
+	std::vector<render::Transform> placed;
+	m_model->PlaceBones(MyDrawnPlacement(), m_player_time_ms, m_animation, m_player_loops, {bone}, placed, MyLegs());
+	float ahead = m_horse ? 1.0f : 0.0f;
+	switch (m_appearance ? m_appearance->race : 0) {
+	case 1: case 2: case 128: ahead += 0.5f; break;
+	case 9: case 10: case 42: case 120: ahead += 1; break;
+	default: break;
+	}
+	const float heading = render::HeadingToRadians(m_heading);
+	m_head_position = placed[0].translation + render::Vec3{std::cos(heading), std::sin(heading), 0} * ahead;
+}
+
 render::Camera ZoneView::MakeCamera(float &distance) const
 {
 	float height = m_model ? m_model->MaxZ() - m_model->MinZ() : 6;
@@ -2199,9 +2239,22 @@ render::Camera ZoneView::MakeCamera(float &distance) const
 	camera.near_plane = 0.3f;
 	distance = 0;
 	if (m_cam->view == CameraView::FirstPerson) {
-		camera.position = feet + render::Vec3{0, 0, eye - eye_drop * 1.05f};
+		camera.position = m_head_camera ? m_head_position : feet + render::Vec3{0, 0, eye - eye_drop * 1.05f};
 		camera.forward = look;
 		camera.up = look_up;
+		if (m_head_camera) {
+			// t3dSetCameraLens's near distance is 1, which leaves our own face out. Ours is nearer, for
+			// walls: kept when one's inside it.
+			const float across = std::tan(camera.horizontal_fov / 2), high = across / m_aspect;
+			bool wall = false;
+			for (const render::Vec3 &corner : {render::Vec3{}, look_right * across + look_up * high, look_right * across - look_up * high,
+			         look_right * -across + look_up * high, look_right * -across - look_up * high}) {
+				float fraction;
+				wall = wall || m_zone.SegmentHit(camera.position, camera.position + look + corner, fraction);
+			}
+			if (!wall)
+				camera.near_plane = 1;
+		}
 	}
 	else if (m_cam->view != CameraView::Chase) {
 		// CDisplay::DoCamAi's views 1, 3 and 4: the view's distance out from us along its heading
@@ -2376,6 +2429,20 @@ void ZoneView::Render(Canvas &canvas, uint64_t now_ms)
 				canvas.Fill(edge, 0x000000);
 	m_aspect = static_cast<float>(m_view.w) / m_view.h;
 	float distance;
+	if (m_model) {
+		// The animation's own clock once we're moving (the preview tool never moves: real time).
+		uint64_t time = m_last_move_ms ? static_cast<uint64_t>(m_animation_ms) : now_ms;
+		if (m_animation_reversed) {
+			uint32_t length = m_model->AnimationMs(m_animation);
+			if (length > 0)
+				time = length - 1 - time % length;
+		}
+		m_player_time_ms = time;
+		// Jumps, falls and the crouch stop at the end.
+		m_player_loops = !(m_animation == "L03" || m_animation == "L04" || m_animation == "L05" || m_animation == "L08" ||
+		                   m_animation == "P02" || m_animation == "D05");
+	}
+	PlaceHeadCamera();
 	render::Camera camera = MakeCamera(distance);
 	SetCameraFog(camera);
 	m_renderer->Begin(m_view.w, m_view.h, camera);
@@ -2410,24 +2477,11 @@ void ZoneView::Render(Canvas &canvas, uint64_t now_ms)
 	m_renderer->SetVertexLight({1, 1, 1}, {0, 0, 0});
 	m_times.zone = since(start);
 	start = Clock::now();
-	// Our own model isn't drawn in first person, or with the camera pushed into our head, or while
-	// we're invisible to ourselves (SetSelfHidden).
+	// Our own model isn't drawn in first person (but for the head camera's), or with the camera
+	// pushed into our head, or while we're invisible to ourselves (SetSelfHidden).
 	m_model_shown = m_model && m_cam->view != CameraView::FirstPerson && distance >= 1.5f && !m_self_hidden;
-	if (m_model) {
-		// The animation's own clock once we're moving (the preview tool never moves: real time).
-		uint64_t time = m_last_move_ms ? static_cast<uint64_t>(m_animation_ms) : now_ms;
-		if (m_animation_reversed) {
-			uint32_t length = m_model->AnimationMs(m_animation);
-			if (length > 0)
-				time = length - 1 - time % length;
-		}
-		m_player_time_ms = time;
-		// Jumps, falls and the crouch stop at the end.
-		m_player_loops = !(m_animation == "L03" || m_animation == "L04" || m_animation == "L05" || m_animation == "L08" ||
-		                   m_animation == "P02" || m_animation == "D05");
-	}
-	if (m_model_shown) {
-		render::Transform placement = MyPlacement();
+	if (m_model_shown || m_head_camera) {
+		render::Transform placement = MyDrawnPlacement();
 		uint64_t time = m_player_time_ms;
 		bool held = !m_player_loops;
 		m_model->Draw(*m_renderer, placement, ModelLightingAt(MyFeet() + render::Vec3{0, 0, MyCenter()}), time,
