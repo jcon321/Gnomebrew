@@ -2073,6 +2073,16 @@ rules of its own.
     - **Left out:** QueryServ isn't started: it only logs, its rules are off by default, and world keeps
       the player event logs itself.
 
+48. **[PARTLY]** **Headless client bots** (`bots/`, `gnomebrew-bots`; the design and its phases are in
+    `HeadlessClientBots.md`).
+    - **Done:** phase 1a, one cleric: its login, world and zone connections with retries, the trail
+      it follows, zone lines (from the leader's own session, or `/who` for a leader playing
+      elsewhere), assisting, choosing, casting and stopping heals, scribing and memorizing them,
+      resting, eating, the group invitation, and death. Checked on Linux against the local server.
+    - **To do:** phase 1b (the early load check), 1c (the switch) and the later phases.
+    - **Not checked:** accepting a resurrection, being charmed or stunned, and `gnomebrew-bots.exe` on
+      Windows.
+
 ## Old UI
 
 46. **[OUT]** **The old UI** (`DAT_008092d8` 0; eqgame's UI before the SIDL windows). Gnomebrew has

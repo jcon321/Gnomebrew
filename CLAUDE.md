@@ -10,6 +10,8 @@ keeps in its binary are ported into the source. Settings go only in `Gnomebrew.i
 - `eqclient_gui` (Windows only, built as `Gnomebrew.exe`): the real game, with the front end, character select and the
   3D zone.
 - `eqclient` (Linux and Windows): a console client for testing against a server.
+- `gnomebrew-bots` (Linux and Windows): runs the `bots/` library (headless characters that play beside you,
+  `HeadlessClientBots.md`) from a console.
 - `frontend_preview`, `scene_preview`, `sound_preview` (Linux): headless tools that drive the
   real code and write PNGs or WAVs.
 

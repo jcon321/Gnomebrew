@@ -1,0 +1,143 @@
+#pragma once
+
+// A headless character that plays beside its leader: follows them, through zone lines too, attacks what they
+// fight, heals, rests, eats, answers a resurrection and goes home when it dies. Phase 1a of
+// HeadlessClientBots.md: each bot decides for itself, and only healers have more than that. The shared
+// picture and the leader that hands out jobs come in phase 2.
+
+#include "buffs.h"
+#include "bot_connection.h"
+#include "healing.h"
+#include "trail.h"
+
+#include <cstdint>
+#include <deque>
+#include <map>
+#include <string>
+#include <vector>
+
+class SpellFile;
+
+// Where the leader left a zone, and for which.
+struct Crossing
+{
+	uint32_t from = 0, to = 0;
+	Place place;
+};
+
+// What the party knows that a bot's own session can't tell it.
+struct PartyView
+{
+	std::string leader;                    // whom we follow
+	const ZoneSession *leader_session = nullptr; // theirs, when this program runs it and it's in a zone
+	const std::map<uint32_t, Crossing> *crossings = nullptr; // the leader's last way out of each zone
+	std::vector<const ZoneSession *> members; // every character of ours in a zone, the leader's too
+};
+
+class Bot
+{
+public:
+	Bot(BotAccount account, const SpellFile *spells, BotConnection::Log log);
+
+	BotConnection &Connection() { return m_connection; }
+	const BotConnection &Connection() const { return m_connection; }
+	const std::string &Name() const { return m_connection.Account().character; }
+
+	void Pump(uint64_t now_ms, bool may_login, const PartyView &party);
+	void Act(uint64_t now_ms, const PartyView &party);
+	void Camp();
+
+	const std::string &Doing() const { return m_doing; } // the current job, for a status line
+	int HealsLanded() const { return m_heals_landed; }
+	int Deaths() const { return m_deaths; }
+	int MaxMana() const;
+
+private:
+	struct Cast
+	{
+		int spell = 0; // 0 none
+		int gem = 0;
+		uint16_t target = 0;
+		bool began = false, went_off = false, stopped = false;
+		uint64_t asked_ms = 0, ends_ms = 0;
+	};
+	struct Hit
+	{
+		uint64_t ms;
+		int damage;
+	};
+
+	void Handle(const ZoneSession::Event &event, uint64_t now_ms, const PartyView &party);
+	void EnterZone(uint64_t now_ms);
+	void Do(const std::string &what, const std::string &why = {}); // the log, when it changes
+
+	bool BeDead(uint64_t now_ms);
+	bool KeepCasting(uint64_t now_ms, const PartyView &party);
+	bool Heal(uint64_t now_ms, const PartyView &party);
+	bool Scribe(uint64_t now_ms);
+	bool Memorize(uint64_t now_ms);
+	bool FollowOut(uint64_t now_ms, const PartyView &party);
+	bool Fight(uint64_t now_ms);
+	bool Follow(uint64_t now_ms, const PartyView &party);
+	void Rest(uint64_t now_ms);
+	void Eat(uint64_t now_ms);
+
+	const ZoneSpawn *Leader(const PartyView &party) const;
+	std::vector<Patient> Patients(uint64_t now_ms, const PartyView &party) const;
+	Patient PatientOf(uint16_t id, uint64_t now_ms, const PartyView &party) const;
+	std::vector<HealSpell> ReadyHeals(uint64_t now_ms) const;
+	std::vector<int> WantedSpells() const; // the healing spells to have in the gems
+	float DamageRate(uint16_t id, uint64_t now_ms) const;
+	bool Fighting(uint64_t now_ms) const;
+
+	Place Here() const;
+	void Walk(const Place &to, uint64_t now_ms);
+	void Stop(uint64_t now_ms);
+	void Face(const Place &at);
+	void Stand();
+	void Sit();
+	void SetAttacking(bool on);
+
+	BotConnection m_connection;
+	const SpellFile *m_spells;
+	BotConnection::Log m_log;
+	Buffs m_buffs;
+	std::string m_doing;
+
+	Trail m_trail;
+	bool m_following = false;
+	bool m_moving = false;
+	uint64_t m_step_ms = 0;    // the last step
+	uint64_t m_stopped_ms = 0; // since when we've stood still
+	uint64_t m_helpless_until_ms = 0;
+	bool m_frozen = false;
+
+	Cast m_cast;
+	uint64_t m_next_cast_ms = 0;
+	uint64_t m_gem_ready_ms[ZoneProfile::Gems] = {};
+	int m_failed_casts = 0; // in a row: closer to the target each time
+	uint64_t m_next_memorize_ms = 0;
+	int m_scribing = 0;        // the spell of the scroll on our cursor
+	int m_scribe_tries = 0;    // for that scroll
+	int m_heals_landed = 0;
+
+	std::map<uint16_t, std::deque<Hit>> m_hits; // damage taken lately, by whom it's done to
+	uint16_t m_enemy = 0;
+	uint64_t m_enemy_ms = 0; // when it was last fought
+	bool m_attacking = false;
+
+	bool m_dead = false;
+	bool m_home = false; // sent home by a death: we wait there, for the leader or a resurrection
+	int m_deaths = 0;
+	uint64_t m_next_home_ms = 0;
+	uint64_t m_eat_ms = 0;
+
+	Place m_leader_seen;          // where the leader last was in this zone
+	uint64_t m_leader_seen_ms = 0;
+	uint64_t m_next_who_ms = 0;
+	uint64_t m_next_zone_ms = 0;
+	int m_zone_refusals = 0;
+	Crossing m_asked;             // the zone /who found the leader in, when nothing else says
+	std::string m_inviter;
+	uint64_t m_accept_ms = 0;
+};

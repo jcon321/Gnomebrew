@@ -97,11 +97,21 @@ target_include_directories(eqaudio PUBLIC audio)
 target_link_libraries(eqaudio PUBLIC eqcore Threads::Threads)
 target_compile_options(eqaudio PRIVATE ${MYCLIENT_WARNINGS})
 
+# eqrules: the front end's rules that need only core (no windows, no drawing), for the front end,
+# the console client (skills: --move auto's dual wield) and the bots.
+add_library(eqrules STATIC
+    frontend/buffs.cpp
+    frontend/chat_text.cpp
+    frontend/pvp_rules.cpp
+    frontend/skills.cpp
+)
+target_include_directories(eqrules PUBLIC frontend)
+target_link_libraries(eqrules PUBLIC eqcore)
+target_compile_options(eqrules PRIVATE ${MYCLIENT_WARNINGS})
+
 # eqclient: console client, used for testing against a server.
-# frontend/skills.cpp (core only) for the class skill table: --move auto's dual wield.
-add_executable(eqclient console/main.cpp frontend/skills.cpp)
-target_include_directories(eqclient PRIVATE frontend)
-target_link_libraries(eqclient PRIVATE eqcore)
+add_executable(eqclient console/main.cpp)
+target_link_libraries(eqclient PRIVATE eqrules)
 target_compile_options(eqclient PRIVATE ${MYCLIENT_WARNINGS})
 
 # render: the 3D view (zone and model loading, software rasterizer). Portable.
@@ -153,7 +163,6 @@ add_library(eqfrontend STATIC
     frontend/item_tags.cpp
     frontend/chat_commands.cpp
     frontend/chat_server.cpp
-    frontend/chat_text.cpp
     frontend/game_values.cpp
     frontend/game_windows.cpp
     frontend/containers.cpp
@@ -195,14 +204,12 @@ add_library(eqfrontend STATIC
     frontend/disciplines.cpp
     frontend/gm_commands.cpp
     frontend/duel.cpp
-    frontend/pvp_rules.cpp
     frontend/bazaar_window.cpp
     frontend/bazaar_search.cpp
     frontend/ground_items.cpp
     frontend/spell_book.cpp
     frontend/spell_cast.cpp
     frontend/spell_focus.cpp
-    frontend/buffs.cpp
     frontend/color_picker.cpp
     frontend/book_window.cpp
     frontend/compass.cpp
@@ -210,7 +217,6 @@ add_library(eqfrontend STATIC
     frontend/spell_casting.cpp
     frontend/combat.cpp
     frontend/abilities.cpp
-    frontend/skills.cpp
     frontend/filters.cpp
     frontend/spell_effects.cpp
     frontend/missiles.cpp
@@ -226,8 +232,27 @@ add_library(eqfrontend STATIC
     frontend/panel_style.cpp
 )
 target_include_directories(eqfrontend PUBLIC frontend)
-target_link_libraries(eqfrontend PUBLIC eqcore eqrender eqaudio freetype)
+target_link_libraries(eqfrontend PUBLIC eqcore eqrules eqrender eqaudio freetype)
 target_compile_options(eqfrontend PRIVATE ${MYCLIENT_WARNINGS})
+
+# bots: headless characters that play beside you (HeadlessClientBots.md). gnomebrew-bots runs them
+# from a console, for testing against a local server.
+add_library(eqbots STATIC
+    bots/bot.cpp
+    bots/bot_connection.cpp
+    bots/healing.cpp
+    bots/party.cpp
+    bots/trail.cpp
+)
+target_include_directories(eqbots PUBLIC bots)
+target_link_libraries(eqbots PUBLIC eqcore eqrules)
+target_compile_options(eqbots PRIVATE ${MYCLIENT_WARNINGS})
+add_executable(gnomebrew-bots bots/main.cpp)
+target_link_libraries(gnomebrew-bots PRIVATE eqbots)
+target_compile_options(gnomebrew-bots PRIVATE ${MYCLIENT_WARNINGS})
+if(MINGW)
+    target_link_options(gnomebrew-bots PRIVATE -static)
+endif()
 
 # Single player (singleplayer/): the launcher for the local server behind the start screen's
 # SINGLE PLAYER button. Off: the button is off.
@@ -240,7 +265,7 @@ endif()
 # MYCLIENT_EQDIR in the environment adds checks against a real EQ install.
 enable_testing()
 add_executable(parser_tests tests/parser_tests.cpp)
-target_link_libraries(parser_tests PRIVATE eqfrontend)
+target_link_libraries(parser_tests PRIVATE eqfrontend eqbots)
 if(GNOMEBREW_SINGLE_PLAYER)
     target_link_libraries(parser_tests PRIVATE gnomebrew_singleplayer)
 endif()

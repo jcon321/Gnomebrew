@@ -2,6 +2,9 @@
 // when MYCLIENT_EQDIR names one, against the real files too. Run by ctest (CMakeLists.txt) or on
 // its own; a failed check prints where and the run ends non-zero.
 
+#include "bot_connection.h"
+#include "healing.h"
+#include "trail.h"
 #include "bitmap.h"
 #include "block_compress.h"
 #include "dds.h"
@@ -1948,6 +1951,92 @@ TEST(BannerTickerRunsAndRepeats)
 	banner.Advance(5000, true, text); // a dialog up
 	banner.Advance(5010, false, text);
 	CHECK(banner.X() == 0x198 - 6);
+}
+
+// The bots' trail (bots/trail.h): walking where someone walked.
+TEST(BotTrailFollowsTheWayTheyWent)
+{
+	Trail trail;
+	for (int i = 0; i <= 10; ++i) // north 50, then east 50
+		trail.Add({0, i * 5.0f, 0});
+	for (int i = 1; i <= 10; ++i)
+		trail.Add({i * 5.0f, 50, 0});
+	size_t size = trail.Size();
+	trail.Add({51, 50, 0}); // too short a step to keep
+	CHECK(trail.Size() == size);
+	// Round the corner, not across it.
+	Place at = {0, 0, 0}, goal = {50, 50, 0};
+	float off = 0;
+	int steps = 0;
+	while (FlatDistance(at, goal) > 1 && ++steps < 200) {
+		at = StepTowards(at, trail.Next(at, goal), 3);
+		off = std::max(off, std::min(std::fabs(at.x), std::fabs(at.y - 50)));
+	}
+	CHECK(steps < 60 && off < 1);
+	trail.Add({5000, 50, 0}); // a teleport: the old way doesn't lead there
+	CHECK(trail.Size() == 1);
+	trail.Clear();
+	Place next = trail.Next({0, 0, 0}, goal);
+	CHECK(next.x == 50 && next.y == 50);
+	CHECK(std::fabs(HeadingTo({0, 0, 0}, {10, 0, 0}) - 128) < 0.01f && HeadingTo({0, 0, 0}, {0, 10, 0}) == 0);
+}
+
+// Whom a healer heals and with what (bots/healing.h).
+TEST(BotHealerChooses)
+{
+	const std::vector<HealSpell> heals = {
+		{1, 0, 100, 2000, 50, 100},    // small and quick
+		{2, 1, 300, 4500, 200, 100},   // bigger
+		{3, 2, 7500, 10000, 400, 100}, // Complete Healing
+	};
+	auto patient = [](int hp, int max_hp, float rate, bool priority = false) {
+		Patient p;
+		p.hp = hp;
+		p.max_hp = max_hp;
+		p.damage_per_s = rate;
+		p.priority = priority;
+		return p;
+	};
+	CHECK(!ChooseHeal({patient(900, 1000, 0)}, heals, 1000)); // well enough
+	CHECK(!ChooseHeal({patient(0, 1000, 0)}, heals, 1000));   // dead
+	CHECK(!ChooseHeal({patient(100, 1000, 0)}, heals, 10));   // no mana
+	CHECK(!ChooseHeal({patient(100, 1000, 0)}, {}, 1000));
+	// The cheapest that fills them.
+	HealChoice c = ChooseHeal({patient(120, 200, 0)}, heals, 1000);
+	CHECK(c && c.spell == 0);
+	c = ChooseHeal({patient(500, 1000, 0)}, heals, 1000);
+	CHECK(c && c.spell == 2);
+	// Dying: one that lands before they do.
+	c = ChooseHeal({patient(400, 1000, 60)}, heals, 1000);
+	CHECK(c && c.spell != 2);
+	c = ChooseHeal({patient(200, 1000, 60)}, heals, 1000);
+	CHECK(c && c.spell == 0);
+	// The one worse off; the leader sooner at the same health.
+	c = ChooseHeal({patient(500, 1000, 0), patient(300, 1000, 0)}, heals, 1000);
+	CHECK(c && c.patient == 1);
+	c = ChooseHeal({patient(500, 1000, 0), patient(500, 1000, 0, true)}, heals, 1000);
+	CHECK(c && c.patient == 1);
+	// Damage that's coming counts.
+	c = ChooseHeal({patient(700, 1000, 0), patient(720, 1000, 100)}, heals, 1000);
+	CHECK(c && c.patient == 1);
+
+	CHECK(HealWasted(patient(1000, 1000, 0), heals[1]));
+	CHECK(!HealWasted(patient(1000, 1000, 20), heals[1])); // still being hit
+	CHECK(!HealWasted(patient(700, 1000, 0), heals[1]));
+}
+
+// Bots log in nowhere but this computer.
+TEST(BotsStayLocal)
+{
+	BotAccount account;
+	account.host = "192.168.1.20";
+	BotConnection away(account, nullptr, [](const std::string &) {});
+	CHECK(!away.Start(0) && !away.Problem().empty() && away.Finished());
+	account.host = "localhost";
+	BotConnection here(account, nullptr, [](const std::string &) {});
+	CHECK(here.Start(0) && !here.Finished());
+	NewCharacter cleric = MakeHuman("Test", 2);
+	CHECK(cleric.class_id == 2 && cleric.wis > 75 && cleric.deity != 0);
 }
 
 int main()

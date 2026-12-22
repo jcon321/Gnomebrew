@@ -18,6 +18,8 @@ Two programs share one core:
 core/       portable: RDP session, login/world protocol, packet logs (record/replay), DES, inflate, PFS (.pak/.s3d), BMP, DDS, TGA, XML, WLD, eqtext.txt,
             character creation rules
 console/    eqclient
+bots/       headless characters that play beside you (HeadlessClientBots.md), and gnomebrew-bots, which runs them
+            from a console
 audio/      portable sound: the mix (WAV, MP3, positional voices), XMI music and its synths, the client's sound manager
 render/     portable 3D: renderer interface, software rasterizer, textures, zone scenes, sky, skeletons, race models,
             particle clouds and the spell particle system
@@ -1024,6 +1026,26 @@ build/eqclient -u USER -p PASS [options]
                         (the first login of a new account creates it and is rejected)
   -v                    hex dump every packet
 ```
+
+## Bots console
+
+`gnomebrew-bots` (Linux and Windows) runs the `bots/` library without the game: headless characters that log in,
+follow a leader through zone lines, attack what the leader fights, heal, scribe and memorize their heals, rest, eat and
+go home when they die. It's the first step of [HeadlessClientBots.md](HeadlessClientBots.md), and Gnomebrew itself
+doesn't use it yet. Bots only log in to a server on this computer (127.0.0.1).
+
+```
+build/gnomebrew-bots --eqdir ../TAKP-Client/TAKPv2-1 --follow YOURNAME --bot USER:PASS:NAME:2
+```
+
+- **`--bot USER:PASS:NAME[:CLASS]`**: a bot, one account each. With a class it's made first when it isn't there (a Human;
+  2 is a cleric). A new account is made by its first login.
+- **`--follow NAME`**: whom they follow, someone playing with their own client. Bots accept a group invitation from them
+  only. Or **`--leader USER:PASS:NAME`**, a character run here that does what **`--script FILE`** says (its steps are in
+  the usage).
+- **`--seconds S`**, **`--login HOST[:PORT]`**, **`--record DIR`** (a `.eqr` per zone session) and **`-v`**.
+
+Ctrl-C camps everyone out. With a script, it exits 0 only if every step worked.
 
 ## Preview tools (Linux)
 
