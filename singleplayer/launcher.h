@@ -57,6 +57,7 @@ namespace sp
 		std::string bundle_dir;  // BundleDir: an unpacked bundle, used as it is (testing)
 		std::string account, password; // the local login (made the first time)
 		std::string db_password;        // MariaDB's root password (made with the database)
+		bool gm = false;                // GM: the local account is a GM (status 255), else a player (0)
 	};
 
 	// One folder of a release ([contents] in its bundle-info.ini).
@@ -77,6 +78,7 @@ namespace sp
 		std::string info_error;
 		std::string sha256, mariadb;
 		uint64_t unpacked = 0;
+		uint64_t db_bytes = 0, runtime_bytes = 0; // [installed]: once set up (0: it doesn't say)
 		std::vector<BundleFolder> contents;
 	};
 
@@ -158,7 +160,9 @@ namespace sp
 		// The mariadb client on `file` (its stdin) or `sql` (-e), in `database`; output: what it printed.
 		bool Sql(const std::string &file, const std::string &sql, std::string *output, std::string &error,
 			const std::string &database = "peq");
+		bool UpgradeDatabase(std::string &error); // mariadb-upgrade, when the bundle's MariaDB is newer
 		bool Migrate(std::string &error);
+		bool SetAccountStatus(std::string &error); // Settings::gm, on an account already made
 		bool WriteRuntime(std::string &error);
 		bool StartServers(std::string &error);
 		bool WaitForPort(uint16_t port, int timeout_ms, Running *watch, std::string &error);

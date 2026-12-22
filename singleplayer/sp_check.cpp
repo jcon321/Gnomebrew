@@ -2,7 +2,7 @@
 // from the native server build (the server repo's singleplayer/linux-test-bundle.sh):
 //
 //   build/sp_check [--release TAG | --bundle-dir /tmp/sp-bundle] [--root /tmp/sp-root] [--pins INI]
-//                  [--hold SECONDS] [--plan]
+//                  [--hold SECONDS] [--plan] [--gm]
 //
 // --release picks a release from the list (GitHub's, or [source] releases_url in --pins, like the
 // server repo's linux-test-release.sh's file:// one), as the question does; without it, the
@@ -49,11 +49,13 @@ int main(int argc, char **argv)
 			release = next();
 		else if (arg == "--hold")
 			hold = std::atoi(next().c_str());
+		else if (arg == "--gm")
+			settings.gm = true;
 		else if (arg == "--plan")
 			plan_only = true;
 		else {
 			std::cerr << "usage: sp_check [--release TAG | --bundle-dir DIR | --bundle-file ZIP] [--root DIR] [--pins INI] "
-			             "[--hold SECONDS] [--plan]\n";
+			             "[--hold SECONDS] [--plan] [--gm]\n";
 			return 2;
 		}
 	}

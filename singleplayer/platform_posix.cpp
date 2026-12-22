@@ -149,12 +149,14 @@ int sp::Run(const ProcessSpec &spec, int timeout_ms, std::string &error)
 namespace
 {
 	// curl, for the Linux test builds (Gnomebrew's real downloads are WinHTTP's).
-	bool Curl(const std::string &url, const std::string &out, std::string &error)
+	bool Curl(const std::string &url, const std::string &out, std::string &error, bool resume = false)
 	{
 		std::string log = out + ".curl.log";
 		sp::ProcessSpec spec;
 		spec.exe = "/usr/bin/curl";
 		spec.args = {"-fsSL", "--retry", "2", "-A", "Gnomebrew", "-H", "Accept: application/vnd.github+json", "-o", out, url};
+		if (resume)
+			spec.args.insert(spec.args.begin(), {"-C", "-"});
 		spec.log = log;
 		int code = sp::Run(spec, 60 * 60 * 1000, error);
 		std::ifstream text(log);
@@ -173,11 +175,14 @@ bool sp::Download(const std::string &url, const std::string &path, const std::fu
 	std::string &error)
 {
 	std::string part = path + ".part";
-	if (!Curl(url, part, error)) {
-		std::remove(part.c_str());
+	std::error_code ec;
+	bool resume = std::filesystem::file_size(part, ec) > 0 && !ec;
+	if (!Curl(url, part, error, resume)) {
+		// What came stays, for the next try. If it's the resuming that failed, that starts over.
+		if (resume && (error.find("curl 33") != std::string::npos || error.find("416") != std::string::npos))
+			std::remove(part.c_str());
 		return false;
 	}
-	std::error_code ec;
 	uint64_t size = std::filesystem::file_size(part, ec);
 	if (progress)
 		progress(size, size);

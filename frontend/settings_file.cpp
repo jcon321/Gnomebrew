@@ -410,6 +410,11 @@ namespace
 			"and its logs. Empty = a singleplayer-data folder next to Gnomebrew.exe; a relative path is\n"
 			"taken from there too. Read as Gnomebrew starts. Default: empty",
 			Field(Page::Gnomebrew, Kind::Folder, "Single Player folder", true)},
+		{"SinglePlayer", "GM", "0",
+			"1 = your SINGLE PLAYER account is a GM (status 255), so the server's # commands work. It also\n"
+			"gets you past what stops a player: zones' flags and levels, and items' required levels.\n"
+			"0 = an ordinary player. Read as Gnomebrew starts, for the next time the server does. Default: 0",
+			Check(Page::Gnomebrew, "Single Player GM", true)},
 		{"SinglePlayer", "Release", "",
 			"The server release SINGLE PLAYER runs: the one you last picked from its question, kept until\n"
 			"you pick another (Gnomebrew writes it). Default: empty",

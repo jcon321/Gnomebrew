@@ -1958,23 +1958,24 @@ rules of its own.
       writes the servers' config and starts MariaDB, the login server, world and `eqlaunch
       singleplayer` on 127.0.0.1; the front end logs in by itself and picks the world. Checked on
       Linux end to end (`sp_check`, `frontend_preview --singleplayer`, fake releases from the native
-      server build).
-    - **To do:** the plan's database and `runtime/` sizes are estimates measured once (about 400 and
-      20 MB), not the release's own.
-    - **To do:** a download that stops starts over (no HTTP range resume).
-    - **To do:** a newer MariaDB in a later bundle opens the old `db/` without `mariadb-upgrade`.
-    - **To do:** no GM status for the local account (the server repo's `native/gm.sh` does it
-      natively).
-    - **To do:** QueryServ isn't started (no query logging).
-    - **To do:** quitting from the zone without camping: the zone gets Ctrl+C and shuts down, but
-      whatever it hadn't saved since the last save is lost (as when a server stops).
+      server build). A download that stopped goes on from its `.part` (an HTTP range). A `db/` an older
+      MariaDB made gets `mariadb-upgrade` (`db/gnomebrew-mariadb`: the version it's at). `[SinglePlayer]
+      GM` (OPTIONS' Gnomebrew page, off) makes the local account a GM. The plan's database and
+      `runtime/` sizes are the release's `[installed]`, or about 400 and 20 MB without it. Quitting from
+      the zone without camping saves: the server's `eqlaunch` waits for its zones to stop, which is
+      when they save (it killed them at once on Windows).
+    - **To do:** a server release with `eqlaunch`'s wait, `mariadb-upgrade` and `[installed]`: v0.1 has
+      none of them.
     - **Not checked:** the published release (v0.1) downloaded and run from the start screen.
     - **Not checked:** everything Windows-only is untested on Windows: `platform_win32.cpp` (WinHTTP
-      for GitHub's API and the downloads, the job object, Ctrl+C through `AttachConsole`),
-      `mariadb-install-db.exe`'s flags and its `my.ini`, the folder picker, the restart on a new
+      for GitHub's API and the downloads, resumed ones too; the job object, Ctrl+C through
+      `AttachConsole`), `mariadb-install-db.exe`'s flags and its `my.ini`,
+      `mariadb-upgrade.exe`, the zones saving as Gnomebrew quits, the folder picker, the restart on a new
       TAKP folder, and the server's MSVC build and bundle (the server repo's `windows/build.ps1`,
-      `singleplayer/package.ps1`).
+      `singleplayer/package.ps1` and `measure-install.ps1`).
     - **Left out:** UCS isn't started: single player has no chat channels.
+    - **Left out:** QueryServ isn't started: it only logs, its rules are off by default, and world keeps
+      the player event logs itself.
 
 ## Old UI
 

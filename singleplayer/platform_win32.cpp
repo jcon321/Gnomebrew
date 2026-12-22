@@ -259,8 +259,11 @@ namespace
 	// An https GET: what comes back goes to `sink` a piece at a time (false stops it), with
 	// progress(done, total; total 0 when not said). GitHub's release downloads redirect (https to
 	// https), which WinHTTP follows by itself; its API wants a User-Agent, which this is.
+	// `resume` (may be null): the bytes there already; asks for the rest, and sets it to 0 (before any
+	// sink) when the server sends the whole file anyway. 416, no such range, leaves `bad_range` true.
 	bool Fetch(const std::string &url, const std::function<bool(const char *, size_t)> &sink,
-		const std::function<bool(uint64_t, uint64_t)> &progress, std::string &error)
+		const std::function<bool(uint64_t, uint64_t)> &progress, std::string &error, uint64_t *resume = nullptr,
+		bool *bad_range = nullptr)
 	{
 		std::wstring wide_url = Wide(url);
 		URL_COMPONENTS parts{};
@@ -294,8 +297,10 @@ namespace
 			if (session)
 				WinHttpCloseHandle(session);
 		};
-		const wchar_t *headers = L"Accept: application/vnd.github+json, */*\r\n";
-		if (!request || !WinHttpSendRequest(request, headers, static_cast<DWORD>(-1L), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
+		std::wstring headers = L"Accept: application/vnd.github+json, */*\r\n";
+		if (resume && *resume)
+			headers += L"Range: bytes=" + std::to_wstring(*resume) + L"-\r\n";
+		if (!request || !WinHttpSendRequest(request, headers.c_str(), static_cast<DWORD>(-1L), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
 		    !WinHttpReceiveResponse(request, nullptr)) {
 			error = LastError(url);
 			close();
@@ -304,7 +309,10 @@ namespace
 		DWORD status = 0, size = sizeof(status);
 		WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status,
 			&size, WINHTTP_NO_HEADER_INDEX);
-		if (status != 200) {
+		const bool partial = status == 206 && resume && *resume;
+		if (status != 200 && !partial) {
+			if (bad_range)
+				*bad_range = status == 416;
 			error = url + ": the server said " + std::to_string(status) + (status == 403 ? " (GitHub's limit on requests? try in an hour)" : "");
 			close();
 			return false;
@@ -314,9 +322,14 @@ namespace
 		size = sizeof(length);
 		if (WinHttpQueryHeaders(request, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_HEADER_NAME_BY_INDEX, length, &size, WINHTTP_NO_HEADER_INDEX))
 			total = _wcstoui64(length, nullptr, 10);
+		if (resume && !partial)
+			*resume = 0;
+		const uint64_t before = resume ? *resume : 0;
+		if (total)
+			total += before; // the length is only the rest's
 
 		std::vector<char> buffer(1 << 20);
-		uint64_t done = 0;
+		uint64_t done = before;
 		bool ok = true;
 		for (;;) {
 			DWORD got = 0;
@@ -351,27 +364,47 @@ bool sp::Download(const std::string &url, const std::string &path, const std::fu
 	std::string &error)
 {
 	std::wstring part = Wide(path + ".part");
-	HANDLE file = CreateFileW(part.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-	if (file == INVALID_HANDLE_VALUE) {
-		error = LastError("can't write " + path + ".part");
-		return false;
-	}
-	bool ok = Fetch(url,
-		[&](const char *data, size_t size) {
-			DWORD wrote = 0;
-			if (WriteFile(file, data, static_cast<DWORD>(size), &wrote, nullptr) && wrote == size)
-				return true;
+	bool ok = false;
+	for (int attempt = 0; attempt < 2; ++attempt) {
+		HANDLE file = CreateFileW(part.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+		LARGE_INTEGER size{};
+		if (file == INVALID_HANDLE_VALUE || !GetFileSizeEx(file, &size)) {
 			error = LastError("can't write " + path + ".part");
+			if (file != INVALID_HANDLE_VALUE)
+				CloseHandle(file);
 			return false;
-		},
-		progress, error);
-	CloseHandle(file);
+		}
+		// Goes on from what an earlier try left, unless the server won't.
+		uint64_t resume = static_cast<uint64_t>(size.QuadPart);
+		bool bad_range = false, placed = false;
+		error.clear();
+		ok = Fetch(url,
+			[&](const char *data, size_t bytes) {
+				if (!placed) {
+					LARGE_INTEGER at{};
+					at.QuadPart = static_cast<LONGLONG>(resume);
+					if (!SetFilePointerEx(file, at, nullptr, FILE_BEGIN) || !SetEndOfFile(file)) {
+						error = LastError("can't write " + path + ".part");
+						return false;
+					}
+					placed = true;
+				}
+				DWORD wrote = 0;
+				if (WriteFile(file, data, static_cast<DWORD>(bytes), &wrote, nullptr) && wrote == bytes)
+					return true;
+				error = LastError("can't write " + path + ".part");
+				return false;
+			},
+			progress, error, &resume, &bad_range);
+		CloseHandle(file);
+		if (ok || !bad_range)
+			break;
+		DeleteFileW(part.c_str()); // nothing past what's there: not this file's start, so from the top
+	}
 	if (ok && !MoveFileExW(part.c_str(), Wide(path).c_str(), MOVEFILE_REPLACE_EXISTING)) {
 		error = LastError("can't rename " + path + ".part");
 		ok = false;
 	}
-	if (!ok)
-		DeleteFileW(part.c_str());
 	return ok;
 }
 

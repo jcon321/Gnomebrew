@@ -41,7 +41,8 @@ namespace sp
 	// Runs it to the end (or timeout_ms, then kills it); its exit code, or -1 (error says why).
 	int Run(const ProcessSpec &spec, int timeout_ms, std::string &error);
 
-	// An https url to path (through path.part). progress(done, total; total 0 when unknown) every so
+	// An https url to path (through path.part, which stays if it stops, and the next try goes on from
+	// there: whoever asks checks the whole file's hash). progress(done, total; total 0 when unknown) every so
 	// often, false cancels. On Linux it's curl's.
 	bool Download(const std::string &url, const std::string &path, const std::function<bool(uint64_t, uint64_t)> &progress,
 		std::string &error);

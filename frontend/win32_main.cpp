@@ -997,6 +997,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
 			settings.account = Narrow(IniString(ini, L"SinglePlayer", L"Account"));
 			settings.password = Narrow(IniString(ini, L"SinglePlayer", L"Password"));
 			settings.db_password = Narrow(IniString(ini, L"SinglePlayer", L"DbPassword"));
+			settings.gm = IniString(ini, L"SinglePlayer", L"GM") == L"1";
 			launcher = std::make_unique<sp::Launcher>(pins, settings);
 			launcher->log = Log;
 			launcher->save_settings = [ini](const sp::Settings &saved) {

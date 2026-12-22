@@ -45,25 +45,30 @@ The question (every time SINGLE PLAYER is clicked, unless its server is already 
 - The plan, for the picked release: the downloads (with sizes and where from), every file and
   folder made, changed or deleted in `singleplayer-data` (the release's folders one by one, the old
   release's folder, `db/`, `runtime/`, `launcher.log`) with sizes, the Gnomebrew.ini keys written,
-  the programs and ports, and the totals (downloaded, added on disk, freed).
+  the programs and ports, and the totals (downloaded, added on disk, freed). `db/` and `runtime/`
+  are as big as the release's `[installed]` says, or about 400 and 20 MB when it doesn't.
 - OK is on once a release is picked and either unpacked here or its SHA-256 is known.
 
 Then, on OK:
 
 1. Refuse if the DB, world or login-for-world port is already taken.
 2. The bundle: `BundleDir` as it is, or `server/<tag>/.complete`, or unpack `BundleFile`, or
-   download the release's zip, check it against `bundle-info.ini`'s SHA-256 (GitHub's own asset
+   download the release's zip (through `downloads/<zip>.part`, which stays when a download stops and
+   is gone on with, by an HTTP range, the next time), check it against `bundle-info.ini`'s SHA-256 (GitHub's own asset
    digest if that file couldn't be read), and unpack into `server/<tag>.partial`, then rename and
-   remove the other `server/*`. `bundle.ini` must say `format=1`. The release is now the player's
+   remove the other `server/*` and `downloads/`. `bundle.ini` must say `format=1`. The release is now the player's
    (`[SinglePlayer] Release`, saved), and stays picked until they pick another, whatever's newer.
 3. The database: the first time (no `db/gnomebrew-imported`), `mariadb-install-db` with a random
    root password (saved as `DbPassword`), then `peq` and the dump's `alkabor_`, `data_tables_`,
    `login_tables_`, `player_tables_` files in that order, then the marker. After that, only
-   `mariadbd` on `127.0.0.1:<db_port>`.
+   `mariadbd` on `127.0.0.1:<db_port>`, and `mariadb-upgrade` when it's a newer MariaDB than
+   `db/gnomebrew-mariadb` says (or that's missing). A bundle without `mariadb-upgrade` skips it.
 4. `sql/migrations/*.sql`, in name order, each once, recorded in `gnomebrew_migrations` (the same
    rule as the server repo's `sql/migrate.sh`).
 5. `config/*` into `runtime/`, with `@BUNDLE@`, `@ZONE_EXE@`, `@DB_PORT@`, `@DB_PASSWORD@` and
-   `@WORLD_KEY@` filled in, in the `.json` files.
+   `@WORLD_KEY@` filled in, in the `.json` files. `[SinglePlayer] GM=1` turns `defaultstatus` from 0
+   to 255, for the account the world is about to make; one it has made already gets its `status` set
+   (255, or back to 0 when GM is off and it was 255).
 6. `shared_memory` (to the end), `loginserver` (waits for 5998), `world` (waits for 9000),
    `eqlaunch singleplayer` (three dynamic zones). The local account is made then (`singleplayer`,
    a random password, kept in Gnomebrew.ini).
@@ -74,7 +79,7 @@ Then, on OK:
    come up. PLAY pressed by hand, or leaving server select, ends the wait.
 
 Stopping, when Gnomebrew closes: Ctrl+C to `eqlaunch` (its zones share its console and get it
-too), `world` and `loginserver`, each given 10 to 15 seconds before it's killed; then
+too; they save their players as they stop, and it waits up to 8 seconds for them), `world` and `loginserver`, each given 10 to 15 seconds before it's killed; then
 `mariadb-admin shutdown`; then the job object takes anything left.
 
 ## Releasing a new server bundle

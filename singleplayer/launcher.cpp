@@ -98,6 +98,24 @@ namespace
 	const char *const DumpParts[] = {"alkabor_", "data_tables_", "login_tables_", "player_tables_"};
 	constexpr int BundleFormat = 1;
 	const char *const ImportedMarker = "gnomebrew-imported"; // in db/, once the world's in
+	const char *const MariadbMarker = "gnomebrew-mariadb";   // in db/, the MariaDB version it's upgraded to
+
+	// What db/ and runtime/ take, for a release whose bundle-info.ini has no [installed].
+	constexpr uint64_t UsualDbBytes = 400000000ull, UsualRuntimeBytes = 20000000ull;
+
+	// "11.8.10-MariaDB..." as numbers, to compare.
+	std::vector<int> VersionNumbers(const std::string &text)
+	{
+		std::vector<int> numbers;
+		std::istringstream in(text);
+		int number = 0;
+		while (numbers.size() < 3 && in >> number) {
+			numbers.push_back(number);
+			if (in.get() != '.')
+				break;
+		}
+		return numbers;
+	}
 }
 
 std::string sp::Pins::ReleasesUrl() const
@@ -340,6 +358,8 @@ void sp::Launcher::FetchList()
 					release.sha256 = old->sha256;
 					release.mariadb = old->mariadb;
 					release.unpacked = old->unpacked;
+					release.db_bytes = old->db_bytes;
+					release.runtime_bytes = old->runtime_bytes;
 					release.contents = old->contents;
 				}
 			m_releases = std::move(releases);
@@ -386,12 +406,18 @@ void sp::Launcher::FetchInfo(const std::string &tag)
 	std::transform(release->sha256.begin(), release->sha256.end(), release->sha256.begin(),
 		[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 	release->mariadb = IniValue(body, "bundle", "mariadb");
-	try {
-		std::string unpacked = IniValue(body, "zip", "unpacked");
-		release->unpacked = unpacked.empty() ? 0 : std::stoull(unpacked);
-	}
-	catch (...) {
-	}
+	auto bytes = [&](const char *section, const char *key) -> uint64_t {
+		try {
+			std::string value = IniValue(body, section, key);
+			return value.empty() ? 0 : std::stoull(value);
+		}
+		catch (...) {
+			return 0;
+		}
+	};
+	release->unpacked = bytes("zip", "unpacked");
+	release->db_bytes = bytes("installed", "db");
+	release->runtime_bytes = bytes("installed", "runtime");
 	// [contents]: folder=files bytes description
 	release->contents.clear();
 	std::istringstream in(body);
@@ -562,7 +588,9 @@ std::string sp::Launcher::Plan() const
 	}
 
 	// The downloads.
-	uint64_t downloaded = 0, written = 0, freed = 0;
+	uint64_t downloaded = 0, written = 0, freed = 0, partial = 0;
+	const uint64_t db_bytes = release && release->db_bytes ? release->db_bytes : UsualDbBytes;
+	const uint64_t runtime_bytes = release && release->runtime_bytes ? release->runtime_bytes : UsualRuntimeBytes;
 	plan << "\n# Downloads\n";
 	if (!m_settings.bundle_dir.empty())
 		plan << "- None: the server is the one in " << Native(m_settings.bundle_dir) << " (BundleDir in Gnomebrew.ini).\n";
@@ -577,6 +605,12 @@ std::string sp::Launcher::Plan() const
 			downloaded = release->zip_size;
 			plan << "- " << release->zip_name << ", " << Size(release->zip_size) << ", from " << (release->page.empty() ? release->zip_url : release->page)
 			     << " (GitHub). Checked against its SHA-256 before anything is unpacked.\n";
+			std::error_code ec;
+			uint64_t part = fs::file_size(P(Join(Join(m_root, "downloads"), release->zip_name + ".part")), ec);
+			if (!ec && part && part < downloaded) {
+				partial = part;
+				plan << "    - " << Size(part) << " of it is here from a download that stopped: it goes on from there.\n";
+			}
 		}
 		else
 			plan << "- " << tag << " isn't on GitHub's list (offline?), so it can't be downloaded now.\n";
@@ -620,20 +654,23 @@ std::string sp::Launcher::Plan() const
 		plan << "- db" << sep << ": your database (" << Size(DiskUse(Join(m_root, "db")).first)
 		     << ", the world and your characters). Kept; any new database changes the release brings are applied.\n";
 	else {
-		plan << "- db" << sep << ": the MariaDB database, made and loaded with the world, about 400 MB, a minute or "
+		plan << "- db" << sep << ": the MariaDB database, made and loaded with the world, about " << Size(db_bytes) << ", a minute or "
 		        "two. Your characters will live here; it's kept when you change releases.\n";
-		written += 400000000ull;
+		written += db_bytes;
 	}
-	plan << "- runtime" << sep << ": the servers' working folder, about 20 MB: their config (written again each start), "
+	plan << "- runtime" << sep << ": the servers' working folder, about " << Size(runtime_bytes) << ": their config (written again each start), "
 	     << "shared" << sep << " (the game data the servers share) and logs" << sep << " (which grow as you play).\n";
 	plan << "- launcher.log: what Single Player did.\n";
 	std::error_code ec;
 	if (!fs::exists(P(Join(m_root, "runtime")), ec))
-		written += 20000000ull;
+		written += runtime_bytes;
 
 	plan << "\n# Settings\n";
 	plan << "- Gnomebrew.ini, next to Gnomebrew, [SinglePlayer]: Release=" << (dev ? std::string("(BundleDir / BundleFile)") : tag)
 	     << ", and the first time a local account (Account, Password) and the database's password (DbPassword).\n";
+
+	if (m_settings.gm)
+		plan << "- GM is on ([SinglePlayer] GM): the local account is a GM.\n";
 
 	plan << "\n# Programs, on 127.0.0.1 only (nothing reachable from the network), stopped when you close Gnomebrew\n";
 	plan << "- MariaDB (port " << m_pins.db_port << "), shared_memory (runs once), the login server (ports " << m_pins.login_port
@@ -643,7 +680,7 @@ std::string sp::Launcher::Plan() const
 	if (downloaded || written || freed) {
 		plan << "In all: ";
 		if (downloaded)
-			plan << Size(downloaded) << " downloaded; about " << Size(written + downloaded) << " more on disk while it's unpacked, "
+			plan << Size(downloaded - partial) << " downloaded; about " << Size(written + downloaded - partial) << " more on disk while it's unpacked, "
 			     << Size(written) << " once the download's deleted";
 		else
 			plan << "about " << Size(written) << " more on disk";
@@ -712,7 +749,11 @@ void sp::Launcher::Work()
 	}
 	if (!PrepareDatabase(error) || Cancelled())
 		return fail(error);
+	if (!UpgradeDatabase(error) || Cancelled())
+		return fail(error);
 	if (!Migrate(error) || Cancelled())
+		return fail(error);
+	if (!SetAccountStatus(error) || Cancelled())
 		return fail(error);
 	if (!WriteRuntime(error) || Cancelled())
 		return fail(error);
@@ -758,7 +799,10 @@ bool sp::Launcher::PrepareBundle(std::string &error)
 		error = "Release " + m_target + "'s SHA-256 isn't known (no " + m_pins.info_asset + "), so its download can't be checked.";
 		return false;
 	}
-	uint64_t need = release.zip_size + release.unpacked + 600000000ull; // and the database
+	// The zip, the server, and the database and runtime/ if they aren't made yet; and some room to play.
+	uint64_t need = release.zip_size + release.unpacked + 100000000ull;
+	if (!DatabaseMade())
+		need += (release.db_bytes ? release.db_bytes : UsualDbBytes) + (release.runtime_bytes ? release.runtime_bytes : UsualRuntimeBytes);
 	uint64_t free = FreeSpace(m_root);
 	if (free && free < need) {
 		error = "Not enough disk space in " + m_root + ": it needs about " + Mb(need) + ", and " + Mb(free) + " is free.";
@@ -862,7 +906,7 @@ bool sp::Launcher::UseZip(const std::string &zip, const std::string &sha256, std
 			fs::remove_all(old.path(), ec);
 		}
 	if (!sha256.empty())
-		fs::remove(P(zip), ec);
+		fs::remove_all(P(Join(m_root, "downloads")), ec); // the zip, and any other release's .part
 	return true;
 }
 
@@ -1027,8 +1071,63 @@ bool sp::Launcher::PrepareDatabase(std::string &error)
 			return false;
 		}
 	}
+	// Made by this MariaDB, so there's nothing to upgrade.
+	std::string version;
+	if (!Sql("", "SELECT VERSION()", &version, error, ""))
+		return false;
+	WriteFile(Join(db, MariadbMarker), Trim(version) + "\n");
 	WriteFile(Join(db, ImportedMarker), m_target + "\n");
 	return true;
+}
+
+bool sp::Launcher::UpgradeDatabase(std::string &error)
+{
+	// A release with a newer MariaDB than made db/: its system tables have to be brought up to date.
+	// db/gnomebrew-mariadb says which version it's been upgraded to (none: a db/ from before it did).
+	std::string version, done;
+	if (!Sql("", "SELECT VERSION()", &version, error, ""))
+		return false;
+	version = Trim(version);
+	const std::string marker = Join(Join(m_root, "db"), MariadbMarker);
+	ReadFile(marker, done);
+	done = Trim(done);
+	if (!done.empty() && VersionNumbers(version) <= VersionNumbers(done)) {
+		if (VersionNumbers(version) < VersionNumbers(done))
+			Log("note: MariaDB " + version + " is older than the database's " + done);
+		return true;
+	}
+	std::string bin = Join(Join(m_bundle, "mariadb"), "bin");
+	std::string upgrade = Exe(bin, "mariadb-upgrade");
+	std::error_code ec;
+	if (!fs::is_regular_file(P(upgrade), ec)) {
+		Log("note: this release has no mariadb-upgrade; the database stays as " + (done.empty() ? "it was" : done) + " made it");
+		return true;
+	}
+	Step("Updating the database for MariaDB " + version);
+	std::vector<std::string> args = {"--protocol=TCP", "-h127.0.0.1", "-P" + std::to_string(m_pins.db_port), "-uroot"};
+	if (!m_settings.db_password.empty())
+		args.push_back("-p" + m_settings.db_password);
+	int code = Run(Spec(upgrade, args, "mariadb-upgrade"), 10 * 60 * 1000, error);
+	if (code != 0) {
+		if (error.empty())
+			error = "mariadb-upgrade failed; see " + Join(Join(m_root, "runtime"), "logs/console/mariadb-upgrade.log");
+		return false;
+	}
+	WriteFile(marker, version + "\n");
+	return true;
+}
+
+bool sp::Launcher::SetAccountStatus(std::string &error)
+{
+	// The world makes the account's row the first time it logs in, with the config's defaultstatus
+	// (WriteRuntime); this is for one it's made already. Off only takes back what GM gave.
+	std::string account = m_settings.account;
+	account.erase(std::remove_if(account.begin(), account.end(), [](char c) { return c == '\'' || c == '\\'; }), account.end());
+	if (account.empty())
+		return true;
+	return Sql("", m_settings.gm ? "UPDATE account SET status=255 WHERE name='" + account + "'"
+	                             : "UPDATE account SET status=0 WHERE name='" + account + "' AND status=255",
+		nullptr, error);
 }
 
 bool sp::Launcher::Migrate(std::string &error)
@@ -1102,6 +1201,8 @@ bool sp::Launcher::WriteRuntime(std::string &error)
 		ReplaceAll(text, "@DB_PORT@", std::to_string(m_pins.db_port));
 		ReplaceAll(text, "@DB_PASSWORD@", m_settings.db_password);
 		ReplaceAll(text, "@WORLD_KEY@", key);
+		if (m_settings.gm) // what the world gives an account it makes
+			ReplaceAll(text, "\"defaultstatus\": \"0\"", "\"defaultstatus\": \"255\"");
 		if (!WriteFile(target, text)) {
 			error = "can't write " + target;
 			return false;
