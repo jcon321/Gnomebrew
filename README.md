@@ -281,7 +281,7 @@ What the keys mean, in the file's order. Sections named below ("see Keymap", "un
   (the server release last started from SINGLE PLAYER's question, kept until another is picked
   there: Gnomebrew writes it, nobody has to), the local `Account`, `Password` and `DbPassword` it
   makes the first time, `GM` (1 makes that account a GM, status 255, for the server's # commands; it
-  also gets past zones' flags and levels and items' required levels), and `BundleFile` / `BundleDir` (a server bundle on disk instead of a
+  also gets into zones that need a flag and prints `[GM Debug]` kill reports), and `BundleFile` / `BundleDir` (a server bundle on disk instead of a
   release, for testing).
 - **`[Sound]`**: `SoundRealism` is the options' General page's third slider, the reverb's share of
   the positional sounds (see Reverb under Sound). `MusicVolume` and `SoundVolume` are its music and
