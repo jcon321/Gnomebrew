@@ -318,6 +318,14 @@ void BotConnection::PumpZone(uint64_t now_ms, std::vector<ZoneSession::Event> &e
 		case Type::Error: {
 			std::string text = events[i].text;
 			events.resize(i);
+			if (m_state == State::Camping && m_camp_ms != 0 && now_ms - m_camp_ms > 25000) {
+				// The zone's own camp timer ran out just before ours, and it let us go.
+				m_log("camped (" + text + ")");
+				m_zone.reset();
+				To(State::Offline);
+				m_retry_ms = now_ms;
+				return;
+			}
 			Fail(now_ms, "zone: " + text);
 			return;
 		}

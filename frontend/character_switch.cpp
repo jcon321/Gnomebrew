@@ -8,7 +8,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <filesystem>
 #include <sstream>
 #include <utility>
 
@@ -60,7 +59,8 @@ void FrontEnd::BotFrame()
 	if (you.in_game) {
 		const ZoneProfile &me = m_zone.Profile();
 		you.name = me.name;
-		you.camping = m_zone.CampRemainingMs() != 0;
+		// Its time run out, it's still a camp until the zone answers the logout: not one we've cancelled.
+		you.camping = m_zone.CampRemainingMs() != 0 || m_zone.GetState() == ZoneSession::State::Camping;
 		if (m_zone.GetState() == ZoneSession::State::InZone) {
 			you.zone = me.zone_id;
 			you.x = me.x, you.y = me.y, you.z = me.z;
@@ -260,10 +260,10 @@ void FrontEnd::SwitchCharacter(const std::string &name)
 	// Into the other. Its first time, its windows are where ours were.
 	m_switching = true;
 	const std::string character = m_zone.Profile().name;
-	if (!layout.empty()) {
-		std::error_code error;
-		std::filesystem::copy_file(std::filesystem::u8path(layout), std::filesystem::u8path(UiLayoutPath(character)),
-			std::filesystem::copy_options::skip_existing, error);
+	if (IniFile ini; !layout.empty() && !ini.Load(UiLayoutPath(character)) && ini.Load(layout)) {
+		ini.Set("CastSpellWnd", "Show", "1"); // hidden in a layout of someone who has no spells
+		if (!ini.Save(UiLayoutPath(character)))
+			Log("UI: couldn't write " + UiLayoutPath(character));
 	}
 	auto text = m_chats.TakeText();
 	BuildZoneWindows();

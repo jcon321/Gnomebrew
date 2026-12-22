@@ -1168,7 +1168,7 @@ does something else instead:
   every change of our stance, fatigue (ours and the last `OP_Stamina`'s), HP, hiding, horse, held
   hand, auto attack and old spell effects; at the end it sits and camps. The steps:
   - `$GB_BOT` (`USER:PASS:NAME`) brings a bot in first. `inzone NAME` waits for a player to be here, `me` prints
-    who we are with the cast, gems and buffs and their times left, `gem N` clicks a gem (0 to 7), and `say /bot
+    who we are with the cast, gems and buffs and their times left, `gem N` clicks a gem (0 to 7), `until TEXT` waits for a chat line, and `say /bot
     switch NAME` switches
   - `say TEXT`: the chat line (a slash command, or a GM's `#level 30`, `#set skill_all_max`,
     `#summonitem 8009`, `#summon`, `#zone qeynos2`); `wait MS`; `state`; `snap NAME`

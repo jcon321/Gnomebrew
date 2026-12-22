@@ -1115,6 +1115,18 @@ namespace
 			}
 			else if (verb == "gem") // "gem N": the gem clicked (0..7)
 				frontend.SpellCastForTests().GemClicked(std::atoi(arg.c_str()), NowMs());
+			else if (verb == "until") { // "until TEXT": up to 20 s, for a chat line with that in it from now on
+				size_t from = frontend.Chat().Lines().size();
+				bool came = h.RunUntil([&] {
+					chat();
+					const auto &lines = frontend.Chat().Lines();
+					for (; from < lines.size(); ++from)
+						if (lines[from].text.find(arg) != std::string::npos)
+							return true;
+					return false;
+				}, 20000);
+				printf("[preview] '%s' %s\n", arg.c_str(), came ? "came" : "NEVER came");
+			}
 			else if (verb == "inzone") { // "inzone NAME": until that player's here
 				bool here = h.RunUntil([&] { chat(); return find(arg) != nullptr; }, 60000);
 				printf("[preview] %s is %shere\n", arg.c_str(), here ? "" : "NOT ");
@@ -1375,10 +1387,12 @@ namespace
 				printf("[preview] unknown step %s\n", verb.c_str());
 		}
 		state(true);
-		h.Key(InputEvent::Key::Enter);
-		h.Type("/sit");
-		h.Key(InputEvent::Key::Enter);
-		run(500);
+		if (zone.Self().stance != 110) { // a bot may have left us sitting, and /sit would stand us up
+			h.Key(InputEvent::Key::Enter);
+			h.Type("/sit");
+			h.Key(InputEvent::Key::Enter);
+			run(500);
+		}
 		h.Key(InputEvent::Key::Enter);
 		h.Type("/camp");
 		h.Key(InputEvent::Key::Enter);
@@ -9505,7 +9519,14 @@ int main(int argc, char **argv)
 					printf("[preview] bot: %s\n", why.c_str());
 			}
 			if (verify_test)
-				return VerifyTest(frontend, h, verify_steps ? verify_steps : "");
+			{
+				int result = VerifyTest(frontend, h, verify_steps ? verify_steps : "");
+				// The bots camp when we do, but one that was zoning starts late: left behind, it's linkdead.
+				auto list = bots.Hooks().list;
+				if (!h.RunUntil([&] { return list().empty(); }, 45000))
+					printf("[preview] a bot is still in\n");
+				return result;
+			}
 			h.Key(InputEvent::Key::F9);
 			h.Snapshot("8-zone-first-person");
 			h.Key(InputEvent::Key::F9);

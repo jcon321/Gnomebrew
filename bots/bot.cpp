@@ -71,7 +71,7 @@ void Bot::EnterZone(uint64_t now_ms)
 	ZoneSession &zone = m_connection.Zone();
 	m_buffs.Attach(zone, m_spells, nullptr, [](const std::string &, int) {});
 	m_buffs.Reset(now_ms);
-	m_kept.toggle_target = 0;
+	m_kept.target = m_kept.toggle_target = 0;
 	m_home = m_dead;
 	Settle(now_ms);
 }
@@ -145,7 +145,8 @@ CharacterState Bot::Save(uint64_t now_ms) const
 		}
 	}
 	state.attack = state.attack_sent = m_attacking;
-	state.target = m_enemy != 0 ? m_enemy : m_cast.target;
+	// Ours, or else whom the player had when they left.
+	state.target = m_enemy != 0 ? m_enemy : m_cast.target != 0 ? m_cast.target : m_kept.target;
 	state.attack_timer_ms = state.secondary_timer_ms = now_ms;
 	state.frozen = m_frozen;
 	state.frozen_silent = m_frozen && m_kept.frozen_silent;
@@ -883,7 +884,8 @@ void Bot::Rest(uint64_t now_ms)
 	bool tired = most > 0 && zone.Profile().mana * 100 < most * 98;
 	bool hurt = zone.MaxHp() > 0 && BotConnection::CurrentHp(zone) * 100 < zone.MaxHp() * 95;
 	if ((tired || hurt) && now_ms - m_stopped_ms > 1000) {
-		Do("resting", "mana " + std::to_string(zone.Profile().mana) + "/" + std::to_string(most));
+		Do("resting", (tired ? "mana " + std::to_string(zone.Profile().mana) + "/" + std::to_string(most)
+		                     : "hp " + std::to_string(BotConnection::CurrentHp(zone)) + "/" + std::to_string(zone.MaxHp())));
 		Sit();
 	}
 	else if (!tired && !hurt)

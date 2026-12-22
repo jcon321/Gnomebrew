@@ -1,7 +1,7 @@
 # Headless client bots
 
-Status: 2026-12-22. Phases 1a and 1b are done (`bots/`, `gnomebrew-bots`), 1c is built but not tried against a server
-yet, and the rest is design. "Checked" means read in the source, not run.
+Status: 2026-12-22. Phases 1a and 1b are done (`bots/`, `gnomebrew-bots`), 1c works against the local server on Linux and
+hasn't been tried in the Windows game yet, and the rest is design. "Checked" means read in the source, not run.
 
 ## Goal
 
@@ -513,7 +513,22 @@ characters first, then in a fight.
 **Done when** you can switch into the cleric and back in a fight, with buffs, casts and timers right.
 This decides mid-fight or out-of-combat switching.
 
-Built, not tried live yet, so that decision is still open. How it works:
+**Mid-fight switching holds**, so there's no out-of-combat rule. Checked on 2026-12-22 on the local server with
+`frontend_preview`, a level 58 warrior (the player) and a level 19 cleric in North Qeynos:
+
+- Into the cleric 0.7 s into its 3 s Healing, with a monster hitting it: the cast bar, the gem's and the recovery's
+  times carried on, and the heal landed on the warrior. Out of the cleric in its Light Healing: the bot finished it.
+- Four switches in a row in the fight, under a second apart. The warrior's target and auto attack came back each time, the
+  bot kept attacking or healing, and Courage kept its ticks on both.
+- Idle there and back, to a bot in another zone and back, and from a character who had just died and gone home.
+- `/bot camp`, and a camp cancelled with `/stand`: the bot stops camping too.
+- Normal play: one recorded session replayed in this build and in the one before 1c. The logs and pictures differ no more
+  than two runs of the old build do.
+
+A bot may have sat down to rest, so you can find yourself sitting after a switch, and have to stand to cast. `/bot switch`
+typed while a zone is still loading is lost, like anything typed then.
+
+How it works:
 
 - The session object stays where it is and the two characters trade what's inside (`ZoneSession::SwapCharacter`), so no
   window or module had to change. What belongs to whoever runs a session (its log, its hooks) stays put.
