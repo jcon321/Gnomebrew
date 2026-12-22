@@ -1,6 +1,7 @@
 // gnomebrew-bots: headless bots from a console, against a server on this computer. For testing the bots
 // library; in the game it runs inside Gnomebrew.
 
+#include "load_meter.h"
 #include "party.h"
 
 #include "eqstr.h"
@@ -47,6 +48,8 @@ namespace
 			"      together S        fail unless every bot is within 40 of us in S seconds\n"
 			"      healed P S        fail unless we're at P percent in S seconds\n"
 			"      died NAME S       fail unless the bot has died since the start, and is in a zone again, in S\n"
+			"      drill on|off      the bots cast their cheapest heal on us over and over\n"
+			"      measure NAME      from here to 'measure end': CPU, the loop, casts and traffic\n"
 			"  --seconds S           stop after S seconds (default: at the script's end, or Ctrl-C)\n"
 			"  --login HOST[:PORT]   the login server (127.0.0.1:6000; nowhere but this computer)\n"
 			"  --record DIR          every zone session's packets to DIR\n"
@@ -89,7 +92,7 @@ namespace
 		}
 		bool Failed() const { return m_failed; }
 
-		bool Step(uint64_t now_ms, Party &party)
+		bool Step(uint64_t now_ms, Party &party, LoadMeter &meter)
 		{
 			if (m_failed || m_next >= m_lines.size())
 				return true;
@@ -139,6 +142,20 @@ namespace
 			}
 			if (verb == "say") {
 				zone.Say(rest());
+				return Done();
+			}
+			if (verb == "drill") {
+				const bool on = rest() == "on";
+				for (auto &bot : party.Bots())
+					bot->SetDrill(on);
+				return Done();
+			}
+			if (verb == "measure") {
+				std::string name = rest();
+				if (name == "end")
+					meter.End(now_ms, party);
+				else
+					meter.Begin(name, now_ms, party);
 				return Done();
 			}
 			if (verb == "invite") {
@@ -411,12 +428,19 @@ int main(int argc, char **argv)
 	std::signal(SIGTERM, [](int) { g_stop = true; });
 	bool camping = false;
 	uint64_t camp_ms = 0;
+	LoadMeter meter;
+	using Clock = std::chrono::steady_clock;
+	auto ms = [](Clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); };
+	Clock::time_point last_turn = Clock::now();
 	while (!camping || (!party.Finished() && NowMs() - camp_ms < 60000)) {
 		uint64_t now = NowMs();
+		Clock::time_point turn = Clock::now();
 		party.Step(now);
+		meter.Loop(ms(Clock::now() - turn), ms(turn - last_turn));
+		last_turn = turn;
 		bool over = g_stop || (seconds > 0 && static_cast<double>(now - start) > seconds * 1000);
 		if (!camping && !script_path.empty())
-			over |= script.Step(now, party);
+			over |= script.Step(now, party, meter);
 		if (over && !camping) {
 			camping = true;
 			camp_ms = now;

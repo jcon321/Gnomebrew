@@ -78,6 +78,7 @@ private:
 	bool m_dead = false;       // since the zone was entered
 	int m_failures = 0;        // in a row
 	uint64_t m_retry_ms = 0;
+	uint64_t m_camp_ms = 0;    // since when we camp
 	std::string m_problem;
 	int m_zones_entered = 0;
 	LoginResult m_login_result;

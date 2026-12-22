@@ -14,6 +14,7 @@
 #include <deque>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 class SpellFile;
@@ -34,6 +35,13 @@ struct PartyView
 	std::vector<const ZoneSession *> members; // every character of ours in a zone, the leader's too
 };
 
+// Casts since the last look, for a load test.
+struct CastRecord
+{
+	int asked = 0, landed = 0, failed = 0, unanswered = 0;
+	std::vector<int> answer_ms; // from asking to the zone saying it began, as our loop sees it
+};
+
 class Bot
 {
 public:
@@ -46,6 +54,9 @@ public:
 	void Pump(uint64_t now_ms, bool may_login, const PartyView &party);
 	void Act(uint64_t now_ms, const PartyView &party);
 	void Camp();
+	// For a load test: cast our cheapest heal on the leader over and over, needed or not.
+	void SetDrill(bool on) { m_drill = on; }
+	CastRecord TakeCastRecord() { return std::exchange(m_record, CastRecord()); }
 
 	const std::string &Doing() const { return m_doing; } // the current job, for a status line
 	int HealsLanded() const { return m_heals_landed; }
@@ -58,7 +69,7 @@ private:
 		int spell = 0; // 0 none
 		int gem = 0;
 		uint16_t target = 0;
-		bool began = false, went_off = false, stopped = false;
+		bool began = false, went_off = false, stopped = false, drill = false;
 		uint64_t asked_ms = 0, ends_ms = 0;
 	};
 	struct Hit
@@ -74,6 +85,7 @@ private:
 	bool BeDead(uint64_t now_ms);
 	bool KeepCasting(uint64_t now_ms, const PartyView &party);
 	bool Heal(uint64_t now_ms, const PartyView &party);
+	bool Drill(uint64_t now_ms, const PartyView &party);
 	bool Scribe(uint64_t now_ms);
 	bool Memorize(uint64_t now_ms);
 	bool FollowOut(uint64_t now_ms, const PartyView &party);
@@ -120,6 +132,8 @@ private:
 	int m_scribing = 0;        // the spell of the scroll on our cursor
 	int m_scribe_tries = 0;    // for that scroll
 	int m_heals_landed = 0;
+	bool m_drill = false;
+	CastRecord m_record;
 
 	std::map<uint16_t, std::deque<Hit>> m_hits; // damage taken lately, by whom it's done to
 	uint16_t m_enemy = 0;

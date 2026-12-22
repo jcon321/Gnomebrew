@@ -54,8 +54,10 @@ bool BotConnection::Start(uint64_t now_ms)
 void BotConnection::Camp()
 {
 	m_wanted = false;
-	if (m_state == State::InZone && m_zone->Camp())
+	if (m_state == State::InZone && m_zone->Camp()) {
+		m_camp_ms = 0; // the next pump sets it
 		To(State::Camping);
+	}
 }
 
 void BotConnection::Fail(uint64_t now_ms, const std::string &why, bool may_retry)
@@ -110,8 +112,19 @@ void BotConnection::Pump(uint64_t now_ms, bool may_login, std::vector<ZoneSessio
 		return;
 	case State::Entering:
 	case State::InZone:
-	case State::Camping:
 		PumpZone(now_ms, events);
+		return;
+	case State::Camping:
+		if (m_camp_ms == 0)
+			m_camp_ms = now_ms;
+		PumpZone(now_ms, events);
+		// The zone answers the logout at 30 s, unless it's dropped us without a word (HeadlessClientBots.md, 1b).
+		if (m_state == State::Camping && now_ms - m_camp_ms > 40000) {
+			m_log("the zone never answered the logout");
+			m_zone.reset();
+			To(State::Offline);
+			m_retry_ms = now_ms;
+		}
 		return;
 	}
 }

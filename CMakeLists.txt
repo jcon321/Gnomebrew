@@ -247,7 +247,7 @@ add_library(eqbots STATIC
 target_include_directories(eqbots PUBLIC bots)
 target_link_libraries(eqbots PUBLIC eqcore eqrules)
 target_compile_options(eqbots PRIVATE ${MYCLIENT_WARNINGS})
-add_executable(gnomebrew-bots bots/main.cpp)
+add_executable(gnomebrew-bots bots/main.cpp bots/load_meter.cpp)
 target_link_libraries(gnomebrew-bots PRIVATE eqbots)
 target_compile_options(gnomebrew-bots PRIVATE ${MYCLIENT_WARNINGS})
 if(MINGW)

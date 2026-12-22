@@ -1,6 +1,6 @@
 # Headless client bots
 
-Status: 2026-12-22. Phase 1a is built (`bots/`, `gnomebrew-bots`); the rest is design. "Checked" means read in the
+Status: 2026-12-22. Phases 1a and 1b are done (`bots/`, `gnomebrew-bots`); the rest is design. "Checked" means read in the
 source, not run.
 
 ## Goal
@@ -481,6 +481,31 @@ Built. Found on the way:
 **1b. Early load check.** 6, 12 and 24 simple bots that follow and cast, with `gnomebrew-bots`. It's a warning, not the
 final answer: phase 6 is the full test.
 **Done when** the client CPU, zone CPU and action delay at each size are written down here, and nothing rules out 24.
+
+Done, and nothing rules out 24. Measured 2026-12-22 on Linux (4 cores of a Ryzen 5 3600, server and bots on the same
+machine). Level 20 clerics follow a leader and cast Minor Healing on it as fast as it comes back, about one cast every
+3.3 s each. CPU is in percent of one core, from the 30 s of casting:
+
+| | 6 bots | 12 bots | 24 bots |
+|---|---|---|---|
+| Client CPU, all threads | 1.2% | 2.4% | 6.3% |
+| Zone CPU, the bots' zone | 2.8% | 4.9% | 11.5% |
+| The loop's work each turn, mean / 99th percentile | 0.19 / 1.0 ms | 0.37 / 1.5 ms | 0.72 / 2.6 ms |
+| Action delay (ask to cast, to hearing it began), median / 95th | 51 / 53 ms | 52 / 53 ms | 53 / 104 ms |
+| Traffic, all bots | 99 packets/s, 1.5 KB/s | 368, 6 KB/s | 1322, 22 KB/s |
+| Casts landed, of those asked | 54 of 55 | 108 of 109 | 216 of 220 |
+| Everyone through a zone line and beside the leader | 2.7 s | 2.9 s | 3.4 s |
+
+- The action delay is mostly our own loop: it looks every 50 ms, so an answer is seen one turn later, or two.
+- Traffic grows about fourfold for twice the bots, as expected. The CPU doesn't yet, but would in a raid.
+- Not covered: fights, looking for paths, the leader's brain, Windows, and the game drawing beside it. That's phase 6.
+- To run it again: `drill` and `measure` in a `gnomebrew-bots` script.
+- **A server fault on Linux, and it can hit the player too.** In two of three camp-outs of 24 bots, the zone dropped
+  one character as linkdead as others left, without telling its client (`transport=[SendError(0x00070000)]` in the zone's
+  log). From the code: rdplib turns on `IP_RECVERR` for the one socket a zone's clients share, so the refused packet of a
+  client that has gone makes the next `sendto`, to someone else, fail, and `tx.c` ends that connection. `IP_RECVERR` is
+  Linux only. The fix belongs in the server's rdplib (send again after `ECONNREFUSED`) and isn't made. Bots give up on
+  an unanswered camp after 40 s, and one that's refused with error 1018 keeps trying.
 
 **1c. The switch.** Make the front end's session replaceable, with no change to normal play. Switch between two idle
 characters first, then in a fight.

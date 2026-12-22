@@ -1042,7 +1042,7 @@ build/gnomebrew-bots --eqdir ../TAKP-Client/TAKPv2-1 --follow YOURNAME --bot USE
   2 is a cleric). A new account is made by its first login.
 - **`--follow NAME`**: whom they follow, someone playing with their own client. Bots accept a group invitation from them
   only. Or **`--leader USER:PASS:NAME`**, a character run here that does what **`--script FILE`** says (its steps are in
-  the usage).
+  the usage). Its `drill` and `measure` steps are the load test: CPU, the loop's time, cast answers and traffic.
 - **`--seconds S`**, **`--login HOST[:PORT]`**, **`--record DIR`** (a `.eqr` per zone session) and **`-v`**.
 
 Ctrl-C camps everyone out. With a script, it exits 0 only if every step worked.

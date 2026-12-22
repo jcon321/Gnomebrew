@@ -2079,8 +2079,12 @@ rules of its own.
       it follows, zone lines (from the leader's own session, or `/who` for a leader playing
       elsewhere), assisting, choosing, casting and stopping heals, scribing and memorizing them,
       resting, eating, the group invitation, and death. Checked on Linux against the local server.
-    - **To do:** phase 1b (the early load check), 1c (the switch) and the later phases.
-    - **Not checked:** accepting a resurrection, being charmed or stunned, and `gnomebrew-bots.exe` on
+    - **Done:** phase 1b, the early load check at 6, 12 and 24 bots (`bots/load_meter.*`; numbers in
+      `HeadlessClientBots.md`).
+    - **To do:** phase 1c (the switch) and the later phases.
+    - **To do:** in the server's rdplib, a client that has gone can get another one dropped (Linux only;
+      `HeadlessClientBots.md`, 1b).
+    - **Not checked:** accepting a resurrection, being charmed or stunned, giving up on an unanswered camp, and `gnomebrew-bots.exe` on
       Windows.
 
 ## Old UI

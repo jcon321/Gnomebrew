@@ -116,6 +116,8 @@ void Bot::Handle(const ZoneSession::Event &event, uint64_t now_ms, const PartyVi
 		break;
 	case Type::CastBegan:
 		if (event.cast.caster == me && m_cast.spell != 0) {
+			if (!m_cast.began)
+				m_record.answer_ms.push_back(static_cast<int>(now_ms - m_cast.asked_ms));
 			m_cast.began = true;
 			m_cast.ends_ms = now_ms + static_cast<uint64_t>(std::max(event.cast.cast_ms, 0));
 		}
@@ -132,12 +134,14 @@ void Bot::Handle(const ZoneSession::Event &event, uint64_t now_ms, const PartyVi
 			const SpellInfo *spell = m_spells->Find(m_cast.spell);
 			if (m_cast.went_off) {
 				++m_heals_landed;
+				++m_record.landed;
 				m_failed_casts = 0;
 				m_next_cast_ms = now_ms + static_cast<uint64_t>(spell ? spell->recovery_ms : 1500);
 			}
 			else {
 				if (!m_cast.stopped) {
 					m_log("the cast failed");
+					++m_record.failed;
 					// Never begun: out of reach or sight. Begun and lost is a fizzle or a blow.
 					if (!m_cast.began)
 						++m_failed_casts;
@@ -303,7 +307,7 @@ void Bot::Act(uint64_t now_ms, const PartyView &party)
 	}
 	Eat(now_ms);
 	if (KeepCasting(now_ms, party) || Heal(now_ms, party) || FollowOut(now_ms, party) || Fight(now_ms) ||
-		Follow(now_ms, party) || Scribe(now_ms) || Memorize(now_ms))
+		Follow(now_ms, party) || Drill(now_ms, party) || Scribe(now_ms) || Memorize(now_ms))
 		return;
 	Rest(now_ms);
 }
@@ -410,6 +414,7 @@ bool Bot::KeepCasting(uint64_t now_ms, const PartyView &party)
 	if (!m_cast.began) {
 		if (now_ms - m_cast.asked_ms > 3000) {
 			m_log("no answer to the cast");
+			++m_record.unanswered;
 			++m_failed_casts;
 			m_cast = Cast();
 			return false;
@@ -425,7 +430,7 @@ bool Bot::KeepCasting(uint64_t now_ms, const PartyView &party)
 	Patient patient = PatientOf(m_cast.target, now_ms, party);
 	HealSpell heal;
 	heal.amount = spell ? HealAmount(*spell, zone.Profile().level) : 0;
-	if (!m_cast.stopped && now_ms + 300 < m_cast.ends_ms && (patient.max_hp <= 0 || HealWasted(patient, heal))) {
+	if (!m_cast.drill && !m_cast.stopped && now_ms + 300 < m_cast.ends_ms && (patient.max_hp <= 0 || HealWasted(patient, heal))) {
 		m_cast.stopped = true;
 		m_log("stopping the heal: it isn't needed any more");
 		zone.StopCasting();
@@ -476,6 +481,33 @@ bool Bot::Heal(uint64_t now_ms, const PartyView &party)
 	m_cast.target = patient.id;
 	m_cast.asked_ms = now_ms;
 	zone.CastSpell(heal.gem, heal.spell, patient.id);
+	++m_record.asked;
+	return true;
+}
+
+bool Bot::Drill(uint64_t now_ms, const PartyView &party)
+{
+	const ZoneSpawn *leader = m_drill ? Leader(party) : nullptr;
+	if (!leader)
+		return false;
+	ZoneSession &zone = m_connection.Zone();
+	std::vector<HealSpell> heals = ReadyHeals(now_ms);
+	auto cheapest = std::min_element(heals.begin(), heals.end(), [](const HealSpell &a, const HealSpell &b) { return a.mana < b.mana; });
+	if (cheapest == heals.end() || cheapest->mana > zone.Profile().mana)
+		return false;
+	Face(PlaceOf(*leader));
+	Stand();
+	if (now_ms < m_next_cast_ms || now_ms - m_stopped_ms < 400)
+		return true;
+	Do("drilling");
+	m_cast = Cast();
+	m_cast.spell = cheapest->spell;
+	m_cast.gem = cheapest->gem;
+	m_cast.target = leader->id;
+	m_cast.asked_ms = now_ms;
+	m_cast.drill = true;
+	zone.CastSpell(cheapest->gem, cheapest->spell, leader->id);
+	++m_record.asked;
 	return true;
 }
 
