@@ -365,12 +365,19 @@ With the bots inside Gnomebrew there's no network link between them. What passes
 The screen's session is run by the game thread, and the rest by the bot thread. A switch hands one session over
 each way, at the top of the loop, so no session is ever used by two threads.
 
+## Server: `#botcome`
+
+Built. The bots' `#` commands are Lua, in the server's `quests/lua_modules/gnomebrew-bots/` (its README), with no C++
+changed: `quests/global/global_player.lua` hands them the commands the server doesn't know. `#botcome <zone> <x> <y> <z>`
+moves whoever sends it. They're off unless the data bucket `gnomebrew-bots` is `1`, which the launcher sets each time it
+starts the server. `#botsync` goes in the same place.
+
 ## Server: `#botsync <level>`
 
 The server needs little, and it may need no C++. Checked in `../my-eqmac-server`:
 
-- An unknown `#` command goes to the Lua event `EVENT_COMMAND`. There is no `quests/global/global_player.lua` today,
-  so the handler can be a new file, with nothing of upstream's to merge.
+- An unknown `#` command goes to the Lua event `EVENT_COMMAND`. `quests/global/global_player.lua` is ours
+  (`#botcome`, above), so there's nothing of upstream's to merge.
 - Lua has `SetLevel(level, true)`, `MaxSkills()`, `ScribeSpells(min, max)` and `SummonItem(...)`.
 
 What it does:
@@ -411,8 +418,7 @@ The same sync runs when you hire a bot, when anyone comes off the bench, and whe
 
 After a sync, the bot memorizes its spell set. That's the brain's job.
 
-**Turning it on:** the launcher already changes account status through SQL. It can set a `gnomebrew-bots` data bucket the same
-way, and the Lua checks it. No other install has it set, so the command is off everywhere else.
+**Turning it on:** the launcher sets a `gnomebrew-bots` data bucket through SQL, and the Lua checks it. No other install has it set, so the command is off everywhere else.
 
 ## Accounts
 
@@ -536,10 +542,13 @@ How it works:
   leader, the fight, and the account. A bot keeps the parts it doesn't use and gives them back.
 - `BotRunner` (`bots/bot_runner.*`) is the bot thread. The game reaches it only through `BotHooks`
   (`frontend/bot_hooks.h`), and tells it each frame how you are. The swap runs between two steps, under the lock.
-- In the game, after a SINGLE PLAYER login: `/bot add NAME [CLASS]`, `/bot switch NAME`, `/bot camp NAME`, `/bot`. A bot's
+- In the game, after a SINGLE PLAYER login: `/bot add NAME CLASS [RACE]`, `/bot switch NAME`, `/bot camp NAME`, `/bot`. A bot's
   account is `bot` and its name, with your password. Bots camp when you do, and stop if you do.
 - Refused for now: between zones, dead, camping, in a raid, on a boat.
 - A bot leaves your own character's spells alone; it only scribes and memorizes for characters that came in as bots.
+- A bot that's added comes to you from any zone: it sends `#botcome` with where you are, and the server's Lua moves it
+  (below). `/bot add NAME` again fetches one that's been left in another zone. It isn't done by itself after a gate, a
+  teleport or a death: only zone lines you walk through can be followed.
 - Switching to a bot in another zone loads that zone, but the character you left has no way to follow you there yet.
 
 ### 2. A good group

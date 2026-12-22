@@ -163,6 +163,7 @@ add_library(eqfrontend STATIC
     frontend/item_tags.cpp
     frontend/chat_commands.cpp
     frontend/character_switch.cpp
+    frontend/new_bot.cpp
     frontend/chat_server.cpp
     frontend/game_values.cpp
     frontend/game_windows.cpp

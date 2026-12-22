@@ -38,6 +38,8 @@ public:
 	// Like the exe, Erudite shadow knights, necromancers and Cazic Thule need paineel.s3d installed.
 	void CheckInstall(const std::string &eq_dir);
 
+	void AllowPaineel() { m_paineel = true; } // for whoever has checked
+
 	// OP_LogServer: the ruleset (u32 at 4; 2 and 4 are the team PvP servers) and whether names
 	// can't have four consonants in a row (u32 at 12).
 	void SetServerType(uint32_t type) { m_server_type = type; }

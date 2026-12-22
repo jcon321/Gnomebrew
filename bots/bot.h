@@ -36,6 +36,7 @@ struct PartyView
 	};
 	std::string leader;                    // whom we follow
 	uint32_t leader_zone = 0;              // where they are, when this program runs them; 0 not known
+	Place leader_at;                       // in that zone
 	const std::map<uint32_t, Crossing> *crossings = nullptr; // the leader's last way out of each zone
 	std::vector<Member> members;           // every character of ours in a zone, the leader's too
 };
@@ -69,6 +70,13 @@ public:
 		m_dismissed = true;
 		Camp();
 	}
+	// To the leader, wherever they are, by the server's #botcome (its quests/lua_modules/gnomebrew-bots).
+	void Come()
+	{
+		m_come = true;
+		m_come_ms = 0;
+	}
+	std::string TakeNews() { return std::exchange(m_news, {}); } // for the player
 	// Why the player can't switch with us now, or "".
 	std::string CantSwitch() const;
 	// The player takes our character and we take theirs (HeadlessClientBots.md, Switching), both in a zone.
@@ -106,6 +114,7 @@ private:
 	void Do(const std::string &what, const std::string &why = {}); // the log, when it changes
 
 	bool BeDead(uint64_t now_ms);
+	bool ComeToLeader(uint64_t now_ms, const PartyView &party);
 	bool KeepCasting(uint64_t now_ms, const PartyView &party);
 	bool Heal(uint64_t now_ms, const PartyView &party);
 	bool Drill(uint64_t now_ms, const PartyView &party);
@@ -142,6 +151,12 @@ private:
 	CharacterState m_kept;
 	bool m_dismissed = false;
 	std::string m_doing;
+	std::string m_news;
+
+	bool m_come = false;
+	uint64_t m_come_ms = 0;   // when we asked; 0 not yet
+	uint32_t m_come_zone = 0; // for where
+	Place m_come_to;
 
 	Trail m_trail;
 	bool m_following = false;

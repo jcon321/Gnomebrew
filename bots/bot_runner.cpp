@@ -67,6 +67,15 @@ void BotRunner::TellNews()
 		State state = connection.GetState();
 		auto told = m_told.find(bot.get());
 		State before = told == m_told.end() ? State::Offline : told->second;
+		if (std::string line = bot->TakeNews(); !line.empty())
+			news.push_back(line);
+		const BotAccount &account = connection.Account();
+		if (connection.Finished() && before != State::Camping && account.create_class == 0 && connection.ZonesEntered() == 0) {
+			m_log("bot " + bot->Name() + ": " + connection.Problem());
+			news.push_back("There's no bot called " + bot->Name() + " yet.  /bot add " + bot->Name() + " <class> [race] makes one.");
+			m_told.erase(bot.get());
+			continue;
+		}
 		if (connection.Finished()) {
 			news.push_back(connection.Problem().empty() || before == State::Camping
 				? bot->Name() + " has left." : bot->Name() + " has left: " + connection.Problem());
@@ -75,10 +84,16 @@ void BotRunner::TellNews()
 		}
 		if (state == before)
 			continue;
-		if (state == State::Failed)
+		if (connection.MakingAccount())
+			news.push_back("Making " + bot->Name() + ", a " + RaceName(account.create_race) + " " + ClassName(account.create_class) +
+				".  It takes a few seconds.");
+		else if (state == State::Failed && !connection.GivenUp()) // else it's gone the next step, and said so then
 			news.push_back(bot->Name() + " lost the connection (" + connection.Problem() + ").");
-		else if (state == State::InZone && connection.ZonesEntered() == 1 && before == State::Entering)
-			news.push_back(bot->Name() + " is in " + connection.Zone().Info().long_name + ".");
+		else if (state == State::InZone && connection.ZonesEntered() == 1 && before == State::Entering) {
+			const ZoneProfile &me = connection.Zone().Profile();
+			news.push_back(bot->Name() + ", a level " + std::to_string(me.level) + " " + RaceName(me.race) + " " +
+				ClassName(static_cast<uint8_t>(me.class_id)) + ", is in " + connection.Zone().Info().long_name + ".");
+		}
 		m_told[bot.get()] = state;
 	}
 	if (news.empty())
@@ -87,18 +102,16 @@ void BotRunner::TellNews()
 	m_news.insert(m_news.end(), news.begin(), news.end());
 }
 
-std::string BotRunner::Add(const std::string &typed, uint8_t class_id, const BotHooks::Login &login)
+std::string BotRunner::Add(const NewBot &bot, const BotHooks::Login &login)
 {
 	std::string name;
-	for (char c : typed) {
+	for (char c : bot.name) {
 		if (!std::isalpha(static_cast<unsigned char>(c)))
 			return "A name is letters only.";
 		name += static_cast<char>(name.empty() ? std::toupper(static_cast<unsigned char>(c)) : std::tolower(static_cast<unsigned char>(c)));
 	}
 	if (name.size() < 4 || name.size() > 15)
 		return "A name is 4 to 15 letters.";
-	if (class_id < 1 || class_id > 14 || class_id == 10) // bots are made human
-		return "Bots are human, and can't be that class.";
 
 	BotAccount account;
 	account.user = "bot" + name; // an account each: the server lets one character of an account in
@@ -107,7 +120,9 @@ std::string BotRunner::Add(const std::string &typed, uint8_t class_id, const Bot
 	});
 	account.password = login.password;
 	account.character = name;
-	account.create_class = class_id;
+	account.create_class = bot.class_id;
+	account.create_race = bot.race;
+	account.create_gender = bot.gender;
 	account.host = login.host;
 	account.login_port = login.port;
 	account.world_port = login.world_port;
@@ -122,9 +137,20 @@ std::string BotRunner::Add(const BotAccount &account)
 		if (m_you.name == account.character)
 			return "That's you.";
 	}
-	if (m_party.Find(account.character))
-		return account.character + " is already here.";
+	if (Bot *here = m_party.Find(account.character)) {
+		uint32_t zone = 0;
+		{
+			std::lock_guard<std::mutex> you(m_you_mutex);
+			zone = m_you.zone;
+		}
+		if (here->Connection().InZone() && zone != 0 && here->Connection().Zone().Profile().zone_id != zone) {
+			here->Come();
+			return {};
+		}
+		return account.character + " is already in: " + Status(*here) + ".";
+	}
 	Bot &bot = m_party.AddBot(account);
+	bot.Come();
 	bot.Connection().SetStringTable(m_strings);
 	bot.Connection().SetRecordDir(m_record_dir);
 	if (!bot.Connection().Start(NowMs())) {
@@ -135,6 +161,19 @@ std::string BotRunner::Add(const BotAccount &account)
 	if (!m_thread.joinable())
 		m_thread = std::thread([this] { Run(); });
 	return {};
+}
+
+std::string BotRunner::Status(const Bot &bot)
+{
+	const BotConnection &connection = bot.Connection();
+	if (connection.InZone())
+		return (bot.Doing().empty() ? std::string("waiting") : bot.Doing()) + ", in " + connection.Zone().Info().long_name;
+	if (connection.MakingAccount())
+		return "being made";
+	std::string line = BotConnection::StateName(connection.GetState());
+	if (connection.GetState() == BotConnection::State::Failed)
+		line += ": " + connection.Problem();
+	return line;
 }
 
 BotHooks BotRunner::Hooks()
@@ -148,9 +187,7 @@ BotHooks BotRunner::Hooks()
 		std::lock_guard<std::mutex> lock(m_you_mutex);
 		m_crossed.push_back({from, to, {x, y, z}});
 	};
-	hooks.add = [this](const std::string &name, uint8_t class_id, const BotHooks::Login &login) {
-		return Add(name, class_id, login);
-	};
+	hooks.add = [this](const NewBot &bot, const BotHooks::Login &login) { return Add(bot, login); };
 	hooks.dismiss = [this](const std::string &name) -> std::string {
 		std::lock_guard<std::mutex> lock(m_mutex);
 		Bot *bot = m_party.Find(name);
@@ -178,16 +215,7 @@ BotHooks BotRunner::Hooks()
 		std::lock_guard<std::mutex> lock(m_mutex);
 		std::vector<std::string> lines;
 		for (const auto &bot : m_party.Bots()) {
-			const BotConnection &connection = bot->Connection();
-			std::string line = bot->Name() + ": ";
-			if (connection.InZone())
-				line += (bot->Doing().empty() ? std::string("waiting") : bot->Doing()) + ", in " + connection.Zone().Info().long_name;
-			else {
-				line += BotConnection::StateName(connection.GetState());
-				if (connection.GetState() == BotConnection::State::Failed)
-					line += ": " + connection.Problem();
-			}
-			lines.push_back(line);
+			lines.push_back(bot->Name() + ": " + Status(*bot));
 		}
 		return lines;
 	};

@@ -9514,6 +9514,15 @@ int main(int argc, char **argv)
 					account.user = parts[0], account.password = parts[1], account.character = parts[2];
 					account.login_port = config.login_port;
 					account.world_port = config.world_port;
+					if (parts.size() > 3) { // as /bot add takes them: "druid", "warrior dwarf"
+						NewBot made;
+						std::mt19937 random{std::random_device{}()};
+						if (std::string why = ParseNewBot(parts[3], CreationRules(), random, made); !why.empty())
+							printf("[preview] bot: %s\n", why.c_str());
+						account.create_class = made.class_id;
+						account.create_race = made.race;
+						account.create_gender = made.gender;
+					}
 				}
 				if (std::string why = bots.Add(account); !why.empty())
 					printf("[preview] bot: %s\n", why.c_str());

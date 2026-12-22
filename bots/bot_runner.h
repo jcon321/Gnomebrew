@@ -25,7 +25,8 @@ public:
 private:
 	void Run();
 	void TellNews(); // what changed since the last step, for the player
-	std::string Add(const std::string &name, uint8_t class_id, const BotHooks::Login &login);
+	std::string Add(const NewBot &bot, const BotHooks::Login &login);
+	static std::string Status(const Bot &bot); // "waiting, in North Qeynos"
 
 	const EqStr *m_strings = nullptr;
 	std::string m_record_dir;

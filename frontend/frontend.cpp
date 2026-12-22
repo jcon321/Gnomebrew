@@ -7650,10 +7650,11 @@ void FrontEnd::HandleZoneEvents(const std::vector<ZoneSession::Event> &events)
 			}
 			break;
 		case Type::ZoneApproved:
-			if (m_ui.bots && !m_dead) { // the way we went, for whoever follows us
+			if (m_ui.bots) { // the way we went, for whoever follows us: none by a teleport or a death
 				const ZoneProfile &me = m_zone.Profile();
-				m_ui.bots.crossed(me.zone_id, static_cast<uint32_t>(event.value), me.x, me.y, me.z);
+				m_ui.bots.crossed(me.zone_id, m_dead || m_teleported ? 0 : static_cast<uint32_t>(event.value), me.x, me.y, me.z);
 			}
+			m_teleported = false;
 			// MoveToZone_2: "LOADING, PLEASE WAIT...", then the zone lets us go (Departed).
 			m_zoning = true;
 			DeactivateFacePick(); // CDisplay_DeactivateMainUI's
@@ -7668,6 +7669,7 @@ void FrontEnd::HandleZoneEvents(const std::vector<ZoneSession::Event> &events)
 			ChatOut(EqString(12387, "LOADING, PLEASE WAIT..."), ChatType::Red); // print_chat_dsp_chat(12387, 13)
 			break;
 		case Type::ZoneDenied:
+			m_teleported = false;
 			ZoneRefused(event.value);
 			break;
 		case Type::SaveAsked:
@@ -8220,7 +8222,7 @@ void FrontEnd::DoTeleportB(const ZoneTeleport &to)
 			to.z < 999999 ? to.z : here.z, to.heading < 513 ? to.heading : here.heading);
 		return;
 	}
-	MoveToZone(to.zone, static_cast<int32_t>(to.type));
+	m_teleported = MoveToZone(to.zone, static_cast<int32_t>(to.type));
 }
 
 uint32_t FrontEnd::KeyWithModifiers(const InputEvent &event) const

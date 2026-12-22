@@ -530,8 +530,10 @@ named in them ("see The ground", "see Keymap") are GameLogic.md's:
   Cancel or Esc drops the changes; Reset page puts the page's keys back to their defaults (not the
   TAKP folder or the login server). Keymaps and chat colors stay with the in-game Options window.
 - **Bots** (`/bot`, only after SINGLE PLAYER's login; anywhere else it isn't a command): headless characters
-  that play beside you (`bots/`, HeadlessClientBots.md). `/bot add NAME [CLASS]` brings one in, made as a human
-  cleric or that class if it's new, on an account of its own; invite it to your group. `/bot switch NAME` makes
+  that play beside you (`bots/`, HeadlessClientBots.md). `/bot add NAME CLASS [RACE]` makes one, on an account of its own, of a
+  race picked at random if none's given; `/bot add NAME` brings back one that's made. It comes to where you are,
+  whatever zone it's in (the server's `#botcome`: its `quests/lua_modules/gnomebrew-bots`, which SINGLE PLAYER turns
+  on; an older server hasn't got it), and `/bot add NAME` again fetches it from another zone. Invite it to your group. `/bot switch NAME` makes
   you that character and leaves the one you were to the bots; `/bot camp NAME` sends one out; `/bot` lists them.
 - **SINGLE PLAYER** (`singleplayer/`, its README): a private server on this PC. Clicked, it asks,
   every time: a list of the server releases (Gnomebrew-SinglePlayer-Server's GitHub releases, the
@@ -1167,7 +1169,7 @@ does something else instead:
   Luclin models, for riding), runs `$GB_STEPS`, steps between `|`. Each wait prints the chat and
   every change of our stance, fatigue (ours and the last `OP_Stamina`'s), HP, hiding, horse, held
   hand, auto attack and old spell effects; at the end it sits and camps. The steps:
-  - `$GB_BOT` (`USER:PASS:NAME`) brings a bot in first. `inzone NAME` waits for a player to be here, `me` prints
+  - `$GB_BOT` (`USER:PASS:NAME[:CLASS [RACE]]`) brings a bot in first. `inzone NAME` waits for a player to be here, `me` prints
     who we are with the cast, gems and buffs and their times left, `gem N` clicks a gem (0 to 7), `until TEXT` waits for a chat line, and `say /bot
     switch NAME` switches
   - `say TEXT`: the chat line (a slash command, or a GM's `#level 30`, `#set skill_all_max`,

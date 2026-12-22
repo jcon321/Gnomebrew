@@ -79,11 +79,14 @@ PartyView Party::View() const
 	if (m_leader || m_have_you)
 		view.crossings = &m_crossings;
 	if (m_leader && m_leader->InZone()) {
-		view.leader_zone = m_leader->Zone().Profile().zone_id;
+		const ZoneProfile &me = m_leader->Zone().Profile();
+		view.leader_zone = me.zone_id;
+		view.leader_at = {me.x, me.y, me.z};
 		add(m_leader->Zone());
 	}
 	else if (m_have_you && m_you.zone != 0) {
 		view.leader_zone = m_you.zone;
+		view.leader_at = {m_you.x, m_you.y, m_you.z};
 		view.members.push_back({m_you.name, m_you.hp, m_you.max_hp});
 	}
 	for (const auto &bot : m_bots)

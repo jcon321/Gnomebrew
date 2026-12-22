@@ -4,6 +4,8 @@
 // BotRunner. Without them there are no bots, and /bot isn't a command. The bots run on a thread of their
 // own; these are called from the game's.
 
+#include "new_bot.h"
+
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -33,9 +35,9 @@ struct BotHooks
 	};
 
 	std::function<void(const You &)> frame;
-	std::function<void(uint32_t from, uint32_t to, float x, float y, float z)> crossed; // you left by a zone line
+	std::function<void(uint32_t from, uint32_t to, float x, float y, float z)> crossed; // you left by a zone line; `to` 0: not by one
 	// These answer "", or why not.
-	std::function<std::string(const std::string &name, uint8_t class_id, const Login &)> add;
+	std::function<std::string(const NewBot &, const Login &)> add; // and to you, from another zone
 	std::function<std::string(const std::string &name)> dismiss;
 	std::function<std::string(const std::string &name)> can_switch;
 	// The bot's character into `zone` and `state`, and the one that was there to the bot.

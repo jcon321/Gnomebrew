@@ -1136,6 +1136,7 @@ private:
 	uint32_t m_my_look_serial = 0; // ZoneSpawn::look_serial our model was built for
 	bool m_zone_error_logged = false;
 	bool m_zoning = false; // through a zone line: from the zone's approval until the next zone is in
+	bool m_teleported = false; // the zone change asked for is MSG_TELEPORT_PC's: no way a bot can walk
 	// The loading screen (EQ_LoadingS) while a zone loads, and the progress it was last given.
 	LoadingScreen m_loading;
 	// The camera views and their table (Zeal_camera_view, DAT_0063b8ec, CDisplay_default_camera's),

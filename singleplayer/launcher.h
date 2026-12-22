@@ -162,6 +162,7 @@ namespace sp
 			const std::string &database = "peq");
 		bool UpgradeDatabase(std::string &error); // mariadb-upgrade, when the bundle's MariaDB is newer
 		bool Migrate(std::string &error);
+		bool TurnBotsOn(std::string &error); // for the server's quests/lua_modules/gnomebrew-bots
 		bool SetAccountStatus(std::string &error); // Settings::gm, on an account already made
 		bool WriteRuntime(std::string &error);
 		bool StartServers(std::string &error);

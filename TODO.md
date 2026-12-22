@@ -2083,13 +2083,15 @@ rules of its own.
       `HeadlessClientBots.md`).
     - **Done:** phase 1c's code, the switch (`frontend/character_switch.cpp`, `frontend/character_state.h`,
       `bots/bot_runner.*`): `/bot add`, `switch`, `camp` and `/bot` after SINGLE PLAYER's login.
+    - **Done:** `/bot add NAME CLASS [RACE]`, and a bot coming to the player from any zone (the server's `#botcome`).
     - **To do:** the later phases.
     - **To do:** a switch in a raid (bots don't keep `Raid`'s state) and on a boat.
     - **To do:** the character left in another zone following the one switched to.
     - **To do:** the other zone's weather after a switch into it (the bot has had its `OP_Weather`).
     - **To do:** the chat server (UCS) stays logged in as the character first entered with.
     - **To do:** a chat window the other character's layout doesn't have loses its text in a switch.
-    - **Not checked:** the switch in the Windows game, `/bot add` making a new character, and a switch with a pet,
+    - **Not checked:** the switch in the Windows game, `/bot add` making a new account, the launcher turning the server's bot
+      commands on, and a switch with a pet,
       on a horse or while trading.
     - **Not checked:** accepting a resurrection, being charmed or stunned, giving up on an unanswered camp, and `gnomebrew-bots.exe` on
       Windows.

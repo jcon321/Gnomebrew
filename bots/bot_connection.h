@@ -21,7 +21,9 @@ struct BotAccount
 {
 	std::string user, password;
 	std::string character;
-	uint8_t create_class = 0; // over 0: made, a Human of this class, when the account doesn't have it
+	uint8_t create_class = 0; // over 0: made, with this class, when the account doesn't have it
+	uint16_t create_race = 1;
+	uint8_t create_gender = 0;
 	std::string host = "127.0.0.1";
 	uint16_t login_port = 6000, world_port = 9000;
 };
@@ -52,7 +54,10 @@ public:
 	bool LoggingIn() const; // between the login server and the first zone
 	bool InZone() const { return m_state == State::InZone; }
 	bool Finished() const { return m_state == State::Offline && !m_wanted; }
+	bool GivenUp() const { return !m_wanted; } // on its way out, or failed for good
 	const std::string &Problem() const { return m_problem; } // the last failure
+	// The last failure is only the login server making our account, which it turns down that once.
+	bool MakingAccount() const { return m_state == State::Failed && m_account.create_class != 0 && m_rejections == 1; }
 	// Hit points now, with what's worn (GameValues::CurHp).
 	static int CurrentHp(const ZoneSession &zone);
 	int ZonesEntered() const { return m_zones_entered; }
@@ -93,4 +98,4 @@ private:
 };
 
 // The human of a class whom CreateCharacter takes: the rules' first deity and city, the base stats.
-NewCharacter MakeHuman(const std::string &name, uint8_t class_id);
+NewCharacter MakeCharacter(const std::string &name, uint8_t class_id, uint16_t race = 1, uint8_t gender = 0);

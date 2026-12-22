@@ -18,22 +18,6 @@ namespace
 		std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 		return text;
 	}
-
-	// "cleric", "clr" no, "shadowknight", "shad": a class by the start of its name; 0 none.
-	uint8_t ClassNamed(const std::string &typed)
-	{
-		std::string want;
-		for (char c : Lower(typed))
-			if (c != ' ')
-				want += c;
-		for (uint8_t id = 1; id <= 15 && !want.empty(); ++id) {
-			std::string name = Lower(ClassName(id));
-			name.erase(std::remove(name.begin(), name.end(), ' '), name.end());
-			if (name.compare(0, want.size(), want) == 0)
-				return id;
-		}
-		return 0;
-	}
 }
 
 void FrontEnd::LoggingIn(const std::string &user, const std::string &password, bool single_player)
@@ -86,9 +70,11 @@ void FrontEnd::BotCommand(const std::string &args)
 			ChatOut(why, ChatType::Red);
 	};
 	if (what == "add" && !name.empty()) {
-		uint8_t class_id = rest.empty() ? 2 : ClassNamed(rest); // a cleric
-		if (class_id == 0) {
-			answer("There's no class called " + rest + ".");
+		NewBot bot;
+		bot.name = name;
+		static std::mt19937 random{std::random_device{}()};
+		if (std::string why = ParseNewBot(rest, m_rules, random, bot); !why.empty()) {
+			answer(why);
 			return;
 		}
 		BotHooks::Login login;
@@ -97,7 +83,7 @@ void FrontEnd::BotCommand(const std::string &args)
 		login.port = single_player ? m_sp.login.port : m_config.login_port;
 		login.world_port = m_config.world_port;
 		login.password = m_account_password;
-		answer(m_ui.bots.add(name, class_id, login));
+		answer(m_ui.bots.add(bot, login));
 	}
 	else if (what == "switch" && !name.empty())
 		m_switch_to = name; // between frames: a window may be what asked
@@ -106,12 +92,12 @@ void FrontEnd::BotCommand(const std::string &args)
 	else if (what.empty()) {
 		std::vector<std::string> lines = m_ui.bots.list();
 		if (lines.empty())
-			ChatOut("You have no bots.  /bot add <name> [class] brings one in.", ChatType::Default);
+			ChatOut("You have no bots.  /bot add <name> <class> [race] makes one.", ChatType::Default);
 		for (const std::string &line : lines)
 			ChatOut(line, ChatType::Default);
 	}
 	else
-		ChatOut("Usage: /bot, /bot add <name> [class], /bot switch <name>, /bot camp <name>", ChatType::Default);
+		ChatOut("Usage: /bot, /bot add <name> <class> [race], /bot switch <name>, /bot camp <name>", ChatType::Default);
 }
 
 std::string FrontEnd::CantSwitch() const

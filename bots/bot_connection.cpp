@@ -163,7 +163,7 @@ void BotConnection::PumpLogin(uint64_t now_ms)
 			bool rejected = event.error == LoginSession::Event::Error::Rejected;
 			if (rejected)
 				++m_rejections;
-			Fail(now_ms, "login: " + event.text, !rejected || m_rejections < 3);
+			Fail(now_ms, "login: " + event.text, !rejected || (m_account.create_class != 0 && m_rejections < 3));
 			return;
 		}
 		if (event.type == Type::ServerList && !m_played) {
@@ -189,22 +189,25 @@ void BotConnection::PumpLogin(uint64_t now_ms)
 	}
 }
 
-NewCharacter MakeHuman(const std::string &name, uint8_t class_id)
+NewCharacter MakeCharacter(const std::string &name, uint8_t class_id, uint16_t race, uint8_t gender)
 {
 	CreationRules rules;
+	rules.AllowPaineel();
 	NewCharacter made;
 	made.name = name;
 	made.class_id = class_id;
+	made.race = race;
+	made.gender = gender;
 	int deity = 0;
-	while (deity < CreationRules::DeityCount && !rules.CanWorship(1, class_id, deity))
+	while (deity < CreationRules::DeityCount && !rules.CanWorship(race, class_id, deity))
 		++deity;
 	int city = 0;
-	while (city < CreationRules::CityCount && !rules.CityCanStart(city, 1, deity, class_id))
+	while (city < CreationRules::CityCount && !rules.CityCanStart(city, race, deity, class_id))
 		++city;
 	made.deity = deity < CreationRules::DeityCount ? CreationRules::Deities[deity] : 396;
-	made.start = CreationRules::Start(1, class_id, city, made.deity);
+	made.start = CreationRules::Start(race, class_id, city, made.deity);
 	using Stat = CreationRules::Stat;
-	auto stat = [&](Stat s) { return static_cast<int16_t>(rules.RaceBase(1, s) + rules.ClassBonus(class_id, s)); };
+	auto stat = [&](Stat s) { return static_cast<int16_t>(rules.RaceBase(race, s) + rules.ClassBonus(class_id, s)); };
 	made.str = stat(Stat::Str);
 	made.sta = stat(Stat::Sta);
 	made.agi = stat(Stat::Agi);
@@ -220,8 +223,9 @@ bool BotConnection::Create()
 	if (m_account.create_class == 0 || m_created)
 		return false;
 	m_created = true;
-	m_log("making " + m_account.character + ", a " + ClassName(m_account.create_class));
-	return m_world->CreateCharacter(MakeHuman(m_account.character, m_account.create_class));
+	m_log("making " + m_account.character + ", a " + RaceName(m_account.create_race) + " " + ClassName(m_account.create_class));
+	return m_world->CreateCharacter(MakeCharacter(m_account.character, m_account.create_class, m_account.create_race,
+		m_account.create_gender));
 }
 
 void BotConnection::PumpWorld(uint64_t now_ms)

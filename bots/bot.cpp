@@ -219,6 +219,7 @@ void Bot::SwapCharacter(ZoneSession &zone, CharacterState &state, uint64_t now_m
 	std::swap(ours.login, state.login);
 	std::swap(ours, state);
 	m_log("the player has " + was + " now, and I have " + Name());
+	m_come = false;
 	TakeOver(std::move(ours), now_ms);
 }
 
@@ -451,6 +452,8 @@ void Bot::Act(uint64_t now_ms, const PartyView &party)
 		Do("helpless");
 		return;
 	}
+	if (ComeToLeader(now_ms, party))
+		return;
 	Eat(now_ms);
 	if (KeepCasting(now_ms, party) || Heal(now_ms, party) || FollowOut(now_ms, party) || Fight(now_ms) ||
 		Follow(now_ms, party) || Drill(now_ms, party) || Scribe(now_ms) || Memorize(now_ms))
@@ -468,6 +471,47 @@ bool Bot::BeDead(uint64_t now_ms)
 		m_next_home_ms = now_ms + 10000;
 		Do("going home", "zone " + std::to_string(zone.Profile().bind_zone));
 		zone.RequestZoneChange(zone.Profile().bind_zone, 10);
+	}
+	return true;
+}
+
+bool Bot::ComeToLeader(uint64_t now_ms, const PartyView &party)
+{
+	constexpr float Near = 200;          // we can walk that
+	constexpr uint64_t AnswerMs = 10000; // a move begins at once
+	if (!m_come)
+		return false;
+	ZoneSession &zone = m_connection.Zone();
+	const uint32_t here = zone.Profile().zone_id;
+	if (m_come_ms == 0) {
+		if (party.leader_zone == 0)
+			return false; // between zones: once they're somewhere
+		if (here == party.leader_zone && Distance(Here(), party.leader_at) < Near) {
+			m_come = false;
+			return false;
+		}
+		m_come_ms = now_ms;
+		m_come_zone = party.leader_zone;
+		m_come_to = party.leader_at;
+		Do("coming to " + party.leader);
+		Stop(now_ms);
+		char text[96];
+		snprintf(text, sizeof(text), "#botcome %u %.1f %.1f %.1f", m_come_zone, m_come_to.x, m_come_to.y, m_come_to.z);
+		zone.Say(text);
+		return true;
+	}
+	if (here == m_come_zone && Distance(Here(), m_come_to) < Near) {
+		m_come = m_home = false;
+		m_news = Name() + " has come to you.";
+		return false;
+	}
+	if (now_ms - m_come_ms > AnswerMs) {
+		m_come = false;
+		m_doing.clear();
+		m_news = Name() + " can't come to you: the server didn't move them. It may be too old for that (pick a newer "
+			"one in SINGLE PLAYER), or the zone doesn't let them in.";
+		m_log("the server didn't answer #botcome");
+		return false;
 	}
 	return true;
 }

@@ -755,6 +755,8 @@ void sp::Launcher::Work()
 		return fail(error);
 	if (!SetAccountStatus(error) || Cancelled())
 		return fail(error);
+	if (!TurnBotsOn(error) || Cancelled())
+		return fail(error);
 	if (!WriteRuntime(error) || Cancelled())
 		return fail(error);
 	if (!StartServers(error) || Cancelled())
@@ -1115,6 +1117,13 @@ bool sp::Launcher::UpgradeDatabase(std::string &error)
 	}
 	WriteFile(marker, version + "\n");
 	return true;
+}
+
+bool sp::Launcher::TurnBotsOn(std::string &error)
+{
+	// The commands Gnomebrew's bots send work for any account, so the server has them off until this is set.
+	return Sql("", "DELETE FROM data_buckets WHERE `key`='gnomebrew-bots'; "
+		"INSERT INTO data_buckets (`key`, value) VALUES ('gnomebrew-bots', '1')", nullptr, error);
 }
 
 bool sp::Launcher::SetAccountStatus(std::string &error)

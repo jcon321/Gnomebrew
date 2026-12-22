@@ -68,7 +68,8 @@ Then, on OK:
 5. `config/*` into `runtime/`, with `@BUNDLE@`, `@ZONE_EXE@`, `@DB_PORT@`, `@DB_PASSWORD@` and
    `@WORLD_KEY@` filled in, in the `.json` files. `[SinglePlayer] GM=1` turns `defaultstatus` from 0
    to 255, for the account the world is about to make; one it has made already gets its `status` set
-   (255, or back to 0 when GM is off and it was 255).
+   (255, or back to 0 when GM is off and it was 255). The data bucket `gnomebrew-bots` is set to `1`, for the
+   commands `/bot`'s bots send (the server's `quests/lua_modules/gnomebrew-bots`).
 6. `shared_memory` (to the end), `loginserver` (waits for 5998), `world` (waits for 9000),
    `eqlaunch singleplayer` (three dynamic zones). The local account is made then (`singleplayer`,
    a random password, kept in Gnomebrew.ini).

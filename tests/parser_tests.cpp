@@ -4,6 +4,7 @@
 
 #include "bot_connection.h"
 #include "party.h"
+#include "new_bot.h"
 #include "healing.h"
 #include "trail.h"
 #include "bitmap.h"
@@ -2036,8 +2037,49 @@ TEST(BotsStayLocal)
 	account.host = "localhost";
 	BotConnection here(account, nullptr, [](const std::string &) {});
 	CHECK(here.Start(0) && !here.Finished());
-	NewCharacter cleric = MakeHuman("Test", 2);
+	NewCharacter cleric = MakeCharacter("Test", 2);
 	CHECK(cleric.class_id == 2 && cleric.wis > 75 && cleric.deity != 0);
+}
+
+// /bot add's class and race, and a character for each that can be.
+TEST(NewBotsClassAndRace)
+{
+	CreationRules rules;
+	std::mt19937 random(7);
+	NewBot bot;
+	auto parse = [&](const char *words) { return ParseNewBot(words, rules, random, bot); };
+	CHECK(parse("").empty() && bot.class_id == 0);
+	CHECK(parse("Druid halfling").empty() && bot.class_id == 6 && bot.race == 11);
+	CHECK(parse("shadow knight dark elf").empty() && bot.class_id == 5 && bot.race == 6);
+	CHECK(parse("shadowknight TROLL").empty() && bot.class_id == 5 && bot.race == 9);
+	CHECK(parse("war dwa").empty() && bot.class_id == 1 && bot.race == 8);
+	CHECK(!parse("dwarf warrior").empty());
+	CHECK(!parse("m").empty());             // monk or magician
+	CHECK(!parse("warrior half").empty());  // half elf or halfling
+	CHECK(!parse("druid troll").empty());
+	CHECK(!parse("druid hobbit").empty());
+	std::set<uint16_t> seen;
+	for (int i = 0; i < 200; ++i) {
+		CHECK(parse("druid").empty() && rules.CanBeClass(bot.race, 6));
+		seen.insert(bot.race);
+	}
+	CHECK(seen.size() == 4); // human, wood elf, half elf, halfling
+	rules.AllowPaineel();
+	int made = 0;
+	for (uint16_t race : CreationRules::RaceButtons)
+		for (uint8_t class_id : CreationRules::ClassButtons)
+			if (rules.CanBeClass(race, class_id)) {
+				NewCharacter c = MakeCharacter("Test", class_id, race, 1);
+				int deity = 0, cities = 0;
+				while (deity < CreationRules::DeityCount && CreationRules::Deities[deity] != c.deity)
+					++deity;
+				for (int city = 0; city < CreationRules::CityCount; ++city)
+					cities += rules.CityCanStart(city, race, deity, class_id);
+				CHECK(c.race == race && c.gender == 1 && rules.CanWorship(race, class_id, deity) && cities > 0);
+				CHECK(c.start.zone != 0);
+				++made;
+			}
+	CHECK(made > 50);
 }
 
 // A switch's session half: the characters trade places, whoever runs each session keeps its hooks.
