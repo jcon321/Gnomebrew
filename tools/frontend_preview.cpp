@@ -1115,6 +1115,8 @@ namespace
 				for (int gem = 0; gem < 8; ++gem)
 					if (me.mem_spells[gem] > 0)
 						printf("[preview]   gem %d: spell %d, ready in %d ms\n", gem, me.mem_spells[gem], left(cast.recast_ms[gem]));
+				printf("[preview]   level %d, %d spells in the book\n", me.level, static_cast<int>(std::count_if(
+					std::begin(me.spell_book), std::end(me.spell_book), [](int16_t spell) { return spell > 0; })));
 				for (int slot = 0; slot < Buffs::Slots; ++slot)
 					if (const ZoneBuff &buff = frontend.BuffsForTests().Slot(slot); buff.type != 0)
 						printf("[preview]   buff %d: spell %d, %d ticks left\n", slot, buff.spell, buff.duration);

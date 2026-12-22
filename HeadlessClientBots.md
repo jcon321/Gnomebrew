@@ -372,6 +372,13 @@ changed: `quests/global/global_player.lua` hands them the commands the server do
 moves whoever sends it. They're off unless the data bucket `gnomebrew-bots` is `1`, which the launcher sets each time it
 starts the server. `#botsync` goes in the same place.
 
+## Server: spells in the book by themselves
+
+Built, in the same directory and behind the same bucket: `autoscribe.lua` runs as a character comes into a zone (logging
+in too) and as it gains a level, and puts every spell of its class up to its level in its book. Every character, your main
+one too. When the 256 pages run out (a druid's or an enchanter's near 65), the lowest spells that aren't memorized make
+room for higher ones. It can't use `EVENT_CONNECT`: nothing in this server sets `firstlogon` back to 1, so it never comes.
+
 ## Server: `#botsync <level>`
 
 The server needs little, and it may need no C++. Checked in `../my-eqmac-server`:
@@ -385,12 +392,11 @@ What it does:
 1. Refuse unless bots are on (the data bucket below), which only a Single Player server has.
 2. Raise the level to the one asked for, up to the server's cap. Never lower it.
 3. Raise skills to their caps.
-4. Scribe spells for the class up to its level, skipping ones it has.
-5. Give basic armor for empty slots only.
+4. Give basic armor for empty slots only.
 
 **It's for every character in the party, your main one too.** You can switch into any of them, and the one you leave
 becomes a bot, so there's no "bot account" to check for. A character that isn't behind gets no level or armor from it,
-only the skills and spells it lacks. It also runs at each level gained, so nobody has to shop for spells.
+only the skills it lacks. Spells need nothing from it: the level gained puts them in the book (above).
 
 **It needs no GM.** The command is Lua, works for ordinary accounts and never touches the GM flag. It's the only `#`
 command the bots use, and only for what a client can't do. Everything else goes through what a player's client sends:
@@ -480,7 +486,7 @@ Built. Found on the way:
 - A client has to notice its own death: the server tells the victim only when an NPC did it. So the connection takes
   hits off its own hit points and reports a death below -10, as eqgame does. A GM's `#kill` tells the victim nothing, so
   it can't be used to test this.
-- A new caster starts with its first spells as unscribed scrolls.
+- A new caster starts with its first spells as unscribed scrolls (`autoscribe.lua` has them in the book already).
 - Raising a level without its skills makes most casts fizzle, so `#botsync` has to do both.
 - In the test fights against a much higher monster, it turned on the healer every time. Bots don't manage aggro yet.
 
@@ -617,7 +623,7 @@ Healer and tank assignments, off-tanks, raid group orders, and saved boss plans.
 - Experience follows the normal rules, with a setting to raise the rate. The default raid rate is fine for now.
 - Keys and flags follow you. Bots earn alternate abilities.
 - `#botsync` is the only server command the bots use, needs no GM, and applies to every character in the party, your
-  main one too. It scribes spells on the server.
+  main one too. Spells go in the book by themselves, on the server.
 - No-drop loot is assigned to a bot from the corpse.
 - "Go here" works from where you stand first, then by clicking the ground.
 - Bots also take orders through group or raid chat.

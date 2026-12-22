@@ -535,7 +535,10 @@ named in them ("see The ground", "see Keymap") are GameLogic.md's:
   whatever zone it's in (the server's `#botcome`: its `quests/lua_modules/gnomebrew-bots`, which SINGLE PLAYER turns
   on; an older server hasn't got it), and `/bot add NAME` again fetches it from another zone. Invite it to your group. `/bot switch NAME` makes
   you that character and leaves the one you were to the bots; `/bot camp NAME` sends one out; `/bot` lists
-  every bot you've made, online or offline (kept in `[SinglePlayer] Bots`).
+  every bot you've made, online or offline (kept in `[SinglePlayer] Bots`). The same server scripts put every
+  spell of a character's class up to its level in its book as it comes into a zone and as it levels, your own
+  character's too (`autoscribe.lua`). A spell the zone puts in the book by itself goes in quietly here
+  (`ZoneSession::Event::asked`), where eqgame says "You have finished scribing" for each and clears the cursor.
 - **SINGLE PLAYER** (`singleplayer/`, its README): a private server on this PC. Clicked, it asks,
   every time: a list of the server releases (Gnomebrew-SinglePlayer-Server's GitHub releases, the
   newest first, read as the question opens, with what's already downloaded even offline), the

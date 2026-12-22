@@ -836,6 +836,10 @@ bool ZoneSession::MemorizeSpell(int slot, int spell, int scribing)
 	uint32_t body[3] = {static_cast<uint32_t>(slot), static_cast<uint32_t>(spell), static_cast<uint32_t>(scribing)};
 	bool sent = Send(ZoneOp::MemorizeSpell, body, sizeof(body),
 		"OP_MemorizeSpell " + std::to_string(slot) + " " + std::to_string(spell) + " " + std::to_string(scribing));
+	if (sent && scribing == 0) {
+		m_scribe_slot = slot;
+		m_scribe_spell = spell;
+	}
 	if (m_replay) {
 		// The zone's answers: OPMemorizeSpell's Scribe, Mem or UnmemSpell (which sends the gem's
 		// spell after clearing it), and for a scribe, DeleteItemInInventory's OP_MoveItem.
@@ -4220,6 +4224,9 @@ void ZoneSession::HandlePacket(uint16_t opcode, std::vector<uint8_t> &data, std:
 		if (scribing == 0 && slot >= 0 && slot < ZoneProfile::BookSlots) {
 			m_profile.spell_book[slot] = static_cast<int16_t>(spell);
 			e.type = Event::Type::SpellScribed;
+			e.asked = slot == m_scribe_slot && spell == m_scribe_spell;
+			if (e.asked)
+				m_scribe_slot = m_scribe_spell = -1;
 		}
 		else if (scribing == 1 && slot >= 0 && slot < ZoneProfile::Gems) {
 			m_profile.mem_spells[slot] = static_cast<int16_t>(spell);

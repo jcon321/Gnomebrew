@@ -750,6 +750,7 @@ public:
 			Departed,     // the zone let us go after ZoneApproved: on to world, zoning
 			Error,        // the session is over
 		};
+		bool asked = false; // SpellScribed: MemorizeSpell's answer, and not a spell the zone put in the book by itself
 		Event() = default;
 		Event(Type t) : type(t) {} // implicit, so {Type::X} works
 
@@ -1293,6 +1294,7 @@ private:
 	void RecordSent(const uint8_t *update); // a 15-byte SpawnPositionUpdate_Struct
 
 	std::unique_ptr<RdpSession> m_session;
+	int m_scribe_slot = -1, m_scribe_spell = -1; // the scribe MemorizeSpell asked for, until it's answered
 	bool m_logout_pending = false; // OP_LogoutReply came; the session's open until FinishLogout
 	std::string m_record_dir;
 	std::unique_ptr<PacketLogWriter> m_recorder;

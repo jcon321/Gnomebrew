@@ -7837,6 +7837,11 @@ void FrontEnd::HandleZoneEvents(const std::vector<ZoneSession::Event> &events)
 			m_spell_cast.ZoneEvent(static_cast<int>(event.type), event.id, event.value, m_now_ms);
 			[[fallthrough]];
 		case Type::SpellScribed:
+			// Ours: one the zone put in the book by itself (the server's autoscribe.lua) isn't an answer,
+			// takes nothing off the cursor and isn't said, as there can be hundreds.
+			if (!event.asked)
+				break;
+			[[fallthrough]];
 		case Type::SpellBarUnlocked:
 		case Type::SpellsSwapped:
 		case Type::SpellDeleted:

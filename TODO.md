@@ -2084,6 +2084,8 @@ rules of its own.
     - **Done:** phase 1c's code, the switch (`frontend/character_switch.cpp`, `frontend/character_state.h`,
       `bots/bot_runner.*`): `/bot add`, `switch`, `camp` and `/bot` after SINGLE PLAYER's login.
     - **Done:** `/bot add NAME CLASS [RACE]`, and a bot coming to the player from any zone (the server's `#botcome`).
+    - **Done:** spells in the book by themselves, at login and at each level, for bots and the player's own characters
+      (the server's `autoscribe.lua`).
     - **To do:** the later phases.
     - **To do:** a switch in a raid (bots don't keep `Raid`'s state) and on a boat.
     - **To do:** the character left in another zone following the one switched to.
