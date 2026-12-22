@@ -1,0 +1,527 @@
+# Headless client bots
+
+Status: design, 2026-12-22. Nothing here is built. "Checked" means read in the source, not run.
+
+## Goal
+
+**Play with a full party, alone.** Day to day that's a normal group: you and five bots, leveling, camping and clearing
+dungeons. When you want a raid, bring more of your roster. You hire bots as you go, gear them with what you win
+together, command them, and can step into any of them.
+
+The group is the normal case and has to be good by itself. A raid is the same system with more bots and a few extras.
+
+1. **Your roster is permanent.** You hire by class. A bot arrives at your level with spells, skills and basic
+   armor, and keeps its name, level and gear for good.
+2. **Bots level with you.** They earn experience as you play. One left on the bench catches up when you bring it
+   back, and that boost is permanent.
+3. **Gear is the progression.** Hired armor is only a start. Everything better is won, and you hand it out.
+   You loot; bots loot only when told.
+4. **Bots play well on their own.** They follow you, attack your target when you're fighting, heal, buff and recover.
+5. **You can override them.** Turn spells on or off, move and position them, call panic orders, and save boss plans.
+   In a raid, orders go to roles and groups first, and to one bot when needed.
+6. **You can be anyone.** Jump into any bot, mid-fight if it can be made to work, otherwise only out of combat.
+   The character you leave goes on auto.
+
+It's for Single Player only. Normal online play never starts it, but a server could allow it later.
+60 clients is the working ceiling until it's measured.
+
+**What it isn't:** bots don't play without you, and hiring isn't a shortcut to raid gear.
+
+**It works when:**
+
+- **Group:** you log in, bring five bots, and clear a dungeon or hold a camp for an evening. You mostly play your own
+  character and rarely give an order.
+- **Raid:** you take a raid of bots into a boss fight on a saved plan, a healer gets in trouble, you jump into that
+  healer, save the pull and jump back, then hand out the loot.
+
+## Decision
+
+Each bot is a headless Gnomebrew client: a normal connection to the server, driven by code.
+
+| Option | Why not |
+|---|---|
+| Port EQEmu's bots | They're NPCs with their own tables, so you can't switch into one without converting it |
+| AI-driven characters inside the zone server | Best pathfinding and information, but it needs new server work for loading and zoning, and every switch needs a zone-in |
+
+Headless keeps nearly everything in this repo. The price is that a bot knows only what packets tell
+it, and the client needs its own pathfinding.
+
+## How it fits together
+
+```
+Gnomebrew
+   +-- your screen, attached to one session
+   |
+   +-- bots library (its own thread)
+          +-- shared picture and leader (the brain)
+          +-- Your character: session, no jobs ---+
+          +-- Cleric:         session + bot ------+--> EQ server
+          +-- Warrior:        session + bot ------+
+          +-- Wizard:         session + bot ------+
+```
+
+- **`bots/` library:** holds every session, yours included, and one central brain. Uses `core/`, with no windows or
+  drawing.
+- **Gnomebrew:** runs the library on its own thread, shows one session, and has the bot window.
+- **`gnomebrew-bots`:** the same library in a small console program, for testing on Linux and for load tests.
+- **Server:** sees ordinary players. It gains one command, `#botsync`.
+
+**Why not a separate bot program?** An earlier draft had one. Jumping between characters mid-fight needs one program
+to hold every connection. A separate one would have to hold yours too, and pass the whole game through to the screen.
+Inside Gnomebrew, a switch only changes which session the screen uses.
+
+The cost: a crash takes everyone down, and bots compete with the game for CPU. Their own thread limits the second.
+If phase 1 shows this doesn't work, fall back to a separate program with relog switching, out of combat only.
+
+## What exists already
+
+Checked in this repo:
+
+- `LoginSession`, `WorldSession` and `ZoneSession` are separate objects, and I found no shared game state between them.
+- `ZoneSession::Pump(0, ...)` doesn't wait, so one loop can serve many sessions.
+- `ZoneSession` has calls for movement, targeting, casting, memorizing, melee, assist, pets, groups, raids,
+  looting, trading, resurrection answers, zoning and camping.
+- `WorldSession::BeginZoning` handles going back through world to the next zone.
+- `eqclient` exercises most of this from the command line, but handles one character at a time.
+- `SpellFile` reads what a brain needs from a spell: mana, range, times, effects, target type and class levels.
+- `.eqr` record and replay can test a brain with no server.
+
+- `WorldSession` can create and delete characters, which hiring and dismissing need.
+
+Missing: a multi-bot loop, a brain, pathfinding, commands, switching and the window.
+
+## Bot loop
+
+One loop, about every 50 ms:
+
+1. Pump every bot's session, and update the shared picture.
+2. If it's due, or something urgent happened, run the leader and hand out jobs.
+3. Each bot takes the next step of its job, and moves.
+
+Spells, strings and maps are loaded once and shared. Start on one thread. Split bots across threads only if
+measurement says so.
+
+Each bot moves through these states: offline, logging in, at world, entering, in zone, zoning, camping, failed.
+A failed bot retries with a growing delay and reports why. Log bots in one at a time.
+
+### Jobs the client has to do
+
+These come from the server code, and a bare session doesn't do them:
+
+- **Buffs:** the client keeps the live list and counts it down.
+- **Food and drink:** the server makes a character hungry, but the client has to eat. Hungry bots recover more slowly.
+- **Zone lines:** the server accepts an ordinary zone request only near a matching zone point, so bots must walk there.
+- **Questions:** resurrection, translocation and group or raid invitations all need an answer.
+
+### Rules that live in the front end
+
+`core/` sends a cast, but the checks around it are in `frontend/`:
+
+| Module | Reuse |
+|---|---|
+| `skills.*` | As it is: uses only `core/`, and `eqclient` already links it |
+| `buffs.*`, `spell_focus.*` | Mostly: no window code included, but some chat text |
+| `spell_cast.*` | Needs its rules split from `WindowManager` |
+| `melee_attack.cpp`, `ranged_attack.cpp` | Need their rules split from `Frontend` |
+| `game_values.*` | Tied to the UI's value source; split out the max HP and mana sums |
+| `player_movement.*` | Needs a `render::ZoneScene`; too heavy to start with |
+
+Buffs matter most. The front end keeps the live buff list and supplies it through `ZoneSession::current_buffs`,
+so each bot needs its own `Buffs`, or an equivalent.
+
+Split these out when a phase needs them, with no change to how the game behaves.
+
+## The brain
+
+One central brain runs the party, whether that's one bot, a group or a raid. Bots don't work out each other's state or talk to each other.
+
+```
+sessions --> Shared picture --> Leader --> one job per bot --> Bot --> its session
+                                  ^
+                  your orders, boss plan, spell switches
+```
+
+### Group first, raid on top
+
+The leader works from who is there, not from raid slots. The same code runs at every size:
+
+| | Group (you + 5) | Raid adds |
+|---|---|---|
+| Healing | Usually one healer watching everyone, saving mana for the next pull | Healers assigned to tanks and groups, a rotation, a reserve |
+| Tanking | One tank picks up everything | Off-tanks for adds |
+| Adds | Mez, else root, else off-tank, else kill them one at a time | One controller per add, with a backup |
+| Roles | One bot covers several: a druid heals, snares and nukes | More specialists |
+| Pace | Pull after pull, with mana breaks | One big fight at a time |
+| Setup | None: it works from the classes present | Assignments and boss plans |
+
+What a group needs that a raid hardly does:
+
+- **Your own role counts.** You're a sixth of the group. If you're the tank, bots heal you and hold damage until you
+  have the target. If you're the healer, a bot tanks and no bot takes over your job, though one can help in an emergency.
+  Your role comes from your class and can be changed.
+- **Missing classes are normal.** Each job has a list of who does it best, and the next one down takes it: no cleric
+  means the druid or shaman heals, no enchanter means rooting or off-tanking. Any five bots should work, just not equally well.
+- **Pace.** The leader knows everyone's mana. Bots sit between fights, and it tells you when the healer is low. If a
+  bot is the puller, it waits until the group is ready.
+- **Camp or crawl.** Follow you through a dungeon, or hold a camp and bring pulls back to it. Bots pull only when told.
+
+### Why central
+
+Read in the source of EQEmu (8cc44c5) and mod-playerbots (43b4ac6), December 2026:
+
+- **EQEmu:** each bot runs its own AI (`Bot::AI_Process`). Before a cast, `IsTargetAlreadyReceivingSpell` looks for another
+  bot casting the same spell on the same target. Two different heals can still land on one person.
+- **EQEmu's `HealRotation`:** one shared object that picks the target and whose turn it is. Central, but only for
+  healing, and the player has to set it up.
+- **Playerbots:** each bot runs its own engine, and healers pick by lowest health, adjusted for distance.
+  `PartyMemberToHeal` skips someone already being healed only outside raids and above a medium health level. In a raid, healers can
+  pile onto one target. Some raid bosses have shared state of their own.
+
+We also know things a lone client can't:
+
+- The server sends a raid member's health only to their own raid group and whoever targets them
+  (`Raid::SendHPPacketsFrom`), and only as a percentage.
+- `OP_BeginCast` names the caster and the spell, but not the target.
+- We hold every bot's session, so one place can know exact health, mana, buffs, gems, recasts, casts and targets for all.
+
+### 1. The shared picture
+
+Every session's events update one shared view:
+
+- **Members:** health, mana, buffs, place, target, cast in progress and when it lands, which gems are ready, role, group.
+- **Enemies:** place, health percentage, who they're hitting, what's on them (slowed, mezzed, rooted, and until when).
+- **Incoming:** heals on the way to each member, and recent damage taken per second.
+
+Sessions in the same zone see many of the same things. Spawn ids are the zone's, so views merge by zone and id. Drop an
+enemy only once no session sees it.
+
+**What it can't know:** an enemy's exact health or its hate list. Who's being hit is visible. Aggro is an estimate from
+damage and healing done, so casters hold back early and the leader reacts when a target turns.
+
+### 2. The leader
+
+It runs about four times a second, and at once on urgent events: a big hit, a death, a new add, a panic order. It hands
+out jobs in this order:
+
+1. **Panic orders.**
+2. **Tanking:** who holds the main target and each add.
+3. **Healing:** see below.
+4. **Crowd control:** one bot per add, renewed before it wears off, with a second bot ready if it's resisted.
+5. **Debuffs:** one slow and one of each resist debuff per target.
+6. **Damage:** your target, held back until the tank has it.
+7. **Resurrection, cures and buffs:** one bot per need. Buffs only out of a fight, unless they're short ones.
+8. **Rest:** who sits, so mana recovers in turns.
+
+Jobs nobody can do are skipped, and one bot can hold several, taking the most urgent first. A lone healer heals before
+it does anything else.
+
+Your orders and the boss plan limit what it may choose. A spell that's off is never assigned, and a bot told to
+stay gets only jobs it can do from there.
+
+**Healing** is the best example of why this is central. For each member the leader works out:
+
+`expected health = health now + heals on the way - damage expected before the next heal lands`
+
+It heals whoever is expected to fall below their limit, tanks first, choosing the healer who is in range, has the mana, and
+whose spell lands in time and wastes least. With one healer, that comes down to who to heal first
+and which spell saves the most mana. In a raid, a boss tank gets a rotation of evenly spaced long heals, with a fast healer
+in reserve. If a heal is no longer needed, that healer stops the cast and saves the mana, where
+the game allows it (check how a client cancels a cast; the code found so far is for bard songs).
+
+A job isn't changed without a good reason, so bots don't dither between two targets.
+
+### 3. The bot
+
+It carries out one job: get in range, face, find line of sight, wait for the gem, cast, report how it went.
+
+It keeps a few reflexes that don't wait for the leader:
+
+- Get out of trouble: drop aggro, or step out of something harmful.
+- Stand up, eat and drink, answer a resurrection.
+- Retry after a fizzle or interruption.
+- With no job, or in another zone from everyone: defend itself and follow.
+
+### Class tables
+
+Which spells and abilities do each job, at each level, as data rather than code. A role (tank, healer, melee,
+caster, crowd control, puller) comes from the class and can be changed.
+
+First classes: warrior, cleric, enchanter and wizard. They cover tanking, healing, control and damage.
+
+### Auto mode, the default
+
+- Follow once you're a little out of range, not on every step.
+- Attack your target once you're in combat with it. Targeting something isn't enough.
+- Stop when you stop, or when the target dies.
+
+Your own character is in the shared picture too, so bots heal and protect you. The leader gives you no jobs, but counts
+the role you fill.
+
+### Seeing why
+
+Every decision is logged with its reason, such as "Cleric 3: heal the tank, expected 31% in 4 s". The bot window can show the
+current job, and a recorded picture can be replayed with no server to test a change.
+
+### Cost
+
+One leader looks over the party once, where separate brains would each look at everyone. All of it runs on the
+bot thread, so there's nothing to keep in step between bots. Only your own character's state comes from the game thread.
+
+## Commanding
+
+In a group, auto mode should cover most of it. The everyday orders are few: follow, camp here, pull, hold, back off,
+and one bot's spell switches. All five bots fit in the window at once, so you can click one directly. Roles and raid groups matter once there
+are too many to name.
+
+**Who:** everyone, a role (healers, melee, casters, tanks), a raid group, or one bot. The narrowest order wins, so
+"cleric 2, stay" holds while everyone else follows.
+
+**How long:** an order overrides auto until you release it. "Back to auto" releases everyone, or whoever you name.
+
+| Kind | Orders |
+|---|---|
+| Movement | go here (where you stand, or a click on the ground), stay here, come back, follow |
+| Position | melee behind the target, casters at range, tank faces it away, spread out |
+| Fight | attack this, off-tank this, hold, only assist |
+| Panic | back off, everyone run to me, evacuate, save the tank |
+| Spells | on or off for one spell, a kind of spell (nukes, slows), a bot or a class |
+
+You can also order bots through group or raid chat, which helps testing.
+
+Panic orders beat everything and act at once, interrupting casts. Give them keys, not just buttons.
+
+**Boss plans** are for raids, and a group never needs one. A plan saves a setup under a name: who tanks, who off-tanks, which healers watch whom, the heal rotation,
+where each role stands, and which spells are off. You load one before the pull. Places are saved as spots in the
+zone, so a plan belongs to a zone and a boss. A plan refers to roles and slots rather than names, so it survives
+a change of roster.
+
+Start with plans that set things up. Reactions, such as "at 20% everyone runs", can come later.
+
+## Roster and gear
+
+**Hiring:** pick a class. Race, name and look are filled in and can be changed. It's created, logged in, synced to your
+level, equipped and invited.
+
+**Your usual group:** save a set of bots under a name and bring them all with one click. Up to five bots join your group.
+Beyond that Gnomebrew forms a raid, and goes back to a group when you're down to five, so ordinary play never gets the
+raid experience rate.
+
+**Bench:** logged out but kept. The roster remembers each bot's level and gear, so you can look without logging it in.
+
+**Dismissing:** lists the gear that would be lost and asks you to confirm. Suggested: bots with gear you gave them
+also need their name typed.
+
+**Handing out gear:**
+
+- The window shows who can use an item and what it would replace.
+- Tradable items go through a normal trade that Gnomebrew runs from both sides, so the server needs nothing. The two
+  characters must be close together.
+- No-drop items are assigned from the corpse: you pick a bot in the loot window and it loots the item itself. No-drop
+  trading stays off. Check who the server allows to loot in a raid.
+
+## Movement
+
+1. **Trail:** the bots know where you are, since your session is in the same program. Bots walk where you walked. This needs no map and covers most play.
+2. **Navigation:** use the server's map files when a bot is off the trail or closing on a target.
+   `../Maps` has 178 `.map` files: 117 zones also have a `.nav`, and the other 61 have a `.path`. Every zone has one.
+   - `.nav` needs the Detour library, as in the server's `pathfinder_nav_mesh.cpp`.
+   - `.path` is a waypoint graph. The server's reader uses Boost; a small search of our own would do.
+   - `.map` gives line of sight and the floor height.
+3. **Stuck:** no progress for a few seconds means repath, then ask the player. Warping is a last resort and a setting.
+
+Bots move at their real run speed. The server's warp detector is off by default, but others in its cheat rules are on.
+
+**Zoning:** the bots see which zone you're entering and where you crossed. Each one walks to that spot
+and asks to zone. If the zone refuses, the bot retries. The bundle's three dynamic zones are enough while the
+party stays together, but not for bots spread over many zones.
+
+## Threads
+
+With the bots inside Gnomebrew there's no network link between them. What passes between the threads:
+
+- **To the bots:** orders, switch, hire, bench, sync.
+- **To the bots, every frame:** your character's state, for the shared picture.
+- **From the bots:** each one's zone, HP, mana, target, action and problems, as a snapshot the window draws.
+
+The screen's session is run by the game thread, and the rest by the bot thread. A switch hands one session over
+each way, at the top of the loop, so no session is ever used by two threads.
+
+## Server: `#botsync <level>`
+
+The server needs little, and it may need no C++. Checked in `../my-eqmac-server`:
+
+- An unknown `#` command goes to the Lua event `EVENT_COMMAND`. There is no `quests/global/global_player.lua` today,
+  so the handler can be a new file, with nothing of upstream's to merge.
+- Lua has `SetLevel(level, true)`, `MaxSkills()`, `ScribeSpells(min, max)` and `SummonItem(...)`.
+
+What it does:
+
+1. Refuse unless bots are on and this is a bot's account.
+2. Raise the level to the one asked for, up to the server's cap. Never lower it.
+3. Raise skills to their caps.
+4. Scribe spells for the class, skipping ones it has.
+5. Give basic armor for empty slots only.
+
+Two traps:
+
+- **Armor can't go straight into worn slots.** `Client::SummonItem` tests a fixed slot bit (22) rather than the slot
+  asked for, so ordinary armor lands on the cursor. The server should give the item and the bot should equip it.
+- **`SetLevel(level, true)` resets experience** to the start of that level. Skip it when the bot is already there.
+
+Armor comes from a short hand-picked list by armor type and level range. Use no-drop, no-value items so bots can't
+make platinum.
+
+**Keys and flags follow you.** If you can enter a zone, your bots can. The sync copies them from your character, so it has
+to name you, and the server should check that you're both on this Single Player server. How this server stores keys and
+flags still needs looking up. Alternate abilities don't follow: bots earn them by playing.
+
+**Experience** is split by the normal rules, with a Single Player setting to raise the rate. The server already has the
+rules: `Character:ExpMultiplier`, `GroupExpMultiplier`, `RaidExpMultiplier` (0.6 by default) and `AAExpMultiplier`.
+
+The same sync runs when you hire a bot and when one comes off the bench.
+
+After a sync, the bot memorizes its spell set. That's the brain's job.
+
+**Turning it on:** the launcher already changes account status through SQL. It can set a `gnomebrew-bots` data bucket the same
+way, and the Lua checks it. No other install has it set, so the command is off everywhere else.
+
+## Accounts
+
+`World:AccountSessionLimit` is 1, so **use one account per bot**. World also looks up some clients by account id
+alone, which is ambiguous when two characters share an account.
+
+- The Single Player login server creates an account at first login. That first login is rejected; try again.
+- `[SinglePlayer] GM=1` sets the status for new accounts, so bots made then would be GMs too. The launcher should set
+  bot accounts to 0.
+- The roster, roles, spell switches and boss plans are saved in `Gnomebrew.ini`, like all settings.
+
+## Switching
+
+The aim is to jump into any bot in the same zone, mid-fight, with no loading screen.
+
+1. The bot thread finishes its current step for that bot and hands its session over.
+2. Your old session goes to the bot thread, and the leader starts giving it jobs. Your orders stay in force.
+3. The screen attaches to the new session and rebuilds its windows.
+4. The party follows whoever you are now.
+
+**What makes it hard:** front-end modules attach to one `ZoneSession`, and some keep their own state. Spawns, items and
+the profile live in the session, so they come along. Buffs, casting, group, raid and ability timers live in the
+modules, so the bot has to keep the same things and hand them over.
+
+**What makes it easier:** in the same zone, the zone and its models are already loaded.
+
+Details to settle: a cast in progress should carry on. Chat windows keep their text. "Attack your target" means
+whoever you are now, so set the new target before the party reacts, or it could change targets by accident.
+
+A bot in another zone needs a zone load, so that switch isn't instant.
+
+**If mid-fight proves bad,** require everyone involved to be out of combat. If the whole approach fails, relog:
+both characters log out and back in with roles swapped.
+
+## Keeping it out of online play
+
+- Only the SINGLE PLAYER path starts the bots.
+- Bots connect only to 127.0.0.1. Lifting that later should be a deliberate change.
+- `core/login_guard` still blocks TAKP's servers, because bots log in through `LoginSession`.
+- A server that wants bots later should have to say so, and the client should check.
+- With bots off, the game must behave exactly as it does now.
+
+## Plan
+
+All of this is built on its own git branch, not on the main one.
+
+The group comes first, and is worth having even if raids never work out. Raid work starts at phase 6. Each phase ends
+in something you can run.
+
+### 1. One bot, and a switch
+The `bots/` library and `gnomebrew-bots`. One cleric joins your group, follows, assists and heals. Then a rough
+switch into it inside Gnomebrew.
+**Done when** the cleric survives ten zone lines and a death, and you can switch into it and back in a fight.
+This decides mid-fight or out-of-combat switching.
+
+### 2. A good group
+The shared picture and the leader, with warrior, cleric, enchanter and wizard tables, `.nav` and `.path` movement, camp and
+crawl, and mana breaks.
+**Done when** you and five bots clear a dungeon and hold a camp on auto, with you as the tank, as the healer and as
+damage, and again with no enchanter.
+
+### 3. Hiring and the roster
+`#botsync`, basic armor, spell sets, hire, bench, catch-up, dismiss and saved groups, in a window that looks like our
+OPTIONS screen.
+**Done when** you can hire a cleric at level 20 and have it fighting beside you without typing a command.
+
+### 4. Commanding
+Orders by bot, role and group, spell switches, positions, pulling, and panic keys.
+**Done when** you can hold a camp, pull to it, and call everyone back without touching a single bot.
+
+### 5. Gear, and the remaining classes
+Who can use it, handing it over, and no-drop looting. Tables for every class, so any five make a group.
+**Done when** you can hand out a dungeon boss's loot from one window, and a group with none of the first four classes works.
+
+### 6. Raid-sized load test
+The real bots, moving and fighting, at 24, 40 and 60, in raid groups.
+**Done when** we know the largest size that plays well. That sets the raid limit and changes nothing for groups.
+
+### 7. The raid
+Healer and tank assignments, off-tanks, raid group orders, and saved boss plans.
+**Done when** the raid scene in Goal works from start to finish.
+
+## Testing
+
+- **Brain:** give the leader a recorded or made-up shared picture, then check the jobs it hands out. No server needed.
+  Most cases are six-person groups with different classes, including awkward ones; raids get their own set.
+- **Loop:** `gnomebrew-bots` on Linux, against the local server, with a script of orders.
+- **Switching:** many switches in a row in one fight, checking buffs, casts and timers after each.
+- **Load:** all bots moving and fighting, not idle. Everyone's updates go to everyone nearby, so traffic grows
+  much faster than the number of bots. Measure client CPU, frame rate, zone CPU, bandwidth, resent packets and action delay.
+  The earlier 24-client test has no written result here; repeat it this way.
+
+## Risks
+
+| Risk | Plan |
+|---|---|
+| Mid-fight switching is too hard | Tested in phase 1, with two fallbacks |
+| A raid of fighting bots is too much for the PC or the zone | Measured in phase 6. Groups don't depend on it |
+| The brain grows without end | Class data in tables, four classes first |
+| Raid needs make the group worse | The group is built and finished first; raid extras stay off in a group |
+| One bad decision affects the whole party | Logged reasons, replayable pictures, reflexes in each bot |
+| Commanding is fiddly | Little to command in a group; in a raid, roles first, keys for panic, plans for bosses |
+| Bots get stuck | Trail first, then maps, then ask the player |
+| Splitting front-end rules breaks the game | Small moves, checked with replays |
+
+## Decided
+
+- The normal case is a group: you and five bots. Raiding alone is the top end, on the same system.
+- Bots are hired by class and kept for good.
+- Bots level with you, and a catch-up boost is permanent.
+- Bots earn their gear. You loot; bots loot only when told.
+- In a raid, orders go to roles and groups first. In a group, mostly to everyone or one bot.
+- Mid-fight switching is the aim; out of combat is acceptable.
+- The bot window looks like our OPTIONS screen.
+- One central brain runs the party at any size; bots carry out jobs.
+- Experience follows the normal rules, with a setting to raise the rate.
+- Keys and flags follow you. Bots earn alternate abilities.
+- No-drop loot is assigned to a bot from the corpse.
+- "Go here" works from where you stand first, then by clicking the ground.
+- Bots also take orders through group or raid chat.
+- A sixth bot turns the group into a raid, and dropping to five turns it back.
+- The work happens on a separate git branch.
+
+## To find out
+
+1. Who can loot a corpse in a raid, and how a bot is given one item.
+2. How the server stores keys and zone flags.
+3. How a client cancels its own cast.
+4. How closely aggro can be estimated from what clients see.
+
+## References
+
+- Server: `zone/command.cpp`, `zone/exp.cpp` (`SetLevel`), `zone/inventory.cpp` (`SummonItem`),
+  `zone/pathfinder_*.cpp`, `world/clientlist.cpp`, `common/ruletypes.h`
+- Client: `core/zone_session.h`, `core/world_client.h`, `console/main.cpp`, `singleplayer/README.md`
+- EQEmu bot commands, for ideas: [community guide](https://vegaseq.com/docs/server/bots/bot-commands)
+- EQEmu bots: [source](https://github.com/EQEmu/Server), `zone/bot.cpp`, `zone/botspellsai.cpp`, `zone/heal_rotation.cpp`
+- Playerbots: [source](https://github.com/mod-playerbots/mod-playerbots), `src/Bot/Engine/Engine.cpp`,
+  `src/Ai/Base/Value/PartyMemberToHeal.cpp`; for ideas, not for copying
+
+The EQEmu command guide was read only as a search summary.
