@@ -3165,6 +3165,9 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 		m_bazaar.SetFiles(m_config.ui_dir + "/BZR_" + name + "_" + (eqworld ? from_ninth() : host.substr(0, 8)) + ".ini",
 			m_config.ui_dir + "/bzrlog_" + from_ninth() + "_" + name + ".txt");
 	}
+	// CDisplay_ActivateMainUI, CCastSpellWnd::Activate: the spell gems are a caster's only.
+	if (!IsSpellcaster(m_zone.Profile().class_id))
+		m_windows.Show("CastSpellWnd", false);
 	Abilities::Host abilities_host;
 	abilities_host.chat = [this](const std::string &text, int type) { ChatOut(text, type); };
 	abilities_host.target = [this] { return m_game_values.target; };
@@ -8695,7 +8698,10 @@ void FrontEnd::ExecuteCmd(int cmd, bool down, int typed)
 	case KeyMap::TogglePlayerWin: toggle("PlayerWindow"); break;
 	case KeyMap::TogglePartyWin: toggle("GroupWindow"); break;
 	case KeyMap::ToggleTargetWin: toggle("TargetWindow"); break;
-	case KeyMap::ToggleSpellsWin: toggle("CastSpellWnd"); break;
+	case KeyMap::ToggleSpellsWin:
+		if (IsSpellcaster(m_zone.Profile().class_id)) // CCastSpellWnd::Activate
+			toggle("CastSpellWnd");
+		break;
 	case KeyMap::ToggleBuffWin: toggle("BuffWindow"); break;
 	case KeyMap::ToggleHotboxWin: toggle("HotButtonWnd"); break;
 	case KeyMap::ToggleMainMenuWin: toggle("ActionsWindow"); break;

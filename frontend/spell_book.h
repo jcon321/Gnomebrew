@@ -69,6 +69,9 @@ class ZoneSession;
 struct GameWindowState;
 struct SpellInfo;
 
+// EQ_Character::IsSpellcaster (@004b8ea1): every class but warriors, monks and rogues.
+bool IsSpellcaster(int class_id);
+
 class SpellBook
 {
 public:

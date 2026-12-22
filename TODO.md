@@ -395,6 +395,8 @@ rules of its own.
      - **Not checked:** a racial skill live (the test characters are human).
    - **[UNCHECKED]** **Spellbook and spell gems** (`frontend/spell_book.*`, eqgame's CSpellBookWnd
      and CCastSpellWnd).
+     - **Done:** the gems' window is up for casters only, as `IsSpellcaster` says (reported: warriors,
+       monks and rogues had it).
      - **Done:** the book opens from the gems' book button or /book (casters only, sitting us down),
        pages and page keys, a scroll on the cursor scribed into an empty slot, a book spell dragged
        onto an empty gem and memorized, a gem right clicked to forget it, two slots right clicked to

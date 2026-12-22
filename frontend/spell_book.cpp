@@ -108,6 +108,11 @@ void SpellBook::Say(uint32_t id, const std::string &fallback, int type, const st
 
 uint8_t SpellBook::Stance() const { return m_zone ? m_zone->Self().stance : Standing; }
 int SpellBook::Level() const { return m_zone ? m_zone->Profile().level : 0; }
+bool IsSpellcaster(int class_id)
+{
+	return class_id != 1 && class_id != 7 && class_id != 9;
+}
+
 int SpellBook::ClassId() const { return m_zone ? m_zone->Profile().class_id : 0; }
 
 int SpellBook::ClassLevel(int spell) const
@@ -132,8 +137,7 @@ void SpellBook::Activate(uint64_t now_ms)
 {
 	if (!m_zone || !m_windows)
 		return;
-	int c = ClassId();
-	if (c == 1 || c == 7 || c == 9) // IsSpellcaster
+	if (!IsSpellcaster(ClassId()))
 		return;
 	uint8_t stance = Stance();
 	if (m_host.moving_forward && m_host.moving_forward())

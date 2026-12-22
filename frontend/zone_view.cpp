@@ -1168,7 +1168,15 @@ bool ZoneView::Move(const MoveControls &controls, uint64_t now_ms, bool looking)
 			ActorSound::HeadChanged(*m_sound, m_sound_head, head);
 			m_sound_head = head;
 		}
-		m_my_sound.Animation(*m_sound, me, SoundAnimation(jumped), now_ms);
+		// PlayAnimationTrack2 (isKeyEventValid): walking and running don't cut a jump's animation short,
+		// so no step sounds till it has played out, which is longer than a jump on the level.
+		const int playing = SoundAnimation(jumped);
+		if (jumped)
+			m_jump_track_ms = m_model ? static_cast<float>(m_model->AnimationMs(render::AnimationCode(playing))) : 0;
+		else
+			m_jump_track_ms = m_movement.OnGround() ? 0 : std::max(m_jump_track_ms - ms, 0.0f);
+		if (jumped || m_jump_track_ms == 0 || (playing != render::Anim::Walk && playing != render::Anim::Run))
+			m_my_sound.Animation(*m_sound, me, playing, now_ms);
 	}
 	return jumped;
 }

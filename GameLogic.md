@@ -2194,6 +2194,8 @@ eqgame's `OP_MoveItem`.
   both effect indexes, `new_icon` and `deleteable`.
 - **Spellbook** (`frontend/spell_book.*`, `CSpellBookWnd` and `CCastSpellWnd`): the gems' book
   button or `/book` opens it for casters and sits us down; standing up closes it.
+  The gems' window too is a caster's only (`IsSpellcaster` @004b8ea1: not classes 1, 7 and 9):
+  `CDisplay_ActivateMainUI` and the toggle command (0x5d) don't bring it up for the others.
   `CSpellBookWnd::Activate` (@0043441f), when we weren't sitting, turns auto attack off (12371,
   0xd) after `ChangeStance(0x6e)`, whether the sit took or not (on a horse it doesn't). Left and Right
   turn two pages. Slots show the spell's `A_SpellIcons` cell on `Red`/`BlueIconBackground`.
@@ -4834,8 +4836,11 @@ objects, `MusicManager`, the emitters), on our own mix (`audio/mixer.cpp`) inste
   the actor (`EQPlayer::PlaySoundA`: full volume within half its height, out to 24 times that); ours on a
   channel of our own at 0.8, and not over themselves. Landing (`CDisplay::CheckForUnderFloor`) at 1.25 a
   tick or faster out of water thumps; ours past 2.5 is `fall_hit` when `TakeFallDamage` would hurt (by the
-  fall and our safe fall skill; only the sound). Our jump sound plays as the jump starts (our track holds
-  the jump; the client's goes back to walking once the rise slows, which is when our footsteps carry on).
+  fall and our safe fall skill; only the sound). Our jump sound plays as the jump starts.
+  `ProcessAnimation` has no ground check: it picks walking or running again once the rise slows, but
+  `PlayAnimationTrack2` won't cut a jump's animation short for it (`isKeyEventValid`: 19 and 20 aren't
+  interruptible, till `t3dGetDagNumCycles` says it played through), so no steps till then: 0.7 to 1.7
+  seconds, where a jump on the level is about 0.5. Off a ledge the steps go on until we fall at 3.2.
 
 - **Water** (`EQPlayer::feetEnvironmentChange`, `headEnvironmentChange`): anyone's feet coming out of water
   or lava (`WaterOut`), or going into water at 1 a tick up or down or faster (`WaterIn`); our head going

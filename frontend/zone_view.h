@@ -763,6 +763,7 @@ private:
 	// The sounds: the doors' (EQSwitch::ChangeState), ours and a spawn's (actor_sound.h).
 	void DoorSounds();
 	ActorSound::Actor MyActor() const;
+	float m_jump_track_ms = 0; // of our jump's animation left, this jump: no other's sound till then
 	int SoundAnimation(bool jumped) const; // what ProcessAnimation would ask PlayAnimationTrack for, for us
 	void SpawnSounds(SpawnView &view, const ZoneSpawn &spawn, uint16_t id, uint64_t now_ms);
 	render::Camera MakeCamera(float &distance) const; // distance: the chase camera's, after walls pull it in

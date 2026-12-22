@@ -14,6 +14,7 @@
 #include "ini_file.h"
 #include "packet_log.h"
 #include "pfs.h"
+#include "spell_book.h"
 #include "spell_file.h"
 #include "textures.h"
 #include "tga.h"
@@ -1248,6 +1249,12 @@ TEST(AnimationRates)
 	CHECK(AnimationRate(17, 1, false, 0, 42, 2) == 1);
 	CHECK(render::AnimationNumber("L01") == 17 && render::AnimationNumber("S01") == 27 &&
 		  render::AnimationNumber("XYZ") == -1);
+}
+
+TEST(MeleeClassesHaveNoSpellGems)
+{
+	for (int c = 1; c <= 15; ++c)
+		CHECK(IsSpellcaster(c) == (c != 1 && c != 7 && c != 9));
 }
 
 TEST(MouseTurnIsToldAndEnds)
