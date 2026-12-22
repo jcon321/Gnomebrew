@@ -1,6 +1,7 @@
 #include "skeleton.h"
 
 #include <algorithm>
+#include <iterator>
 
 namespace render
 {
@@ -56,33 +57,53 @@ namespace render
 		return result;
 	}
 
-	std::vector<Transform> PoseSkeleton(const WldSkeleton &skeleton, const SkeletonAnimation *animation, uint64_t time_ms,
-		bool loop)
+	namespace
 	{
-		size_t frame = 0;
-		float t = 0;
-		if (animation && animation->length > 1) {
-			uint64_t step = animation->frame_ms ? animation->frame_ms : 100;
-			if (!loop && time_ms >= (animation->length - 1) * step)
-				frame = animation->length - 1;
-			else {
-				frame = (time_ms / step) % animation->length;
-				t = static_cast<float>(time_ms % step) / static_cast<float>(step);
-			}
-		}
+		// Where an animation is at a time: between `frame` and the next, `t` of the way.
+		struct FrameAt
+		{
+			const SkeletonAnimation *animation;
+			bool loop;
+			size_t frame = 0;
+			float t = 0;
 
-		std::vector<Transform> world(skeleton.bones.size());
-		for (size_t i = 0; i < skeleton.bones.size(); ++i) {
-			const auto &bone = skeleton.bones[i];
-			WldBoneTransform pose = bone.pose;
-			size_t track = bone.animation_bone >= 0 ? static_cast<size_t>(bone.animation_bone) : i;
-			if (animation && track < animation->frames.size() && !animation->frames[track].empty()) {
+			FrameAt(const SkeletonAnimation *animation, uint64_t time_ms, bool loop) : animation(animation), loop(loop)
+			{
+				if (!animation || animation->length <= 1)
+					return;
+				uint64_t step = animation->frame_ms ? animation->frame_ms : 100;
+				if (!loop && time_ms >= (animation->length - 1) * step)
+					frame = animation->length - 1;
+				else {
+					frame = (time_ms / step) % animation->length;
+					t = static_cast<float>(time_ms % step) / static_cast<float>(step);
+				}
+			}
+
+			void Pose(size_t track, WldBoneTransform &pose) const
+			{
+				if (!animation || track >= animation->frames.size() || animation->frames[track].empty())
+					return;
 				const auto &frames = animation->frames[track];
 				// Tracks shorter than the animation hold their last frame.
 				size_t a = std::min(frame, frames.size() - 1);
 				size_t b = frame + 1 < animation->length ? std::min(frame + 1, frames.size() - 1) : loop ? 0 : a;
 				pose = Blend(frames[a], frames[b], t);
 			}
+		};
+	}
+
+	std::vector<Transform> PoseSkeleton(const WldSkeleton &skeleton, const SkeletonAnimation *animation, uint64_t time_ms,
+		bool loop, const SkeletonAnimation *legs, uint64_t legs_ms, const std::vector<bool> *upper)
+	{
+		const FrameAt body(animation, time_ms, loop), lower(legs, legs_ms, true);
+		std::vector<Transform> world(skeleton.bones.size());
+		for (size_t i = 0; i < skeleton.bones.size(); ++i) {
+			const auto &bone = skeleton.bones[i];
+			WldBoneTransform pose = bone.pose;
+			size_t track = bone.animation_bone >= 0 ? static_cast<size_t>(bone.animation_bone) : i;
+			bool leg = legs && upper && !(track < upper->size() && (*upper)[track]);
+			(leg ? lower : body).Pose(track, pose);
 			Transform local;
 			local.rotation = {pose.w, pose.x, pose.y, pose.z};
 			local.translation = {pose.shift.x, pose.shift.y, pose.shift.z};
@@ -91,6 +112,26 @@ namespace render
 			world[i] = bone.parent >= 0 && static_cast<size_t>(bone.parent) < i ? world[bone.parent] * local : local;
 		}
 		return world;
+	}
+
+	std::vector<bool> UpperBodyBones(const WldSkeleton &skeleton, const std::string &code)
+	{
+		static const char *const parts[] = {"FA", "HE", "FI", "FO", "BI", "NE", "HI", "CH"};
+		std::vector<bool> upper(skeleton.bones.size());
+		for (size_t i = 0; i < upper.size(); ++i) {
+			const std::string &name = skeleton.bones[i].name;
+			if (name.size() <= code.size() + 2 || name.compare(0, code.size(), code) != 0)
+				continue;
+			std::string part = name.substr(code.size());
+			if (part.find("_POINT_") != std::string::npos) {
+				int parent = skeleton.bones[i].parent;
+				upper[i] = parent >= 0 && static_cast<size_t>(parent) < i && upper[parent];
+			}
+			else if (part != "CHCHEST_DAG")
+				upper[i] = std::any_of(std::begin(parts), std::end(parts),
+					[&](const char *p) { return part.compare(0, 2, p) == 0; });
+		}
+		return upper;
 	}
 
 	void SkinMesh(WldMesh &mesh, const std::vector<Transform> &bones)

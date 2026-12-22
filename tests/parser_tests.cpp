@@ -33,6 +33,7 @@
 #include "player_movement.h"
 #include "window_manager.h"
 #include "animations.h"
+#include "skeleton.h"
 #include "setup_panel.h"
 #include "settings_file.h"
 #include "login_guard.h"
@@ -1247,6 +1248,97 @@ TEST(AnimationRates)
 	CHECK(AnimationRate(17, 1, false, 0, 42, 2) == 1);
 	CHECK(render::AnimationNumber("L01") == 17 && render::AnimationNumber("S01") == 27 &&
 		  render::AnimationNumber("XYZ") == -1);
+}
+
+TEST(MouseTurnIsToldAndEnds)
+{
+	// 3 a frame of 16 ms with the odd frame the mouse had nothing for: one steady way, never 0.
+	MouseTurnSpeed turn;
+	CHECK(turn.Speed() == 0);
+	bool steady = true;
+	for (int i = 0; i < 60; ++i) {
+		turn.Step(i % 3 == 2 ? 0.0f : 3.0f, 16);
+		steady = steady && turn.Speed() >= 1 && turn.Speed() <= 12;
+	}
+	CHECK(steady);
+	turn.Step(-40, 16); // a flick back: at once, at the keys' most
+	CHECK(turn.Speed() == -12);
+	turn.Step(-0.1f, 16);
+	for (int i = 0; i < 5; ++i)
+		turn.Step(0, 16);
+	CHECK(turn.Speed() < 0); // still for 80 ms
+	turn.Step(0, 16);
+	turn.Step(0, 16);
+	CHECK(turn.Speed() == 0);
+
+	// The end of a turn goes out as soon as the pace allows, once, not at the next second.
+	ZoneSession zone;
+	int sent = 0;
+	zone.SetVerbose(true);
+	zone.SetLogger([&](const std::string &line) { sent += line == "[zone] -> OP_ClientUpdate"; });
+	zone.EnterZoneForTests(1);
+	const uint64_t now = ZoneSession::Now() + 100;
+	ZoneMovement m;
+	zone.SetMovement(m);
+	m.heading = 10;
+	m.heading_speed = 5;
+	zone.SetMovement(m);
+	zone.SendMovementForTests(now);
+	CHECK(sent == 1);
+	m.heading_speed = 0;
+	zone.SetMovement(m);
+	zone.SendMovementForTests(now + 100);
+	CHECK(sent == 1);
+	zone.SetMovement(m);
+	zone.SendMovementForTests(now + 200);
+	CHECK(sent == 2);
+	zone.SetMovement(m);
+	zone.SendMovementForTests(now + 400);
+	CHECK(sent == 2);
+}
+
+TEST(LegsWalkUnderACast)
+{
+	// CDisplay's constructor's tables: casting and swings leave the legs free, emotes are cut short.
+	CHECK(render::IsUpperBodyAnimation(42) && render::IsUpperBodyAnimation(5) && render::IsUpperBodyAnimation(39));
+	CHECK(!render::IsUpperBodyAnimation(1) && !render::IsUpperBodyAnimation(10) && !render::IsUpperBodyAnimation(45) &&
+		  !render::IsUpperBodyAnimation(17));
+	CHECK(!render::IsInterruptibleAnimation(42) && !render::IsInterruptibleAnimation(16) && !render::IsInterruptibleAnimation(33));
+	CHECK(render::IsInterruptibleAnimation(27) && render::IsInterruptibleAnimation(48) && render::IsInterruptibleAnimation(34));
+
+	WldSkeleton skeleton;
+	auto add = [&](const char *name, int parent) {
+		WldSkeleton::Bone bone;
+		bone.name = name;
+		bone.parent = parent;
+		skeleton.bones.push_back(bone);
+	};
+	add("HUM_DAG", -1);
+	add("HUMCHCHEST_DAG", 0); // a Luclin model's, its thighs' parent
+	add("HUMTHTHIGHL_DAG", 1);
+	add("HUMCHCHEST1_DAG", 1);
+	add("HUMFIHANDL_DAG", 3);
+	add("HUML_POINT_DAG", 4);
+	add("HUMLEGR_POINT_DAG", 2);
+	std::vector<bool> upper = render::UpperBodyBones(skeleton, "HUM");
+	CHECK((upper == std::vector<bool>{false, false, false, true, true, true, false}));
+
+	// Each half moves by its own animation, the legs' looping.
+	auto moved = [&](float x) {
+		render::SkeletonAnimation animation;
+		WldBoneTransform pose{};
+		pose.w = 1;
+		pose.scale = 1;
+		pose.shift.x = x;
+		animation.frames.assign(skeleton.bones.size(), {pose, pose});
+		animation.length = 2;
+		return animation;
+	};
+	render::SkeletonAnimation cast = moved(10), walk = moved(1);
+	std::vector<render::Transform> bones = render::PoseSkeleton(skeleton, &cast, 0, true, &walk, 550, &upper);
+	CHECK(bones[2].translation.x == 3 && bones[3].translation.x == 12 && bones[5].translation.x == 32);
+	bones = render::PoseSkeleton(skeleton, &cast, 0);
+	CHECK(bones[2].translation.x == 30);
 }
 
 TEST(CorpseNamesAsIDiedMakesThem)

@@ -600,6 +600,7 @@ namespace render
 			if (found == batch_of.end()) {
 				StaticMesh::Batch batch;
 				batch.material.blend = info.blend;
+				batch.material.fog = info.blend != Blend::Additive; // flushSpecialEffects @1006d820
 				batch.material.opacity = info.opacity;
 				// Both sides only when the material says so (its 0x30 flags' bit 1), blended or not, as
 				// eqgfx's back face culling goes: the water and railings that should show from both

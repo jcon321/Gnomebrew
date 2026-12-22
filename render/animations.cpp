@@ -56,6 +56,17 @@ namespace render
 		return id == 26 || id == 72 || id == 73;
 	}
 
+	bool IsUpperBodyAnimation(int id)
+	{
+		return (id >= 2 && id <= 9) || (id >= 39 && id <= 44);
+	}
+
+	bool IsInterruptibleAnimation(int id)
+	{
+		return id == 0 || id == 17 || id == 18 || (id >= 21 && id <= 32) || id == 34 || id == 35 || id == 37 || id == 38 ||
+		       (id >= 48 && id <= 78);
+	}
+
 	int AnimationNumber(const std::string &code)
 	{
 		for (int id = 1; id < Anim::Count; ++id)

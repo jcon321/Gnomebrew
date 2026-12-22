@@ -31,8 +31,15 @@ namespace render
 	// Model-space transform of every bone, at time_ms into the animation (nullptr: the base pose).
 	// Frames are interpolated; a looping one blends its last frame back into the first, one that
 	// doesn't loop stops on its last frame.
+	// With `legs` the bones not in `upper` (UpperBodyBones') play that one instead, looping, at legs_ms.
 	std::vector<Transform> PoseSkeleton(const WldSkeleton &skeleton, const SkeletonAnimation *animation, uint64_t time_ms,
-		bool loop = true);
+		bool loop = true, const SkeletonAnimation *legs = nullptr, uint64_t legs_ms = 0,
+		const std::vector<bool> *upper = nullptr);
+
+	// CDisplay_InitAnimationTracks (@004d8cab): the bones that keep a swing or a cast going while the
+	// rest walk: <code> then CH, NE, HE, FA, BI, FO, FI or HI, but not a Luclin model's CHCHEST, which
+	// its thighs hang from. What a hand or the head holds (a _POINT) goes with it.
+	std::vector<bool> UpperBodyBones(const WldSkeleton &skeleton, const std::string &code);
 
 	// Moves the mesh's positions and normals from bone space into model space.
 	void SkinMesh(WldMesh &mesh, const std::vector<Transform> &bones);

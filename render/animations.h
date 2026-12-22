@@ -43,6 +43,12 @@ namespace render
 	int FallbackAnimation(int id, uint16_t race);
 	// isStandingAnimation (@004d92c2): idles that fidgets and turns may replace.
 	bool IsStandingAnimation(int id);
+	// The animations CDisplay's constructor (@0049ecac) marks at +0x2d5c: weapon swings and bashes
+	// (2..9) and casting (39..44), which leave a moving humanoid's legs walking or running.
+	bool IsUpperBodyAnimation(int id);
+	// The ones it marks at +0x2d0d, which isKeyEventValid (@004db2ba) lets walking, running or a jump
+	// cut short: the emotes among them. The rest play out.
+	bool IsInterruptibleAnimation(int id);
 	// isMovementAnimation (@004d92ff).
 	bool IsMovementAnimation(int id);
 	// isAnimationSitOrStand (@004d92e3): 26, 72 and 73, sitting down and getting up.

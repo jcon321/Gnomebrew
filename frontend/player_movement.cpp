@@ -115,6 +115,25 @@ std::string PlayerMovement::TakeZoneLine()
 	return std::exchange(m_zone_line, {});
 }
 
+void MouseTurnSpeed::Step(float turned, float ms)
+{
+	if (ms <= 0)
+		return;
+	const float speed = turned / (ms * 0.02f);
+	m_still_ms = turned != 0 ? 0 : m_still_ms + ms;
+	if (m_still_ms >= StillMs)
+		m_speed = 0;
+	else if (turned != 0 && speed * m_speed <= 0)
+		m_speed = speed; // starting, or the other way
+	else
+		m_speed += (speed - m_speed) * std::min(ms / 50, 1.0f);
+}
+
+float MouseTurnSpeed::Speed() const
+{
+	return m_speed == 0 ? 0 : std::copysign(std::clamp(std::fabs(m_speed), 1.0f, MaxTurnRate), m_speed);
+}
+
 void PlayerMovement::Turn(float delta)
 {
 	m_heading = WrapHeading(m_heading + delta);

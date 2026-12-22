@@ -825,6 +825,7 @@ public:
 	// Our movement, every frame once we're in. Pump sends OP_ClientUpdate the way DoMainLoop
 	// does: when the heading moved 2 or the speed 0.2 since the last flag, and every second
 	// (DoPassageOfTime), at most every 150 ms, and not more than 6 identical updates in a row.
+	// And (ours) when a turn we've told of is over, or the others would see us turn on for up to a second.
 	void SetMovement(const ZoneMovement &movement);
 	void Jump(); // OP_Jump
 	// A spawn we steer (pinstCharSpawn not us: a boat at its helm), every frame while we do: DoMainLoop
@@ -1263,6 +1264,7 @@ public:
 		uint32_t count = 0; // updates sent this zone
 	};
 	const SentPosition &LastSent() const { return m_last_sent; }
+	void SendMovementForTests(uint64_t now_ms) { SendMovement(now_ms); }
 	static uint64_t Now(); // the clock behind PacketRecord::ms, SentPosition::ms and ZoneSpawn::updated_ms
 
 private:

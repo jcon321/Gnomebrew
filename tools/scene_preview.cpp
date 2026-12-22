@@ -16,7 +16,10 @@
 // cameras). --fog and --sky stand in for
 // OP_NewZone (default: the client's fallback fog, 500 to 600 in grey, sky 1).
 // --walk runs forward that long first (turning left -1 or right 1 with --turn; with --stand it
-// only turns, printing each animation taken up). --npc RACE GENDER
+// only turns, printing each animation taken up). During it --duck ducks first, --mouse-turn N turns N 512ths a
+// frame as the mouse does, --act ID MS plays an animation (casting is 42..44) MS in, the last --npc too (in
+// --spawn-ms), and --release MS lets go of the keys and the mouse; each prints the animations taken up,
+// "T04/L02" for legs running under a cast. --npc RACE GENDER
 // SIZE X Y Z HEADING (repeatable) stands a spawn there; after it, --npc-look TEXTURE HELM gives it an
 // NPC's body texture and helm (255 0: dressed per slot), --npc-equip M,M,... its equipment as the server sends it
 // (head to feet materials, then the primary and secondary IT numbers), --npc-move SPEED TURN sets it walking (the
@@ -116,6 +119,10 @@ namespace
 	SoundCapture g_sound;
 	render::LuclinModels g_luclin; // --luclin
 	bool g_pick_count = false;     // --pick-count
+	bool g_duck = false;           // --duck
+	float g_mouse_turn = 0;        // --mouse-turn
+	int g_act = 0, g_act_ms = 0;   // --act
+	int g_release_ms = -1;         // --release
 	bool g_stand = false;          // --stand: --walk without going forward
 	std::string g_name;            // --name: character select's name sprite
 	bool g_grass = true; // --grass
@@ -475,6 +482,8 @@ namespace
 			controls.forward = !g_stand;
 			controls.left = turn < 0;
 			controls.right = turn > 0;
+			if (g_duck)
+				view.Duck();
 			view.Move(controls, now, false);
 			double total = 0;
 			int steps = 0;
@@ -482,10 +491,17 @@ namespace
 				now += 16;
 				auto start = std::chrono::steady_clock::now();
 				controls.jump = jump_ms >= 0 && ms >= jump_ms && ms < jump_ms + 16;
+				const bool released = g_release_ms >= 0 && ms >= g_release_ms;
+				if (released)
+					controls.forward = controls.left = controls.right = false;
+				else if (g_mouse_turn != 0)
+					view.Turn(g_mouse_turn);
+				if (g_act && ms >= g_act_ms && ms < g_act_ms + 16)
+					view.PlayAnimation(g_act);
 				view.Move(controls, now, false);
 				total += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 				g_sound.Frame(view, now, 16);
-				if (g_stand) {
+				if (g_stand || g_duck || g_act || g_mouse_turn != 0) {
 					static std::string last;
 					std::string animation = view.Stats().animation;
 					if (animation != last)
@@ -517,12 +533,23 @@ namespace
 		if (spawn_ms > 0) {
 			// Run everyone else in 16 ms frames (Render first: it places the camera they're near).
 			view.Render(canvas, spawn_clock);
+			auto acting = spawns; // --act's
 			double spawn_total = 0;
 			int spawn_steps = 0;
 			for (int ms = 0; ms <= spawn_ms; ms += 16, ++spawn_steps) {
 				spawn_clock += 16;
 				auto start = std::chrono::steady_clock::now();
-				view.UpdateSpawns(spawns, PreviewMyId, spawn_clock);
+				if (g_act && ms >= g_act_ms && ms < g_act_ms + 16 && !spawns.empty()) {
+					acting.rbegin()->second.action = static_cast<uint8_t>(g_act);
+					++acting.rbegin()->second.action_serial;
+				}
+				view.UpdateSpawns(acting, PreviewMyId, spawn_clock);
+				if (g_act) {
+					static std::string last;
+					ZoneView::SpawnDebug st;
+					if (!spawns.empty() && view.SpawnStats(spawns.rbegin()->first, st) && st.animation != last)
+						printf("  %5d ms: spawn plays %s\n", ms, (last = st.animation).c_str());
+				}
 				spawn_total += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 				g_sound.Frame(view, spawn_clock, 16);
 				if ((ms % 1000 >= 16 && ms != spawn_ms) || spawns.size() > 12)
@@ -731,6 +758,7 @@ int main(int argc, char **argv)
 			ZoneSpawn spawn;
 			spawn.id = static_cast<uint16_t>(spawns.size() + 1);
 			spawn.npc = 1;
+			spawn.body_type = 1; // humanoid: its legs run under a cast
 			spawn.race = static_cast<uint16_t>(atoi(argv[++i]));
 			spawn.gender = static_cast<uint8_t>(atoi(argv[++i]));
 			spawn.size = static_cast<float>(atof(argv[++i]));
@@ -940,6 +968,16 @@ int main(int argc, char **argv)
 			jump_ms = atoi(argv[++i]);
 		else if (arg == "--name" && i + 1 < argc)
 			g_name = argv[++i];
+		else if (arg == "--duck")
+			g_duck = true;
+		else if (arg == "--mouse-turn" && i + 1 < argc)
+			g_mouse_turn = static_cast<float>(atof(argv[++i]));
+		else if (arg == "--release" && i + 1 < argc)
+			g_release_ms = atoi(argv[++i]);
+		else if (arg == "--act" && i + 2 < argc) {
+			g_act = atoi(argv[++i]);
+			g_act_ms = atoi(argv[++i]);
+		}
 		else if (arg == "--stand")
 			g_stand = true;
 		else if (arg == "--explore")

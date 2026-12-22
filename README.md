@@ -438,6 +438,10 @@ What Gnomebrew does differently on purpose is below, in Custom changes and Left 
 additions of ours, or ones taken from TAKP's eqgame.dll or Zeal rather than stock eqgame. Sections
 named in them ("see The ground", "see Keymap") are GameLogic.md's:
 
+- **Turning, as others see it** (`MouseTurnSpeed`, `ZoneSession::SetMovement`): eqgame sends the
+  mouse's turn of the one frame an update goes out on, up to 10 times the sensitivity a tick, and says a
+  turn is over with the next second's update, the others turning us on till then. Ours sends the speed
+  over the last frames, at most the keys' 12, and an update as soon as a turn ends, the keys' too.
 - **Mouse sensitivity** (`FrontEnd::MouseLook`, the Mouse page's slider, `[Defaults]
   MouseSensitivity`): mouse look's turn and pitch a pixel are ours (Left out's Mouse look's rates),
   scaled by the sensitivity over 4: the default 4 is 0.6 of a 512th turned and 0.25° pitched, 1 a
@@ -617,6 +621,9 @@ no difference in play. Typed, each command answers with our "isn't supported yet
 command without a handler does (`chat_commands.cpp`'s `Command::None`). Zeal's own features (its
 map window, /showhelm, raid shownames) aren't eqgame's, so they stay out of the base client too.
 
+- **eqgfx's rougher drawing:** no mipmaps on textures of 32x32 or less (they shimmer far away), masked
+  texels cut at alpha 192 (far leaves and fences thin out; ours cuts at 128) and blended surfaces drawn in
+  texture order rather than back to front.
 - **The old UI** (`DAT_008092d8` 0, eqgame's UI before the SIDL windows: `EQ_Main` and its
   subclasses, `CDisplay::renderDoll`, the hit windows' `DrawHits`, /newui, /edit, /invwinlabels,
   /wincolor): Gnomebrew has only the new UI. TODO.md's Old UI section lists what's there.

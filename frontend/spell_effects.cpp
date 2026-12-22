@@ -304,7 +304,7 @@ bool SpellEffects::PlaceBone(uint32_t binding, const FindActor &find, render::Tr
 		return false;
 	std::vector<render::Transform> placed;
 	actor.model->PlaceBones(actor.placement, actor.time_ms, actor.animation, actor.loop, {Bone(*actor.model, binding & 0xff)},
-		placed);
+		placed, actor.legs);
 	bone = placed[0];
 	return true;
 }

@@ -1610,6 +1610,9 @@ void ZoneSession::SetMovement(const ZoneMovement &movement)
 		m_movement_dirty = true;
 		m_flagged_speed = movement.speed;
 	}
+	// Ours: eqgame leaves the end of a turn to the next second's update.
+	if (m_update_mode == UpdateMode::Normal && movement.heading_speed == 0 && static_cast<int8_t>(m_last_update[2]) != 0)
+		m_movement_dirty = true;
 }
 
 void ZoneSession::Jump()

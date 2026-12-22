@@ -439,7 +439,7 @@ rules of its own.
        `CastingRequirementsMet` run only offline, see GameLogic.md's Spells). A bard's song
        interrupted by a hit is only `ApplyDamage`'s, which needs an attacker and so never runs
        online (the zone's).
-   - **[DONE]** **Our own stance**.
+   - **[UNCHECKED]** **Our own stance**.
      - **Done:** /sit, /stand and the Actions window's Sit and Stand (EQPlayer::ChangeStance), our
        model sitting down (P02) and getting up. Sitting, nothing moves us and Space doesn't jump
        (ProcessControls takes the movement keys only standing or crouching), nor does the right
@@ -451,13 +451,18 @@ rules of its own.
        idle and fidget (`CDisplay::ProcessAnimation`: P01 and O01 standing, P07 and O03 once sat
        down, a fidget once a second one time in four, none with auto attack on, which goes for every
        spawn), the 6 s tick's mana (`EQ_Character::DoMeditation`, `IsCharacterMeditating`:
-       `FrontEnd::DoMeditation`), Duck (ExecuteCmd 10: `ZoneView::Duck`, `StandUp`; crouched at half
-       the walk speed, a jump standing us up, a wind-up backed out of leaving us ducked) and the
+       `FrontEnd::DoMeditation`), Duck (ExecuteCmd 10: `ZoneView::Duck`, `StandUp`; crouch walking,
+       L06, at half the walk speed, a jump standing us up, a wind-up backed out of leaving us ducked) and the
        body's tilt (`CDisplay_SetPlayerPitchType`'s types and eqgfx's
        `updateActorOrientationAfterCollision`: `SurfacePitchType`, `SurfaceTilt`, for us and every
        spawn) are done, and a spawn first seen lying holds D05 (`SpawnActor::Animate`). The zone
        freezing us (a charm's `OP_FreezeClientControl`, `OP_UnfreezeClientControl` and
        `OP_ReturnClientControl`) is done (37).
+     - **Done:** the mouse's turn shuffles as the keys' does, for the others too (`MouseTurnSpeed`); walking or running goes on in the legs
+       under a cast or a swing (`PlayAnimationTrack2`: `ZoneView::MoveLegs`, `SpawnActor::MoveLegs`
+       for other humanoids), and moving cuts an emote short (`isKeyEventValid`).
+     - **Not checked:** those three and crouch walking, live on Windows, and our mouse turn seen from
+       a second client.
    - **[UNCHECKED]** **Hotbuttons** (`frontend/game_windows.*`).
      - **Done:** the Actions window's buttons and socials go on them and come off by holding them,
        and they're kept in `<char>_<server>.ini`. Clicked or by key (Hot1..10) they do what their
@@ -1587,6 +1592,8 @@ rules of its own.
     - **Done:** the video modes window lists the modes again each time it opens, for the monitor
       it's on (ours: eqgame's Init runs once; README's Custom changes).
     - **Not checked:** the list after a monitor change, on Windows.
+    - **Done:** additive surfaces aren't fogged (`flushSpecialEffects` @1006d820; `Material::fog`).
+    - **Not checked:** distant fires and glows in fog, on Windows.
     - **Not checked:** the mip bias of -1 (GameLogic.md, Texture filtering) on Windows, against the TAKP
       client: distant ground and walls as sharp as its.
     - **Left out:** `s3dAdjustDMSpriteMeshDetail` (@100159b0), the mesh half of the dynamic LOD: a

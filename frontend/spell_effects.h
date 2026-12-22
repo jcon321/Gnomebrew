@@ -97,6 +97,7 @@ public:
 		uint64_t time_ms = 0;
 		std::string animation = "P01";
 		bool loop = true;
+		render::LegPose legs;
 		uint16_t race = 0;
 		bool player = false; // EQPlayer::Type 0: the emitters go by their level
 		uint8_t level = 1;

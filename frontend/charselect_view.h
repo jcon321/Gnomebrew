@@ -232,6 +232,7 @@ private:
 	// What the character plays (m_actor's): ProcessAnimation's, or one of DoClassRandomAnimation's
 	// picks played once (handed to m_actor as the server's OP_Animation would be).
 	int m_animation = 32; // render::Anim::Idle
+	float m_mouse_heading_speed = 0; // the mouse's turn since the last Explore (procMouse's MovementSpeedHeading)
 	uint64_t m_next_animation_ms = 0; // the next pick (EQPlayer's actor + 100)
 	int m_action = 0;                 // the last pick, and its count
 	uint32_t m_action_serial = 0;

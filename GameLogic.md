@@ -235,8 +235,7 @@ do:
   zone and playing `DoClassRandomAnimation`'s picks, with their sounds (see Animations); ours plays
   no picks (`Render_MinWorld`) and walks under `ProcessControls`. Ours is
   `ProcessAnimation`'s, as in a zone (`SpawnActor`, driven by our movement): shuffling (`P03`,
-  backwards turning the other way) while the keys turn it on the spot (the mouse's turn, with no
-  turn speed, leaves what plays), crouching (`L08`) as a standing jump winds up (`ChangeStance`
+  backwards turning the other way) while the keys or the mouse turn it on the spot, crouching (`L08`) as a standing jump winds up (`ChangeStance`
   111), the jump held in the air till it lands or falls, walking and running at `1 + velocity / 2`,
   backwards backing up, swimming and treading water, and a fidget one time in four each second
   standing. Its `PlayAnimationTrack2` sounds go with it (`CDisplay_PlayAnimationSound`: footsteps
@@ -453,6 +452,10 @@ Things learned about the files:
   flags its bitmaps 0x80, and `flushSpecialEffects` uses 0x10 for them): the Luclin skirts' DXT5
   alpha is mostly 96..127. We draw at 128 and over, and load those files' masked textures as alpha
   0 or 255 by 16 (`TextureCache::SetMaskReference`).
+- Additive surfaces (fires, glows, glass) aren't fogged: `flushSpecialEffects` (@1006d820) turns
+  `D3DRS_FOGENABLE` off around its ONE/ONE batches. Ours: `Material::fog`.
+- eqgfx makes no mipmaps for a texture of 32x32 or less (`T3D_LoadTextureResource` @1000f9d0) and draws
+  blended batches in texture order; ours has mipmaps for all and sorts by depth (README's Left out).
 - Our mipmaps average a masked texture's color over its opaque texels only. A texture with no opaque
   texel at all (vequip's DXT5 plate, alpha 0 throughout, on an opaque material) averages them all.
 - Zone lighting is the `lights.wld` point lights (linear falloff) over a flat ambient, plus the meshes'
@@ -1202,7 +1205,9 @@ the rejection).
 - **Position updates:** `OP_ClientUpdate` as `pack_physics` packs it (the speed * 10, the heading in
   256ths, its change per tick, y/x/z*10, and the velocities in 16ths per tick). `ProcessControls` flags an
   update when the heading moves 2 or the speed 0.2, `DoPassageOfTime` every second, and `DoMainLoop` sends
-  at most every 150 ms and stops repeating an unchanged update after 6.
+  at most every 150 ms and stops repeating an unchanged update after 6. The change per tick is
+  `MovementSpeedHeading`, the keys' or the mouse's (`procMouse`), so the others see us shuffle; ours
+  smooths the mouse's and sends the end of a turn at once (README's Custom changes).
 - **Other spawns:** each race's model is `EQPlayer::GetActorTag`'s (`render/actor_tags.cpp`, the client's
   race table): `<tag>_ACTORDEF` from `global*_chr.s3d`, `<zone>_chr.s3d` or `<zone>_chr2.s3d`, else
   `HUF_ACTORDEF` for a woman and `HUM_ACTORDEF` for anyone else (`CreatePlayerActor`; race 75 is
@@ -1252,11 +1257,21 @@ the rejection).
   `SpawnActor::Step`, timed from when we took the update.
 - **What they play** (`CDisplay::ProcessAnimation`, for us too): idle, with a fidget one time in
   four each second (pets one in a hundred; none for anyone while our auto attack, `__Attack`, is
-  on; sitting, the sitting idle `P07` and fidget `O03` once sat down); shuffling (`P03`, backwards for a positive turn speed; ducked, `L06`) while turning on the spot, the mouse's turn alone (no turn speed) leaving what plays (ours: `ZoneView::ChooseAnimation`); walking, or running once faster than the
+  on; sitting, the sitting idle `P07` and fidget `O03` once sat down); shuffling (`P03`, backwards for a positive turn speed; ducked, `L06`) while turning on the spot, by the keys or the mouse (`CEverQuest_procMouse` @00537707 sets `MovementSpeedHeading` too), and played out before the idle (ours: `ZoneView::ChooseAnimation`); crouch walking (`L06`) ducked and moving; walking, or running once faster than the
   walk speed, at `1 + velocity / 2`; swimming or treading water; jumping and falling. Stances play
   `EQPlayer::ChangeStance`'s transitions (sitting down is `P02`, standing up the same backwards, `L08`
   ducks, `D05` lies down), corpses lie dead, and `OP_Animation` plays the server's attacks, casting and
   emotes once (its ids are the same numbers).
+- **Legs under a cast:** `CDisplay`'s constructor (@0049ecac) marks the animations by three tables.
+  +0x2d5c, 2..9 (swings, bashes) and 39..44 (casting): on a humanoid (`TargetType`, the body type, 1)
+  that's moving, `PlayAnimationTrack2` leaves the lower bones be as one starts, and while it plays
+  hands them `ProcessAnimation`'s walk or run (+0x2dab: 17, 18, 32, 74..76, 78). +0x2d0d, which
+  `isKeyEventValid` (@004db2ba) reads: what moving cuts short (the emotes, 48..78, and 27..31); the
+  rest play out. The upper bones are those `CDisplay_InitAnimationTracks` (@004d8cab) finds named
+  CH, NE, HE, FA, BI, FO, FI or HI after the model's code, but not `CHCHEST`, a Luclin model's lowest
+  chest bone, which its thighs hang from. Ours: `render::UpperBodyBones`, `LegPose`,
+  `ZoneView::MoveLegs`, `SpawnActor::MoveLegs`. Eqgame's legs start their walk over as the cast starts
+  and keep the first one they took till it ends, even stopping; ours go on in stride and follow the speed.
 - **Time of day:** `OP_TimeOfDay`'s hour (1..24, 1 is midnight) carried on at 20 game seconds a second
   (`EQWorldData::AdvanceTime`). Zones of time type 1, 2 and 5 take their ambient light from the client's
   hourly red, green and blue tables (`SetAmbientLight`); other zones get 0.1. No channel goes under 0.18,

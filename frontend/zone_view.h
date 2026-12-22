@@ -811,12 +811,22 @@ private:
 	float m_animation_rate = 1;
 	DebugDraw m_debug_draw;
 	bool m_animation_reversed = false;
+	bool m_shuffling = false; // turning on the spot, or its shuffle playing out
 	std::string m_action; // PlayAnimation's, while it plays
 	float m_action_rate = 1; // its speed (PlayAnimationTrack's)
+	// Our legs' own animation while the rest of us casts or swings on the move ("": none), and
+	// how far in it is.
+	std::string m_legs;
+	double m_legs_ms = 0;
+	bool m_legs_reversed = false;
+	void MoveLegs(float ms);
+	render::LegPose MyLegs() const;
 	std::string m_pose;            // the stance's held animation: P02, P05, D05; empty standing
 	std::string m_stand_animation; // what getting up plays backwards
 	bool m_standing_up = false;
 	float m_eye_drop = 0; // how far below standing our head is now (sitting down, getting up)
+	float m_mouse_heading_speed = 0; // procMouse's MovementSpeedHeading: the mouse's turn since the last ChooseAnimation
+	MouseTurnSpeed m_mouse_turn_speed; // the same, as the zone is told it (Movement)
 	float m_turn_heading = 0; // our heading at the last ChooseAnimation: MovePlayer's turning
 	double m_idle_ms = 0, m_fidget_ms = 0; // ProcessAnimation's clock for us, and its last roll (+0x180)
 	uint32_t m_fidget_random = 0x2468aceu; // number_percent's for our fidgets
@@ -847,6 +857,7 @@ private:
 		uint64_t time_ms = 0;
 		std::string animation;
 		bool loops = true;
+		render::LegPose legs;
 		uint8_t light = 0;         // ZoneSpawn::light
 		uint8_t lit = 0;           // what of it ChangeLight made
 		bool warm = true;          // body type not 3, 5, 8 or 12 (SetPlayerConstantAmbient2)

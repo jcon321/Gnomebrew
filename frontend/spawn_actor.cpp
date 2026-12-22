@@ -334,14 +334,30 @@ void SpawnActor::Animate(const ZoneSpawn &spawn, const CharacterModel &model, fl
 	ProcessAnimation(spawn, model, now_ms);
 
 	m_ms += ms * m_rate;
+	m_legs_ms += ms * m_legs_rate;
 	if (m_end == End::Once && m_kind != Kind::Base && Finished(model))
 		m_kind = Kind::Base; // done: the next pick replaces it
 }
 
 void SpawnActor::ProcessAnimation(const ZoneSpawn &spawn, const CharacterModel &model, uint64_t now_ms)
 {
-	if (m_kind == Kind::Dead || (m_kind == Kind::Action && !Finished(model)))
+	const int legs = m_kind == Kind::Action ? m_legs : 0; // what they were at, as the action ends
+	m_legs = 0;
+	if (m_kind == Kind::Dead)
 		return;
+	if (m_kind == Kind::Action && !Finished(model)) {
+		// isKeyEventValid: moving off cuts an emote short; an attack or a cast plays out, over the
+		// legs' walk for the ones that leave them free.
+		bool moving = !m_stationary && !m_riding && !Swimming(m_body_environment) &&
+		              (std::fabs(m_velocity.x) >= 0.001f || std::fabs(m_velocity.y) >= 0.001f);
+		if (!moving || !IsInterruptibleAnimation(m_animation)) {
+			if (moving) {
+				m_legs = legs;
+				MoveLegs(spawn, model);
+			}
+			return;
+		}
+	}
 	if (m_riding) {
 		Play(spawn, model, m_riding, Kind::Base, End::Loop, false, 1, false);
 		return;
@@ -372,7 +388,16 @@ void SpawnActor::ProcessAnimation(const ZoneSpawn &spawn, const CharacterModel &
 					return;
 				reversed = m_heading_speed > 0;
 				id = crouching ? Anim::CrouchWalk : Anim::Shuffle;
+				// Played out once the turn's over (PlayAnimationTrack2 lets the idle wait for it).
+				kind = Kind::Transition;
+				end = End::Once;
 			}
+		}
+		else if (crouching && m_animation == Anim::CrouchWalk && (m_kind == Kind::Base || Finished(model))) {
+			// Done walking or turning, ducked: L08 at a rate of 10000, straight to its end.
+			if (Play(spawn, model, Anim::Crouch, Kind::Base, End::Hold, false, 1, true))
+				m_ms = model.AnimationMs(AnimationCode(m_animation));
+			return;
 		}
 		else if (now_ms - m_fidget_ms > 1000) {
 			// Once a second, standing about: a fidget one time in four (pets one in a hundred).
@@ -450,7 +475,40 @@ void SpawnActor::ProcessAnimation(const ZoneSpawn &spawn, const CharacterModel &
 	// A fidget or a stance's transition plays out while standing about.
 	if ((m_kind == Kind::Fidget || m_kind == Kind::Transition) && !Finished(model) && IsStandingAnimation(id))
 		return;
-	Play(spawn, model, id, kind, end, reversed, rate, false);
+	if (Play(spawn, model, id, kind, end, reversed, rate, false) && legs && m_animation == legs)
+		m_ms = m_legs_ms; // the action's over: the walk goes on from where the legs are
+}
+
+void SpawnActor::MoveLegs(const ZoneSpawn &spawn, const CharacterModel &model)
+{
+	// PlayAnimationTrack2 on a humanoid (body type 1) playing one of those: ProcessAnimation's walk or
+	// run goes to the lower bones alone. Eqgame starts the walk over as the action starts and holds the
+	// first one it took till the action ends; ours goes on, and follows the speed.
+	int was = m_legs;
+	m_legs = 0;
+	if (spawn.body_type != 1 || !IsUpperBodyAnimation(m_animation) || spawn.stance != 100)
+		return;
+	float walk = spawn.race == 216 ? (spawn.walk_speed + spawn.run_speed) * 0.5f : spawn.walk_speed;
+	int id = walk < m_speed ? Anim::Run : Anim::Walk;
+	if (!model.HasAnimation(AnimationCode(id)))
+		id = FallbackAnimation(id, spawn.race);
+	if (!model.HasAnimation(AnimationCode(id)))
+		return;
+	if (was != id)
+		m_legs_ms = 0;
+	float across = std::sqrt(m_velocity.x * m_velocity.x + m_velocity.y * m_velocity.y);
+	m_legs = id;
+	m_legs_reversed = m_speed < 0;
+	m_legs_rate = render::AnimationRate(id, across * 0.5f + 1, model.Luclin(), model.Variation(), spawn.race, spawn.gender);
+}
+
+uint64_t SpawnActor::LegsTime(const CharacterModel &model) const
+{
+	double length = model.AnimationMs(AnimationCode(m_legs));
+	if (m_legs == 0 || length <= 0)
+		return 0;
+	double t = std::fmod(m_legs_ms, length);
+	return static_cast<uint64_t>(m_legs_reversed ? std::max(length - 1 - t, 0.0) : t);
 }
 
 bool SpawnActor::Play(const ZoneSpawn &spawn, const CharacterModel &model, int id, Kind kind, End end, bool reversed,
@@ -488,6 +546,13 @@ bool SpawnActor::Play(const ZoneSpawn &spawn, const CharacterModel &model, int i
 		m_rate = rate;
 		m_kind = kind;
 		return true;
+	}
+	if (kind == Kind::Action) {
+		// Taken up in mid-stride: the legs go on from there (MoveLegs).
+		if (m_animation == Anim::Walk || m_animation == Anim::Run) {
+			m_legs = m_animation;
+			m_legs_ms = m_ms;
+		}
 	}
 	m_animation = id;
 	m_kind = kind;

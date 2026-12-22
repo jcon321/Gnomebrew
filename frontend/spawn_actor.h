@@ -105,6 +105,9 @@ public:
 	// Where the track is, for CharacterModel::Draw: backwards for a reversed one, held at the end.
 	uint64_t AnimationTime(const render::CharacterModel &model) const;
 	bool AnimationLoops() const { return m_end == End::Loop; }
+	// The legs' own animation, walking or running under a cast or a swing (0: the whole body plays one).
+	int Legs() const { return m_legs; }
+	uint64_t LegsTime(const render::CharacterModel &model) const;
 	render::Environment BodyEnvironment() const { return m_body_environment; }
 	render::Environment FeetEnvironment() const { return m_feet_environment; }
 	bool InArena() const { return m_arena; } // SwimmingUnknown2: the feet's region is an arena's
@@ -136,6 +139,7 @@ private:
 	void Physics(float ticks, const render::ZoneScene &scene, bool floor);
 	void UpdateEnvironment(const render::ZoneScene &scene);
 	void ProcessAnimation(const ZoneSpawn &spawn, const render::CharacterModel &model, uint64_t now_ms);
+	void MoveLegs(const ZoneSpawn &spawn, const render::CharacterModel &model);
 	// PlayAnimationTrack2: false when the spawn's state or the model doesn't allow it.
 	bool Play(const ZoneSpawn &spawn, const render::CharacterModel &model, int id, Kind kind, End end, bool reversed,
 		float rate, bool restart);
@@ -184,6 +188,10 @@ private:
 	bool m_reversed = false;
 	float m_rate = 1;
 	double m_ms = 0; // into the track, before reversing
+	int m_legs = 0; // Legs, how far in and how it plays
+	double m_legs_ms = 0;
+	float m_legs_rate = 1;
+	bool m_legs_reversed = false;
 	uint64_t m_fidget_ms = 0; // the last fidget roll (0: moving)
 	uint32_t m_random = 0;
 	uint8_t m_stance = 100;

@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -629,7 +630,9 @@ void CharacterSelectView::Explore(const MoveControls &controls, uint64_t now_ms)
 	m_explore_heading = m_movement.Heading();
 	m_heading = m_explore_heading;
 	// MovePlayer's flags for ProcessAnimation: standing still, turning (the mouse's turn as well).
-	m_actor.Drive(m_position, m_heading, m_movement.Speed(), m_movement.HeadingSpeed(), m_movement.Velocity(),
+	const float mouse_turn = std::exchange(m_mouse_heading_speed, 0.0f);
+	m_actor.Drive(m_position, m_heading, m_movement.Speed(),
+		m_movement.HeadingSpeed() != 0 ? m_movement.HeadingSpeed() : mouse_turn, m_movement.Velocity(),
 		m_movement.OnGround(), m_movement.BodyEnvironment(), m_movement.FeetEnvironment());
 }
 
@@ -637,6 +640,7 @@ void CharacterSelectView::Turn(float delta)
 {
 	if (m_exploring) {
 		m_movement.Turn(delta);
+		m_mouse_heading_speed += delta;
 		m_heading = m_explore_heading = m_movement.Heading();
 	}
 }

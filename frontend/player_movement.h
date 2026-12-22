@@ -49,6 +49,23 @@ namespace render
 	struct ZoneObject;
 }
 
+// The mouse's turn as others are told it (MovementSpeedHeading in OP_ClientUpdate). procMouse's is
+// each frame's own move, up to 10 times the sensitivity; a position update carries whichever frame it
+// goes out on, and the others turn us at it until the next one. This is the turn's speed over the last
+// few frames, no more than the keys', and 0 once the mouse has been still for StillMs.
+class MouseTurnSpeed
+{
+public:
+	static constexpr float StillMs = 100;
+	// Each frame: how far the mouse turned us (512ths) in `ms`.
+	void Step(float turned, float ms);
+	float Speed() const; // a tick, at least 1 either way while turning; 0 not
+
+private:
+	float m_speed = 0;
+	float m_still_ms = StillMs;
+};
+
 struct MoveControls
 {
 	bool forward = false, back = false, left = false, right = false;

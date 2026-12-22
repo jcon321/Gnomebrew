@@ -990,6 +990,7 @@ namespace render
 					}
 					CharacterModel::Batch batch;
 					batch.material.blend = info.blend;
+					batch.material.fog = info.blend != Blend::Additive; // flushSpecialEffects @1006d820
 					batch.material.opacity = info.opacity;
 					// Both sides only when the material says so (its 0x30 flags' bit 1, all eqgfx's back
 					// face culling goes by, blended or not).
@@ -1142,6 +1143,7 @@ namespace render
 			if (model->m_min_z > model->m_max_z)
 				model->m_min_z = model->m_max_z = 0;
 		}
+		model->m_upper = UpperBodyBones(skeleton, code);
 		model->m_skeleton = std::move(skeleton);
 		// EQPlayer::SetHeights: the actor's scale is the height / 5 (the race's default when it's not
 		// given; races 63, and 42 and 120 neuter, a little under half that), its origin 3.125 * scale
@@ -1243,6 +1245,7 @@ namespace render
 				}
 				CharacterModel::Batch batch;
 				batch.material.blend = info.blend;
+				batch.material.fog = info.blend != Blend::Additive; // flushSpecialEffects @1006d820
 				batch.material.opacity = info.opacity;
 				batch.material.two_sided = material.two_sided;
 				batch.material.texture = from.textures.GetLayered(material.textures[0], material.layer, info.masked);
@@ -1519,6 +1522,17 @@ namespace render
 		return static_cast<size_t>(m_head_bone) < bones.size() ? bones[m_head_bone].translation.z * m_scale : m_head_z;
 	}
 
+	std::vector<Transform> CharacterModel::Pose(uint64_t time_ms, const std::string &animation, bool loop,
+		const LegPose &legs) const
+	{
+		auto it = m_animations->find(animation);
+		if (it == m_animations->end())
+			it = m_animations->find("P01");
+		auto lower = legs.animation.empty() ? m_animations->end() : m_animations->find(legs.animation);
+		return PoseSkeleton(m_skeleton, it == m_animations->end() ? nullptr : &it->second, time_ms, loop,
+			lower == m_animations->end() ? nullptr : &lower->second, legs.time_ms, &m_upper);
+	}
+
 	int CharacterModel::FindBone(const std::string &name) const
 	{
 		for (size_t i = 0; i < m_skeleton.bones.size(); ++i) {
@@ -1531,13 +1545,10 @@ namespace render
 	}
 
 	void CharacterModel::PlaceBones(const Transform &placement, uint64_t time_ms, const std::string &animation, bool loop,
-		const std::vector<int> &bones, std::vector<Transform> &out) const
+		const std::vector<int> &bones, std::vector<Transform> &out, const LegPose &legs) const
 	{
 		out.clear();
-		auto it = m_animations->find(animation);
-		if (it == m_animations->end())
-			it = m_animations->find("P01");
-		std::vector<Transform> posed = PoseSkeleton(m_skeleton, it == m_animations->end() ? nullptr : &it->second, time_ms, loop);
+		std::vector<Transform> posed = Pose(time_ms, animation, loop, legs);
 		Transform scaled = placement;
 		scaled.scale *= m_scale;
 		for (int bone : bones)
@@ -1545,15 +1556,12 @@ namespace render
 	}
 
 	void CharacterModel::PlaceEmitters(const Transform &placement, uint64_t time_ms, const std::string &animation, bool loop,
-		std::vector<Transform> &out) const
+		std::vector<Transform> &out, const LegPose &legs) const
 	{
 		out.clear();
 		if (m_emitters.empty())
 			return;
-		auto it = m_animations->find(animation);
-		if (it == m_animations->end())
-			it = m_animations->find("P01");
-		std::vector<Transform> bones = PoseSkeleton(m_skeleton, it == m_animations->end() ? nullptr : &it->second, time_ms, loop);
+		std::vector<Transform> bones = Pose(time_ms, animation, loop, legs);
 		Transform scaled = placement;
 		scaled.scale *= m_scale;
 		for (const Emitter &emitter : m_emitters)
@@ -1561,7 +1569,7 @@ namespace render
 	}
 
 	void HeldParticles::Draw(Renderer &renderer, const CharacterModel &model, const Transform &placement, uint64_t time_ms,
-		const std::string &animation, bool loop, uint64_t now_ms, const Vec3 &ambient)
+		const std::string &animation, bool loop, uint64_t now_ms, const Vec3 &ambient, const LegPose &legs)
 	{
 		const std::vector<CharacterModel::Emitter> &emitters = model.Emitters();
 		bool same = m_keys.size() == emitters.size();
@@ -1584,7 +1592,7 @@ namespace render
 		}
 		if (m_clouds.empty())
 			return;
-		model.PlaceEmitters(placement, time_ms, animation, loop, m_emitters);
+		model.PlaceEmitters(placement, time_ms, animation, loop, m_emitters, legs);
 		static const ParticleCloud::Collide no_collision;
 		Vec3 camera = renderer.CurrentCamera().position;
 		for (size_t i = 0; i < m_clouds.size() && i < m_emitters.size(); ++i) {
@@ -1607,13 +1615,10 @@ namespace render
 	}
 
 	void CharacterModel::Draw(Renderer &renderer, const Transform &placement, const ModelLighting &lighting,
-		uint64_t time_ms, const std::string &animation, bool loop) const
+		uint64_t time_ms, const std::string &animation, bool loop, const LegPose &legs) const
 	{
 		const std::vector<PointLight> *lights = lighting.lights;
-		auto it = m_animations->find(animation);
-		if (it == m_animations->end())
-			it = m_animations->find("P01");
-		std::vector<Transform> bones = PoseSkeleton(m_skeleton, it == m_animations->end() ? nullptr : &it->second, time_ms, loop);
+		std::vector<Transform> bones = Pose(time_ms, animation, loop, legs);
 		Transform scaled = placement;
 		scaled.scale *= m_scale;
 		for (auto &bone : bones)
@@ -1697,12 +1702,9 @@ namespace render
 	}
 
 	std::vector<Vec3> CharacterModel::Posed(const Transform &placement, uint64_t time_ms, const std::string &animation,
-		bool loop) const
+		bool loop, const LegPose &legs) const
 	{
-		auto it = m_animations->find(animation);
-		if (it == m_animations->end())
-			it = m_animations->find("P01");
-		std::vector<Transform> bones = PoseSkeleton(m_skeleton, it == m_animations->end() ? nullptr : &it->second, time_ms, loop);
+		std::vector<Transform> bones = Pose(time_ms, animation, loop, legs);
 		Transform scaled = placement;
 		scaled.scale *= m_scale;
 		for (auto &bone : bones)
@@ -1726,9 +1728,9 @@ namespace render
 	}
 
 	bool CharacterModel::RayHit(const Transform &placement, uint64_t time_ms, const std::string &animation, bool loop,
-		const Vec3 &from, const Vec3 &direction, float range, float &distance) const
+		const Vec3 &from, const Vec3 &direction, float range, float &distance, const LegPose &legs) const
 	{
-		std::vector<Vec3> posed = Posed(placement, time_ms, animation, loop);
+		std::vector<Vec3> posed = Posed(placement, time_ms, animation, loop, legs);
 		// Möller-Trumbore on each triangle.
 		bool hit = false;
 		float best = range;

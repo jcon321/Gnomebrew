@@ -86,6 +86,14 @@ namespace render
 		const std::vector<PointLight> *lights = nullptr;
 	};
 
+	// The walk or run a moving humanoid's legs keep to while the rest of it casts or swings
+	// (PlayAnimationTrack2); no animation: the whole body plays the one.
+	struct LegPose
+	{
+		std::string animation;
+		uint64_t time_ms = 0;
+	};
+
 	class CharacterModel
 	{
 	public:
@@ -94,7 +102,7 @@ namespace render
 		// distance^2 each), up to full. `time_ms` runs the animation (looping, or stopping on its
 		// last frame); a missing one plays the idle.
 		void Draw(Renderer &renderer, const Transform &placement, const ModelLighting &lighting, uint64_t time_ms,
-			const std::string &animation = "P01", bool loop = true) const;
+			const std::string &animation = "P01", bool loop = true, const LegPose &legs = {}) const;
 		bool HasAnimation(const std::string &animation) const { return m_animations->count(animation) != 0; }
 		uint32_t AnimationMs(const std::string &animation) const; // one loop
 		// A Luclin model (ActorInfo's model, +0x3b0) and the variant of its tracks it plays
@@ -121,7 +129,7 @@ namespace render
 		// Where bones are (world space, turned the way they point) at time_ms of an animation, as
 		// PlaceEmitters places its emitters; -1 is the model's root.
 		void PlaceBones(const Transform &placement, uint64_t time_ms, const std::string &animation, bool loop,
-			const std::vector<int> &bones, std::vector<Transform> &out) const;
+			const std::vector<int> &bones, std::vector<Transform> &out, const LegPose &legs = {}) const;
 
 		// A held item's particle cloud (a torch's flame and smoke): on the model's bone the item
 		// hangs from, `local` its own bone's place there (IT36_P1_DAG in the item's base pose).
@@ -136,12 +144,12 @@ namespace render
 		const std::vector<Emitter> &Emitters() const { return m_emitters; }
 		// Where each emitter is (world space) for Draw's arguments.
 		void PlaceEmitters(const Transform &placement, uint64_t time_ms, const std::string &animation, bool loop,
-			std::vector<Transform> &out) const;
+			std::vector<Transform> &out, const LegPose &legs = {}) const;
 		// collideRayWithEntity (@10005a40): whether the ray from `from` along the unit `direction`
 		// hits the model, posed as Draw poses it, within `range`, and how far along (its nearest
 		// triangle, either side).
 		bool RayHit(const Transform &placement, uint64_t time_ms, const std::string &animation, bool loop,
-			const Vec3 &from, const Vec3 &direction, float range, float &distance) const;
+			const Vec3 &from, const Vec3 &direction, float range, float &distance, const LegPose &legs = {}) const;
 		// The model's solid triangles (its polygons without the passable flag, 3 vertices each), posed as
 		// Draw poses it, in world space: what a boat's actor gives s3dCollideSphereWithWorld.
 		void SolidTriangles(const Transform &placement, uint64_t time_ms, const std::string &animation, bool loop,
@@ -152,7 +160,10 @@ namespace render
 	private:
 		friend class CharacterModels;
 		// Every vertex where the animation at time_ms puts it, in world space.
-		std::vector<Vec3> Posed(const Transform &placement, uint64_t time_ms, const std::string &animation, bool loop) const;
+		std::vector<Vec3> Posed(const Transform &placement, uint64_t time_ms, const std::string &animation, bool loop,
+			const LegPose &legs = {}) const;
+		// Every bone in model space; an animation the model hasn't got plays the idle.
+		std::vector<Transform> Pose(uint64_t time_ms, const std::string &animation, bool loop, const LegPose &legs) const;
 		struct Batch
 		{
 			Material material;
@@ -164,6 +175,7 @@ namespace render
 		std::string m_code;
 		WldSkeleton m_skeleton;
 		std::shared_ptr<const std::map<std::string, SkeletonAnimation>> m_animations; // by code ("L01"), shared
+		std::vector<bool> m_upper; // UpperBodyBones
 		std::vector<Vec3> m_positions, m_normals; // bone space
 		std::vector<uint16_t> m_bones;           // per vertex
 		std::vector<float> m_uvs;
@@ -198,7 +210,7 @@ namespace render
 		// rebuilt (armor put on) keeps the clouds of the items it still holds where they are; only a
 		// new item's start over, as CDisplay::ChangeDag makes them for that item alone.
 		void Draw(Renderer &renderer, const CharacterModel &model, const Transform &placement, uint64_t time_ms,
-			const std::string &animation, bool loop, uint64_t now_ms, const Vec3 &ambient);
+			const std::string &animation, bool loop, uint64_t now_ms, const Vec3 &ambient, const LegPose &legs = {});
 		void Clear(); // another character's: everything starts over
 
 	private:
