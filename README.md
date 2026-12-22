@@ -44,6 +44,39 @@ How the original client works, and how this code reproduces it, is in [GameLogic
 The core and the front-end logic are portable, so both compile and run on Linux too. Only the
 window, input, Direct3D and sound output glue is Windows-specific. Text is FreeType on both.
 
+## Harness References
+```
+Workspace for an EverQuest Mac-era (TAKP / The Al'kabor Project) setup: emulator server, a
+from-scratch client, and reference clones of the TAKP client and its mods. This folder is not a
+git repo; each subfolder is its own checkout. Check a subfolder's own `CLAUDE.md` / `README.md`
+before working in it.
+
+- **`my-eqmac-server/`**: Gnomebrew Single Player Server. the EQMacEmu server stack in one repo (C++ source in `server/`, Lua
+  `quests/`, `docker/` packaging). Built natively. Has its own `CLAUDE.md`.
+- **`my-client/`**: Gnomebrew, the from-scratch C++ EQMac client (`eqclient_gui` Windows GUI front end plus a
+  headless core). Cross-compiled for Windows into `build-win/` (GitHub `jcon321/Gnomebrew`).
+- **`MyAKMQ2/`**: private MacroQuest2 fork for the TAKP client. Edited here, pushed, built by
+  the user in Visual Studio on Windows.
+- **`EQMacServer/`**: the user's GitHub fork of upstream EQMacEmu server (`jcon321/EQMacServer`),
+  used for branches/PRs against upstream.
+- **`Maps/`**: clone of `EQMacEmu/Maps` (zone `.map`/`.nav`/`.wtr`/`.path`). Used by the server
+  as `../Maps` relative to `my-eqmac-server`; never copy it into that repo.
+- **`TAKP-Client/TAKPv2-1/`**: TAKP v2.1 client install. Source of game assets that `my-client`
+  reads (does not depend on `eqgame.exe` at runtime).
+- **`TAKP-Client-Underthehood/`**: Ghidra projects, decompiled dumps (`decomp/`) and function
+  symbol lists for `eqgame.exe`, `eqmain.dll`, `eqgfx_dx8.dll`, `eqw.dll`. Also holds the
+  portable Ghidra/JDK/REA toolchain in `tools/`.
+- **`TAKP-YewV4/`**: the user's ShowEQ-style tool; packet structs and decryption logic.
+- **`eqgame_dll_takp/`**: TAKP `eqgame.dll` patches (input globals, client fixes).
+- **`eqw_takp/`**: TAKP windowed-mode `eqw.dll`.
+- **`kevr-eqmac/`**: clone of `kevrgithub/eqmac` (2015 EQMac cheat repo). Only `ida/` matters: an IDA DB of the
+  Intel Mac EverQuest client with full C++ symbols. Used by `TAKP-Client-Underthehood/mac-symbols/` to propose
+  real function names for eqgame.exe. Reference only.
+- **`Zeal/`**: Zeal client mod source. The game client uses the GitHub release, not this build.
+
+- **`toolchains/`**: `llvm-mingw` cross-compiler used to build `my-client` for Windows.
+```
+
 ## Building
 
 ### Windows (Visual Studio 2022)
