@@ -73,6 +73,15 @@ public:
 	// A slot emptied with no fading text and the zone not told (HitBySpell's Bind Sight with no
 	// target: the buff it was given cleared).
 	void Erase(int slot);
+	// Ours (bots): what's kept past the profile, for whoever runs the character next.
+	struct State
+	{
+		ZoneBuff slots[15];
+		uint16_t casters[15] = {};
+		uint64_t tick_ms = 0;
+	};
+	State Save() const;
+	void Restore(const State &state);
 	// A new zone: the buffs in the profile, the tick starting now.
 	void Reset(uint64_t now_ms);
 	// The zone's: SpellAction (one landing on us) and BuffChanged.

@@ -306,9 +306,13 @@ void FrontEnd::AskResurrect(const std::vector<uint8_t> &request)
 	                               {rezzer, spell->name, std::to_string(spell->base[0])})
 	                         : FormatEqString(m_ui.eqstr, 10000, "%1 wants to RESURRECT you. Do you wish this?", {rezzer});
 	std::vector<uint8_t> kept = request;
-	if (!AskInGame(text, QuestionMs, [this, kept](bool yes) { m_zone.RezzAnswer(kept, yes); }))
+	if (!AskInGame(text, QuestionMs, [this, kept](bool yes) {
+			m_rez_asking = false;
+			m_zone.RezzAnswer(kept, yes);
+		}))
 		return;
 	m_rez_request = request;
+	m_rez_asking = true;
 }
 
 void FrontEnd::ResurrectComplete(const std::vector<uint8_t> &packet)

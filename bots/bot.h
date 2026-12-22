@@ -29,10 +29,15 @@ struct Crossing
 // What the party knows that a bot's own session can't tell it.
 struct PartyView
 {
+	struct Member
+	{
+		std::string name;
+		int hp = 0, max_hp = 0;
+	};
 	std::string leader;                    // whom we follow
-	const ZoneSession *leader_session = nullptr; // theirs, when this program runs it and it's in a zone
+	uint32_t leader_zone = 0;              // where they are, when this program runs them; 0 not known
 	const std::map<uint32_t, Crossing> *crossings = nullptr; // the leader's last way out of each zone
-	std::vector<const ZoneSession *> members; // every character of ours in a zone, the leader's too
+	std::vector<Member> members;           // every character of ours in a zone, the leader's too
 };
 
 // Casts since the last look, for a load test.
@@ -54,6 +59,20 @@ public:
 	void Pump(uint64_t now_ms, bool may_login, const PartyView &party);
 	void Act(uint64_t now_ms, const PartyView &party);
 	void Camp();
+	void CancelCamp()
+	{
+		if (!m_dismissed)
+			m_connection.CancelCamp();
+	}
+	void Dismiss() // out, whatever the player does
+	{
+		m_dismissed = true;
+		Camp();
+	}
+	// Why the player can't switch with us now, or "".
+	std::string CantSwitch() const;
+	// The player takes our character and we take theirs (HeadlessClientBots.md, Switching), both in a zone.
+	void SwapCharacter(ZoneSession &zone, CharacterState &state, uint64_t now_ms);
 	// For a load test: cast our cheapest heal on the leader over and over, needed or not.
 	void SetDrill(bool on) { m_drill = on; }
 	CastRecord TakeCastRecord() { return std::exchange(m_record, CastRecord()); }
@@ -70,6 +89,7 @@ private:
 		int gem = 0;
 		uint16_t target = 0;
 		bool began = false, went_off = false, stopped = false, drill = false;
+		bool players = false; // begun by the player before a switch: we let it be
 		uint64_t asked_ms = 0, ends_ms = 0;
 	};
 	struct Hit
@@ -80,6 +100,9 @@ private:
 
 	void Handle(const ZoneSession::Event &event, uint64_t now_ms, const PartyView &party);
 	void EnterZone(uint64_t now_ms);
+	void Settle(uint64_t now_ms); // nothing under way yet, where we are
+	CharacterState Save(uint64_t now_ms) const;
+	void TakeOver(CharacterState state, uint64_t now_ms);
 	void Do(const std::string &what, const std::string &why = {}); // the log, when it changes
 
 	bool BeDead(uint64_t now_ms);
@@ -114,6 +137,10 @@ private:
 	const SpellFile *m_spells;
 	BotConnection::Log m_log;
 	Buffs m_buffs;
+	// What the character came with that we've no use for (its abilities, its timers), for the player to
+	// have back; and what we do follow of it, the group's leader.
+	CharacterState m_kept;
+	bool m_dismissed = false;
 	std::string m_doing;
 
 	Trail m_trail;

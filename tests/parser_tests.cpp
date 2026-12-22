@@ -3,6 +3,7 @@
 // its own; a failed check prints where and the run ends non-zero.
 
 #include "bot_connection.h"
+#include "party.h"
 #include "healing.h"
 #include "trail.h"
 #include "bitmap.h"
@@ -2037,6 +2038,86 @@ TEST(BotsStayLocal)
 	CHECK(here.Start(0) && !here.Finished());
 	NewCharacter cleric = MakeHuman("Test", 2);
 	CHECK(cleric.class_id == 2 && cleric.wis > 75 && cleric.deity != 0);
+}
+
+// A switch's session half: the characters trade places, whoever runs each session keeps its hooks.
+TEST(SwapCharacterTradesSessions)
+{
+	ZoneSession mine, theirs;
+	int my_lines = 0, my_buffs = 0, their_buffs = 0;
+	mine.SetLogger([&](const std::string &) { ++my_lines; });
+	mine.current_buffs = [&](ZoneBuff *) { ++my_buffs; };
+	theirs.current_buffs = [&](ZoneBuff *) { ++their_buffs; };
+	mine.EditProfile().name = "Warrior";
+	mine.EditProfile().zone_id = 1;
+	mine.EditItems()[5].name = "Sword";
+	theirs.EditProfile().name = "Cleric";
+	theirs.EditProfile().zone_id = 2;
+	const ZoneProfile *profile = &mine.Profile(); // the modules' addresses hold
+	const auto *items = &mine.Items();
+	mine.SwapCharacter(theirs);
+	CHECK(&mine.Profile() == profile && &mine.Items() == items);
+	CHECK(mine.Profile().name == "Cleric" && mine.Profile().zone_id == 2 && mine.Items().empty());
+	CHECK(theirs.Profile().name == "Warrior" && theirs.Items().count(5) == 1);
+	mine.current_buffs(nullptr);
+	CHECK(my_buffs == 1 && their_buffs == 0);
+	theirs.current_buffs(nullptr);
+	CHECK(their_buffs == 1);
+	mine.SwapCharacter(theirs);
+	CHECK(mine.Profile().name == "Warrior" && mine.Items().count(5) == 1 && theirs.Profile().name == "Cleric");
+	mine.SwapCharacter(mine);
+	CHECK(mine.Profile().name == "Warrior");
+}
+
+// And the rest of it: what's saved goes back as it was, times and all.
+TEST(CharacterStateComesBack)
+{
+	Buffs buffs;
+	ZoneBuff buff;
+	buff.type = 2;
+	buff.spell = 202;
+	buff.duration = 27;
+	buffs.Put(3, buff);
+	Buffs::State saved = buffs.Save();
+	Buffs other;
+	other.Restore(saved);
+	CHECK(other.Slot(3).spell == 202 && other.Slot(3).duration == 27 && other.Slot(0).type == 0);
+	CHECK(other.Save().tick_ms == saved.tick_ms);
+
+	SpellCast cast;
+	SpellCast::State state;
+	state.spell = 200;
+	state.gem = 2;
+	state.timeout = 12500;
+	state.cast_ms = 2500;
+	state.recast_ms[2] = 20000;
+	state.fizzle_ms = 20000;
+	state.ability_ms = 99000;
+	state.waiting = state.casts = 1;
+	cast.Restore(state);
+	CHECK(cast.Casting() && cast.Waiting() && !cast.AbilityReady(98999) && cast.AbilityReady(99000));
+	SpellCast::State back = cast.Save();
+	CHECK(back.spell == 200 && back.gem == 2 && back.timeout == 12500 && back.cast_ms == 2500 && back.recast_ms[2] == 20000 &&
+		back.fizzle_ms == 20000 && back.waiting == 1 && back.casts == 1);
+}
+
+// Whom the bots follow when the game runs them, and a switch with nobody there.
+TEST(PartyFollowsThePlayer)
+{
+	Party party(nullptr, [](const std::string &, const std::string &) {});
+	BotAccount account;
+	account.character = "Botcleric";
+	party.AddBot(account);
+	CHECK(party.Find("botCLERIC") != nullptr && party.Find("Bot") == nullptr);
+	ZoneSession zone;
+	zone.EditProfile().name = "Warrior";
+	CharacterState state;
+	state.user = "me";
+	CHECK(!party.Swap("Nobody", zone, state, 0).empty());
+	CHECK(!party.Swap("Botcleric", zone, state, 0).empty()); // not in a zone
+	CHECK(zone.Profile().name == "Warrior" && state.user == "me");
+	party.DropFinished(); // never started: gone
+	CHECK(party.Bots().empty());
 }
 
 int main()

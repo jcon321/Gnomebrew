@@ -474,6 +474,27 @@ bool ZoneCrypto::Unpack(std::vector<uint8_t> &data, bool profile)
 
 ZoneSession::ZoneSession() = default;
 ZoneSession::~ZoneSession() = default;
+ZoneSession::ZoneSession(ZoneSession &&) noexcept = default;
+ZoneSession &ZoneSession::operator=(ZoneSession &&) noexcept = default;
+
+void ZoneSession::SwapCharacter(ZoneSession &other)
+{
+	if (this == &other)
+		return;
+	ZoneSession theirs = std::move(other);
+	other = std::move(*this);
+	*this = std::move(theirs);
+	// The runners' own, back where they were.
+	std::swap(m_log, other.m_log);
+	std::swap(m_verbose, other.m_verbose);
+	std::swap(m_eqstr, other.m_eqstr);
+	std::swap(m_spells, other.m_spells);
+	std::swap(vehicle_frame, other.vehicle_frame);
+	std::swap(current_buffs, other.current_buffs);
+	std::swap(m_record_dir, other.m_record_dir);
+	std::swap(m_server_filters, other.m_server_filters);
+	std::swap(m_dynamic_lights, other.m_dynamic_lights);
+}
 
 void ZoneSession::Log(const std::string &line)
 {

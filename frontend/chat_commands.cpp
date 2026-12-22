@@ -994,6 +994,10 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 			++next;
 		args = line.substr(next);
 	}
+	if (word == "/bot" && BotsAllowed()) { // ours; the bots off, it's no command
+		BotCommand(args);
+		return;
+	}
 	Command command = Command::Say;
 	const char *name = nullptr;
 	bool found = false;

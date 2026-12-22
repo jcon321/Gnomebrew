@@ -118,6 +118,9 @@ public:
 		m_sky.SetFiles(std::move(sky));
 	}
 	void SetPlayerPosition(float x, float y, float z, float heading);
+	// Ours (bots): we're another character of this zone from now on, `id`, still and standing; SetPlayer and
+	// SetPlayerPosition say the rest. Whoever we were is a spawn like any other from the next UpdateSpawns.
+	void ChangePlayer(uint16_t id);
 	// HitBySpell's moves (gate, the teleports, Shadow Step): there (the server's x, y and z of our
 	// center), off any boat; `drop`: onto the floor under it (GetPlayerFloorHeight's, which leaves
 	// it where it is with none), the center ModelHeightOffset over that.

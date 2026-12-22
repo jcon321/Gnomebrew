@@ -100,6 +100,23 @@ public:
 
 	void Attach(WindowManager &windows, GameWindowState &state, ZoneSession &zone, const EqStr *eqstr, Host host);
 	void Reset(); // a new character: no skills on the buttons, every timer ready
+	// Ours (bots): the timers and what's going on, for whoever runs the character next. The buttons are
+	// the character's ini's.
+	struct State
+	{
+		uint64_t last_use[74] = {};
+		bool available[74] = {};
+		uint64_t mend_ready_ms = 0, combat_last_ms = 0;
+		uint32_t combat_reuse_ms = 0;
+		bool alt_ready = true, hidden = false;
+		int activity = -1;
+		int still[3] = {};
+		uint64_t hide_ready_ms = 0;
+		int busy = 0, waiting = 0, fishing = 0;
+		uint64_t fishing_ms = 0;
+	};
+	State Save() const;
+	void Restore(const State &state);
 
 	void Load(const IniFile &ini); // loadCustomFromINI, then loadCustom's check of what we have
 	void Store(IniFile &ini) const;

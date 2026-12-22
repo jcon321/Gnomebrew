@@ -6,6 +6,7 @@
 // Bots play on this computer only: Start refuses any login server but 127.0.0.1, and the world is looked for
 // there too, whatever address the server list names.
 
+#include "character_state.h"
 #include "login_client.h"
 #include "world_client.h"
 #include "zone_session.h"
@@ -40,6 +41,10 @@ public:
 
 	bool Start(uint64_t now_ms); // false: not a local server
 	void Camp();                 // out of the game properly: 30 s, then Offline
+	void CancelCamp();           // and back, while it's still in the zone
+	// Trades characters with whoever runs `zone` (both in one): the session, the account and the way back
+	// through world. The rest of `state` is Bot's.
+	void SwapCharacter(ZoneSession &zone, CharacterState &state);
 	// `may_login`: a login may begin now (they go one at a time). The zone's events, to act on.
 	void Pump(uint64_t now_ms, bool may_login, std::vector<ZoneSession::Event> &events);
 

@@ -92,6 +92,24 @@ void Buffs::Reset(uint64_t now_ms)
 	++m_serial;
 }
 
+Buffs::State Buffs::Save() const
+{
+	State state;
+	static_assert(std::size(decltype(State::slots){}) == Slots);
+	std::copy(std::begin(m_slots), std::end(m_slots), state.slots);
+	std::copy(std::begin(m_casters), std::end(m_casters), state.casters);
+	state.tick_ms = m_tick_ms;
+	return state;
+}
+
+void Buffs::Restore(const State &state)
+{
+	std::copy(std::begin(state.slots), std::end(state.slots), m_slots);
+	std::copy(std::begin(state.casters), std::end(state.casters), m_casters);
+	m_tick_ms = state.tick_ms;
+	++m_serial;
+}
+
 void Buffs::Clear()
 {
 	for (int i = 0; i < Slots; ++i) {

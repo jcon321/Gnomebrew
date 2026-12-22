@@ -157,6 +157,25 @@ void ChatManager::Build(WindowManager &windows, const IniFile *layout, const Def
 		}
 }
 
+std::vector<std::unique_ptr<ChatWindow>> ChatManager::TakeText()
+{
+	std::vector<std::unique_ptr<ChatWindow>> text;
+	for (size_t i = 1; i < m_windows.size(); ++i) {
+		text.push_back(std::move(m_windows[i].chat));
+		if (text.back())
+			text.back()->Attach(nullptr);
+	}
+	m_windows.resize(1);
+	return text;
+}
+
+void ChatManager::GiveText(std::vector<std::unique_ptr<ChatWindow>> text)
+{
+	for (size_t i = 0; i < text.size() && i + 1 < m_windows.size(); ++i)
+		if (text[i] && m_windows[i + 1].chat)
+			m_windows[i + 1].chat->TakeLines(*text[i]);
+}
+
 void ChatManager::Detach()
 {
 	m_windows.resize(1);

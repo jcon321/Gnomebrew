@@ -68,6 +68,8 @@ public:
 
 	void Attach(ZoneSession &zone, const GameValues &values, Host host);
 	void Clear(); // out of the game: no group, no invitation
+	// Ours (bots): another character's group, the members from its profile. Nothing's said.
+	void Restore(const std::string &leader);
 	void SetRaid(Raid *raid) { m_raid = raid; }
 
 	void ProfileArrived(); // CheckForGroupChanges

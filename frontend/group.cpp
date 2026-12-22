@@ -36,6 +36,20 @@ void Group::Clear()
 	m_selected = -1;
 }
 
+void Group::Restore(const std::string &leader)
+{
+	Clear();
+	if (!m_zone)
+		return;
+	const ZoneProfile &me = m_zone->Profile();
+	int n = 0;
+	for (const std::string &name : me.group_members)
+		if (!name.empty() && !Same(name, me.name) && n < Members)
+			m_members[n++] = name;
+	if (n > 0)
+		m_leader = leader.empty() ? "PENDING" : leader; // as ProfileArrived
+}
+
 void Group::ClearMembers()
 {
 	for (auto &member : m_members)

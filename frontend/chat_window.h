@@ -30,6 +30,7 @@ public:
 
 	void Add(const std::string &text, uint32_t rgb);
 	void Clear(); // /clearchat
+	void TakeLines(ChatWindow &from); // its lines and what was typed in it, in place of ours
 	// Before drawing: wraps what's new to the output's width and sets its scrollbar's range.
 	void Layout(TextRenderer &text);
 

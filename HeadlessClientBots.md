@@ -1,7 +1,7 @@
 # Headless client bots
 
-Status: 2026-12-22. Phases 1a and 1b are done (`bots/`, `gnomebrew-bots`); the rest is design. "Checked" means read in the
-source, not run.
+Status: 2026-12-22. Phases 1a and 1b are done (`bots/`, `gnomebrew-bots`), 1c is built but not tried against a server
+yet, and the rest is design. "Checked" means read in the source, not run.
 
 ## Goal
 
@@ -504,13 +504,28 @@ machine). Level 20 clerics follow a leader and cast Minor Healing on it as fast 
   one character as linkdead as others left, without telling its client (`transport=[SendError(0x00070000)]` in the zone's
   log). From the code: rdplib turns on `IP_RECVERR` for the one socket a zone's clients share, so the refused packet of a
   client that has gone makes the next `sendto`, to someone else, fail, and `tx.c` ends that connection. `IP_RECVERR` is
-  Linux only. The fix belongs in the server's rdplib (send again after `ECONNREFUSED`) and isn't made. Bots give up on
+  Linux only. Fixed in the server with upstream's newer rdplib (171f565): six more camp-outs of 24 bots and
+  their leader dropped nobody. A server without it still has the fault. Bots give up on
   an unanswered camp after 40 s, and one that's refused with error 1018 keeps trying.
 
 **1c. The switch.** Make the front end's session replaceable, with no change to normal play. Switch between two idle
 characters first, then in a fight.
 **Done when** you can switch into the cleric and back in a fight, with buffs, casts and timers right.
 This decides mid-fight or out-of-combat switching.
+
+Built, not tried live yet, so that decision is still open. How it works:
+
+- The session object stays where it is and the two characters trade what's inside (`ZoneSession::SwapCharacter`), so no
+  window or module had to change. What belongs to whoever runs a session (its log, its hooks) stays put.
+- `CharacterState` (`frontend/character_state.h`) is the rest: buffs, the cast, gem and ability timers, the group's
+  leader, the fight, and the account. A bot keeps the parts it doesn't use and gives them back.
+- `BotRunner` (`bots/bot_runner.*`) is the bot thread. The game reaches it only through `BotHooks`
+  (`frontend/bot_hooks.h`), and tells it each frame how you are. The swap runs between two steps, under the lock.
+- In the game, after a SINGLE PLAYER login: `/bot add NAME [CLASS]`, `/bot switch NAME`, `/bot camp NAME`, `/bot`. A bot's
+  account is `bot` and its name, with your password. Bots camp when you do, and stop if you do.
+- Refused for now: between zones, dead, camping, in a raid, on a boat.
+- A bot leaves your own character's spells alone; it only scribes and memorizes for characters that came in as bots.
+- Switching to a bot in another zone loads that zone, but the character you left has no way to follow you there yet.
 
 ### 2. A good group
 First `#botsync` with basic armor and spell sets, run by hand, because testing a group needs leveled, equipped bots.

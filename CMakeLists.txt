@@ -162,6 +162,7 @@ add_library(eqfrontend STATIC
     frontend/chat_window.cpp
     frontend/item_tags.cpp
     frontend/chat_commands.cpp
+    frontend/character_switch.cpp
     frontend/chat_server.cpp
     frontend/game_values.cpp
     frontend/game_windows.cpp
@@ -240,12 +241,13 @@ target_compile_options(eqfrontend PRIVATE ${MYCLIENT_WARNINGS})
 add_library(eqbots STATIC
     bots/bot.cpp
     bots/bot_connection.cpp
+    bots/bot_runner.cpp
     bots/healing.cpp
     bots/party.cpp
     bots/trail.cpp
 )
 target_include_directories(eqbots PUBLIC bots)
-target_link_libraries(eqbots PUBLIC eqcore eqrules)
+target_link_libraries(eqbots PUBLIC eqcore eqrules Threads::Threads)
 target_compile_options(eqbots PRIVATE ${MYCLIENT_WARNINGS})
 add_executable(gnomebrew-bots bots/main.cpp bots/load_meter.cpp)
 target_link_libraries(gnomebrew-bots PRIVATE eqbots)
@@ -281,7 +283,7 @@ if(WIN32)
     # Direct3D 11 draws the 3D views and presents; d3dcompiler_47.dll is loaded at runtime.
     add_executable(eqclient_gui WIN32 frontend/win32_main.cpp frontend/win32_strings.cpp frontend/win32_crash.cpp frontend/win32_d3d11.cpp
         frontend/win32_audio.cpp)
-    target_link_libraries(eqclient_gui PRIVATE eqfrontend gdi32 user32 shell32 ole32 uuid winmm d3d11 dxgi)
+    target_link_libraries(eqclient_gui PRIVATE eqfrontend eqbots gdi32 user32 shell32 ole32 uuid winmm d3d11 dxgi)
     if(GNOMEBREW_SINGLE_PLAYER)
         target_link_libraries(eqclient_gui PRIVATE gnomebrew_singleplayer)
     endif()
@@ -295,7 +297,7 @@ if(WIN32)
 else()
     # Linux-only developer tool: drives the front end headlessly and writes PNG snapshots.
     add_executable(frontend_preview tools/frontend_preview.cpp)
-    target_link_libraries(frontend_preview PRIVATE eqfrontend)
+    target_link_libraries(frontend_preview PRIVATE eqfrontend eqbots)
     if(GNOMEBREW_SINGLE_PLAYER)
         target_link_libraries(frontend_preview PRIVATE gnomebrew_singleplayer) # --singleplayer
     endif()

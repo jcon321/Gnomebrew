@@ -1,0 +1,47 @@
+#pragma once
+
+// The bots inside the game: a Party on a thread of its own, about every 50 ms, and the calls the game makes
+// to it (BotHooks). No session is used by two threads: the player's stays the game's, which only says each
+// frame how they are, and a switch trades the two characters between steps, under the lock.
+
+#include "party.h"
+
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+
+class BotRunner
+{
+public:
+	using Log = std::function<void(const std::string &)>; // from either thread
+	BotRunner(const SpellFile *spells, Log log);
+	~BotRunner();
+
+	BotHooks Hooks();
+	std::string Add(const BotAccount &account); // with an account of its own (tools); "" or why not
+	void SetStringTable(const EqStr *strings) { m_strings = strings; }
+	void SetRecordDir(const std::string &dir) { m_record_dir = dir; }
+
+private:
+	void Run();
+	void TellNews(); // what changed since the last step, for the player
+	std::string Add(const std::string &name, uint8_t class_id, const BotHooks::Login &login);
+
+	const EqStr *m_strings = nullptr;
+	std::string m_record_dir;
+	Log m_log;
+
+	std::mutex m_mutex; // the party's; taken before m_you_mutex when both are
+	std::condition_variable m_wake;
+	Party m_party;
+	bool m_stop = false;
+	bool m_camping = false; // with the player
+	std::map<const Bot *, BotConnection::State> m_told;
+
+	std::mutex m_you_mutex; // held for a copy only: the game takes it every frame
+	BotHooks::You m_you;
+	std::vector<Crossing> m_crossed;
+	std::vector<std::string> m_news;
+
+	std::thread m_thread; // from the first bot on
+};

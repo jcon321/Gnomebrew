@@ -60,6 +60,29 @@ void BotConnection::Camp()
 	}
 }
 
+void BotConnection::CancelCamp()
+{
+	m_wanted = true;
+	if (m_state != State::Camping || m_zone->GetState() != ZoneSession::State::InZone)
+		return;
+	m_zone->CancelCamp();
+	m_zone->SetStance(100); // the zone ends its own camp when we stand
+	To(State::InZone);
+}
+
+void BotConnection::SwapCharacter(ZoneSession &zone, CharacterState &state)
+{
+	std::string name = zone.Profile().name;
+	m_zone->SwapCharacter(zone);
+	m_account.character = name;
+	m_account.create_class = 0;
+	std::swap(m_account.user, state.user);
+	std::swap(m_account.password, state.password);
+	std::swap(m_login_result, state.login);
+	m_dead = false;
+	m_failures = m_rejections = 0;
+}
+
 void BotConnection::Fail(uint64_t now_ms, const std::string &why, bool may_retry)
 {
 	m_problem = why;

@@ -70,6 +70,45 @@ void Abilities::Reset()
 	m_fishing_ms = 0;
 }
 
+Abilities::State Abilities::Save() const
+{
+	State state;
+	static_assert(std::size(decltype(State::last_use){}) == SkillCount);
+	std::copy(std::begin(m_last_use), std::end(m_last_use), state.last_use);
+	std::copy(std::begin(m_available), std::end(m_available), state.available);
+	std::copy(std::begin(m_still), std::end(m_still), state.still);
+	state.mend_ready_ms = m_mend_ready_ms;
+	state.combat_last_ms = m_combat_last_ms;
+	state.combat_reuse_ms = m_combat_reuse_ms;
+	state.alt_ready = m_alt_ready;
+	state.hidden = m_hidden;
+	state.activity = m_activity;
+	state.hide_ready_ms = m_hide_ready_ms;
+	state.busy = m_busy;
+	state.waiting = m_waiting;
+	state.fishing = m_fishing;
+	state.fishing_ms = m_fishing_ms;
+	return state;
+}
+
+void Abilities::Restore(const State &state)
+{
+	std::copy(std::begin(state.last_use), std::end(state.last_use), m_last_use);
+	std::copy(std::begin(state.available), std::end(state.available), m_available);
+	std::copy(std::begin(state.still), std::end(state.still), m_still);
+	m_mend_ready_ms = state.mend_ready_ms;
+	m_combat_last_ms = state.combat_last_ms;
+	m_combat_reuse_ms = state.combat_reuse_ms;
+	m_alt_ready = state.alt_ready;
+	m_hidden = state.hidden;
+	m_activity = state.activity;
+	m_hide_ready_ms = state.hide_ready_ms;
+	m_busy = state.busy;
+	m_waiting = state.waiting;
+	m_fishing = state.fishing;
+	m_fishing_ms = state.fishing_ms;
+}
+
 void Abilities::Load(const IniFile &ini)
 {
 	// loadCustomFromINI: a key that's there sets the button; "*" (missing) leaves it.

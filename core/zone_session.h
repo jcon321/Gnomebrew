@@ -778,6 +778,11 @@ public:
 	ZoneSession();
 	~ZoneSession();
 
+	// Ours (bots): the two trade characters, connection and all, without either of them noticing. What
+	// belongs to whoever runs the session stays where it is: the logger, the string table and spell
+	// file, the hooks (vehicle_frame, current_buffs), the record folder, the filters and ShowDynamicLights.
+	void SwapCharacter(ZoneSession &other);
+
 	void SetLogger(std::function<void(const std::string &)> logger) { m_log = std::move(logger); }
 	void SetVerbose(bool verbose) { m_verbose = verbose; }
 	// eqstr_en.txt, for OP_FormattedMessage. Optional; without it the ids are shown raw.
@@ -1270,6 +1275,8 @@ public:
 	static uint64_t Now(); // the clock behind PacketRecord::ms, SentPosition::ms and ZoneSpawn::updated_ms
 
 private:
+	ZoneSession(ZoneSession &&) noexcept; // SwapCharacter's
+	ZoneSession &operator=(ZoneSession &&) noexcept;
 	int64_t m_aa_last_used[227] = {};
 	void TakeOne(int16_t slot); // an item's charges (or a stack) less one
 	void Reset(const std::string &character);

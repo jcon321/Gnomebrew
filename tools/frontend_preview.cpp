@@ -33,6 +33,7 @@
 #include <filesystem>
 #include "eqstr.h"
 #include "spell_file.h"
+#include "bot_runner.h"
 #include "frontend.h"
 #include "window_children.h"
 #include "settings_file.h"
@@ -1092,6 +1093,31 @@ namespace
 					bool in = frontend.ZoneScene() && frontend.ZoneScene()->FishingHook(static_cast<float>(d), surface);
 					printf("[preview] hook %d ahead: %s %.1f, %.1f, %.1f\n", d, in ? "water" : "no", surface.x, surface.y, surface.z);
 				}
+			}
+			else if (verb == "me") {
+				// Who we are, and what a switch has to carry: the cast, the gems, the buffs, the fight.
+				const ZoneProfile &me = zone.Profile();
+				SpellCast::State cast = frontend.SpellCastForTests().Save();
+				uint64_t now = NowMs();
+				auto left = [&](uint64_t at) { return at > now ? static_cast<int>(at - now) : 0; };
+				printf("[preview] me: %s (spawn %u) at %.1f, %.1f, %.1f; hp %d/%d mana %d; target %u, attack %d, group leader '%s'\n",
+					me.name.c_str(), zone.MySpawnId(), me.x, me.y, me.z, frontend.CurHp(), zone.MaxHp(), me.mana, frontend.Target(),
+					frontend.AttackingForTests() ? 1 : 0, frontend.GroupState().Leader().c_str());
+				printf("[preview]   cast: spell %d gem %d, %d ms left of %d, gauge %d, waits %d and %d, recovery %d ms\n", cast.spell,
+					cast.gem, left(cast.timeout), cast.cast_ms, frontend.SpellCastForTests().Gauge(), cast.waiting, cast.casts,
+					left(cast.fizzle_ms));
+				for (int gem = 0; gem < 8; ++gem)
+					if (me.mem_spells[gem] > 0)
+						printf("[preview]   gem %d: spell %d, ready in %d ms\n", gem, me.mem_spells[gem], left(cast.recast_ms[gem]));
+				for (int slot = 0; slot < Buffs::Slots; ++slot)
+					if (const ZoneBuff &buff = frontend.BuffsForTests().Slot(slot); buff.type != 0)
+						printf("[preview]   buff %d: spell %d, %d ticks left\n", slot, buff.spell, buff.duration);
+			}
+			else if (verb == "gem") // "gem N": the gem clicked (0..7)
+				frontend.SpellCastForTests().GemClicked(std::atoi(arg.c_str()), NowMs());
+			else if (verb == "inzone") { // "inzone NAME": until that player's here
+				bool here = h.RunUntil([&] { chat(); return find(arg) != nullptr; }, 60000);
+				printf("[preview] %s is %shere\n", arg.c_str(), here ? "" : "NOT ");
 			}
 			else if (verb == "group") {
 				// The group window's members: their names, spawns, HP and gauges (EQTypes 11..15).
@@ -7137,6 +7163,13 @@ int main(int argc, char **argv)
 		};
 		ui.video_mode = [] { return VideoMode{0, 0, 60, 0x16}; };
 	}
+	// The bots (/bot), with any login here; $GB_BOT, USER:PASS:NAME, is brought in once we're in a zone.
+	BotRunner bots(&spells, [](const std::string &line) { printf("[bots] %s\n", line.c_str()); });
+	bots.SetStringTable(ui.eqstr);
+	if (!replay) {
+		ui.bots = bots.Hooks();
+		ui.bots.any_login = true;
+	}
 	FrontEnd frontend(art, strings, text, config, ui);
 	frontend.log = [](const std::string &line) { printf("%s\n", line.c_str()); };
 	frontend.SetGameResolution(1280, 720); // character select is drawn at this size
@@ -9455,6 +9488,22 @@ int main(int argc, char **argv)
 				return GuildTest(frontend, h);
 			if (skills_test)
 				return SkillsTest(frontend, h);
+			if (const char *bot = std::getenv("GB_BOT")) {
+				std::vector<std::string> parts(1);
+				for (const char *c = bot; *c; ++c)
+					if (*c == ':')
+						parts.emplace_back();
+					else
+						parts.back() += *c;
+				BotAccount account;
+				if (parts.size() >= 3) {
+					account.user = parts[0], account.password = parts[1], account.character = parts[2];
+					account.login_port = config.login_port;
+					account.world_port = config.world_port;
+				}
+				if (std::string why = bots.Add(account); !why.empty())
+					printf("[preview] bot: %s\n", why.c_str());
+			}
 			if (verify_test)
 				return VerifyTest(frontend, h, verify_steps ? verify_steps : "");
 			h.Key(InputEvent::Key::F9);

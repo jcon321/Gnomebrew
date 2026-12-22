@@ -140,8 +140,7 @@ namespace
 	bool Fixed(BitReader &br, std::vector<uint8_t> &out, size_t start)
 	{
 		static Huffman lit, dist;
-		static bool built = false;
-		if (!built) {
+		static const bool built = [] { // once, whichever thread is first
 			uint8_t lengths[288];
 			int i = 0;
 			for (; i < 144; ++i) lengths[i] = 8;
@@ -151,8 +150,9 @@ namespace
 			lit.Build(lengths, 288);
 			for (i = 0; i < 30; ++i) lengths[i] = 5;
 			dist.Build(lengths, 30);
-			built = true;
-		}
+			return true;
+		}();
+		(void)built;
 		return Codes(br, out, start, lit, dist);
 	}
 

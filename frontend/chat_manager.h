@@ -116,6 +116,11 @@ public:
 	void SetHitMode(int which, int mode) { m_hit_modes[which] = mode; }
 
 	void Layout(TextRenderer &text);
+
+	// Ours (bots): Build again for another character, whose layout may have other windows, with what each
+	// window says kept by its number (the main one's always is).
+	std::vector<std::unique_ptr<ChatWindow>> TakeText();
+	void GiveText(std::vector<std::unique_ptr<ChatWindow>> text);
 	void SetLinkColor(uint32_t rgb);
 
 private:

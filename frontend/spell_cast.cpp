@@ -16,11 +16,11 @@ namespace
 {
 	constexpr int GemCount = ZoneProfile::Gems;
 	constexpr int Bard = 8;
-	constexpr uint64_t AnswerMs = 10000; // the gems' wait for the zone's answer
+	constexpr uint64_t AnswerMs = SpellCast::AnswerWaitMs; // the gems' wait for the zone's answer
 	constexpr uint8_t Standing = 100, Feigning = 102, Lying = 115, Dead = 120;
 	constexpr int Modulation = 1502, MysticalTransvergance = 2716;
 	constexpr uint32_t ModulationSeconds = 300;
-	constexpr int GoneOff = 0xff; // CastingSpellGemNumber once msg_launchspell_info's 3 came
+	constexpr int GoneOff = SpellCast::GoneOffGem; // CastingSpellGemNumber once msg_launchspell_info's 3 came
 
 	bool Valid(int spell) { return spell >= 1 && spell <= 3999; } // IsValidSpellIndex
 
@@ -50,6 +50,34 @@ void SpellCast::Reset()
 	m_ability_ms = 0;
 	m_fizzle_ms = 0;
 	m_waiting = m_casts = 0;
+}
+
+SpellCast::State SpellCast::Save() const
+{
+	State state;
+	state.spell = m_spell;
+	state.gem = m_gem;
+	state.timeout = m_timeout;
+	state.cast_ms = m_cast_ms;
+	std::copy(std::begin(m_recast_ms), std::end(m_recast_ms), state.recast_ms);
+	state.fizzle_ms = m_fizzle_ms;
+	state.ability_ms = m_ability_ms;
+	state.waiting = m_waiting;
+	state.casts = m_casts;
+	return state;
+}
+
+void SpellCast::Restore(const State &state)
+{
+	m_spell = state.spell;
+	m_gem = state.gem;
+	m_timeout = state.timeout;
+	m_cast_ms = state.cast_ms;
+	std::copy(std::begin(state.recast_ms), std::end(state.recast_ms), m_recast_ms);
+	m_fizzle_ms = state.fizzle_ms;
+	m_ability_ms = state.ability_ms;
+	m_waiting = state.waiting;
+	m_casts = state.casts;
 }
 
 const SpellInfo *SpellCast::Spell(int id) const

@@ -529,6 +529,10 @@ named in them ("see The ground", "see Keymap") are GameLogic.md's:
   select's room loads again for new model keys. For a restart key it asks to start Gnomebrew again.
   Cancel or Esc drops the changes; Reset page puts the page's keys back to their defaults (not the
   TAKP folder or the login server). Keymaps and chat colors stay with the in-game Options window.
+- **Bots** (`/bot`, only after SINGLE PLAYER's login; anywhere else it isn't a command): headless characters
+  that play beside you (`bots/`, HeadlessClientBots.md). `/bot add NAME [CLASS]` brings one in, made as a human
+  cleric or that class if it's new, on an account of its own; invite it to your group. `/bot switch NAME` makes
+  you that character and leaves the one you were to the bots; `/bot camp NAME` sends one out; `/bot` lists them.
 - **SINGLE PLAYER** (`singleplayer/`, its README): a private server on this PC. Clicked, it asks,
   every time: a list of the server releases (Gnomebrew-SinglePlayer-Server's GitHub releases, the
   newest first, read as the question opens, with what's already downloaded even offline), the
@@ -1031,8 +1035,8 @@ build/eqclient -u USER -p PASS [options]
 
 `gnomebrew-bots` (Linux and Windows) runs the `bots/` library without the game: headless characters that log in,
 follow a leader through zone lines, attack what the leader fights, heal, scribe and memorize their heals, rest, eat and
-go home when they die. It's the first step of [HeadlessClientBots.md](HeadlessClientBots.md), and Gnomebrew itself
-doesn't use it yet. Bots only log in to a server on this computer (127.0.0.1).
+go home when they die. It's the first step of [HeadlessClientBots.md](HeadlessClientBots.md); the game runs the same
+library for `/bot` (Custom changes). Bots only log in to a server on this computer (127.0.0.1).
 
 ```
 build/gnomebrew-bots --eqdir ../TAKP-Client/TAKPv2-1 --follow YOURNAME --bot USER:PASS:NAME:2
@@ -1163,6 +1167,9 @@ does something else instead:
   Luclin models, for riding), runs `$GB_STEPS`, steps between `|`. Each wait prints the chat and
   every change of our stance, fatigue (ours and the last `OP_Stamina`'s), HP, hiding, horse, held
   hand, auto attack and old spell effects; at the end it sits and camps. The steps:
+  - `$GB_BOT` (`USER:PASS:NAME`) brings a bot in first. `inzone NAME` waits for a player to be here, `me` prints
+    who we are with the cast, gems and buffs and their times left, `gem N` clicks a gem (0 to 7), and `say /bot
+    switch NAME` switches
   - `say TEXT`: the chat line (a slash command, or a GM's `#level 30`, `#set skill_all_max`,
     `#summonitem 8009`, `#summon`, `#zone qeynos2`); `wait MS`; `state`; `snap NAME`
   - `skill N` (`UseSkill`), `attack`, `casts` (a gem's, an ability's and an item's cast tried:

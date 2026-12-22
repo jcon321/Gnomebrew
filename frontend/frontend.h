@@ -79,6 +79,8 @@
 #include "setup_panel.h"
 #include "options_screen.h"
 #include "notice_panel.h"
+#include "bot_hooks.h"
+#include "character_state.h"
 #include "single_player_hooks.h"
 
 #include <array>
@@ -164,6 +166,8 @@ struct GameData
 	std::function<void(const std::string &, const std::string &)> fatal;
 	// Ours: SINGLE PLAYER (the button's off without them).
 	SinglePlayerHooks single_player;
+	// Ours: the bots (no /bot without them).
+	BotHooks bots;
 };
 
 class IniFile;
@@ -1246,6 +1250,7 @@ private:
 	bool m_poison_waiting = false;  // DAT_007d0254 and DAT_007d0258 for OP_ApplyPoison's answer
 	uint64_t m_sat_ms = 0;          // ActorInfo's UnknownTimer5: when we last sat down (ChangeStance 110)
 	std::vector<uint8_t> m_rez_request; // msg_resurrect's packet, kept in the dialog (its +0x204)
+	bool m_rez_asking = false;          // and its question is the one that's up, for a switch
 	std::set<uint16_t> m_hidden_corpses; // /hidecorpses' (ActorInfo IsInvisible)
 	std::string m_logout_text;      // why we're going to character select, when it isn't a camp
 	bool m_stunned = false;         // EQ_Character's StunnedState 1 (StunMe)
@@ -1359,6 +1364,30 @@ private:
 
 	LoginSession m_session;
 	WorldSession m_world;
-	ZoneSession m_zone;
+	ZoneSession m_zone; // whose modules keep its address: a switch swaps what's in it
+
+	// The bots and the switch (character_switch.cpp; ours, HeadlessClientBots.md).
+	// How we got in: the account, and the login server's word for world, which zoning shows it again.
+	std::string m_account_user, m_account_password;
+	LoginResult m_login;
+	bool m_hired = false;       // the character we play came in as a bot
+	bool m_bots_allowed = false; // this login is SINGLE PLAYER's (BotHooks::any_login: any)
+	bool m_logged_out = false;  // the zone's let us go: the bots go too
+	bool m_switching = false;   // BuildZoneWindows is for another character of the same game
+	std::string m_switch_to;    // asked for, done as the next frame begins
+	void LoggingIn(const std::string &user, const std::string &password, bool single_player);
+	bool BotsAllowed() const { return m_ui.bots && m_bots_allowed; }
+	void BotFrame();                         // the bots told how we are, and their news
+	void BotCommand(const std::string &args); // /bot
+	std::string CantSwitch() const;          // why we can't leave this character now, or ""
+	void SwitchCharacter(const std::string &name);
+	CharacterState SaveCharacter();
+	void RestoreCharacter(const CharacterState &state);
+	std::string UiLayoutPath(const std::string &character) const;
+	// CEverQuest_EnterZone's StartWorldDisplay: the zone's view made, us in it.
+	void StartZoneView();
+	void ShowOurLook(); // our model, as we look and what we hold
+	void BuffLook(int slot); // what a buff on us does to our sight: blindness, the lens
+
 	uint64_t m_now_ms = 0;
 };

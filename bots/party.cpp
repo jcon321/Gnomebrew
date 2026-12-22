@@ -1,5 +1,9 @@
 #include "party.h"
 
+#include <algorithm>
+#include <cctype>
+#include <vector>
+
 BotConnection &Party::AddLeader(const BotAccount &account)
 {
 	m_leader_name = account.character;
@@ -10,9 +14,51 @@ BotConnection &Party::AddLeader(const BotAccount &account)
 
 Bot &Party::AddBot(const BotAccount &account)
 {
+	// Under the name it has at the time: a switch changes that.
+	auto bot = std::make_shared<Bot *>(nullptr);
 	std::string name = account.character;
-	m_bots.push_back(std::make_unique<Bot>(account, m_spells, [this, name](const std::string &line) { m_log(name, line); }));
+	m_bots.push_back(std::make_unique<Bot>(account, m_spells, [this, name, bot](const std::string &line) {
+		m_log(*bot ? (*bot)->Name() : name, line);
+	}));
+	*bot = m_bots.back().get();
 	return *m_bots.back();
+}
+
+void Party::SetLeader(const BotHooks::You &you)
+{
+	m_have_you = true;
+	m_you = you;
+	m_leader_name = you.name;
+}
+
+Bot *Party::Find(const std::string &name)
+{
+	for (auto &bot : m_bots)
+		if (std::equal(name.begin(), name.end(), bot->Name().begin(), bot->Name().end(), [](unsigned char a, unsigned char b) {
+				return std::tolower(a) == std::tolower(b);
+			}))
+			return bot.get();
+	return nullptr;
+}
+
+std::string Party::Swap(const std::string &name, ZoneSession &zone, CharacterState &state, uint64_t now_ms)
+{
+	Bot *bot = Find(name);
+	if (!bot)
+		return "There's no bot called " + name + ".";
+	if (std::string why = bot->CantSwitch(); !why.empty())
+		return why;
+	bot->SwapCharacter(zone, state, now_ms);
+	const ZoneProfile &me = zone.Profile();
+	BotHooks::You you;
+	you.name = me.name;
+	you.in_game = true;
+	you.zone = me.zone_id;
+	you.x = me.x, you.y = me.y, you.z = me.z;
+	you.hp = BotConnection::CurrentHp(zone);
+	you.max_hp = zone.MaxHp();
+	SetLeader(you);
+	return {};
 }
 
 bool Party::Start(uint64_t now_ms)
@@ -27,16 +73,22 @@ PartyView Party::View() const
 {
 	PartyView view;
 	view.leader = m_leader_name;
-	if (m_leader) {
+	auto add = [&](const ZoneSession &zone) {
+		view.members.push_back({zone.Profile().name, BotConnection::CurrentHp(zone), zone.MaxHp()});
+	};
+	if (m_leader || m_have_you)
 		view.crossings = &m_crossings;
-		if (m_leader->InZone()) {
-			view.leader_session = &m_leader->Zone();
-			view.members.push_back(&m_leader->Zone());
-		}
+	if (m_leader && m_leader->InZone()) {
+		view.leader_zone = m_leader->Zone().Profile().zone_id;
+		add(m_leader->Zone());
+	}
+	else if (m_have_you && m_you.zone != 0) {
+		view.leader_zone = m_you.zone;
+		view.members.push_back({m_you.name, m_you.hp, m_you.max_hp});
 	}
 	for (const auto &bot : m_bots)
 		if (bot->Connection().InZone())
-			view.members.push_back(&bot->Connection().Zone());
+			add(bot->Connection().Zone());
 	return view;
 }
 
@@ -85,6 +137,19 @@ void Party::Camp()
 		m_leader->Camp();
 	for (auto &bot : m_bots)
 		bot->Camp();
+}
+
+void Party::CancelCamp()
+{
+	for (auto &bot : m_bots)
+		bot->CancelCamp();
+}
+
+void Party::DropFinished()
+{
+	m_bots.erase(std::remove_if(m_bots.begin(), m_bots.end(), [](const std::unique_ptr<Bot> &bot) {
+		return bot->Connection().Finished();
+	}), m_bots.end());
 }
 
 bool Party::Finished() const

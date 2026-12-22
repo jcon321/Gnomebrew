@@ -16,6 +16,7 @@
 #include "held_cursor.h"
 #include "eqstr.h"
 #include "spell_file.h"
+#include "bot_runner.h"
 #include "frontend.h"
 #include "ini_file.h"
 #include "settings_file.h"
@@ -1015,6 +1016,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
 	}
 #endif
 
+	// The bots, behind SINGLE PLAYER's login (/bot); idle until the first one's brought in.
+	auto bots = std::make_unique<BotRunner>(&spells, Log);
+	bots->SetStringTable(ui.eqstr);
+	if (ui.spells)
+		ui.bots = bots->Hooks();
+
 	FrontEnd frontend(art, strings, text, config, ui);
 	frontend.log = Log;
 	frontend.SetGameResolution(width, height);
@@ -1139,6 +1146,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
 	mixer.SetSynth(nullptr);
 	Log("exit: sound closed");
 
+	Log("exit: stopping the bots");
+	bots.reset(); // the front end has had its last frame
 #ifdef GNOMEBREW_SINGLE_PLAYER
 	if (launcher) {
 		Log("exit: stopping the single player server");

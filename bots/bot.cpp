@@ -36,6 +36,7 @@ namespace
 Bot::Bot(BotAccount account, const SpellFile *spells, BotConnection::Log log)
 	: m_connection(std::move(account), spells, log), m_spells(spells), m_log(log)
 {
+	m_kept.hired = true;
 }
 
 void Bot::Do(const std::string &what, const std::string &why)
@@ -70,7 +71,14 @@ void Bot::EnterZone(uint64_t now_ms)
 	ZoneSession &zone = m_connection.Zone();
 	m_buffs.Attach(zone, m_spells, nullptr, [](const std::string &, int) {});
 	m_buffs.Reset(now_ms);
-	zone.current_buffs = [this](ZoneBuff *slots) {
+	m_kept.toggle_target = 0;
+	m_home = m_dead;
+	Settle(now_ms);
+}
+
+void Bot::Settle(uint64_t now_ms)
+{
+	m_connection.Zone().current_buffs = [this](ZoneBuff *slots) {
 		for (int i = 0; i < Buffs::Slots; ++i)
 			slots[i] = m_buffs.Slot(i);
 	};
@@ -80,7 +88,6 @@ void Bot::EnterZone(uint64_t now_ms)
 	std::fill(std::begin(m_gem_ready_ms), std::end(m_gem_ready_ms), uint64_t(0));
 	m_next_cast_ms = now_ms + 2000;
 	m_next_memorize_ms = now_ms + 2000;
-	m_home = m_dead;
 	m_enemy = 0;
 	m_attacking = m_following = m_moving = m_dead = m_frozen = false;
 	m_helpless_until_ms = 0;
@@ -96,6 +103,122 @@ void Bot::EnterZone(uint64_t now_ms)
 	m_doing.clear();
 	// The zone hears where we are from the start.
 	Stop(now_ms);
+}
+
+// ---- A switch
+
+std::string Bot::CantSwitch() const
+{
+	if (!m_connection.InZone() || m_connection.Zone().GetState() != ZoneSession::State::InZone)
+		return Name() + " isn't in a zone just now (" + BotConnection::StateName(m_connection.GetState()) + ").";
+	if (m_dead)
+		return Name() + " is dead.";
+	return {};
+}
+
+CharacterState Bot::Save(uint64_t now_ms) const
+{
+	const ZoneSession &zone = m_connection.Zone();
+	CharacterState state = m_kept;
+	state.buffs = m_buffs.Save();
+	// The cast, as SpellCast has it from asking for it to the zone's last word (OP_ManaChange).
+	state.cast = SpellCast::State();
+	state.cast.ability_ms = m_kept.cast.ability_ms;
+	std::copy(std::begin(m_gem_ready_ms), std::end(m_gem_ready_ms), state.cast.recast_ms);
+	state.cast.fizzle_ms = m_next_cast_ms;
+	if (m_cast.spell != 0) {
+		const SpellInfo *spell = m_spells->Find(m_cast.spell);
+		state.cast.spell = m_cast.spell;
+		state.cast.cast_ms = m_cast.began || !spell ? static_cast<int>(m_cast.ends_ms - std::min(m_cast.asked_ms, m_cast.ends_ms))
+		                                            : spell->cast_ms;
+		state.cast.timeout = m_cast.began ? m_cast.ends_ms : m_cast.asked_ms + static_cast<uint64_t>(state.cast.cast_ms);
+		state.cast.waiting = state.cast.casts = 1;
+		if (m_cast.went_off) {
+			state.cast.gem = SpellCast::GoneOffGem;
+			state.cast.fizzle_ms = now_ms + static_cast<uint64_t>(spell ? spell->recovery_ms : 1500);
+		}
+		else {
+			state.cast.gem = m_cast.gem;
+			state.cast.fizzle_ms = m_cast.asked_ms + SpellCast::AnswerWaitMs;
+			if (m_cast.gem >= 0 && m_cast.gem < ZoneProfile::Gems)
+				state.cast.recast_ms[m_cast.gem] = state.cast.fizzle_ms;
+		}
+	}
+	state.attack = state.attack_sent = m_attacking;
+	state.target = m_enemy != 0 ? m_enemy : m_cast.target;
+	state.attack_timer_ms = state.secondary_timer_ms = now_ms;
+	state.frozen = m_frozen;
+	state.frozen_silent = m_frozen && m_kept.frozen_silent;
+	state.stunned = !m_frozen && now_ms < m_helpless_until_ms;
+	state.stun_until_ms = state.stunned ? m_helpless_until_ms : 0;
+	state.knocked_out = zone.MaxHp() > 0 && BotConnection::CurrentHp(zone) < 1;
+	if (zone.Self().stance == Sitting)
+		state.sat_ms = m_stopped_ms;
+	state.hunger_ms = m_eat_ms;
+	return state;
+}
+
+void Bot::TakeOver(CharacterState state, uint64_t now_ms)
+{
+	ZoneSession &zone = m_connection.Zone();
+	m_kept = std::move(state);
+	m_dead = m_home = false;
+	m_buffs.Attach(zone, m_spells, nullptr, [](const std::string &, int) {});
+	m_buffs.Restore(m_kept.buffs);
+	Settle(now_ms);
+	const SpellCast::State &cast = m_kept.cast;
+	std::copy(std::begin(cast.recast_ms), std::end(cast.recast_ms), m_gem_ready_ms);
+	m_next_cast_ms = std::max(cast.fizzle_ms, now_ms);
+	if (cast.spell > 0) {
+		m_cast.spell = cast.spell;
+		m_cast.gem = cast.gem;
+		m_cast.target = m_kept.target;
+		m_cast.began = m_cast.players = true;
+		m_cast.went_off = cast.gem == SpellCast::GoneOffGem;
+		m_cast.asked_ms = now_ms;
+		m_cast.ends_ms = std::max(cast.timeout, now_ms);
+	}
+	m_eat_ms = m_kept.hunger_ms;
+	m_frozen = m_kept.frozen;
+	m_helpless_until_ms = m_kept.stunned ? m_kept.stun_until_ms : 0;
+	zone.SetUpdateMode(m_frozen ? ZoneSession::UpdateMode::Frozen : ZoneSession::UpdateMode::Normal);
+	zone.SetSteeredMovement(0, {});
+	// The zone holds back the blows and spells the player's chat filters hide, and we fight by those: all
+	// shown. ChatFilters::Packet's 17 ints; from guild chat to being missed (5 to 14) 1 shows, else 0.
+	std::vector<uint8_t> filters(17 * 4);
+	for (size_t i = 5; i <= 14; ++i)
+		filters[i * 4] = 1;
+	zone.SetServerFilters(filters);
+	// Their fight is ours now.
+	m_attacking = m_kept.attack_sent;
+	auto enemy = zone.Spawns().find(m_kept.target);
+	if (m_attacking && enemy != zone.Spawns().end() && enemy->second.npc == 1) {
+		m_enemy = m_kept.target;
+		m_enemy_ms = now_ms;
+	}
+	else
+		SetAttacking(false);
+	if (!m_kept.rez_request.empty()) {
+		m_log("accepting a resurrection");
+		zone.RezzAnswer(m_kept.rez_request, true);
+		m_kept.rez_request.clear();
+	}
+}
+
+void Bot::SwapCharacter(ZoneSession &zone, CharacterState &state, uint64_t now_ms)
+{
+	if (m_accept_ms != 0) // an invitation we were about to take
+		m_connection.Zone().GroupFollow(m_inviter);
+	CharacterState ours = Save(now_ms);
+	std::string was = Name();
+	m_connection.SwapCharacter(zone, state);
+	// The account's halves are swapped; ours goes back with them.
+	std::swap(ours.user, state.user);
+	std::swap(ours.password, state.password);
+	std::swap(ours.login, state.login);
+	std::swap(ours, state);
+	m_log("the player has " + was + " now, and I have " + Name());
+	TakeOver(std::move(ours), now_ms);
 }
 
 void Bot::Handle(const ZoneSession::Event &event, uint64_t now_ms, const PartyView &party)
@@ -219,6 +342,28 @@ void Bot::Handle(const ZoneSession::Event &event, uint64_t now_ms, const PartyVi
 		m_trail.Clear();
 		break;
 	}
+	case Type::GroupUpdated:
+		// Who leads it, for the player's group window if they take us over (Group::ZoneEvent).
+		switch (event.group.action) {
+		case 1:
+			if (event.group.names[0] == zone.Profile().name)
+				m_kept.group_leader.clear();
+			break;
+		case 5:
+		case 6:
+			m_kept.group_leader.clear();
+			break;
+		case 7:
+			m_kept.group_leader = event.group.leader;
+			break;
+		case 8:
+		case 9:
+			m_kept.group_leader = event.group.names[0];
+			break;
+		default:
+			break;
+		}
+		break;
 	case Type::ZoneDenied:
 		++m_zone_refusals;
 		// Longer each time, 2 s to 32: the next zone may still be starting.
@@ -364,10 +509,10 @@ Patient Bot::PatientOf(uint16_t id, uint64_t now_ms, const PartyView &party) con
 	patient.name = name;
 	patient.priority = name == party.leader;
 	// One of ours: its own session has the hit points.
-	for (const ZoneSession *member : party.members)
-		if (member->Profile().name == name && member->MaxHp() > 0) {
-			patient.max_hp = member->MaxHp();
-			patient.hp = std::min(BotConnection::CurrentHp(*member), patient.max_hp);
+	for (const PartyView::Member &member : party.members)
+		if (member.name == name && member.max_hp > 0) {
+			patient.max_hp = member.max_hp;
+			patient.hp = std::min(member.hp, member.max_hp);
 		}
 	return patient;
 }
@@ -379,8 +524,8 @@ std::vector<Patient> Bot::Patients(uint64_t now_ms, const PartyView &party) cons
 	auto ours = [&](const std::string &name) {
 		if (name == party.leader)
 			return true;
-		for (const ZoneSession *member : party.members)
-			if (member->Profile().name == name)
+		for (const PartyView::Member &member : party.members)
+			if (member.name == name)
 				return true;
 		return false;
 	};
@@ -430,7 +575,7 @@ bool Bot::KeepCasting(uint64_t now_ms, const PartyView &party)
 	Patient patient = PatientOf(m_cast.target, now_ms, party);
 	HealSpell heal;
 	heal.amount = spell ? HealAmount(*spell, zone.Profile().level) : 0;
-	if (!m_cast.drill && !m_cast.stopped && now_ms + 300 < m_cast.ends_ms && (patient.max_hp <= 0 || HealWasted(patient, heal))) {
+	if (!m_cast.drill && !m_cast.players && !m_cast.stopped && now_ms + 300 < m_cast.ends_ms && (patient.max_hp <= 0 || HealWasted(patient, heal))) {
 		m_cast.stopped = true;
 		m_log("stopping the heal: it isn't needed any more");
 		zone.StopCasting();
@@ -540,7 +685,7 @@ bool Bot::Scribe(uint64_t now_ms)
 {
 	// As a player does (SpellBook::StartScribe): a scroll we can learn onto the cursor, then into a free
 	// page of the book, sitting. The zone takes the scroll as it answers.
-	if (Fighting(now_ms))
+	if (Fighting(now_ms) || !m_kept.hired) // the player's own spells are theirs to choose
 		return false;
 	ZoneSession &zone = m_connection.Zone();
 	const ZoneProfile &me = zone.Profile();
@@ -604,7 +749,7 @@ bool Bot::Scribe(uint64_t now_ms)
 
 bool Bot::Memorize(uint64_t now_ms)
 {
-	if (Fighting(now_ms))
+	if (Fighting(now_ms) || !m_kept.hired)
 		return false;
 	ZoneSession &zone = m_connection.Zone();
 	const ZoneProfile &me = zone.Profile();
@@ -650,13 +795,13 @@ bool Bot::FollowOut(uint64_t now_ms, const PartyView &party)
 	Crossing crossing = m_asked;
 	if (party.crossings) {
 		auto it = party.crossings->find(here);
-		bool gone = !party.leader_session || party.leader_session->Profile().zone_id != here;
+		bool gone = party.leader_zone != here;
 		if (it != party.crossings->end() && gone)
 			crossing = it->second;
 	}
 	if (crossing.to == 0 || crossing.from != here) {
 		// Somebody else's program runs the leader: ask the server where they went.
-		if (!party.leader_session && !party.crossings && now_ms >= m_next_who_ms && now_ms - m_leader_seen_ms > 3000) {
+		if (party.leader_zone == 0 && !party.crossings && now_ms >= m_next_who_ms && now_ms - m_leader_seen_ms > 3000) {
 			m_next_who_ms = now_ms + 10000;
 			zone.WhoAll(party.leader, -1, -1, -1, -1, -1, -1);
 		}

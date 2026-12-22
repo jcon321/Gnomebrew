@@ -66,6 +66,14 @@ void ChatWindow::Add(const std::string &text, uint32_t rgb)
 	}
 }
 
+void ChatWindow::TakeLines(ChatWindow &from)
+{
+	Clear();
+	m_lines = std::move(from.m_lines);
+	m_history = std::move(from.m_history);
+	from.Clear();
+}
+
 void ChatWindow::Clear()
 {
 	m_dropped += m_lines.size();

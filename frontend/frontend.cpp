@@ -1035,6 +1035,7 @@ void FrontEnd::SubmitLogin()
 	}
 	m_login_status = m_strings.Get("CONNECT_LOGIN");
 	m_logging_in = true;
+	LoggingIn(m_user.text, m_password.text, false);
 	if (!m_session.Begin(m_config.login_host, m_config.login_port, m_user.text, m_password.text)) {
 		m_logging_in = false;
 		m_login_status.clear();
@@ -1136,6 +1137,7 @@ void FrontEnd::ShowSinglePlayerMessage(const std::string &text)
 void FrontEnd::SinglePlayerLogin()
 {
 	m_sp.login = m_ui.single_player.login();
+	LoggingIn(m_sp.login.user, m_sp.login.password, true);
 	m_sp.retries = 0;
 	m_sp.retry_at_ms = 0;
 	m_sp.step = SinglePlayerFlow::Step::LoggingIn;
@@ -1280,7 +1282,7 @@ void FrontEnd::HandleSessionEvents(const std::vector<LoginSession::Event> &event
 			break;
 		case Type::PlayApproved: {
 			// eqmain hands over to eqgame here, which runs WorldAuthenticate against the chosen server.
-			const LoginResult &result = m_session.Result();
+			const LoginResult &result = m_login = m_session.Result();
 			if (!m_ui.definitions) {
 				ShowMessage("Character select needs the EQ UI files.\n\n" + m_ui.error, [this](bool) { EnterStart(); });
 				break;
@@ -1360,6 +1362,7 @@ void FrontEnd::Update(uint64_t now_ms)
 		HandleZoneEvents(zone_events);
 	if (m_lost.shown)
 		return;
+	BotFrame();
 	if (m_screen == Screen::Zone)
 		ChatServerGiveTime(); // DoMainLoop's
 	WorldLoadingFrame(now_ms);
@@ -2996,7 +2999,10 @@ ZoneView::NameLine FrontEnd::NameLineTexture(const std::string &text, uint64_t n
 void FrontEnd::EnterZoneScreen(bool zoning)
 {
 	m_screen = Screen::Zone;
+	m_logged_out = false;
+	m_switch_to.clear();
 	if (!zoning) {
+		m_hired = false;
 		m_chats.Detach();
 		m_chats.Main().Clear();
 		m_game_values.target = 0;
@@ -3098,10 +3104,11 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 	const std::string &name = m_zone.Profile().name;
 	m_ui_layout_path.clear();
 	if (!m_config.ui_dir.empty() && !name.empty())
-		m_ui_layout_path = m_config.ui_dir + "/UI_" + name + "_" + m_config.login_host.substr(0, 7) + ".ini";
+		m_ui_layout_path = UiLayoutPath(name);
 	// ProcessGameLoop's CDisplay::ReloadUI(1) as the main loop begins: InitNewUI with the
 	// character's skin, the UI ini's (ReloadUI's own load is done by its caller).
-	if (!reload && !m_ui_layout_path.empty() && !m_ui.eq_dir.empty())
+	// A switch (ours) reads the skin again only when it's another.
+	if (!reload && !m_ui_layout_path.empty() && !m_ui.eq_dir.empty() && !(m_switching && LayoutSkin() == m_skin_name))
 		LoadSkin();
 	if (!m_ui.definitions || !m_ui.textures)
 		return;
@@ -3728,6 +3735,7 @@ void FrontEnd::DeactivateMainUI()
 	// with CleanUpNewUI, unanswered.
 	m_question.open = false;
 	m_question.answer = nullptr;
+	m_rez_asking = false;
 	m_destroy_until_ms = 0;
 	m_gems.Deactivate();
 	m_inspect.Deactivate();
@@ -4809,12 +4817,20 @@ void FrontEnd::HandleSpecialPCAffects()
 			m_buffs.RemoveAffect(spell->spas[0]);
 			continue;
 		}
-		if (spell->HasSpa(34) || spell->HasSpa(20))
-			SetBlind(true);
-		for (int i = 0; i < 12; ++i)
-			if (spell->spas[i] == 87 && m_zone_view)
-				m_zone_view->SetViewAngle(static_cast<float>(m_buffs.OurValue(*spell, m_buffs.Slot(slot).level, i, &m_buffs.Slot(slot))));
+		BuffLook(slot);
 	}
+}
+
+void FrontEnd::BuffLook(int slot)
+{
+	const SpellInfo *spell = m_buffs.SlotSpell(slot);
+	if (!spell)
+		return;
+	if (spell->HasSpa(34) || spell->HasSpa(20))
+		SetBlind(true);
+	for (int i = 0; i < 12; ++i)
+		if (spell->spas[i] == 87 && m_zone_view)
+			m_zone_view->SetViewAngle(static_cast<float>(m_buffs.OurValue(*spell, m_buffs.Slot(slot).level, i, &m_buffs.Slot(slot))));
 }
 
 void FrontEnd::SetViewActorByName(uint16_t id)
@@ -7295,6 +7311,47 @@ void FrontEnd::PoisonPassageOfTime(uint64_t now_ms)
 	m_poison_item = 0;
 }
 
+void FrontEnd::StartZoneView()
+{
+	m_zone_view = std::make_unique<ZoneView>(m_ui.eq_dir, MakeRenderer());
+	m_zone_view->SetCameraSetup(&m_camera);
+	m_zone_view->SetVeliousTextures(m_config.velious_textures);
+	m_zone_view->SetLuclinModels(m_config.luclin_models);
+	// InitWorld loads the global models once, as the world's entered; zone lines keep them.
+	if (!m_world_models)
+		m_world_models = std::make_shared<render::CharacterModels>();
+	m_zone_view->SetWorldModels(m_world_models);
+	if (!m_world_effects)
+		m_world_effects = std::make_shared<SpellEffects>();
+	if (!m_world_sky)
+		m_world_sky = std::make_shared<render::SkyFiles>();
+	m_zone_view->SetWorldEffects(m_world_effects, m_world_sky);
+	m_zone_view->SetSpellFile(m_ui.spells);
+	m_zone_view->SetFallDamage([this](float fall) { return TakeFallDamage(fall); });
+	m_zone_view->SetBlind(m_blind);
+	ApplyDisplayOptions();
+	m_zone_view->StartLoading(m_zone.Info());
+	m_zone_view->SetSound(m_sound.get());
+	if (m_sound) // StartWorldDisplay
+		m_sound->SetCurrentZone(m_zone.Info().short_name);
+	const ZoneSpawn &me = m_zone.Self();
+	ShowOurLook();
+	m_zone_view->SetPlayerPosition(me.x, me.y, me.z, me.heading);
+	if (!m_switching) // the buffs of another character already here stay
+		HandleSpecialPCAffects(); // EQPlayer::EQPlayer's, ours made
+	if (!m_zone.Doors().empty())
+		m_zone_view->SetDoors(m_zone.Doors(), m_now_ms, m_zone.Profile().zone_id);
+	for (const auto &[drop_id, item] : m_zone.GroundItems())
+		m_zone_view->AddGroundItem(drop_id, item.model, item.x, item.y, item.z, item.heading);
+}
+
+void FrontEnd::ShowOurLook()
+{
+	const ZoneSpawn &me = m_zone.Self();
+	m_zone_view->SetPlayer(PlayerAppearance(m_zone), me.walk_speed, me.run_speed);
+	m_my_look_serial = me.look_serial;
+}
+
 void FrontEnd::HandleZoneEvents(const std::vector<ZoneSession::Event> &events)
 {
 	using Type = ZoneSession::Event::Type;
@@ -7343,36 +7400,7 @@ void FrontEnd::HandleZoneEvents(const std::vector<ZoneSession::Event> &events)
 			// character (OP_ZoneEntry came first) in it.
 			if (m_ui.eq_dir.empty())
 				break;
-			m_zone_view = std::make_unique<ZoneView>(m_ui.eq_dir, MakeRenderer());
-			m_zone_view->SetCameraSetup(&m_camera);
-			m_zone_view->SetVeliousTextures(m_config.velious_textures);
-			m_zone_view->SetLuclinModels(m_config.luclin_models);
-			// InitWorld loads the global models once, as the world's entered; zone lines keep them.
-			if (!m_world_models)
-				m_world_models = std::make_shared<render::CharacterModels>();
-			m_zone_view->SetWorldModels(m_world_models);
-			if (!m_world_effects)
-				m_world_effects = std::make_shared<SpellEffects>();
-			if (!m_world_sky)
-				m_world_sky = std::make_shared<render::SkyFiles>();
-			m_zone_view->SetWorldEffects(m_world_effects, m_world_sky);
-			m_zone_view->SetSpellFile(m_ui.spells);
-			m_zone_view->SetFallDamage([this](float fall) { return TakeFallDamage(fall); });
-			m_zone_view->SetBlind(m_blind);
-			ApplyDisplayOptions();
-			m_zone_view->StartLoading(m_zone.Info());
-			m_zone_view->SetSound(m_sound.get());
-			if (m_sound) // StartWorldDisplay
-				m_sound->SetCurrentZone(m_zone.Info().short_name);
-			const ZoneSpawn &me = m_zone.Self();
-			m_zone_view->SetPlayer(PlayerAppearance(m_zone), me.walk_speed, me.run_speed);
-			m_my_look_serial = me.look_serial;
-			m_zone_view->SetPlayerPosition(me.x, me.y, me.z, me.heading);
-			HandleSpecialPCAffects(); // EQPlayer::EQPlayer's, ours made
-			if (!m_zone.Doors().empty())
-				m_zone_view->SetDoors(m_zone.Doors(), m_now_ms, m_zone.Profile().zone_id);
-			for (const auto &[drop_id, item] : m_zone.GroundItems())
-				m_zone_view->AddGroundItem(drop_id, item.model, item.x, item.y, item.z, item.heading);
+			StartZoneView();
 			break;
 		}
 		case Type::DoorsSpawned:
@@ -7622,6 +7650,10 @@ void FrontEnd::HandleZoneEvents(const std::vector<ZoneSession::Event> &events)
 			}
 			break;
 		case Type::ZoneApproved:
+			if (m_ui.bots && !m_dead) { // the way we went, for whoever follows us
+				const ZoneProfile &me = m_zone.Profile();
+				m_ui.bots.crossed(me.zone_id, static_cast<uint32_t>(event.value), me.x, me.y, me.z);
+			}
 			// MoveToZone_2: "LOADING, PLEASE WAIT...", then the zone lets us go (Departed).
 			m_zoning = true;
 			DeactivateFacePick(); // CDisplay_DeactivateMainUI's
@@ -7646,7 +7678,7 @@ void FrontEnd::HandleZoneEvents(const std::vector<ZoneSession::Event> &events)
 			// Back to world, zoning: it sends the next zone's address (a ZoneServer event).
 			std::string character = m_zone.Profile().name;
 			m_zone.Close();
-			const LoginResult &result = m_session.Result();
+			const LoginResult &result = m_login;
 			if (!m_world.BeginZoning(result.world.address, m_config.world_port, result.session_name, result.world_key, character)) {
 				// ProcessGameLoop: WorldAuthenticate failing ("World not ready"), Discon.bmp.
 				m_zoning = false;
@@ -7974,6 +8006,7 @@ void FrontEnd::HandleZoneEvents(const std::vector<ZoneSession::Event> &events)
 			m_group.Clear();
 			m_raid.Clear();
 			m_zone.FinishLogout();
+			m_logged_out = true;
 			if (m_zone.CampTo() != 0 && m_logout_text.empty()) {
 				// /camp desktop or server: DoMainLoop's 0xca, the game ends (GameState 0xff).
 				m_zone.SetCampTo(0);

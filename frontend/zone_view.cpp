@@ -225,6 +225,45 @@ void ZoneView::SetPlayerPosition(float x, float y, float z, float heading)
 	m_position_dirty = true;
 }
 
+void ZoneView::ChangePlayer(uint16_t id)
+{
+	if (auto it = m_actors.find(id); it != m_actors.end()) { // drawn as us now
+		if (m_sound)
+			m_sound->RemoveActorLoop(id);
+		m_zone.RemoveActor(id);
+		m_actors.erase(it);
+	}
+	m_my_id = id;
+	m_mounts.clear();
+	m_horse = 0;
+	m_rider_attached = false;
+	m_horse_head_changed = false;
+	m_driven = 0;
+	m_drive_walk = false;
+	m_view_actor = 0;
+	m_vehicle_pending = 0;
+	m_vehicle_result = VehicleResult::None;
+	m_movement.SetMounted(false);
+	m_movement.ClearVehicle();
+	m_dead = m_under_world = false;
+	m_animation = "P01";
+	m_animation_ms = m_legs_ms = m_idle_ms = m_fidget_ms = 0;
+	m_animation_rate = 1;
+	m_animation_reversed = m_legs_reversed = m_shuffling = m_standing_up = m_jump_pressed = false;
+	m_action.clear();
+	m_legs.clear();
+	m_pose.clear();
+	m_stance = 100;
+	m_eye_drop = m_jump_track_ms = m_mouse_heading_speed = m_mouse_turn = m_frame_mouse_turn = 0;
+	m_last_move_ms = 0;
+	m_touch_probed = false; // or what lies between the two of us would be touched
+	m_doors_under.clear();
+	m_model_dirty = true;
+	// Not placed until PlacePlayer has put us there: no update of ours goes with the other's place.
+	m_placed = false;
+	m_position_dirty = true;
+}
+
 void ZoneView::SpellMove(float x, float y, float z, float heading, bool drop)
 {
 	if (drop && m_placed) {

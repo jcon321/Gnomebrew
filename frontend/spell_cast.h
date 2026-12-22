@@ -90,6 +90,20 @@ public:
 
 	void Attach(WindowManager &windows, ZoneSession &zone, const SpellFile *spells, const EqStr *eqstr, Host host);
 	void Reset(); // a new zone: nothing cast, nothing waited for
+	// Ours (bots): the cast going and the timers, for whoever runs the character next.
+	struct State
+	{
+		int spell = -1, gem = 0;
+		uint64_t timeout = 0;
+		int cast_ms = 0;
+		uint64_t recast_ms[8] = {};
+		uint64_t fizzle_ms = 0, ability_ms = 0;
+		int waiting = 0, casts = 0;
+	};
+	static constexpr int GoneOffGem = 0xff; // State::gem once the zone says the spell went off
+	static constexpr uint64_t AnswerWaitMs = 10000; // a gem's recast while the zone hasn't answered
+	State Save() const;
+	void Restore(const State &state);
 
 	// HandleSpellLeftClick, without a book spell on the cursor.
 	void GemClicked(int gem, uint64_t now_ms);

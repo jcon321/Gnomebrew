@@ -4,6 +4,7 @@
 // own). See HeadlessClientBots.md.
 
 #include "bot.h"
+#include "bot_hooks.h"
 
 #include <memory>
 #include <string>
@@ -18,12 +19,22 @@ public:
 	// Whom the bots follow. With an account it's a character of ours, else someone else in the game.
 	void SetLeader(const std::string &name) { m_leader_name = name; }
 	BotConnection &AddLeader(const BotAccount &account);
+	// Or the player, whose session the game runs: how they are now (HeadlessClientBots.md, Switching).
+	void SetLeader(const BotHooks::You &you);
+	void LeaderCrossed(const Crossing &crossing) { m_crossings[crossing.from] = crossing; }
+	const BotHooks::You &You() const { return m_you; }
+	Bot *Find(const std::string &name); // in any case; null when there's none
+	// The player into the bot's character and the bot into theirs, whose session `zone` is; whom the bots
+	// follow changes with it. "" or why not, with nothing done.
+	std::string Swap(const std::string &name, ZoneSession &zone, CharacterState &state, uint64_t now_ms);
 	Bot &AddBot(const BotAccount &account);
 
 	bool Start(uint64_t now_ms); // false: one of them wasn't for a local server
 	void Step(uint64_t now_ms);  // call it about every 50 ms
 	void Camp();                 // everyone out
+	void CancelCamp();
 	bool Finished() const;       // and they're all gone
+	void DropFinished();         // those who are gone, off the list
 
 	std::vector<std::unique_ptr<Bot>> &Bots() { return m_bots; }
 	BotConnection *Leader() { return m_leader.get(); }
@@ -37,6 +48,8 @@ private:
 	Log m_log;
 	std::string m_leader_name;
 	std::unique_ptr<BotConnection> m_leader;
+	bool m_have_you = false; // SetLeader's
+	BotHooks::You m_you;
 	std::vector<ZoneSession::Event> m_leader_events;
 	bool m_leader_dead = false; // going home isn't a way to follow
 	std::map<uint32_t, Crossing> m_crossings;
