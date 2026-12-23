@@ -266,10 +266,8 @@ namespace render
 		Material material;
 		material.blend = Blend::Additive;
 		material.two_sided = true;
-		if (!m_def.fog) {
-			material.fog = false;
-			material.texel_alpha = true;
-		}
+		material.fog = m_def.fog;
+		material.texel_alpha = m_def.texel_alpha;
 
 		switch (m_def.kind) {
 		case ParticleCloudDef::Kind::Points:

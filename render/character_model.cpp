@@ -174,6 +174,7 @@ namespace render
 				if (const Texture *texture = textures.Get(name, info.masked))
 					def.frames.push_back(texture);
 			def.frame_ms = cloud.sprite.frame_ms;
+			def.fog = info.blend != Blend::Additive; // flushSpecialEffects @1006d820
 			return true;
 		}
 

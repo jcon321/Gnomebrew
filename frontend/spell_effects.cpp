@@ -85,6 +85,7 @@ namespace
 		def.kind = Def::Kind::Sprites;
 		def.flags = 0x701;
 		def.fog = false;
+		def.texel_alpha = true;
 		def.max_particles = row.max;
 		def.gravity = row.gravity;
 		def.gravity_direction = {0, 0, -1};

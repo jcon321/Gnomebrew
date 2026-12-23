@@ -80,9 +80,10 @@ namespace render
 		const Texture *sprite = nullptr;   // sprites' and rings'
 		std::vector<const Texture *> frames; // an animated sprite's, in place of `sprite`
 		uint32_t frame_ms = 0;
-		// false: drawn clear of the fog, the sprites' masked texels cut out (a spell's old effect,
-		// as the Luclin ones: fogged additive sprites show the fog's color over their dark squares)
+		// false: drawn clear of the fog, as eqgfx draws what's additive (fogged, a sprite adds the
+		// fog's color all over its dark square: a held sword's glow, a spell's old effect)
 		bool fog = true;
+		bool texel_alpha = false; // the sprites' masked texels cut out (Material::texel_alpha)
 	};
 
 	// t3dSetPCloudDensityMultiplierAndRecalc's multiplier (eqgfx's DAT_100f6a00): the options'

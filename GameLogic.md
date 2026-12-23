@@ -227,7 +227,9 @@ do:
   ("Click on a character..."). That box is in screen coordinates (`RelativePosition` false, at
   0, 420 in the XML), and `Bottom` moves it to x 0 and the screen's height (`CXWndManager`+0xc0;
   +0xbc is the width) less its own, the bottom left corner. Only `Activate` does this, so a resize
-  while exploring leaves the box where it is (`FrontEnd::EnterExplorationMode`). Explore switches to
+  while exploring leaves the box where it is (`FrontEnd::EnterExplorationMode`). The window is only 400 by
+  20, and neither box is cut to it: `GetClientClipRect` and `GetScreenClipRect` cut a window to its parent
+  only with `CXWnd`+0x55, from style 0x80 (`SidlWindow`'s `OnScreen`). Explore switches to
   the default camera (`CDisplay_SwitchToDefaultCameraMode`: `DAT_0063b8ec`, first person until F9's
   `CDisplay_ToggleView` changes it). `CreateExplorationModePlayers` stands the account's other
   characters round ours (`SetRoomLocationByIndex`: our class's room spot 4 up, then by index 20 out
@@ -246,7 +248,9 @@ do:
   `ProcessMovementKeys` and so `ExecuteCmd` for every command bound to it. Before `InitGameUI`
   there's no window, target or chat line for most of them; what works is the moves, Autorun,
   Jump, Run/walk, Look up and down (to 128), Center view, the zoom keys, F9's view, Toggle mouse
-  look, the clip plane and a screenshot (`FrontEnd::ExploreCommand`). A left click
+  look, the clip plane and a screenshot (`FrontEnd::ExploreCommand`). The left button pressed while the
+  right one's looking runs forward (`CEverQuest_LMouseDown`'s `DAT_00798570`, which `ProcessControls`
+  reads), and letting it go then isn't a click (`CEverQuest_LMouseUp`). A left click
   on another character selects it (`CEverQuest::LeftClickedOnPlayer` by name), which leaves and comes
   back into explore mode with it (`SelectCharacter`); with nobody there, on a door,
   `CEverQuest_ClickedSwitch` uses it. `EQSwitch::UseSwitch` checks the reach as in a zone
@@ -453,7 +457,8 @@ Things learned about the files:
   alpha is mostly 96..127. We draw at 128 and over, and load those files' masked textures as alpha
   0 or 255 by 16 (`TextureCache::SetMaskReference`).
 - Additive surfaces (fires, glows, glass) aren't fogged: `flushSpecialEffects` (@1006d820) turns
-  `D3DRS_FOGENABLE` off around its ONE/ONE batches. Ours: `Material::fog`.
+  `D3DRS_FOGENABLE` off around its ONE/ONE batches, the particle clouds' sprites with them (the
+  warrior's Blade of Strategy, IT142, glows by one). Ours: `Material::fog`, `ParticleCloudDef::fog`.
 - eqgfx makes no mipmaps for a texture of 32x32 or less (`T3D_LoadTextureResource` @1000f9d0) and draws
   blended batches in texture order; ours has mipmaps for all and sorts by depth (README's Left out).
 - Our mipmaps average a masked texture's color over its opaque texels only. A texture with no opaque
