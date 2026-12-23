@@ -2,6 +2,8 @@
 
 #include "chat_text.h"
 #include "inventory.h"
+#include "opcodes.h"
+#include "skills.h"
 #include "spell_file.h"
 
 #include <algorithm>
@@ -13,25 +15,24 @@ namespace
 	constexpr float FollowStart = 25, FollowStop = 12; // how far behind before we go, and how close we come
 	constexpr float RunSpeed = 0.7f;                   // a player's, each 50 ms
 	constexpr float MeleeReach = 10;
-	constexpr uint64_t EnemyMs = 8000;                 // a fight's over this long after the last blow
+	constexpr uint64_t TauntMs = 6200;                 // its reuse
+	constexpr int TauntSkill = 73;
 	constexpr uint64_t HitWindowMs = 6000;             // damage per second is measured over this
-	constexpr int FightMana = 40;                      // a healer with less, in percent, rests instead
 	constexpr uint8_t Standing = 100, Sitting = 110;
 
 	Place PlaceOf(const ZoneSpawn &spawn) { return {spawn.x, spawn.y, spawn.z}; }
-
-	// Hit points a character of this class about has: the server tells us only others' percentages.
-	int GuessMaxHp(int class_id, int level)
-	{
-		int each = class_id == 1 ? 25 : class_id == 3 || class_id == 5 ? 22 : class_id >= 11 && class_id <= 14 ? 12
-		           : class_id == 2 || class_id == 6 || class_id == 10 ? 15 : 19;
-		return std::max(20, level * each * 4 / 3);
-	}
 
 	bool WisdomCaster(int class_id)
 	{
 		return class_id == 2 || class_id == 3 || class_id == 4 || class_id == 6 || class_id == 10 || class_id == 15;
 	}
+}
+
+int GuessMaxHp(int class_id, int level)
+{
+	int each = class_id == 1 ? 25 : class_id == 3 || class_id == 5 ? 22 : class_id >= 11 && class_id <= 14 ? 12
+	           : class_id == 2 || class_id == 6 || class_id == 10 ? 15 : 19;
+	return std::max(20, level * each * 4 / 3);
 }
 
 Bot::Bot(BotAccount account, const SpellFile *spells, BotConnection::Log log)
@@ -46,6 +47,8 @@ void Bot::Do(const std::string &what, const std::string &why)
 		return;
 	m_doing = what;
 	m_log(why.empty() ? what : what + ": " + why);
+	if (on_doing)
+		on_doing(what, why);
 }
 
 void Bot::Camp()
@@ -61,13 +64,13 @@ void Bot::Camp()
 
 void Bot::Pump(uint64_t now_ms, bool may_login, const PartyView &party)
 {
-	std::vector<ZoneSession::Event> events;
-	m_connection.Pump(now_ms, may_login, events);
+	m_events.clear();
+	m_connection.Pump(now_ms, may_login, m_events);
 	if (m_connection.GetState() == BotConnection::State::LoggingIn) { // from the start: the zone says what's left of them
 		m_kept.group_leader.clear();
 		m_kept.raid = RaidState();
 	}
-	for (const ZoneSession::Event &event : events)
+	for (const ZoneSession::Event &event : m_events)
 		Handle(event, now_ms, party);
 }
 
@@ -99,7 +102,9 @@ void Bot::Settle(uint64_t now_ms)
 	std::fill(std::begin(m_gem_ready_ms), std::end(m_gem_ready_ms), uint64_t(0));
 	m_next_cast_ms = now_ms + 2000;
 	m_next_memorize_ms = now_ms + 2000;
-	m_enemy = 0;
+	m_enemy = m_targeted = 0;
+	m_job = Job();
+	m_went_off.reset();
 	m_attacking = m_following = m_moving = m_dead = m_frozen = false;
 	m_helpless_until_ms = 0;
 	m_step_ms = m_stopped_ms = now_ms;
@@ -183,6 +188,8 @@ void Bot::TakeOver(CharacterState state, uint64_t now_ms)
 	m_next_cast_ms = std::max(cast.fizzle_ms, now_ms);
 	if (cast.spell > 0) {
 		m_cast.spell = cast.spell;
+		const SpellInfo *spell = m_spells->Find(cast.spell);
+		m_cast.use = spell ? UseOf(*spell, zone.Profile().level) : SpellUse::None;
 		m_cast.gem = cast.gem;
 		m_cast.target = m_kept.target;
 		m_cast.began = m_cast.players = true;
@@ -205,8 +212,10 @@ void Bot::TakeOver(CharacterState state, uint64_t now_ms)
 	m_attacking = m_kept.attack_sent;
 	auto enemy = zone.Spawns().find(m_kept.target);
 	if (m_attacking && enemy != zone.Spawns().end() && enemy->second.npc == 1) {
-		m_enemy = m_kept.target;
-		m_enemy_ms = now_ms;
+		m_enemy = m_targeted = m_kept.target;
+		m_job.kind = Job::Kind::Attack; // until the brain says
+		m_job.target = m_enemy;
+		m_job.fighting = true;
 	}
 	else
 		SetAttacking(false);
@@ -273,8 +282,12 @@ void Bot::Handle(const ZoneSession::Event &event, uint64_t now_ms, const PartyVi
 		if (m_cast.spell != 0) {
 			const SpellInfo *spell = m_spells->Find(m_cast.spell);
 			if (m_cast.went_off) {
-				++m_heals_landed;
-				++m_record.landed;
+				if (m_cast.use == SpellUse::Heal) {
+					++m_heals_landed;
+					++m_record.landed;
+				}
+				else if (m_cast.use != SpellUse::None && m_cast.use != SpellUse::Nuke)
+					m_went_off = {m_cast.target, m_cast.use};
 				m_failed_casts = 0;
 				m_next_cast_ms = now_ms + static_cast<uint64_t>(spell ? spell->recovery_ms : 1500);
 			}
@@ -295,20 +308,6 @@ void Bot::Handle(const ZoneSession::Event &event, uint64_t now_ms, const PartyVi
 		const ZoneCast &hit = event.cast;
 		if (hit.damage > 0)
 			m_hits[hit.target].push_back({now_ms, hit.damage});
-		auto npc = [&](uint16_t id) {
-			auto it = zone.Spawns().find(id);
-			return it != zone.Spawns().end() && it->second.npc == 1 && it->second.pet_owner == 0;
-		};
-		const ZoneSpawn *leader = Leader(party);
-		if (leader && hit.caster == leader->id && npc(hit.target)) {
-			// What the leader fights, we fight.
-			m_enemy = hit.target;
-			m_enemy_ms = now_ms;
-		}
-		else if (hit.target == me && npc(hit.caster) && (m_enemy == 0 || m_enemy == hit.caster) && !leader) {
-			m_enemy = hit.caster; // nobody to follow: we look after ourselves
-			m_enemy_ms = now_ms;
-		}
 		break;
 	}
 	case Type::Died:
@@ -467,10 +466,6 @@ void Bot::Act(uint64_t now_ms, const PartyView &party)
 		m_home = false;
 		m_with = party.leader;
 	}
-	if (m_enemy != 0 && now_ms - m_enemy_ms > EnemyMs) {
-		m_enemy = 0;
-		SetAttacking(false);
-	}
 	if (m_accept_ms != 0 && now_ms >= m_accept_ms) {
 		m_accept_ms = 0;
 		m_log("joining " + m_inviter + "'s group");
@@ -500,7 +495,7 @@ void Bot::Act(uint64_t now_ms, const PartyView &party)
 	if (ComeToLeader(now_ms, party))
 		return;
 	Eat(now_ms);
-	if (KeepCasting(now_ms, party) || Heal(now_ms, party) || FollowOut(now_ms, party) || Fight(now_ms) ||
+	if (KeepCasting(now_ms, party) || CastJob(now_ms, party) || FollowOut(now_ms, party) || Fight(now_ms) ||
 		Follow(now_ms, party) || Drill(now_ms, party) || Scribe(now_ms) || Memorize(now_ms))
 		return;
 	Rest(now_ms);
@@ -620,23 +615,54 @@ Patient Bot::PatientOf(uint16_t id, uint64_t now_ms, const PartyView &party) con
 	return patient;
 }
 
-std::vector<Patient> Bot::Patients(uint64_t now_ms, const PartyView &party) const
+BrainMember Bot::Describe(uint64_t now_ms) const
 {
 	const ZoneSession &zone = m_connection.Zone();
-	std::vector<Patient> patients;
-	auto ours = [&](const std::string &name) {
-		if (name == party.leader)
-			return true;
-		for (const PartyView::Member &member : party.members)
-			if (member.name == name)
-				return true;
-		return false;
-	};
-	patients.push_back(PatientOf(zone.MySpawnId(), now_ms, party));
-	for (const auto &[id, spawn] : zone.Spawns())
-		if (id != zone.MySpawnId() && spawn.npc == 0 && ours(spawn.name))
-			patients.push_back(PatientOf(id, now_ms, party));
-	return patients;
+	const ZoneProfile &me = zone.Profile();
+	BrainMember m;
+	m.ours = true;
+	m.id = zone.MySpawnId();
+	m.name = Name();
+	m.class_id = me.class_id;
+	m.level = me.level;
+	m.hp = BotConnection::CurrentHp(zone);
+	m.max_hp = zone.MaxHp();
+	m.damage_per_s = DamageRate(m.id, now_ms);
+	m.mana = me.mana;
+	m.max_mana = MaxMana();
+	m.at = Here();
+	m.up = !m_dead && m.hp >= 1 && !m_come;
+	m.able = m.up && !m_frozen && now_ms >= m_helpless_until_ms;
+	m.casting = m_cast.spell != 0 && !m_cast.stopped;
+	m.cast_use = m_cast.use;
+	m.cast_target = m_cast.target;
+	if (const SpellInfo *spell = m_spells->Find(m_cast.spell))
+		m.cast_power = PowerOf(*spell, me.level);
+	m.taunt_ready = Skills::HasSkill(me, TauntSkill) > 0 && now_ms - m_taunt_ms > TauntMs;
+	for (int gem = 0; gem < ZoneProfile::Gems; ++gem) {
+		const SpellInfo *spell = m_spells->Find(me.mem_spells[gem]);
+		if (!spell || spell->ClassLevel(me.class_id) > me.level)
+			continue;
+		BrainSpell s;
+		s.use = UseOf(*spell, me.level);
+		if (s.use == SpellUse::None)
+			continue;
+		s.spell = spell->id;
+		s.gem = gem;
+		s.power = PowerOf(*spell, me.level);
+		s.cast_ms = spell->cast_ms;
+		s.mana = spell->mana;
+		s.range = spell->range;
+		s.ready = now_ms >= m_gem_ready_ms[gem];
+		s.name = spell->name;
+		m.spells.push_back(s);
+	}
+	return m;
+}
+
+void Bot::SetJob(const Job &job)
+{
+	m_job = job;
 }
 
 std::vector<HealSpell> Bot::ReadyHeals(uint64_t now_ms) const
@@ -678,7 +704,7 @@ bool Bot::KeepCasting(uint64_t now_ms, const PartyView &party)
 	Patient patient = PatientOf(m_cast.target, now_ms, party);
 	HealSpell heal;
 	heal.amount = spell ? HealAmount(*spell, zone.Profile().level) : 0;
-	if (!m_cast.drill && !m_cast.players && !m_cast.stopped && now_ms + 300 < m_cast.ends_ms && (patient.max_hp <= 0 || HealWasted(patient, heal))) {
+	if (m_cast.use == SpellUse::Heal && !m_cast.drill && !m_cast.players && !m_cast.stopped && now_ms + 300 < m_cast.ends_ms && (patient.max_hp <= 0 || HealWasted(patient, heal))) {
 		m_cast.stopped = true;
 		m_log("stopping the heal: it isn't needed any more");
 		zone.StopCasting();
@@ -686,50 +712,52 @@ bool Bot::KeepCasting(uint64_t now_ms, const PartyView &party)
 	return true;
 }
 
-bool Bot::Heal(uint64_t now_ms, const PartyView &party)
+bool Bot::CastJob(uint64_t now_ms, const PartyView &party)
 {
+	if (m_job.kind != Job::Kind::Cast)
+		return false;
 	ZoneSession &zone = m_connection.Zone();
-	std::vector<HealSpell> heals = ReadyHeals(now_ms);
-	if (heals.empty())
-		return false;
-	std::vector<Patient> patients = Patients(now_ms, party);
-	HealChoice choice = ChooseHeal(patients, heals, zone.Profile().mana);
-	if (!choice)
-		return false;
-	const Patient &patient = patients[static_cast<size_t>(choice.patient)];
-	const HealSpell &heal = heals[static_cast<size_t>(choice.spell)];
-
-	if (patient.id != zone.MySpawnId()) {
-		auto it = zone.Spawns().find(patient.id);
-		if (it == zone.Spawns().end())
+	const bool heal = m_job.use == SpellUse::Heal;
+	if (m_job.target != zone.MySpawnId()) {
+		auto it = zone.Spawns().find(m_job.target);
+		if (it == zone.Spawns().end() || it->second.npc != (heal ? 0 : 1)) {
+			m_job.kind = Job::Kind::None;
 			return false;
+		}
 		Place there = PlaceOf(it->second);
 		// Well inside its range, and closer after a cast that never began (no line of sight).
-		float reach = std::max(8.0f, heal.range * 0.8f - 25.0f * static_cast<float>(m_failed_casts));
+		float reach = std::max(8.0f, m_job.range * 0.8f - 25.0f * static_cast<float>(m_failed_casts));
 		if (Distance(Here(), there) > reach) {
-			Do("going to heal " + patient.name);
-			Walk(patient.name == party.leader ? m_trail.Next(Here(), there) : there, now_ms);
+			SetAttacking(false);
+			Do("going to cast on " + m_job.target_name, m_job.why);
+			Walk(m_job.target_name == party.leader ? m_trail.Next(Here(), there) : there, now_ms);
 			return true;
 		}
 		Face(there);
 	}
 	Stop(now_ms);
 	Stand();
+	if (!heal) {
+		SetAttacking(false);
+		Target(m_job.target); // so that we hear how it does
+	}
 	// The zone drops a cast that starts before it's heard we stopped.
 	if (now_ms < m_next_cast_ms || now_ms - m_stopped_ms < 400)
 		return true;
-	const SpellInfo *spell = m_spells->Find(heal.spell);
 	m_doing.clear(); // each cast is a decision of its own in the log
-	Do("healing " + patient.name, (spell ? spell->name : std::to_string(heal.spell)) + ", they're at " +
-		std::to_string(patient.hp) + "/" + std::to_string(patient.max_hp) + " and expected at " +
-		std::to_string(choice.expected) + "%, my mana " + std::to_string(zone.Profile().mana));
+	const char *doing = m_job.use == SpellUse::Heal ? "healing " : m_job.use == SpellUse::Mez ? "mezzing " : m_job.use == SpellUse::Slow ? "slowing "
+	                  : m_job.use == SpellUse::Root ? "rooting " : "nuking ";
+	Do(doing + m_job.target_name, m_job.why);
 	m_cast = Cast();
-	m_cast.spell = heal.spell;
-	m_cast.gem = heal.gem;
-	m_cast.target = patient.id;
+	m_cast.spell = m_job.spell;
+	m_cast.use = m_job.use;
+	m_cast.gem = m_job.gem;
+	m_cast.target = m_job.target;
 	m_cast.asked_ms = now_ms;
-	zone.CastSpell(heal.gem, heal.spell, patient.id);
-	++m_record.asked;
+	zone.CastSpell(m_job.gem, m_job.spell, m_job.target);
+	if (heal)
+		++m_record.asked;
+	m_job.kind = Job::Kind::None; // the brain gives the next as this one's done
 	return true;
 }
 
@@ -754,6 +782,7 @@ bool Bot::Drill(uint64_t now_ms, const PartyView &party)
 	m_cast.target = leader->id;
 	m_cast.asked_ms = now_ms;
 	m_cast.drill = true;
+	m_cast.use = SpellUse::Heal;
 	zone.CastSpell(cheapest->gem, cheapest->spell, leader->id);
 	++m_record.asked;
 	return true;
@@ -761,34 +790,19 @@ bool Bot::Drill(uint64_t now_ms, const PartyView &party)
 
 std::vector<int> Bot::WantedSpells() const
 {
-	// The three latest heals we know, and the biggest (Complete Healing) when it isn't one of them.
 	const ZoneProfile &me = m_connection.Zone().Profile();
 	std::vector<const SpellInfo *> known;
 	for (int16_t id : me.spell_book)
 		if (const SpellInfo *spell = m_spells->Find(id))
-			if (spell->ClassLevel(me.class_id) <= me.level && HealAmount(*spell, me.level) > 0)
-				known.push_back(spell);
-	std::sort(known.begin(), known.end(), [&](const SpellInfo *a, const SpellInfo *b) {
-		return a->ClassLevel(me.class_id) > b->ClassLevel(me.class_id);
-	});
-	std::vector<int> wanted;
-	const SpellInfo *biggest = nullptr;
-	for (const SpellInfo *spell : known) {
-		if (wanted.size() < 3)
-			wanted.push_back(spell->id);
-		if (!biggest || HealAmount(*spell, me.level) > HealAmount(*biggest, me.level))
-			biggest = spell;
-	}
-	if (biggest && std::find(wanted.begin(), wanted.end(), biggest->id) == wanted.end())
-		wanted.push_back(biggest->id);
-	return wanted;
+			known.push_back(spell);
+	return ChooseGems(known, me.class_id, me.level);
 }
 
 bool Bot::Scribe(uint64_t now_ms)
 {
 	// As a player does (SpellBook::StartScribe): a scroll we can learn onto the cursor, then into a free
 	// page of the book, sitting. The zone takes the scroll as it answers.
-	if (Fighting(now_ms) || !m_kept.hired) // the player's own spells are theirs to choose
+	if (m_job.fighting || !m_kept.hired) // the player's own spells are theirs to choose
 		return false;
 	ZoneSession &zone = m_connection.Zone();
 	const ZoneProfile &me = zone.Profile();
@@ -852,7 +866,7 @@ bool Bot::Scribe(uint64_t now_ms)
 
 bool Bot::Memorize(uint64_t now_ms)
 {
-	if (Fighting(now_ms) || !m_kept.hired)
+	if (m_job.fighting || !m_kept.hired)
 		return false;
 	ZoneSession &zone = m_connection.Zone();
 	const ZoneProfile &me = zone.Profile();
@@ -926,28 +940,31 @@ bool Bot::FollowOut(uint64_t now_ms, const PartyView &party)
 	return true;
 }
 
-bool Bot::Fighting(uint64_t now_ms) const
-{
-	return m_enemy != 0 && now_ms - m_enemy_ms <= EnemyMs;
-}
-
 bool Bot::Fight(uint64_t now_ms)
 {
-	if (!Fighting(now_ms))
-		return false;
-	ZoneSession &zone = m_connection.Zone();
-	auto it = zone.Spawns().find(m_enemy);
-	if (it == zone.Spawns().end() || it->second.npc != 1) {
+	if (m_job.kind != Job::Kind::Attack && m_job.kind != Job::Kind::Taunt) {
 		m_enemy = 0;
 		SetAttacking(false);
 		return false;
 	}
-	int most = MaxMana();
-	if (most > 0 && zone.Profile().mana * 100 < most * FightMana) {
+	ZoneSession &zone = m_connection.Zone();
+	auto it = zone.Spawns().find(m_job.target);
+	if (it == zone.Spawns().end() || it->second.npc != 1) {
+		m_job.kind = Job::Kind::None;
+		m_enemy = 0;
 		SetAttacking(false);
-		return false; // rest: the mana's worth more than our swings
+		return false;
 	}
-	Do("attacking " + it->second.DisplayName());
+	const bool taunt = m_job.kind == Job::Kind::Taunt;
+	m_enemy = m_job.target;
+	Target(m_enemy);
+	std::string what = (taunt ? "taunting " : "attacking ") + it->second.DisplayName();
+	if (!taunt && what == m_attack_doing && m_doing.rfind("taunting ", 0) == 0)
+		m_doing = what; // back to it: no news
+	else
+		Do(what, m_job.why);
+	if (!taunt)
+		m_attack_doing = what;
 	Place there = PlaceOf(it->second);
 	if (Distance(Here(), there) > MeleeReach)
 		Walk(there, now_ms);
@@ -955,9 +972,21 @@ bool Bot::Fight(uint64_t now_ms)
 		Stop(now_ms);
 		Stand();
 		Face(there);
+		if (taunt && now_ms - m_taunt_ms > TauntMs) {
+			m_taunt_ms = now_ms;
+			zone.SendSkill(ZoneOp::Taunt, &m_enemy, sizeof(m_enemy)); // Abilities' Taunt
+		}
 	}
 	SetAttacking(true);
 	return true;
+}
+
+void Bot::Target(uint16_t id)
+{
+	if (id == m_targeted)
+		return;
+	m_targeted = id;
+	m_connection.Zone().SetTarget(id);
 }
 
 bool Bot::Follow(uint64_t now_ms, const PartyView &party)
@@ -985,11 +1014,13 @@ void Bot::Rest(uint64_t now_ms)
 	int most = MaxMana();
 	bool tired = most > 0 && zone.Profile().mana * 100 < most * 98;
 	bool hurt = zone.MaxHp() > 0 && BotConnection::CurrentHp(zone) * 100 < zone.MaxHp() * 95;
-	if ((tired || hurt) && now_ms - m_stopped_ms > 1000) {
+	if ((tired || hurt) && !m_job.hunted && now_ms - m_stopped_ms > 1000) {
 		Do("resting", (tired ? "mana " + std::to_string(zone.Profile().mana) + "/" + std::to_string(most)
 		                     : "hp " + std::to_string(BotConnection::CurrentHp(zone)) + "/" + std::to_string(zone.MaxHp())));
 		Sit();
 	}
+	else if (m_job.hunted)
+		Stand(); // sitting, every blow lands, and it draws them
 	else if (!tired && !hurt)
 		Do("waiting");
 }
@@ -1126,7 +1157,7 @@ void Bot::SetAttacking(bool on)
 		return;
 	ZoneSession &zone = m_connection.Zone();
 	if (on)
-		zone.SetTarget(m_enemy);
+		Target(m_enemy);
 	zone.SendAutoAttack(on);
 	m_attacking = on;
 }

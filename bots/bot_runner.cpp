@@ -55,6 +55,13 @@ BotRunner::BotRunner(const SpellFile *spells, Log log)
 		  m_log("bot " + who + ": " + line);
 	  })
 {
+	m_party.on_note = [this](const std::string &who, const std::string &what, const std::string &why) {
+		constexpr size_t MaxNotes = 500;
+		std::lock_guard<std::mutex> lock(m_you_mutex);
+		m_notes.push_back({++m_note_serial, NowMs(), who, what, why});
+		if (m_notes.size() > MaxNotes)
+			m_notes.pop_front();
+	};
 }
 
 BotRunner::~BotRunner()
@@ -349,6 +356,14 @@ BotHooks BotRunner::Hooks()
 	hooks.roster_changed = [this]() -> std::string {
 		std::unique_lock<std::mutex> lock(m_mutex, std::try_to_lock); // each frame: never waits for a step
 		return lock && std::exchange(m_roster_changed, false) ? WriteRoster(m_roster) : std::string();
+	};
+	hooks.notes = [this](uint64_t after) {
+		std::lock_guard<std::mutex> lock(m_you_mutex);
+		std::vector<BotHooks::Note> notes;
+		for (const BotHooks::Note &note : m_notes)
+			if (note.serial > after)
+				notes.push_back(note);
+		return notes;
 	};
 	hooks.news = [this] {
 		std::lock_guard<std::mutex> lock(m_you_mutex);

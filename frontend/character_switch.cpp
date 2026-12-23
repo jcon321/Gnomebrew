@@ -8,6 +8,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
+#include <cstdlib>
 #include <sstream>
 #include <utility>
 
@@ -95,6 +97,17 @@ void FrontEnd::BotCommand(const std::string &args)
 		answer(m_ui.bots.come(name));
 	else if (what == "sync")
 		answer(m_ui.bots.sync(name));
+	else if (what == "log") { // what the bots have been doing, and why: the last 10, or as many as asked
+		std::vector<BotHooks::Note> notes = m_ui.bots.notes(0);
+		const size_t count = static_cast<size_t>(std::clamp(name.empty() ? 10 : std::atoi(name.c_str()), 1, 100));
+		const uint64_t now = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+			std::chrono::steady_clock::now().time_since_epoch()).count());
+		if (notes.empty())
+			ChatOut("Your bots haven't done anything yet.", ChatType::Default);
+		for (size_t i = notes.size() > count ? notes.size() - count : 0; i < notes.size(); ++i)
+			ChatOut(std::to_string((now - std::min(notes[i].ms, now)) / 1000) + " s ago: " + (notes[i].who.empty() ? "" : notes[i].who + ": ") +
+				notes[i].what + (notes[i].why.empty() ? "" : " (" + notes[i].why + ")"), ChatType::Default);
+	}
 	else if (what == "camp" && !name.empty())
 		answer(m_ui.bots.dismiss(name));
 	else if (what.empty()) {
@@ -105,7 +118,7 @@ void FrontEnd::BotCommand(const std::string &args)
 			ChatOut(line, ChatType::Default);
 	}
 	else
-		ChatOut("Usage: /bot, /bot add <name> <class> [race], /bot switch <name>, /bot come <name>, /bot sync [name], /bot camp <name>", ChatType::Default);
+		ChatOut("Usage: /bot, /bot add <name> <class> [race], /bot switch <name>, /bot come <name>, /bot sync [name], /bot log [count], /bot camp <name>", ChatType::Default);
 }
 
 std::string FrontEnd::CantSwitch() const

@@ -5,6 +5,7 @@
 
 #include "bot.h"
 #include "bot_hooks.h"
+#include "brain.h"
 
 #include <memory>
 #include <string>
@@ -21,6 +22,8 @@ public:
 	BotConnection &AddLeader(const BotAccount &account);
 	// Or the player, whose session the game runs: how they are now (HeadlessClientBots.md, Switching).
 	void SetLeader(const BotHooks::You &you);
+	// What the brain and the bots decide, as they do: who ("" the brain), what and why.
+	std::function<void(const std::string &who, const std::string &what, const std::string &why)> on_note;
 	void LeaderCrossed(const Crossing &crossing) { m_crossings[crossing.from] = crossing; }
 	const BotHooks::You &You() const { return m_you; }
 	Bot *Find(const std::string &name); // in any case; null when there's none
@@ -43,6 +46,18 @@ public:
 
 private:
 	PartyView View() const;
+	void Watch(const Bot &bot, uint64_t now_ms); // its last events, into its zone's watch
+	void Think(uint64_t now_ms);                 // the brain, and its jobs to the bots
+	std::set<uint16_t> SpawnsIn(uint32_t zone) const; // the party's, the leader's too
+
+	// A brain for each zone with bots in it. Who's in another zone from the player fends for itself.
+	struct Mind
+	{
+		ZoneWatch watch;
+		Brain brain;
+		uint64_t next_ms = 0;
+	};
+	std::map<uint32_t, Mind> m_minds;
 
 	const SpellFile *m_spells;
 	Log m_log;

@@ -7,12 +7,15 @@
 
 #include "buffs.h"
 #include "bot_connection.h"
+#include "brain.h"
 #include "healing.h"
 #include "trail.h"
 
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -48,6 +51,9 @@ struct CastRecord
 	std::vector<int> answer_ms; // from asking to the zone saying it began, as our loop sees it
 };
 
+// Hit points a character of this class about has: the server tells us only others' percentages.
+int GuessMaxHp(int class_id, int level);
+
 class Bot
 {
 public:
@@ -59,6 +65,16 @@ public:
 
 	void Pump(uint64_t now_ms, bool may_login, const PartyView &party);
 	void Act(uint64_t now_ms, const PartyView &party);
+	// The zone's events of the last Pump, for the brain's watch.
+	const std::vector<ZoneSession::Event> &Events() const { return m_events; }
+	// Us, as the brain sees us; and what it wants of us, until it says otherwise.
+	BrainMember Describe(uint64_t now_ms) const;
+	void SetJob(const Job &job);
+	// A spell of ours at an enemy that went off since the last call, for the watch to see if it lands.
+	uint16_t Fighting() const { return m_enemy; } // whom we swing at, 0 nobody
+	std::optional<std::pair<uint16_t, SpellUse>> TakeWentOff() { return std::exchange(m_went_off, std::nullopt); }
+	// Each thing we take up, and why: the player's log.
+	std::function<void(const std::string &what, const std::string &why)> on_doing;
 	void Camp();
 	void CancelCamp()
 	{
@@ -93,11 +109,13 @@ public:
 	int HealsLanded() const { return m_heals_landed; }
 	int Deaths() const { return m_deaths; }
 	int MaxMana() const;
+	float DamageRate(uint16_t id, uint64_t now_ms) const; // what someone's taken lately, as we see it
 
 private:
 	struct Cast
 	{
 		int spell = 0; // 0 none
+		SpellUse use = SpellUse::None;
 		int gem = 0;
 		uint16_t target = 0;
 		bool began = false, went_off = false, stopped = false, drill = false;
@@ -120,7 +138,7 @@ private:
 	bool BeDead(uint64_t now_ms);
 	bool ComeToLeader(uint64_t now_ms, const PartyView &party);
 	bool KeepCasting(uint64_t now_ms, const PartyView &party);
-	bool Heal(uint64_t now_ms, const PartyView &party);
+	bool CastJob(uint64_t now_ms, const PartyView &party);
 	bool Drill(uint64_t now_ms, const PartyView &party);
 	bool Scribe(uint64_t now_ms);
 	bool Memorize(uint64_t now_ms);
@@ -131,12 +149,9 @@ private:
 	void Eat(uint64_t now_ms);
 
 	const ZoneSpawn *Leader(const PartyView &party) const;
-	std::vector<Patient> Patients(uint64_t now_ms, const PartyView &party) const;
 	Patient PatientOf(uint16_t id, uint64_t now_ms, const PartyView &party) const;
 	std::vector<HealSpell> ReadyHeals(uint64_t now_ms) const;
-	std::vector<int> WantedSpells() const; // the healing spells to have in the gems
-	float DamageRate(uint16_t id, uint64_t now_ms) const;
-	bool Fighting(uint64_t now_ms) const;
+	std::vector<int> WantedSpells() const; // the spells to have in the gems
 
 	Place Here() const;
 	void Walk(const Place &to, uint64_t now_ms);
@@ -145,6 +160,7 @@ private:
 	void Stand();
 	void Sit();
 	void SetAttacking(bool on);
+	void Target(uint16_t id);
 
 	BotConnection m_connection;
 	const SpellFile *m_spells;
@@ -184,8 +200,13 @@ private:
 	CastRecord m_record;
 
 	std::map<uint16_t, std::deque<Hit>> m_hits; // damage taken lately, by whom it's done to
-	uint16_t m_enemy = 0;
-	uint64_t m_enemy_ms = 0; // when it was last fought
+	Job m_job;
+	std::vector<ZoneSession::Event> m_events;
+	std::optional<std::pair<uint16_t, SpellUse>> m_went_off;
+	uint16_t m_enemy = 0;    // whom we swing at
+	uint16_t m_targeted = 0; // as the zone has it
+	uint64_t m_taunt_ms = 0; // the last
+	std::string m_attack_doing; // what Doing said of the last attack
 	bool m_attacking = false;
 
 	bool m_dead = false;

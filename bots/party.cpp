@@ -21,6 +21,10 @@ Bot &Party::AddBot(const BotAccount &account)
 		m_log(*bot ? (*bot)->Name() : name, line);
 	}));
 	*bot = m_bots.back().get();
+	(*bot)->on_doing = [this, bot](const std::string &what, const std::string &why) {
+		if (on_note)
+			on_note((*bot)->Name(), what, why);
+	};
 	return *m_bots.back();
 }
 
@@ -49,6 +53,8 @@ std::string Party::Swap(const std::string &name, ZoneSession &zone, CharacterSta
 	if (std::string why = bot->CantSwitch(); !why.empty())
 		return why;
 	bot->SwapCharacter(zone, state, now_ms);
+	if (bot->Fighting() != 0 && bot->Connection().InZone())
+		m_minds[bot->Connection().Zone().Profile().zone_id].watch.PlayerOn(bot->Fighting(), now_ms);
 	const ZoneProfile &me = zone.Profile();
 	BotHooks::You you;
 	you.name = me.name;
@@ -96,6 +102,109 @@ PartyView Party::View() const
 	return view;
 }
 
+std::set<uint16_t> Party::SpawnsIn(uint32_t zone) const
+{
+	std::set<uint16_t> spawns;
+	for (const auto &bot : m_bots) {
+		if (!bot->Connection().InZone() || bot->Connection().Zone().Profile().zone_id != zone)
+			continue;
+		const ZoneSession &session = bot->Connection().Zone();
+		spawns.insert(session.MySpawnId());
+		for (const auto &[id, spawn] : session.Spawns())
+			if (spawn.npc == 0 && spawn.name == m_leader_name)
+				spawns.insert(id);
+	}
+	return spawns;
+}
+
+void Party::Watch(const Bot &bot, uint64_t now_ms)
+{
+	if (!m_spells || !bot.Connection().InZone() || bot.Events().empty())
+		return;
+	const ZoneSession &session = bot.Connection().Zone();
+	const uint32_t zone = session.Profile().zone_id;
+	std::set<uint16_t> members = SpawnsIn(zone);
+	uint16_t player = 0;
+	for (uint16_t id : members)
+		if (auto it = session.Spawns().find(id); it != session.Spawns().end() && it->second.name == m_leader_name)
+			player = id;
+	Mind &mind = m_minds[zone];
+	for (const ZoneSession::Event &event : bot.Events()) {
+		mind.watch.Event(event, session, members, player, *m_spells, now_ms);
+		// Not at the next round: these change what everyone should do.
+		using Type = ZoneSession::Event::Type;
+		if (event.type == Type::Died || event.type == Type::ManaChanged)
+			mind.next_ms = now_ms;
+	}
+}
+
+void Party::Think(uint64_t now_ms)
+{
+	constexpr uint64_t RoundMs = 250;
+	std::map<uint32_t, std::vector<Bot *>> by_zone;
+	for (auto &bot : m_bots)
+		if (bot->Connection().InZone() && bot->Connection().Zone().GetState() == ZoneSession::State::InZone)
+			by_zone[bot->Connection().Zone().Profile().zone_id].push_back(bot.get());
+	for (auto it = m_minds.begin(); it != m_minds.end();)
+		it = by_zone.count(it->first) == 0 ? m_minds.erase(it) : std::next(it);
+
+	for (auto &[zone, bots] : by_zone) {
+		Mind &mind = m_minds[zone];
+		for (Bot *bot : bots)
+			if (auto went_off = bot->TakeWentOff())
+				mind.watch.WentOff(went_off->first, went_off->second, now_ms);
+		if (now_ms < mind.next_ms)
+			continue;
+		mind.next_ms = now_ms + RoundMs;
+		mind.brain.note = [this](const std::string &what, const std::string &why) {
+			m_log("the brain", what + ": " + why);
+			if (on_note)
+				on_note("", what, why);
+		};
+
+		Picture picture;
+		picture.now_ms = now_ms;
+		std::vector<const ZoneSession *> sessions;
+		for (Bot *bot : bots) {
+			sessions.push_back(&bot->Connection().Zone());
+			picture.members.push_back(bot->Describe(now_ms));
+		}
+		// The player, or a script's leader: their hit points are their own session's, the rest is as we see them.
+		const ZoneSpawn *seen = nullptr;
+		for (const auto &[id, spawn] : sessions.front()->Spawns())
+			if (spawn.npc == 0 && spawn.name == m_leader_name)
+				seen = &spawn;
+		if (seen) {
+			BrainMember m;
+			m.id = seen->id;
+			m.name = seen->name;
+			m.class_id = seen->class_id;
+			m.level = seen->level;
+			m.at = {seen->x, seen->y, seen->z};
+			if (m_leader && m_leader->InZone()) {
+				m.hp = BotConnection::CurrentHp(m_leader->Zone());
+				m.max_hp = m_leader->Zone().MaxHp();
+			}
+			else if (m_have_you && m_you.max_hp > 0) {
+				m.hp = m_you.hp;
+				m.max_hp = m_you.max_hp;
+			}
+			else { // somebody else's client: a percentage, and a guess at the rest
+				m.max_hp = GuessMaxHp(m.class_id, m.level);
+				m.hp = m.max_hp * seen->hp / 100;
+			}
+			m.up = m.able = m.hp > 0;
+			for (Bot *bot : bots)
+				m.damage_per_s = std::max(m.damage_per_s, bot->DamageRate(m.id, now_ms));
+			picture.members.push_back(m);
+		}
+		picture.enemies = mind.watch.Enemies(sessions, now_ms);
+		std::map<uint16_t, Job> jobs = mind.brain.Decide(picture);
+		for (Bot *bot : bots)
+			bot->SetJob(jobs[bot->Connection().Zone().MySpawnId()]);
+	}
+}
+
 void Party::Step(uint64_t now_ms)
 {
 	// One login at a time, the leader's first.
@@ -128,8 +237,10 @@ void Party::Step(uint64_t now_ms)
 	// The view's sessions are looked up again after each pump: a pump can end one.
 	for (auto &bot : m_bots) {
 		bot->Pump(now_ms, !busy, View());
+		Watch(*bot, now_ms);
 		busy |= bot->Connection().LoggingIn();
 	}
+	Think(now_ms);
 	PartyView view = View();
 	for (auto &bot : m_bots)
 		bot->Act(now_ms, view);

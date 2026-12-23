@@ -30,7 +30,7 @@ namespace
 	}
 }
 
-HealChoice ChooseHeal(const std::vector<Patient> &patients, const std::vector<HealSpell> &spells, int mana)
+HealChoice ChooseHeal(const std::vector<Patient> &patients, const std::vector<HealSpell> &spells, int mana, int all_below)
 {
 	HealChoice best;
 	int best_urgency = 0;
@@ -46,7 +46,7 @@ HealChoice ChooseHeal(const std::vector<Patient> &patients, const std::vector<He
 		if (p.max_hp <= 0 || p.hp <= 0)
 			continue;
 		int expected = Percent(ExpectedHp(p, quickest), p.max_hp);
-		int below = p.priority ? HealPriorityBelow : HealBelow;
+		int below = all_below > 0 ? all_below : p.priority ? HealPriorityBelow : HealBelow;
 		int urgency = below - expected;
 		if (urgency <= 0 || (best && urgency <= best_urgency))
 			continue;

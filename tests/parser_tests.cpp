@@ -5,6 +5,7 @@
 #include "bot_connection.h"
 #include "party.h"
 #include "bot_runner.h"
+#include "brain.h"
 #include "new_bot.h"
 #include "raid.h"
 #include "healing.h"
@@ -2170,6 +2171,198 @@ TEST(CharacterStateComesBack)
 	SpellCast::State back = cast.Save();
 	CHECK(back.spell == 200 && back.gem == 2 && back.timeout == 12500 && back.cast_ms == 2500 && back.recast_ms[2] == 20000 &&
 		back.fizzle_ms == 20000 && back.waiting == 1 && back.casts == 1);
+}
+
+// The bots' brain (bots/brain.h): who does what in a fight.
+namespace
+{
+	BrainSpell GemOf(SpellUse use, int power, int mana = 50)
+	{
+		static int next = 100;
+		BrainSpell s;
+		s.spell = ++next;
+		s.use = use;
+		s.power = power;
+		s.mana = mana;
+		s.cast_ms = 2000;
+		s.range = 200;
+		s.ready = true;
+		s.name = SpellUseName(use);
+		return s;
+	}
+
+	BrainMember MemberOf(uint16_t id, const char *name, int class_id, std::vector<BrainSpell> spells = {}, bool ours = true)
+	{
+		BrainMember m;
+		m.id = id;
+		m.name = name;
+		m.class_id = class_id;
+		m.level = 20;
+		m.hp = m.max_hp = 1000;
+		m.mana = m.max_mana = 1000;
+		m.ours = ours;
+		m.taunt_ready = class_id == 1;
+		m.spells = std::move(spells);
+		return m;
+	}
+
+	BrainEnemy EnemyOf(uint16_t id, uint16_t hitting, uint64_t now)
+	{
+		BrainEnemy e;
+		e.id = id;
+		e.name = "gnoll " + std::to_string(id);
+		e.level = 20;
+		e.hitting = hitting;
+		e.hitting_ms = e.last_ms = now;
+		e.first_ms = now - 1000;
+		return e;
+	}
+}
+
+TEST(BrainRunsAGroup)
+{
+	using Kind = Job::Kind;
+	enum : uint16_t { You = 1, War, Clr, Enc, Wiz, A = 50, B };
+	auto party = [&](uint64_t now) {
+		Picture p;
+		p.now_ms = now;
+		p.members = {MemberOf(War, "War", 1), MemberOf(Clr, "Clr", 2, {GemOf(SpellUse::Heal, 400)}),
+			MemberOf(Enc, "Enc", 14, {GemOf(SpellUse::Mez, 30), GemOf(SpellUse::Slow, 40), GemOf(SpellUse::Nuke, 100)}),
+			MemberOf(Wiz, "Wiz", 12, {GemOf(SpellUse::Nuke, 300)}), MemberOf(You, "You", 9, {}, false)};
+		return p;
+	};
+	uint64_t now = 100000;
+
+	// Nothing to fight: nothing to do.
+	Brain idle;
+	auto jobs = idle.Decide(party(now));
+	CHECK(idle.Tank() == War && jobs[War].kind == Kind::None && jobs[Wiz].kind == Kind::None && !jobs[War].fighting);
+
+	// One on the tank: slowed, nuked, tanked.
+	Brain brain;
+	Picture p = party(now);
+	p.enemies = {EnemyOf(A, War, now)};
+	jobs = brain.Decide(p);
+	CHECK(brain.MainTarget() == A && jobs[War].kind == Kind::Attack && jobs[War].target == A);
+	CHECK(jobs[Enc].use == SpellUse::Slow && jobs[Wiz].use == SpellUse::Nuke && jobs[Clr].kind == Kind::None && jobs[Clr].fighting);
+	CHECK(jobs.count(You) == 0);
+
+	// A second, on the wizard: the enchanter mezzes it, the warrior takes it off them, and the first is still the target.
+	p.enemies.push_back(EnemyOf(B, Wiz, now));
+	jobs = brain.Decide(p);
+	CHECK(brain.MainTarget() == A && jobs[Enc].use == SpellUse::Mez && jobs[Enc].target == B);
+	CHECK(jobs[War].kind == Kind::Taunt && jobs[War].target == B && jobs[Wiz].hunted);
+	// Mezzed: left alone until it's about to wake. Then again.
+	p.enemies[1].mezzed_until = now + 20000;
+	jobs = brain.Decide(p);
+	CHECK(jobs[Enc].use == SpellUse::Slow && jobs[War].kind == Kind::Attack && jobs[War].target == A);
+	p.enemies[1].mezzed_until = now + 3000;
+	CHECK(brain.Decide(p)[Enc].use == SpellUse::Mez);
+	// Over the spell's level, or resisted three times: not tried.
+	p.enemies[1].level = 40;
+	CHECK(brain.Decide(p)[Enc].use == SpellUse::Slow);
+	p.enemies[1].level = 20;
+	p.enemies[1].resisted[SpellUse::Mez] = 3;
+	CHECK(brain.Decide(p)[Enc].use == SpellUse::Slow);
+	// The first one's dead: the mezzed one's next.
+	p.enemies.erase(p.enemies.begin());
+	CHECK(brain.Decide(p)[War].target == B && brain.MainTarget() == B);
+
+	// It isn't on the tank yet: damage waits, and not for ever.
+	Brain early;
+	p = party(now);
+	p.enemies = {EnemyOf(A, Clr, now)};
+	jobs = early.Decide(p);
+	CHECK(jobs[Wiz].kind == Kind::None && jobs[War].kind == Kind::Taunt);
+	p.enemies[0].first_ms = now - 9000;
+	CHECK(early.Decide(p)[Wiz].use == SpellUse::Nuke);
+	// Nor from the wizard it's on.
+	p.enemies[0].hitting = Wiz;
+	CHECK(early.Decide(p)[Wiz].kind == Kind::None);
+
+	// Just taunted off the wizard: not yet. A stunned tank's still the tank.
+	p.enemies[0].hitting = War;
+	p.enemies[0].hitting_since = now - 500;
+	p.members[0].able = false;
+	CHECK(early.Decide(p)[Wiz].kind == Kind::None && early.Tank() == War);
+	p.enemies[0].hitting_since = now - 3000;
+	CHECK(early.Decide(p)[Wiz].use == SpellUse::Nuke);
+	p.members[0].able = true;
+
+	// The player's choice of target wins.
+	p.enemies = {EnemyOf(A, War, now), EnemyOf(B, War, now)};
+	p.enemies[1].by_player_ms = now - 100;
+	CHECK(early.Decide(p)[War].target == B);
+	// A warrior who plays tanks for the bots, and the bot's one hits along.
+	p.members[4].class_id = 1;
+	jobs = early.Decide(p);
+	CHECK(early.Tank() == You);
+
+	// What the player ran from stays behind.
+	p.enemies = {EnemyOf(A, 0, now)};
+	p.enemies[0].at = {1000, 0, 0};
+	p.enemies[0].hitting_ms = 0;
+	early.Decide(p);
+	CHECK(early.MainTarget() == 0);
+}
+
+TEST(BrainSharesOutTheHeals)
+{
+	enum : uint16_t { You = 1, One, Two, War };
+	Picture p;
+	p.now_ms = 100000;
+	p.members = {MemberOf(One, "One", 2, {GemOf(SpellUse::Heal, 500)}), MemberOf(Two, "Two", 2, {GemOf(SpellUse::Heal, 500)}),
+		MemberOf(War, "War", 1), MemberOf(You, "You", 9, {}, false)};
+	p.members[2].hp = 500;
+	Brain brain;
+	auto jobs = brain.Decide(p);
+	// One heal does: the second healer keeps its mana.
+	CHECK((jobs[One].kind == Job::Kind::Cast) != (jobs[Two].kind == Job::Kind::Cast));
+	// Two hurt: one each.
+	p.members[3].hp = 400;
+	jobs = brain.Decide(p);
+	CHECK(jobs[One].kind == Job::Kind::Cast && jobs[Two].kind == Job::Kind::Cast && jobs[One].target != jobs[Two].target);
+	// One's on its way already.
+	p.members[3].hp = 1000;
+	p.members[0].casting = true;
+	p.members[0].cast_use = SpellUse::Heal;
+	p.members[0].cast_target = War;
+	p.members[0].cast_power = 500;
+	CHECK(brain.Decide(p)[Two].kind == Job::Kind::None);
+	// The player heals: the bots only when it's bad.
+	p.members[0].casting = false;
+	p.members[3].class_id = 2;
+	jobs = brain.Decide(p);
+	CHECK(jobs[One].kind == Job::Kind::None && jobs[Two].kind == Job::Kind::None);
+	p.members[2].hp = 200;
+	jobs = brain.Decide(p);
+	CHECK(jobs[One].kind == Job::Kind::Cast || jobs[Two].kind == Job::Kind::Cast);
+}
+
+// The spells each class has in its gems, from the real spell file.
+TEST(GemsForEachClass)
+{
+	const char *dir = std::getenv("MYCLIENT_EQDIR");
+	SpellFile spells;
+	if (!dir || !spells.Load(std::string(dir) + "/spells_en.txt"))
+		return;
+	for (int cls : {2, 14, 12, 10, 6})
+		for (int level : {4, 12, 20, 34, 50, 60}) {
+			std::vector<const SpellInfo *> known;
+			for (int id = 1; id < 4000; ++id)
+				if (const SpellInfo *spell = spells.Find(id); spell && spell->ClassLevel(cls) <= level)
+					known.push_back(spell);
+			std::vector<int> gems = ChooseGems(known, cls, level);
+			CHECK(!gems.empty() && gems.size() <= 8);
+			if (std::getenv("MYCLIENT_SHOW_GEMS")) {
+				printf("%s %d:", ClassName(static_cast<uint8_t>(cls)), level);
+				for (int id : gems)
+					printf(" %s (%s %d),", spells.Find(id)->name.c_str(), SpellUseName(UseOf(*spells.Find(id), level)), PowerOf(*spells.Find(id), level));
+				printf("\n");
+			}
+			if (cls == 14 && level >= 20)
+				CHECK(UseOf(*spells.Find(gems[0]), level) == SpellUse::Mez && PowerOf(*spells.Find(gems[0]), level) > 0);
+		}
 }
 
 // A bot's raid, kept as the raid module keeps the player's (raid_state.h).

@@ -35,6 +35,15 @@ struct BotHooks
 		std::string password;
 	};
 
+	// Something the brain or a bot decided, and why.
+	struct Note
+	{
+		uint64_t serial = 0; // counts up, for asking what's new
+		uint64_t ms = 0;     // steady_clock's
+		std::string who;     // "" the brain
+		std::string what, why;
+	};
+
 	std::function<void(const You &)> frame;
 	std::function<void(uint32_t from, uint32_t to, float x, float y, float z)> crossed; // you left by a zone line; `to` 0: not by one
 	// These answer "", or why not.
@@ -49,6 +58,7 @@ struct BotHooks
 	// The bots there are, as Gnomebrew.ini keeps them: what it had, and what to keep now, "" for no change.
 	std::function<void(const std::string &)> set_roster;
 	std::function<std::string()> roster_changed;
+	std::function<std::vector<Note>(uint64_t after)> notes; // the latest there are, after that serial
 	std::function<std::vector<std::string>()> news; // what's happened since the last call
 
 	// For the preview tools: with any login, not only SINGLE PLAYER's. The bots still refuse a server that

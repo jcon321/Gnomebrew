@@ -543,14 +543,14 @@ How it works:
   leader, the fight, and the account. A bot keeps the parts it doesn't use and gives them back.
 - `BotRunner` (`bots/bot_runner.*`) is the bot thread. The game reaches it only through `BotHooks`
   (`frontend/bot_hooks.h`), and tells it each frame how you are. The swap runs between two steps, under the lock.
-- In the game, after a SINGLE PLAYER login: `/bot add NAME CLASS [RACE]`, `/bot switch NAME`, `/bot come NAME`, `/bot sync [NAME]`, `/bot camp NAME`, `/bot`. A bot's
+- In the game, after a SINGLE PLAYER login: `/bot add NAME CLASS [RACE]`, `/bot switch NAME`, `/bot come NAME`, `/bot sync [NAME]`, `/bot log [COUNT]`, `/bot camp NAME`, `/bot`. A bot's
   account is `bot` and its name, with your password. Bots camp when you do, and stop if you do.
 - `/bot` lists every bot made on this PC, online or offline: `[SinglePlayer] Bots` keeps them, from the first time each is in.
 - Refused: between zones, dead, camping, on a boat. A boat isn't worth the work.
 - In a raid it works as in a group. `RaidState` (`frontend/raid_state.h`) is what the raid module knows of a raid; a bot keeps
   its own up to date, and takes a raid invitation from whoever it follows. Checked on 2026-12-23 on the local server, two
   characters in a raid: there and back in one zone, and into a bot in another zone, with the members, groups, leader, loot
-  type and raid window right each time. Not yet in a fight, nor with more than two.
+  type and raid window right each time. Not yet in a raid's fight, nor with more than two.
 - A bot leaves your own character's spells alone; it only scribes and memorizes for characters that came in as bots.
 - **Only a bot that's just been made comes to you by itself.** It sends `#botcome` with where you are, and the server's Lua
   moves it (above). One that's brought back with `/bot add NAME` stays where it logged out, and the character you leave by a
@@ -561,15 +561,43 @@ How it works:
 ### 2. A good group
 First `#botsync` (built: `/bot sync`) and spell sets, run by hand, because testing a group needs leveled bots. No armor or weapons come
 with it.
-Then the shared picture and the leader, with warrior, cleric, enchanter and wizard tables, `.nav` and `.path` movement, camp and
-crawl, mana breaks, and recovering from a wipe.
+Then the shared picture and the leader (built, below), with warrior, cleric, enchanter and wizard tables. Still to build: `.nav` and
+`.path` movement, camp and crawl, mana breaks, and recovering from a wipe.
 **Done when** you and five bots clear a dungeon and hold a camp on auto, with you as the tank, as the healer and as
 damage, and again with no enchanter. After a full wipe, the party gets back to its corpses, has its gear on
 and carries on, with no more than a few orders from you.
 
+**The brain, as built** (December 2026):
+
+- `bots/brain.*`: `ZoneWatch` keeps the enemies from every bot's session in a zone (whom each is hitting, what's on it and until
+  when, resists in a row), and `Brain::Decide` turns a `Picture` into one `Job` per bot. Neither needs a session, so the
+  tests give it made-up fights. `Party::Think` builds the picture and runs it every 250 ms, and at once after a death or a finished
+  cast. Bots in another zone from you get a brain of their own.
+- `bots/spell_use.*`: what a spell is for (heal, nuke, mez, root, slow), told from its effects, and how many of each kind a class
+  keeps in its gems. Only single-target spells: one that hits an area would wake what's mezzed.
+- **Tank:** your class if you're a warrior, paladin or shadow knight, else the best bot, else anyone who fights hand to hand. A bot tank
+  taunts whatever is on somebody else, whoever is worst off first.
+- **Target:** yours, else the one it's on, else one that's awake. The mezzed come last, the first to wake first.
+- **Heals:** one healer per wound, counting heals on the way. If you're the healer, bots heal only below 35%. Under 20% mana,
+  only below 50%.
+- **Adds:** mezzed again 6 s before they wake. Rooted if nobody can mez, while still on their way to someone. Given up on after
+  three resists.
+- **Damage** waits until the enemy has been on the tank for 2 s, or 8 s into the fight if the tank can't get it. Casters keep
+  mana back (wizard 15%, enchanter 50%, healers 75%).
+- **The log:** each decision is a `BotHooks::Note` (a number, the time, who, what, why), the last 500 kept, for the window to
+  ask what's new. `/bot log [COUNT]` shows the latest in chat for now.
+
+Checked on 2026-12-23 on the local server: a level 20 warrior, cleric, enchanter and wizard with a rogue leading, all without gear.
+One level 16 gnoll, then two at once, with nobody lost; three more starting with almost no mana was a wipe. Four switches in one fight
+with a warrior and a cleric. Not yet: you as the tank or the healer in a full group, a real dungeon, more than one group.
+
+What's missing: panic orders, off-tanks, resist debuffs, buffs, cures, resurrection, snares, pets, and class abilities besides taunt.
+A fight with one that runs is over 10 s after the last blow, even if it comes back. Without gear a warrior bot can't hold an enemy
+for long against a wizard's nukes.
+
 ### 3. Hiring and the roster
 Hire (which runs `#botsync` for you), bench, catch-up, dismiss and saved groups, in a window that looks like our
-OPTIONS screen.
+OPTIONS screen. The window also does the common `/bot` commands and shows live what the bots are doing and why, from the brain's log.
 **Done when** you can hire a cleric at level 20 and have it fighting beside you without typing a command.
 
 ### 4. Commanding

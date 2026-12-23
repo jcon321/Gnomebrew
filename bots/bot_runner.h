@@ -7,6 +7,7 @@
 #include "party.h"
 
 #include <condition_variable>
+#include <deque>
 #include <mutex>
 #include <thread>
 
@@ -57,6 +58,8 @@ private:
 	BotHooks::You m_you;
 	std::vector<Crossing> m_crossed;
 	std::vector<std::string> m_news;
+	std::deque<BotHooks::Note> m_notes; // the last MaxNotes
+	uint64_t m_note_serial = 0;
 
 	std::vector<KnownBot> m_roster; // every bot there is, in the game or not
 	bool m_roster_changed = false;

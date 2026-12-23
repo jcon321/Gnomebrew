@@ -244,8 +244,10 @@ add_library(eqbots STATIC
     bots/bot.cpp
     bots/bot_connection.cpp
     bots/bot_runner.cpp
+    bots/brain.cpp
     bots/healing.cpp
     bots/party.cpp
+    bots/spell_use.cpp
     bots/trail.cpp
 )
 target_include_directories(eqbots PUBLIC bots)

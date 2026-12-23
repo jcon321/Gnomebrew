@@ -43,6 +43,7 @@ struct HealChoice
 // `now` heals below this much, `priority` below this.
 constexpr int HealBelow = 65, HealPriorityBelow = 75;
 
-HealChoice ChooseHeal(const std::vector<Patient> &patients, const std::vector<HealSpell> &spells, int mana);
+// `below`: heals everyone under this instead; 0 the two above.
+HealChoice ChooseHeal(const std::vector<Patient> &patients, const std::vector<HealSpell> &spells, int mana, int below = 0);
 // A heal under way isn't needed any more: they'd be at full with almost none of it used.
 bool HealWasted(const Patient &patient, const HealSpell &spell);

@@ -536,7 +536,8 @@ named in them ("see The ground", "see Keymap") are GameLogic.md's:
   brings one to you from any zone (the server's `#botcome`: its `quests/lua_modules/gnomebrew-bots`, which SINGLE PLAYER
   turns on; an older server hasn't got it). `/bot sync [NAME]` brings one, or all of them, up to your level with the skills
   to match, and gives them your keys and zone flags if you're in the same zone (`#botsync`, the same scripts). Bots with
-  you follow you through zone lines. Invite them to your group or raid. `/bot switch NAME` makes
+  you follow you through zone lines. Invite them to your group or raid. In a fight one brain gives each a job: tank, heal, mez,
+  slow or damage, around the part your own class plays. `/bot log [COUNT]` says what they've been doing and why, the last 10 without a count. `/bot switch NAME` makes
   you that character and leaves the one you were to the bots; `/bot camp NAME` sends one out; `/bot` lists
   every bot you've made, online or offline (kept in `[SinglePlayer] Bots`). The same server scripts put every
   spell of a character's class up to its level in its book as it comes into a zone and as it levels, your own
@@ -1043,7 +1044,7 @@ build/eqclient -u USER -p PASS [options]
 ## Bots console
 
 `gnomebrew-bots` (Linux and Windows) runs the `bots/` library without the game: headless characters that log in,
-follow a leader through zone lines, attack what the leader fights, heal, scribe and memorize their heals, rest, eat and
+follow a leader through zone lines, fight as a group (tank, heal, mez, slow, nuke), scribe and memorize their spells, rest, eat and
 go home when they die. It's the first step of [HeadlessClientBots.md](HeadlessClientBots.md); the game runs the same
 library for `/bot` (Custom changes). Bots only log in to a server on this computer (127.0.0.1).
 
