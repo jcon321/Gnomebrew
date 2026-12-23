@@ -288,6 +288,7 @@ namespace render
 		{
 			ParticleCloudDef def;
 			Transform place; // in the world, or on a door in its space
+			Transform made;  // ParticleCloud::SetEmitter's
 			int door = -1;
 			std::unique_ptr<ParticleCloud> cloud; // made the first time it's in view
 			uint64_t drawn_ms = 0;

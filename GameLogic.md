@@ -472,6 +472,13 @@ Things learned about the files:
 - A texture of 32x32 or less has no mipmaps (`T3D_LoadTextureResource` @1000f9d0; `Build`,
   `render/textures.cpp`): the lines on the 16x16 handle of IT42 (Blood Fire) stay sharp at any
   distance. eqgfx draws blended batches in texture order; ours sorts by depth (README's Left out).
+- **Particle clouds on bones** (`getParticleEmitterMatrix` @1005b000, `t3dPaintParticleCloud`
+  @1005b160; `ParticleCloud::SetEmitter`): by the definition's flags, 0x4000 makes the particles in
+  the bone's own space and 0x8000 in its parent's, where the bone is in it. Both are placed by that
+  bone's matrix as they're drawn, and it has the actor's scale in it, so their spread, speed and sprites
+  grow with the actor: Rallos Zek's axe (`L500_PCD`, 0x28500) is all flame. Any other's are made in
+  the world along the bone's axes, which have the scale too (a missile's, an actor's, don't), and
+  only 0x10000 sizes its sprites.
 - **Materials are shared by name:** `createMaterialDefinitionFromFileContext` (@1002fc90) keeps the
   first one of a name in the world, and `InitWorld` loads the `GEquip` files before any zone. The
   Overthere's braziers and torches name `FIRE1_MDF`, opaque (0x80000001) in `overthere_obj`, and burn

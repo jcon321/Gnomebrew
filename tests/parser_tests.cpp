@@ -1266,6 +1266,16 @@ TEST(StandingVariants)
 	CHECK(StandingVariant(17, 71) == 17); // anything else as it is
 }
 
+TEST(TransformWithinAnother)
+{
+	// A ParentLocal cloud's bone in its parent's space, and back.
+	render::Transform parent{render::AxisAngle({0, 0, 1}, 1.1f), {3, -2, 5}, 4}, bone{render::AxisAngle({1, 0, 0}, 0.7f), {7, 1, -6}, 2};
+	render::Transform back = parent * parent.Within(bone);
+	render::Vec3 p{1, 2, 3};
+	CHECK(render::Length(back.Apply(p) - bone.Apply(p)) < 0.001f);
+	CHECK(std::fabs(back.scale - bone.scale) < 0.001f);
+}
+
 TEST(SmallTexturesHaveNoMipmaps)
 {
 	auto levels = [](int width, int height) {

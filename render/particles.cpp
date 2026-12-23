@@ -204,12 +204,15 @@ namespace render
 		}
 		count = std::min<uint64_t>(count, m_max - std::min<size_t>(m_max, m_particles.size()));
 		// getParticleEmitterMatrix: a bound cloud is made from its bone, along the way it points;
-		// a Local one in the bone's own space.
-		bool world = m_bound && !(m_def.flags & ParticleCloudDef::Local);
-		Vec3 origin = world ? m_emitter.translation : Vec3{};
+		// a Local one in the bone's own space, a ParentLocal one in its parent's.
+		const bool in_parent = m_bound && (m_def.flags & ParticleCloudDef::ParentLocal);
+		const bool world = m_bound && !in_parent && !(m_def.flags & ParticleCloudDef::Local);
+		Vec3 origin = world ? m_emitter.translation : in_parent ? m_made.translation : Vec3{};
 		Vec3 axes[3];
 		for (int k = 0; k < 3; ++k)
-			axes[k] = world ? m_emitter.ApplyDirection(m_axes[k]) : m_axes[k];
+			axes[k] = world       ? m_emitter.ApplyDirection(m_axes[k]) * (m_bone ? m_emitter.scale : 1)
+			          : in_parent ? m_made.ApplyDirection(m_axes[k])
+			                      : m_axes[k];
 		const Vec3 span = m_def.high - m_def.low;
 		constexpr float TurnStep = 6.2831855f / 512; // t3dFloatFastSine's table
 		for (uint64_t n = 0; n < count; ++n) {
@@ -291,10 +294,12 @@ namespace render
 		};
 		bool fade = m_def.flags & ParticleCloudDef::Fade;
 		bool wobble = m_def.flags & ParticleCloudDef::Wobble;
-		// t3dPaintParticleCloud: a Local cloud's particles placed by its bone, and the sprites
-		// sized with it (the actor's scale times the bone's).
-		bool local = m_bound && (m_def.flags & ParticleCloudDef::Local);
-		float size = m_def.size * (m_bound && (m_def.flags & (ParticleCloudDef::Local | ParticleCloudDef::ActorScaled)) ? m_emitter.scale : 1);
+		// t3dPaintParticleCloud (flags & 0xc000): a Local cloud's particles placed by its bone, a
+		// ParentLocal one's by the bone's parent, and the sprites sized with it (the actor's scale
+		// times the bone's).
+		constexpr uint32_t AnyLocal = ParticleCloudDef::Local | ParticleCloudDef::ParentLocal;
+		bool local = m_bound && (m_def.flags & AnyLocal);
+		float size = m_def.size * (m_bound && (m_def.flags & (AnyLocal | ParticleCloudDef::ActorScaled)) ? m_emitter.scale : 1);
 		// renderPointLightParticle steps the sprite's frames on with the time.
 		const Texture *sprite = m_def.frames.empty() ? m_def.sprite
 		                        : m_def.frames[(now_ms / std::max<uint32_t>(m_def.frame_ms, 1)) % m_def.frames.size()];

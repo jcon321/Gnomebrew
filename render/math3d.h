@@ -96,5 +96,12 @@ namespace render
 		{
 			return {rotation * child.rotation, Apply(child.translation), scale * child.scale};
 		}
+		// `child`, placed in the same space as this, as it is in this one's own: *this * Within(child) == child.
+		Transform Within(const Transform &child) const
+		{
+			Quat back{rotation.w, -rotation.x, -rotation.y, -rotation.z};
+			float inverse = scale != 0 ? 1 / scale : 0;
+			return {back * child.rotation, back.Rotate(child.translation - translation) * inverse, child.scale * inverse};
+		}
 	};
 }

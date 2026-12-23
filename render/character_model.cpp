@@ -1013,6 +1013,8 @@ namespace render
 			if (skeleton.bones[b].particle_cloud >= 0 &&
 				ReadCloudDef(source->wld, source->textures, skeleton.bones[b].particle_cloud, emitter.def)) {
 				emitter.bone = static_cast<uint16_t>(b);
+				if (emitter.def.flags & ParticleCloudDef::ParentLocal)
+					emitter.parent = skeleton.bones[b].parent;
 				model->m_emitters.push_back(std::move(emitter));
 			}
 		}
@@ -1286,6 +1288,10 @@ namespace render
 					emitter.item = it;
 					emitter.item_bone = static_cast<uint16_t>(b);
 					emitter.local = pose[b];
+					if (int parent = item.bones[b].parent; (emitter.def.flags & ParticleCloudDef::ParentLocal) && parent >= 0) {
+						emitter.local = pose[parent];
+						emitter.made = pose[parent].Within(pose[b]);
+					}
 					model.m_emitters.push_back(std::move(emitter));
 				}
 			}
@@ -1543,7 +1549,7 @@ namespace render
 	}
 
 	void CharacterModel::PlaceEmitters(const Transform &placement, uint64_t time_ms, const std::string &animation, bool loop,
-		std::vector<Transform> &out, const LegPose &legs) const
+		std::vector<EmitterPlace> &out, const LegPose &legs) const
 	{
 		out.clear();
 		if (m_emitters.empty())
@@ -1551,8 +1557,13 @@ namespace render
 		std::vector<Transform> bones = Pose(time_ms, animation, loop, legs);
 		Transform scaled = placement;
 		scaled.scale *= m_scale;
-		for (const Emitter &emitter : m_emitters)
-			out.push_back(scaled * (emitter.bone < bones.size() ? bones[emitter.bone] : Transform{}) * emitter.local);
+		for (const Emitter &emitter : m_emitters) {
+			const Transform bone = emitter.bone < bones.size() ? bones[emitter.bone] : Transform{};
+			if (emitter.parent >= 0 && static_cast<size_t>(emitter.parent) < bones.size())
+				out.push_back({scaled * bones[emitter.parent], bones[emitter.parent].Within(bone)});
+			else
+				out.push_back({scaled * bone * emitter.local, emitter.made});
+		}
 	}
 
 	void HeldParticles::Draw(Renderer &renderer, const CharacterModel &model, const Transform &placement, uint64_t time_ms,
@@ -1583,7 +1594,7 @@ namespace render
 		static const ParticleCloud::Collide no_collision;
 		Vec3 camera = renderer.CurrentCamera().position;
 		for (size_t i = 0; i < m_clouds.size() && i < m_emitters.size(); ++i) {
-			m_clouds[i]->SetEmitter(m_emitters[i]);
+			m_clouds[i]->SetEmitter(m_emitters[i].emitter, m_emitters[i].made);
 			m_clouds[i]->Update(now_ms, camera, no_collision);
 			m_clouds[i]->Draw(renderer, now_ms, 0, ambient);
 		}

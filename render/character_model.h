@@ -133,19 +133,26 @@ namespace render
 			const std::vector<int> &bones, std::vector<Transform> &out, const LegPose &legs = {}) const;
 
 		// A held item's particle cloud (a torch's flame and smoke): on the model's bone the item
-		// hangs from, `local` its own bone's place there (IT36_P1_DAG in the item's base pose).
+		// hangs from, `local` its own bone's place there (IT36_P1_DAG in the item's base pose). A
+		// ParentLocal one's `local` is that bone's parent's, and `made` the bone in it; on the
+		// model's own bone (item 0), `parent` is the bone's parent.
 		struct Emitter
 		{
 			uint16_t bone = 0;
 			unsigned item = 0;          // the IT number it came with
 			uint16_t item_bone = 0;     // and that item's bone it's on
-			Transform local;
+			int parent = -1;
+			Transform local, made;
 			ParticleCloudDef def;
 		};
 		const std::vector<Emitter> &Emitters() const { return m_emitters; }
-		// Where each emitter is (world space) for Draw's arguments.
+		// Where each emitter is for Draw's arguments: ParticleCloud::SetEmitter's.
+		struct EmitterPlace
+		{
+			Transform emitter, made;
+		};
 		void PlaceEmitters(const Transform &placement, uint64_t time_ms, const std::string &animation, bool loop,
-			std::vector<Transform> &out, const LegPose &legs = {}) const;
+			std::vector<EmitterPlace> &out, const LegPose &legs = {}) const;
 		// collideRayWithEntity (@10005a40): whether the ray from `from` along the unit `direction`
 		// hits the model, posed as Draw poses it, within `range`, and how far along (its nearest
 		// triangle, either side).
@@ -224,7 +231,7 @@ namespace render
 		};
 		std::vector<Key> m_keys; // each cloud's emitter
 		std::vector<std::unique_ptr<ParticleCloud>> m_clouds;
-		std::vector<Transform> m_emitters;
+		std::vector<CharacterModel::EmitterPlace> m_emitters;
 	};
 
 	class CharacterModels

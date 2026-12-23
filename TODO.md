@@ -1850,10 +1850,12 @@ rules of its own.
       `IsMovingTimer` 1, never hidden) isn't read: EQMacEmu never sends it.
 
 48. **[PARTLY]** **Reported by players**, each checked against eqgame.
-    - **[UNCHECKED]** **Rallos Zek's sword has no flame** (Plane of Tactics).
+    - **[DONE]** **Rallos Zek's sword has no flame** (Plane of Tactics).
       - **Done:** particle clouds on a model's own bones (`render/character_model.cpp`), not only
         on what it holds; his blade burns in `scene_preview`.
-      - **Not checked:** live.
+      - **Done:** clouds in their bone's parent's space (flag 0x8000) grow with the actor, and what's
+        made along a bone goes as far as its scale has it: his axe is wrapped in flame, as a TAKP
+        screenshot has it (205 clouds have the flag, most in the Planes of Power).
     - **[UNCHECKED]** **Buff icons fade** with alpha.
       - **Done:** drawn unfaded whatever the window's alpha (`frontend/sidl.*`).
       - **Not checked:** on screen, in a window that has faded.

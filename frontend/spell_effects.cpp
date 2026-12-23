@@ -502,7 +502,7 @@ void SpellEffects::SpurtBlood(uint16_t victim, const FindActor &find)
 	cloud.binding = static_cast<uint32_t>(victim) << 8 | 9;
 	render::Transform bone;
 	if (PlaceBone(cloud.binding, find, bone))
-		cloud.cloud->SetEmitter(bone);
+		cloud.cloud->SetEmitter(bone, {}, !(cloud.binding & MissileBinding));
 	m_clouds.push_back(std::move(cloud));
 }
 
@@ -678,7 +678,7 @@ void SpellEffects::Update(uint64_t now_ms, const render::Vec3 &camera, const Fin
 		bool gone = cloud.binding && !PlaceBone(cloud.binding, find, bone); // its spawn's gone
 		if (!gone) {
 			if (cloud.binding)
-				cloud.cloud->SetEmitter(bone);
+				cloud.cloud->SetEmitter(bone, {}, !(cloud.binding & MissileBinding));
 			cloud.cloud->Update(now_ms, camera, no_collision);
 		}
 		if (gone || cloud.cloud->Done(now_ms)) {

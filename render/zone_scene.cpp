@@ -772,6 +772,10 @@ namespace render
 			if (pose.empty())
 				pose = PoseSkeleton(skeleton, nullptr, 0);
 			emitter.place = transform * pose[b];
+			if (int parent = skeleton.bones[b].parent; (emitter.def.flags & ParticleCloudDef::ParentLocal) && parent >= 0) {
+				emitter.place = transform * pose[parent];
+				emitter.made = pose[parent].Within(pose[b]);
+			}
 			emitter.door = door;
 			m_emitters.push_back(std::move(emitter));
 		}
@@ -793,7 +797,8 @@ namespace render
 				std::fabs(emitter.def.speed) * Length(emitter.def.normal) * life +
 				std::fabs(emitter.def.gravity) * life * life / 2) * std::max(place.scale, 1.0f) +
 				Length(emitter.def.low) + Length(emitter.def.high));
-			if (!renderer.SphereVisible(place.translation, reach) || !InView(place.translation, reach)) {
+			const Vec3 center = place.Apply(emitter.made.translation);
+			if (!renderer.SphereVisible(center, reach) || !InView(center, reach)) {
 				if (emitter.cloud && now_ms > emitter.drawn_ms + Forget)
 					emitter.cloud.reset();
 				continue;
@@ -801,7 +806,7 @@ namespace render
 			if (!emitter.cloud)
 				emitter.cloud = std::make_unique<ParticleCloud>(emitter.def, PCloudDensity(), nullptr, nullptr);
 			emitter.drawn_ms = now_ms;
-			emitter.cloud->SetEmitter(place);
+			emitter.cloud->SetEmitter(place, emitter.made);
 			emitter.cloud->Update(now_ms, camera, no_collision);
 			emitter.cloud->Draw(renderer, now_ms, 0, ambient);
 			++m_clouds_drawn;

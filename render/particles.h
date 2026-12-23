@@ -20,7 +20,7 @@
 //   t3dStopPCloudAndAutoDestroy          no more made; the cloud goes once its particles have
 // Held items' clouds (a torch's flame and smoke, IT36_P1_DAG and IT36_P2_DAG) are bound to their
 // bone (getObjectPosition, getParticleEmitterMatrix): made from where it is and the way it
-// points, or with Local carried along in its space, and their sprites animate.
+// points, or with Local or ParentLocal carried along in its space, and their sprites animate.
 // Spells' old effects (spells.eff, eqgame's MakePCloudInstance) bind theirs to a bone too, or
 // set them down at a spot. The rest (wrapping, gravity toward a point, the distance level of
 // detail) nothing here uses and isn't done.
@@ -61,7 +61,8 @@ namespace render
 			Wobble = 0x80,                                  // drawn circling 0.5 about its place (a step a frame for sprites)
 			Fade = 0x100,                                   // fades out over its life; otherwise half strength
 			Local = 0x4000,                                 // made in the emitter's space and carried along with it
-			ActorScaled = 0x10000,                          // the sprites sized with the emitter (always so with Local)
+			ParentLocal = 0x8000,                           // the same in its bone's parent's space, made where the bone is in it
+			ActorScaled = 0x10000,                          // the sprites sized with the emitter (always so with the local ones)
 		};
 		Kind kind = Kind::Points;
 		Spawn spawn = Spawn::Box;
@@ -121,8 +122,17 @@ namespace render
 			return over && m_particles.empty();
 		}
 		size_t Count() const { return m_particles.size(); }
-		// A bound cloud's emitter (its bone, in world space), before each Update.
-		void SetEmitter(const Transform &emitter) { m_emitter = emitter; m_bound = true; }
+		// A bound cloud's emitter (its bone, in world space), before each Update. For a ParentLocal
+		// one it's the bone's parent, and `made` the bone in the parent's space. A bone's axes have the
+		// actor's scale in them (its +0x58), so what's made along them goes as much faster and
+		// further; an actor's own (`bone` false: a missile) don't.
+		void SetEmitter(const Transform &emitter, const Transform &made = {}, bool bone = true)
+		{
+			m_emitter = emitter;
+			m_made = made;
+			m_bone = bone;
+			m_bound = true;
+		}
 
 		// t3dUpdateParticleCloud. `camera` is where the camera is (FollowX and the rest).
 		void Update(uint64_t now_ms, const Vec3 &camera, const Collide &collide);
@@ -158,8 +168,8 @@ namespace render
 		uint32_t m_random;
 		// t3dSetPCloudBaseSpawnNormal: the emitter's axes, two across the normal and the normal.
 		Vec3 m_axes[3];
-		Transform m_emitter;
-		bool m_bound = false;
+		Transform m_emitter, m_made;
+		bool m_bound = false, m_bone = true;
 		std::vector<Vertex> m_vertices;
 		std::vector<uint32_t> m_indices;
 	};
