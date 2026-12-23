@@ -674,7 +674,7 @@ std::string sp::Launcher::Plan() const
 
 	plan << "\n# Programs, on 127.0.0.1 only (nothing reachable from the network), stopped when you close Gnomebrew\n";
 	plan << "- MariaDB (port " << m_pins.db_port << "), shared_memory (runs once), the login server (ports " << m_pins.login_port
-	     << " and " << m_pins.world_login_port << "), world (" << m_pins.world_port << "), and eqlaunch with 3 zones (7000 and up).\n";
+	     << " and " << m_pins.world_login_port << "), world (" << m_pins.world_port << "), and eqlaunch with its zones (7000 and up).\n";
 
 	plan << "\nThen Gnomebrew logs you in with the local account and goes to character select. ";
 	if (downloaded || written || freed) {

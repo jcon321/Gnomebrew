@@ -71,7 +71,7 @@ Then, on OK:
    (255, or back to 0 when GM is off and it was 255). The data bucket `gnomebrew-bots` is set to `1`, for the
    commands `/bot`'s bots send (the server's `quests/lua_modules/gnomebrew-bots`).
 6. `shared_memory` (to the end), `loginserver` (waits for 5998), `world` (waits for 9000),
-   `eqlaunch singleplayer` (three dynamic zones). The local account is made then (`singleplayer`,
+   `eqlaunch singleplayer` (its dynamic zones: 30, or 3 up to server v0.4). The local account is made then (`singleplayer`,
    a random password, kept in Gnomebrew.ini).
 7. Ready: the front end logs in to `127.0.0.1:6000` (a second time if the first only made the
    account), waits for the world in the server list, and plays it. The world reads DOWN until
