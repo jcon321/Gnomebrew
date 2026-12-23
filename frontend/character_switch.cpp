@@ -59,6 +59,14 @@ void FrontEnd::BotFrame()
 	m_ui.bots.frame(you);
 	if (std::string roster = m_ui.bots.roster_changed(); !roster.empty())
 		SaveSetting("SinglePlayer", "Bots", roster);
+	if (!you.in_game)
+		m_bot_gather.Clear();
+	else if (BotsAllowed() && m_now_ms - m_bot_infos_ms >= 250 && m_ui.bots.info(m_bot_infos)) {
+		m_bot_infos_ms = m_now_ms;
+		if (m_bots_window.Shown())
+			m_bots_window.SetBots(m_bot_infos);
+		m_bot_gather.Frame(m_bot_infos, you.zone, m_now_ms);
+	}
 	if (you.in_game)
 		for (const std::string &line : m_ui.bots.news())
 			ChatOut(line, ChatType::Default);
@@ -75,6 +83,7 @@ void FrontEnd::BotCommand(const std::string &args)
 		if (!why.empty())
 			ChatOut(why, ChatType::Red);
 	};
+	const std::string one = Lower(name) == "all" ? "" : name; // for the ones that take "all"
 	if (what == "add" && !name.empty()) {
 		NewBot bot;
 		bot.name = name;
@@ -83,20 +92,14 @@ void FrontEnd::BotCommand(const std::string &args)
 			answer(why);
 			return;
 		}
-		BotHooks::Login login;
-		bool single_player = m_single_player && !m_sp.login.host.empty(); // whichever of them we are now
-		login.host = single_player ? m_sp.login.host : m_config.login_host;
-		login.port = single_player ? m_sp.login.port : m_config.login_port;
-		login.world_port = m_config.world_port;
-		login.password = m_account_password;
-		answer(m_ui.bots.add(bot, login));
+		answer(m_ui.bots.add(bot, BotLogin()));
 	}
 	else if (what == "switch" && !name.empty())
 		m_switch_to = name; // between frames: a window may be what asked
 	else if (what == "come" && !name.empty())
-		answer(m_ui.bots.come(name));
+		answer(m_ui.bots.come(one));
 	else if (what == "sync")
-		answer(m_ui.bots.sync(name));
+		answer(m_ui.bots.sync(one));
 	else if (what == "log") { // what the bots have been doing, and why: the last 10, or as many as asked
 		std::vector<BotHooks::Note> notes = m_ui.bots.notes(0);
 		const size_t count = static_cast<size_t>(std::clamp(name.empty() ? 10 : std::atoi(name.c_str()), 1, 100));
@@ -108,9 +111,18 @@ void FrontEnd::BotCommand(const std::string &args)
 			ChatOut(std::to_string((now - std::min(notes[i].ms, now)) / 1000) + " s ago: " + (notes[i].who.empty() ? "" : notes[i].who + ": ") +
 				notes[i].what + (notes[i].why.empty() ? "" : " (" + notes[i].why + ")"), ChatType::Default);
 	}
-	else if (what == "camp" && !name.empty())
-		answer(m_ui.bots.dismiss(name));
-	else if (what.empty()) {
+	else if (what == "camp" && !name.empty()) {
+		if (one.empty())
+			m_bot_gather.Clear(); // no more waiting for them
+		answer(m_ui.bots.dismiss(one));
+	}
+	else if (what == "invite" && !name.empty())
+		answer(InviteBots(one));
+	else if (what == "group" || what == "groups")
+		BotGroupCommand(Lower(name), rest);
+	else if (what.empty() || what == "window")
+		m_bots_window.Toggle();
+	else if (what == "list") {
 		std::vector<std::string> lines = m_ui.bots.list();
 		if (lines.empty())
 			ChatOut("You have no bots.  /bot add <name> <class> [race] makes one.", ChatType::Default);
@@ -118,7 +130,126 @@ void FrontEnd::BotCommand(const std::string &args)
 			ChatOut(line, ChatType::Default);
 	}
 	else
-		ChatOut("Usage: /bot, /bot add <name> <class> [race], /bot switch <name>, /bot come <name>, /bot sync [name], /bot log [count], /bot camp <name>", ChatType::Default);
+		ChatOut("Usage: /bot (the window), /bot list, /bot add <name> [<class> [race]], /bot invite, come, sync or camp <name or all>, /bot switch <name>, "
+			"/bot group save, recall or delete <group>, /bot group, /bot log [count]", ChatType::Default);
+}
+
+BotHooks::Login FrontEnd::BotLogin() const
+{
+	BotHooks::Login login;
+	bool single_player = m_single_player && !m_sp.login.host.empty(); // whichever of them we are now
+	login.host = single_player ? m_sp.login.host : m_config.login_host;
+	login.port = single_player ? m_sp.login.port : m_config.login_port;
+	login.world_port = m_config.world_port;
+	login.password = m_account_password;
+	return login;
+}
+
+std::string FrontEnd::InviteBots(const std::string &name)
+{
+	if (std::string why = m_group.CantInvite(); !why.empty())
+		return why;
+	std::vector<std::string> names;
+	if (!name.empty())
+		names.push_back(name);
+	else
+		for (const BotHooks::Info &bot : m_bot_infos)
+			if (bot.online && !bot.you && bot.zone == m_zone.Profile().zone_id)
+				names.push_back(bot.name);
+	if (names.empty())
+		return "None of your bots is in your zone.";
+	m_bot_gather.Start(names, false, m_now_ms);
+	return {};
+}
+
+void FrontEnd::BotGroupCommand(const std::string &what, const std::string &name)
+{
+	auto red = [this](const std::string &why) { ChatOut(why, ChatType::Red); };
+	const BotGroup *group = m_bot_groups.Find(name);
+	if (what == "save") {
+		// The bots of our group, and us if we're one of them now.
+		std::vector<std::string> bots;
+		for (const BotHooks::Info &bot : m_bot_infos)
+			if (bot.made && m_group.InGroup() && (bot.you || m_group.HasMember(bot.name)))
+				bots.push_back(bot.name);
+		if (std::string why = m_bot_groups.Save(name, bots); !why.empty()) {
+			red(why);
+			return;
+		}
+		SaveSetting("SinglePlayer", "BotGroups", m_bot_groups.Write());
+		m_bots_window.ShowGroups(m_bot_groups.Find(name)->name);
+		ChatOut("Saved " + m_bot_groups.Find(name)->name + ": " + std::to_string(bots.size()) + (bots.size() == 1 ? " bot." : " bots."),
+			ChatType::Default);
+	}
+	else if ((what == "recall" || what == "delete") && !group)
+		red(name.empty() ? "Which group?  /bot group lists them." : "There's no group called " + name + ".");
+	else if (what == "recall") {
+		if (std::string why = m_group.CantInvite(); !why.empty()) {
+			red(why);
+			return;
+		}
+		ChatOut("Calling " + group->name + " together.", ChatType::Default);
+		m_bot_gather.Start(group->bots, true, m_now_ms);
+	}
+	else if (what == "delete") {
+		ChatOut("Forgot " + group->name + ".", ChatType::Default);
+		m_bot_groups.Delete(name);
+		SaveSetting("SinglePlayer", "BotGroups", m_bot_groups.Write());
+		m_bots_window.ShowGroups();
+	}
+	else if (what.empty()) {
+		if (m_bot_groups.All().empty())
+			ChatOut("You have no groups.  /bot group save <name> keeps the bots in yours.", ChatType::Default);
+		for (const BotGroup &g : m_bot_groups.All()) {
+			std::string bots;
+			for (const std::string &bot : g.bots)
+				bots += (bots.empty() ? "" : ", ") + bot;
+			ChatOut(g.name + ": " + bots, ChatType::Default);
+		}
+	}
+	else
+		red("Usage: /bot group, /bot group save <name>, /bot group recall <name>, /bot group delete <name>");
+}
+
+void FrontEnd::AttachBotsWindow()
+{
+	if (!m_ui.bots)
+		return;
+	BotsWindow::Host host;
+	host.command = [this](const std::string &args) { BotCommand(args); };
+	host.member = [this](const std::string &name) { return m_group.HasMember(name); };
+	host.notes = m_ui.bots.notes;
+	host.load = [this](const std::string &key) {
+		IniFile ini;
+		if (!m_ui_layout_path.empty())
+			ini.Load(m_ui_layout_path);
+		return ini.Get(BotsWindow::Screen, key);
+	};
+	host.save = [this](const std::string &key, const std::string &value) {
+		if (m_ui_layout_path.empty())
+			return;
+		IniFile ini;
+		ini.Load(m_ui_layout_path);
+		ini.Set(BotsWindow::Screen, key, value);
+		if (!ini.Save(m_ui_layout_path))
+			Log("UI: couldn't write " + m_ui_layout_path);
+	};
+	m_bots_window.Attach(m_windows, m_bot_groups, m_rules, std::move(host));
+	if (!BotsAllowed())
+		m_windows.Show(BotsWindow::Screen, false);
+
+	BotGather::Host gather;
+	gather.add = [this](const std::string &name) {
+		NewBot bot;
+		bot.name = name;
+		return m_ui.bots.add(bot, BotLogin());
+	};
+	gather.come = m_ui.bots.come;
+	gather.member = [this](const std::string &name) { return m_group.HasMember(name); };
+	gather.cant_invite = [this] { return m_group.CantInvite(); };
+	gather.invite = [this](const std::string &name) { m_group.InviteByName(name); };
+	gather.say = [this](const std::string &text) { ChatOut(text, ChatType::Red); };
+	m_bot_gather.SetHost(std::move(gather));
 }
 
 std::string FrontEnd::CantSwitch() const
@@ -235,6 +366,7 @@ void FrontEnd::SwitchCharacter(const std::string &name)
 	}
 
 	// Out of this one: its settings kept, and whatever we have open with somebody closed.
+	m_bot_gather.Clear();
 	SaveUiLayout();
 	SaveCustom();
 	CharacterState state = SaveCharacter();

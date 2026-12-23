@@ -39,7 +39,9 @@ private:
 	std::string Come(const std::string &name); // /bot come
 	std::string Sync(const std::string &name); // /bot sync, "" everyone
 	static std::string Status(const Bot &bot); // "online, waiting, in North Qeynos"
+	std::string Dismiss(const std::string &name); // /bot camp
 	std::vector<std::string> List();
+	std::vector<BotHooks::Info> Infos();
 	std::string Absent(const std::string &name) const; // why there's no such bot in the party
 	void Remember(const Bot &bot);
 

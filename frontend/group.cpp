@@ -391,6 +391,34 @@ void Group::Invite()
 	Say(Text(12275, {}, "Your party is already full. DISBAND someone to make room for others."));
 }
 
+bool Group::HasMember(const std::string &name) const
+{
+	for (const auto &member : m_members)
+		if (!member.empty() && Same(member, name))
+			return true;
+	return false;
+}
+
+std::string Group::CantInvite() const
+{
+	if (!m_zone)
+		return "You aren't in the game.";
+	if (!m_leader.empty() && m_leader != m_zone->Profile().name)
+		return Text(12267, {}, "You cannot invite someone to join your group, only your leader may do so.");
+	if (m_raid && m_raid->InRaid() && !m_raid->IsRaidGroupLeader())
+		return Text(5087, {}, "You cannot create a group since you are in a raid and are not a group leader of the raid.");
+	for (const auto &member : m_members)
+		if (member.empty())
+			return {};
+	return Text(12275, {}, "Your party is already full. DISBAND someone to make room for others.");
+}
+
+void Group::InviteByName(const std::string &name)
+{
+	m_zone->GroupInvite(name, !m_leader.empty());
+	Say(Text(12273, {name}, "You invite %1 to join your group."));
+}
+
 void Group::Accept()
 {
 	if (!m_zone)

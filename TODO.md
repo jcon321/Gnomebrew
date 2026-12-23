@@ -2091,14 +2091,16 @@ rules of its own.
     - **Done:** `/bot sync [NAME]`, up to the player's level with its skills, keys and zone flags (the server's `#botsync`).
     - **Done:** the shared brain (`bots/brain.*`, `bots/spell_use.*`): one picture of each zone's party and enemies, and a job for each
       bot: tanking and taunts, shared healing, mez, root, slow, nukes. Gems by class. `/bot log` shows what was decided and why.
+    - **Done:** the bots' window (`/bot`, `frontend/bots_window.*`): every `/bot` command, the live log, and a background
+      that goes see-through by itself. Groups saved by name and recalled into the player's group (`frontend/bot_groups.*`).
     - **To do:** the rest of phase 2: `.nav`/`.path` movement, camp and crawl, mana breaks, recovering from a wipe.
     - **To do:** the brain's missing jobs: buffs, cures, resurrection, resist debuffs, snares, off-tanks, pets, abilities besides taunt.
-    - **To do:** a bot window: the common `/bot` commands, and a live feed of the brain's log (`BotHooks::notes` is there for it).
+    - **To do:** phase 3's hiring that syncs by itself, and a bench.
     - **To do:** the later phases.
     - **To do:** the other zone's weather after a switch into it (the bot has had its `OP_Weather`).
     - **To do:** the chat server (UCS) stays logged in as the character first entered with.
     - **To do:** a chat window the other character's layout doesn't have loses its text in a switch.
-    - **Not checked:** the brain in a full group with the player as tank or healer, in a dungeon; a switch in a raid in a fight or with more than two in it, `/bot add` making a new account, the launcher turning the server's bot
+    - **Not checked:** the brain in a full group with the player as tank or healer, in a dungeon; a switch in a raid in a fight or with more than two in it, the bots' window on Windows, a recall by a raid's group leader, the launcher turning the server's bot
       commands on, and a switch with a pet,
       on a horse or while trading.
     - **Left out:** a switch on a boat.

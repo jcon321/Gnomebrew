@@ -1,0 +1,494 @@
+#include "bots_window.h"
+
+#include "creation_rules.h"
+#include "sidl.h"
+#include "window_manager.h"
+#include "world_client.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdlib>
+#include <ctime>
+
+namespace
+{
+	constexpr size_t LogLines = 200;
+	constexpr uint32_t Gray = 0x808080, White = 0xffffff, Green = 0x80ff80, Yellow = 0xffff80;
+	constexpr const char *BotList = "BOTW_Bots", *GroupList = "BOTW_Groups", *Log = "BOTW_Log";
+
+	// Where a piece goes: from the left and from the bottom of its page (or the top, `top`), so that the lists
+	// take the room as the window's stretched. `right` instead of a width: to there from the right.
+	struct Spot
+	{
+		int x, y, w, h;
+		bool top = false;
+	};
+	std::string Anchors(const Spot &s)
+	{
+		auto tag = [](const char *name, const std::string &value) { return std::string("<") + name + ">" + value + "</" + name + ">"; };
+		std::string out = tag("RelativePosition", "true") + tag("AutoStretch", "true") + tag("LeftAnchorOffset", std::to_string(s.x));
+		out += s.w > 0 ? tag("RightAnchorOffset", std::to_string(s.x + s.w)) + tag("RightAnchorToLeft", "true")
+		               : tag("RightAnchorOffset", std::to_string(-s.w)) + tag("RightAnchorToLeft", "false");
+		const char *to_top = s.top ? "true" : "false";
+		out += tag("LeftAnchorToLeft", "true") + tag("TopAnchorToTop", to_top) + tag("BottomAnchorToTop", to_top);
+		out += tag("TopAnchorOffset", std::to_string(s.y)) + tag("BottomAnchorOffset", std::to_string(s.top ? s.y + s.h : s.y - s.h));
+		return out;
+	}
+	// A list's or the log's: all of the page but `bottom` at its foot.
+	std::string Fill(int bottom)
+	{
+		return "<RelativePosition>true</RelativePosition><AutoStretch>true</AutoStretch><LeftAnchorOffset>2</LeftAnchorOffset>"
+			"<TopAnchorOffset>2</TopAnchorOffset><RightAnchorOffset>2</RightAnchorOffset><RightAnchorToLeft>false</RightAnchorToLeft>"
+			"<BottomAnchorOffset>" + std::to_string(bottom) + "</BottomAnchorOffset><BottomAnchorToTop>false</BottomAnchorToTop>";
+	}
+	std::string Head(const char *type, const std::string &id)
+	{
+		return std::string("<") + type + " item=\"" + id + "\"><ScreenID>" + id + "</ScreenID>";
+	}
+	const char *const WhiteText = "<TextColor><R>255</R><G>255</G><B>255</B></TextColor>";
+
+	std::string Button(const std::string &id, const char *text, const char *tip, const Spot &spot)
+	{
+		return Head("Button", id) + Anchors(spot) + "<TooltipReference>" + tip + "</TooltipReference><Style_Checkbox>false</Style_Checkbox><Text>" +
+			text + "</Text>" + WhiteText + "<ButtonDrawTemplate><Normal>A_SmallBtnNormal</Normal><Pressed>A_SmallBtnPressed</Pressed>"
+			"<Flyby>A_SmallBtnFlyby</Flyby><Disabled>A_SmallBtnDisabled</Disabled><PressedFlyby>A_SmallBtnPressedFlyby</PressedFlyby>"
+			"</ButtonDrawTemplate></Button>\n";
+	}
+	std::string Label(const std::string &id, const char *text, const Spot &spot)
+	{
+		return Head("Label", id) + Anchors(spot) + "<Text>" + text + "</Text>" + WhiteText + "<NoWrap>true</NoWrap></Label>\n";
+	}
+	std::string Box(const std::string &id, const Spot &spot)
+	{
+		return Head("Editbox", id) + "<DrawTemplate>WDT_Inner</DrawTemplate>" + Anchors(spot) + "<Style_Border>true</Style_Border>" + WhiteText +
+			"</Editbox>\n";
+	}
+	std::string Combo(const std::string &id, const char *tip, const Spot &spot)
+	{
+		return Head("Combobox", id) + "<DrawTemplate>WDT_Inner</DrawTemplate>" + Anchors(spot) + "<TooltipReference>" + tip + "</TooltipReference>" +
+			WhiteText + "<ListHeight>150</ListHeight><Button>BDT_Combo</Button><Style_Border>true</Style_Border></Combobox>\n";
+	}
+	std::string List(const std::string &id, int bottom, std::initializer_list<std::pair<const char *, int>> columns)
+	{
+		std::string out = Head("Listbox", id) + "<DrawTemplate>WDT_Inner</DrawTemplate>" + Fill(bottom) + WhiteText +
+			"<Style_Border>true</Style_Border><Style_VScroll>true</Style_VScroll>";
+		for (const auto &[heading, width] : columns)
+			out += "<Columns><Width>" + std::to_string(width) + "</Width><Heading>" + heading + "</Heading></Columns>";
+		return out + "</Listbox>\n";
+	}
+	std::string Page(const std::string &id, const char *tab, std::initializer_list<const char *> pieces)
+	{
+		std::string out = Head("Page", id) + "<RelativePosition>false</RelativePosition><DrawTemplate>WDT_Def</DrawTemplate><TabText>" + tab +
+			"</TabText><TabTextColor><R>255</R><G>255</G><B>255</B></TabTextColor>"
+			"<TabTextActiveColor><R>255</R><G>255</G><B>0</B></TabTextActiveColor><Style_Sizable>true</Style_Sizable>";
+		for (const char *piece : pieces)
+			out += std::string("<Pieces>") + piece + "</Pieces>";
+		return out + "</Page>\n";
+	}
+
+	std::string Xml()
+	{
+		std::string x = "<?xml version=\"1.0\"?>\n<XML ID=\"EQInterfaceDefinitionLanguage\">\n";
+		// The bots.
+		x += List(BotList, 48, {{"Name", 78}, {"Lvl", 28}, {"Class", 78}, {"HP", 34}, {"Mana", 40}, {"Doing", 160}, {"Zone", 200}});
+		x += Button("BOTW_Login", "Log in", "Brings the bot into the game, where it was left", {2, 45, 58, 20});
+		x += Button("BOTW_Invite", "Invite", "Into your group: it has to be in your zone", {62, 45, 58, 20});
+		x += Button("BOTW_Come", "Come", "Brings the bot to you, from any zone", {122, 45, 58, 20});
+		x += Button("BOTW_Sync", "Sync", "Up to your level, with the skills to match", {182, 45, 58, 20});
+		x += Button("BOTW_Switch", "Switch", "You become that bot, and it plays the one you were", {242, 45, 58, 20});
+		x += Button("BOTW_Camp", "Camp", "Sends the bot out of the game", {302, 45, 58, 20});
+		x += Label("BOTW_AllLabel", "All:", {6, 20, 54, 16});
+		x += Button("BOTW_InviteAll", "Invite", "Every bot in your zone, into your group", {62, 23, 58, 20});
+		x += Button("BOTW_ComeAll", "Come", "Brings every bot in the game to you", {122, 23, 58, 20});
+		x += Button("BOTW_SyncAll", "Sync", "Every bot up to your level", {182, 23, 58, 20});
+		x += Button("BOTW_CampAll", "Camp", "Sends every bot out of the game", {302, 23, 58, 20});
+		x += Page("BOTW_BotsPage", "Bots", {BotList, "BOTW_Login", "BOTW_Invite", "BOTW_Come", "BOTW_Sync", "BOTW_Switch", "BOTW_Camp",
+			"BOTW_AllLabel", "BOTW_InviteAll", "BOTW_ComeAll", "BOTW_SyncAll", "BOTW_CampAll"});
+		// The groups kept.
+		x += List(GroupList, 48, {{"Group", 130}, {"Bots", 500}});
+		x += Button("BOTW_Recall", "Recall", "Logs its bots in, brings them to you and invites them", {2, 45, 88, 20});
+		x += Button("BOTW_Delete", "Delete", "Forgets the group (not the bots)", {92, 45, 88, 20});
+		x += Label("BOTW_GroupLabel", "Name:", {6, 20, 36, 16});
+		x += Box("BOTW_GroupName", {44, 24, 136, 22});
+		x += Button("BOTW_Save", "Save my group", "Keeps the bots that are in your group now, under this name", {184, 23, 100, 20});
+		x += Page("BOTW_GroupsPage", "Groups", {GroupList, "BOTW_Recall", "BOTW_Delete", "BOTW_GroupLabel", "BOTW_GroupName", "BOTW_Save"});
+		// A new one.
+		x += Label("BOTW_NameLabel", "Name:", {8, 14, 50, 16, true});
+		x += Box("BOTW_NewName", {60, 10, 150, 22, true});
+		x += Label("BOTW_ClassLabel", "Class:", {8, 42, 50, 16, true});
+		x += Combo("BOTW_Class", "What the bot will be", {60, 38, 150, 22, true});
+		x += Label("BOTW_RaceLabel", "Race:", {8, 70, 50, 16, true});
+		x += Combo("BOTW_Race", "The races that can be that class", {60, 66, 150, 22, true});
+		x += Button("BOTW_Make", "Make bot", "Makes the bot, and brings it to you", {60, 96, 100, 20, true});
+		// Its combo boxes' lists go over whatever's drawn before them.
+		x += Page("BOTW_NewPage", "New", {"BOTW_NameLabel", "BOTW_NewName", "BOTW_ClassLabel", "BOTW_RaceLabel", "BOTW_Make", "BOTW_Race",
+			"BOTW_Class"});
+		// The log.
+		x += Head("STMLbox", Log) + "<Font>3</Font><DrawTemplate>WDT_Inner</DrawTemplate>" + Fill(26) +
+			"<Style_Border>true</Style_Border><Style_VScroll>true</Style_VScroll></STMLbox>\n";
+		x += Combo("BOTW_Who", "Whose doings to show", {2, 24, 120, 22});
+		x += Label("BOTW_BackLabel", "Background:", {130, 20, 78, 16});
+		x += Head("Slider", "BOTW_Background") + Anchors({210, 22, 100, 20}) +
+			"<TooltipReference>How solid this window's background is; the text stays as it is</TooltipReference>"
+			"<SliderArt>SDT_DefSlider</SliderArt></Slider>\n";
+		x += Page("BOTW_LogPage", "Log", {Log, "BOTW_Who", "BOTW_BackLabel", "BOTW_Background"});
+
+		x += Head("TabBox", "BOTW_Tabs") + "<RelativePosition>true</RelativePosition><AutoStretch>true</AutoStretch>"
+			"<RightAnchorToLeft>false</RightAnchorToLeft><BottomAnchorToTop>false</BottomAnchorToTop>"
+			"<TabBorderTemplate>FT_DefTabBorder</TabBorderTemplate><PageBorderTemplate>FT_DefPageBorder</PageBorderTemplate>"
+			"<Pages>BOTW_BotsPage</Pages><Pages>BOTW_GroupsPage</Pages><Pages>BOTW_NewPage</Pages><Pages>BOTW_LogPage</Pages></TabBox>\n";
+		x += std::string("<Screen item=\"") + BotsWindow::Screen + "\"><RelativePosition>false</RelativePosition><Location><X>120</X><Y>90</Y></Location>"
+			"<Size><CX>470</CX><CY>280</CY></Size><Text>Bots</Text><Style_Transparent>false</Style_Transparent>"
+			"<DrawTemplate>WDT_Rounded</DrawTemplate><Style_Titlebar>true</Style_Titlebar><Style_Closebox>true</Style_Closebox>"
+			"<Style_Minimizebox>true</Style_Minimizebox><Style_Border>true</Style_Border><Style_Sizable>true</Style_Sizable>"
+			"<Pieces>BOTW_Tabs</Pieces></Screen>\n</XML>\n";
+		return x;
+	}
+
+	std::string Escaped(const std::string &text)
+	{
+		std::string out;
+		for (char c : text)
+			out += c == '<' ? "&LT;" : c == '>' ? "&GT;" : c == '&' ? "&AMP;" : std::string(1, c);
+		return out;
+	}
+
+	std::string Clock(uint64_t ms) // a steady_clock time, as the wall clock had it
+	{
+		using namespace std::chrono;
+		auto ago = steady_clock::now().time_since_epoch() - milliseconds(ms);
+		std::time_t when = system_clock::to_time_t(system_clock::now() - duration_cast<system_clock::duration>(ago));
+		char text[16] = "";
+		if (const std::tm *local = std::localtime(&when))
+			std::strftime(text, sizeof(text), "%H:%M:%S", local);
+		return text;
+	}
+}
+
+void BotsWindow::AddDefinitions(SidlDefinitions &defs)
+{
+	if (defs.WindowTemplate("WDT_Rounded") && !defs.Piece(Screen))
+		defs.LoadText(Xml(), Screen);
+}
+
+void BotsWindow::Attach(WindowManager &windows, const BotGroups &groups, const CreationRules &rules, Host host)
+{
+	m_windows = &windows;
+	m_groups = &groups;
+	m_rules = &rules;
+	m_host = std::move(host);
+	m_log_ms = 0;
+	m_notes.clear();
+	m_note = 0;
+	m_log_follows = true;
+	m_log_who.clear();
+	m_filtered = false;
+	SidlWindow *wnd = windows.Find(Screen);
+	if (!wnd)
+		return;
+	for (const char *id : {BotList, GroupList})
+		if (SidlWindow::Control *list = wnd->Find(id)) {
+			list->header_color = 0x8aa3ff; // the raid window's
+			list->select_color = 0x304070; // offline bots are gray
+			list->column_sizing = true;
+		}
+	if (SidlWindow::Control *list = wnd->Find(BotList))
+		list->justification = {0, 1, 0, 1, 1, 0, 0};
+	if (SidlWindow::Control *box = wnd->Find("BOTW_GroupName"))
+		box->max_chars = BotGroups::MaxName;
+	if (SidlWindow::Control *box = wnd->Find("BOTW_NewName")) {
+		box->max_chars = 15;
+		box->edit_filter = 1; // letters
+	}
+	if (SidlWindow::Control *combo = wnd->Find("BOTW_Class")) {
+		combo->choices.clear();
+		for (uint8_t id : CreationRules::ClassButtons)
+			combo->choices.push_back(ClassName(id));
+		combo->choice = 0;
+	}
+	if (SidlWindow::Control *combo = wnd->Find("BOTW_Who"))
+		combo->choices = {"Everyone", "The brain"};
+	const std::string kept = m_host.load ? m_host.load("Background") : "";
+	m_background = m_saved_background = kept.empty() ? 100 : std::clamp(std::atoi(kept.c_str()), 0, 100);
+	if (SidlWindow::Control *slider = wnd->Find("BOTW_Background")) {
+		slider->slider_ticks = 101;
+		wnd->SetSlider(*slider, m_background);
+	}
+	wnd->SetBackgroundAlpha(m_background * 255 / 100);
+	ShowRaces();
+	ShowGroups();
+	EnableButtons();
+}
+
+bool BotsWindow::Shown() const
+{
+	return m_windows && m_windows->Shown(Screen);
+}
+
+void BotsWindow::Toggle()
+{
+	if (!m_windows)
+		return;
+	m_windows->Toggle(Screen);
+	if (Shown())
+		m_windows->Raise(Screen);
+	m_log_ms = 0;
+}
+
+std::string BotsWindow::Selected(const char *id) const
+{
+	const SidlWindow *wnd = m_windows ? m_windows->Find(Screen) : nullptr;
+	const SidlWindow::Control *list = wnd ? wnd->Find(id) : nullptr;
+	if (!list || list->selected_row < 0 || list->selected_row >= static_cast<int>(list->rows.size()) || list->rows[list->selected_row].empty())
+		return "";
+	return list->rows[list->selected_row][0];
+}
+
+void BotsWindow::SetBots(const std::vector<BotHooks::Info> &bots)
+{
+	m_bots = bots;
+	SidlWindow *wnd = m_windows ? m_windows->Find(Screen) : nullptr;
+	SidlWindow::Control *list = wnd ? wnd->Find(BotList) : nullptr;
+	if (!list)
+		return;
+	const std::string selected = Selected(BotList);
+	list->rows.clear();
+	list->row_colors.clear();
+	list->selected_row = -1;
+	for (const BotHooks::Info &bot : bots) {
+		const bool here = bot.online && bot.zone != 0;
+		auto percent = [&](int value) { return here && value >= 0 ? std::to_string(value) + "%" : std::string(); };
+		if (bot.name == selected)
+			list->selected_row = static_cast<int>(list->rows.size());
+		list->rows.push_back({bot.name, bot.level > 0 ? std::to_string(bot.level) : "", bot.class_id > 0 ? ClassName(static_cast<uint8_t>(bot.class_id)) : "",
+			percent(bot.hp), percent(bot.mana), bot.you ? "played by you" : bot.doing, bot.place});
+		list->row_colors.push_back(!bot.online ? Gray : bot.you || m_host.member(bot.name) ? Green : bot.zone == 0 ? Yellow : White);
+	}
+	wnd->UpdateListScroll(*list);
+	// Whose doings: the bots in the game, whatever was picked still so.
+	if (SidlWindow::Control *who = wnd->Find("BOTW_Who"); who && !who->list_open) {
+		std::vector<std::string> names = {"Everyone", "The brain"};
+		for (const BotHooks::Info &bot : bots)
+			if (bot.online)
+				names.push_back(bot.name);
+		std::string now = who->choice >= 0 && who->choice < static_cast<int>(who->choices.size()) ? who->choices[who->choice] : names[0];
+		auto at = std::find(names.begin(), names.end(), now);
+		if (at == names.end())
+			at = names.insert(names.end(), now);
+		who->choice = static_cast<int>(at - names.begin());
+		who->choices = names;
+	}
+	EnableButtons();
+}
+
+void BotsWindow::EnableButtons()
+{
+	SidlWindow *wnd = m_windows ? m_windows->Find(Screen) : nullptr;
+	if (!wnd)
+		return;
+	auto enable = [&](const char *id, bool on) {
+		if (SidlWindow::Control *button = wnd->Find(id))
+			button->enabled = on;
+	};
+	const std::string name = Selected(BotList);
+	const BotHooks::Info *bot = nullptr;
+	bool any = false;
+	for (const BotHooks::Info &b : m_bots) {
+		if (b.name == name)
+			bot = &b;
+		any |= b.online && b.zone != 0 && !b.you;
+	}
+	const bool here = bot && bot->online && bot->zone != 0 && !bot->you;
+	enable("BOTW_Login", bot && !bot->online);
+	enable("BOTW_Invite", here && !m_host.member(name));
+	for (const char *id : {"BOTW_Come", "BOTW_Sync", "BOTW_Switch"})
+		enable(id, here);
+	enable("BOTW_Camp", bot && bot->online && !bot->you);
+	for (const char *id : {"BOTW_InviteAll", "BOTW_ComeAll", "BOTW_SyncAll", "BOTW_CampAll"})
+		enable(id, any);
+	const bool group = !Selected(GroupList).empty();
+	enable("BOTW_Recall", group);
+	enable("BOTW_Delete", group);
+}
+
+void BotsWindow::ShowGroups(const std::string &select)
+{
+	SidlWindow *wnd = m_windows ? m_windows->Find(Screen) : nullptr;
+	SidlWindow::Control *list = wnd ? wnd->Find(GroupList) : nullptr;
+	if (!list || !m_groups)
+		return;
+	const std::string selected = select.empty() ? Selected(GroupList) : select;
+	list->rows.clear();
+	list->selected_row = -1;
+	for (const BotGroup &group : m_groups->All()) {
+		std::string bots;
+		for (const std::string &bot : group.bots)
+			bots += (bots.empty() ? "" : ", ") + bot;
+		if (group.name == selected)
+			list->selected_row = static_cast<int>(list->rows.size());
+		list->rows.push_back({group.name, bots});
+	}
+	wnd->UpdateListScroll(*list);
+	EnableButtons();
+}
+
+void BotsWindow::ShowRaces()
+{
+	SidlWindow *wnd = m_windows->Find(Screen);
+	SidlWindow::Control *class_box = wnd ? wnd->Find("BOTW_Class") : nullptr, *race = wnd ? wnd->Find("BOTW_Race") : nullptr;
+	if (!class_box || !race || class_box->choice < 0 || class_box->choice >= CreationRules::ClassCount)
+		return;
+	race->choices = {"Any"};
+	for (uint16_t id : CreationRules::RaceButtons)
+		if (m_rules->CanBeClass(id, CreationRules::ClassButtons[class_box->choice]))
+			race->choices.push_back(RaceName(id));
+	race->choice = 0;
+	race->list_scroll = 0;
+}
+
+void BotsWindow::ShowLog(bool again)
+{
+	SidlWindow *wnd = m_windows->Find(Screen);
+	SidlWindow::Control *log = wnd ? wnd->Find(Log) : nullptr;
+	if (!log)
+		return;
+	std::vector<BotHooks::Note> news = m_host.notes ? m_host.notes(m_note) : std::vector<BotHooks::Note>();
+	for (BotHooks::Note &note : news) {
+		m_note = note.serial;
+		m_notes.push_back(std::move(note));
+	}
+	while (m_notes.size() > 500)
+		m_notes.pop_front();
+	if (news.empty() && !again)
+		return;
+	std::vector<const BotHooks::Note *> lines;
+	for (auto note = m_notes.rbegin(); note != m_notes.rend() && lines.size() < LogLines; ++note)
+		if (!m_filtered || note->who == m_log_who)
+			lines.push_back(&*note);
+	std::string stml;
+	for (auto line = lines.rbegin(); line != lines.rend(); ++line) {
+		const BotHooks::Note &note = **line;
+		stml += (stml.empty() ? "" : "<BR>") + ("<C \"#909090\">" + Clock(note.ms) + "</C> ");
+		stml += note.who.empty() ? "<C \"#80E0FF\">" + Escaped(note.what) + "</C>"
+		                         : "<C \"#FFFF80\">" + Escaped(note.who) + "</C> " + Escaped(note.what);
+		if (!note.why.empty())
+			stml += " <C \"#A0C0A0\">" + Escaped(note.why) + "</C>";
+	}
+	if (stml.empty())
+		stml = "Nothing yet.";
+	log->text = stml;
+}
+
+void BotsWindow::Frame(uint64_t now_ms)
+{
+	SidlWindow *wnd = Shown() ? m_windows->Find(Screen) : nullptr;
+	if (!wnd)
+		return;
+	if (SidlWindow::Control *log = wnd->Find(Log)) {
+		// At its end it stays at its end. The range is the last drawing's, so new lines show a frame later.
+		if (m_log_follows && log->scroll_pos < log->scroll_max && !log->pressed) {
+			if (log->scroll_pos >= m_log_pos)
+				log->scroll_pos = log->scroll_max;
+			else
+				m_log_follows = false; // scrolled up
+		}
+		else if (log->scroll_pos >= log->scroll_max)
+			m_log_follows = true;
+		m_log_pos = log->scroll_pos;
+	}
+	if (now_ms - m_log_ms >= 250) {
+		ShowLog(m_log_ms == 0);
+		m_log_ms = now_ms;
+	}
+	if (const SidlWindow::Control *slider = wnd->Find("BOTW_Background"); slider && slider->slider_value != m_background) {
+		m_background = slider->slider_value;
+		m_background_ms = now_ms;
+		wnd->SetBackgroundAlpha(m_background * 255 / 100);
+	}
+	if (m_background != m_saved_background && now_ms - m_background_ms > 1000) {
+		m_saved_background = m_background;
+		if (m_host.save)
+			m_host.save("Background", std::to_string(m_background));
+	}
+}
+
+void BotsWindow::SaveGroup()
+{
+	SidlWindow *wnd = m_windows->Find(Screen);
+	if (SidlWindow::Control *box = wnd ? wnd->Find("BOTW_GroupName") : nullptr)
+		m_host.command("group save " + box->text);
+}
+
+void BotsWindow::MakeBot()
+{
+	SidlWindow *wnd = m_windows->Find(Screen);
+	SidlWindow::Control *name = wnd ? wnd->Find("BOTW_NewName") : nullptr, *class_box = wnd ? wnd->Find("BOTW_Class") : nullptr,
+	                    *race = wnd ? wnd->Find("BOTW_Race") : nullptr;
+	if (!name || !class_box || !race || class_box->choice < 0 || race->choice < 0)
+		return;
+	if (name->text.empty()) {
+		wnd->Focus("BOTW_NewName");
+		return;
+	}
+	m_host.command("add " + name->text + " " + class_box->choices[class_box->choice] +
+		(race->choice > 0 ? " " + race->choices[race->choice] : ""));
+	name->text.clear();
+}
+
+bool BotsWindow::Enter()
+{
+	SidlWindow *wnd = m_windows ? m_windows->Find(Screen) : nullptr;
+	if (!wnd || !Shown())
+		return false;
+	if (wnd->Focused("BOTW_GroupName"))
+		SaveGroup();
+	else if (wnd->Focused("BOTW_NewName"))
+		MakeBot();
+	else
+		return false;
+	return true;
+}
+
+bool BotsWindow::Click(const std::string &window, const std::string &control)
+{
+	if (window != Screen || !m_windows)
+		return false;
+	SidlWindow *wnd = m_windows->Find(Screen);
+	const std::string bot = Selected(BotList), group = Selected(GroupList);
+	struct Command
+	{
+		const char *button, *command;
+	};
+	for (const Command &c : {Command{"BOTW_Login", "add"}, {"BOTW_Invite", "invite"}, {"BOTW_Come", "come"}, {"BOTW_Sync", "sync"},
+		     {"BOTW_Switch", "switch"}, {"BOTW_Camp", "camp"}})
+		if (control == c.button && !bot.empty())
+			m_host.command(std::string(c.command) + " " + bot);
+	for (const Command &c : {Command{"BOTW_InviteAll", "invite all"}, {"BOTW_ComeAll", "come all"}, {"BOTW_SyncAll", "sync all"},
+		     {"BOTW_CampAll", "camp all"}})
+		if (control == c.button)
+			m_host.command(c.command);
+	if (control == "BOTW_Recall" && !group.empty())
+		m_host.command("group recall " + group);
+	else if (control == "BOTW_Delete" && !group.empty())
+		m_host.command("group delete " + group);
+	else if (control == "BOTW_Save")
+		SaveGroup();
+	else if (control == "BOTW_Make")
+		MakeBot();
+	else if (control == "BOTW_Class")
+		ShowRaces();
+	else if (control == GroupList && !group.empty()) {
+		if (SidlWindow::Control *box = wnd->Find("BOTW_GroupName"))
+			box->text = group; // to save over it
+	}
+	else if (control == "BOTW_Who") {
+		if (const SidlWindow::Control *who = wnd->Find(control); who && who->choice >= 0) {
+			m_filtered = who->choice > 0;
+			m_log_who = who->choice > 1 ? who->choices[who->choice] : "";
+			m_log_follows = true;
+			ShowLog(true);
+		}
+	}
+	EnableButtons();
+	return true;
+}

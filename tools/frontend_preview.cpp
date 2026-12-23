@@ -1059,6 +1059,68 @@ namespace
 			}
 			else if (verb == "wait")
 				run(std::atoi(arg.c_str()));
+			else if (verb == "mouse") { // "mouse X Y": a click there
+				int x = 0, y = 0;
+				std::istringstream(arg) >> x >> y;
+				frontend.OnEvent({InputEvent::Type::MouseMove, x, y});
+				frontend.OnEvent({InputEvent::Type::MouseDown, x, y});
+				frontend.OnEvent({InputEvent::Type::MouseUp, x, y});
+				run(300);
+			}
+			else if (verb == "press" || verb == "tab" || verb == "pick" || verb == "fill" || verb == "rows" || verb == "size") {
+				// "press WINDOW CONTROL"; "tab WINDOW TABBOX N"; "pick WINDOW LIST TEXT" clicks the row starting so;
+				// "fill WINDOW BOX TEXT"; "rows WINDOW LIST" prints it; "size WINDOW W H".
+				std::istringstream in(arg);
+				std::string window, id, rest;
+				in >> window >> id;
+				std::getline(in >> std::ws, rest);
+				SidlWindow *wnd = frontend.WindowsForTests().Find(window);
+				if (verb == "size") {
+					frontend.WindowsForTests().Resize(window, std::atoi(id.c_str()), std::atoi(rest.c_str()));
+					run(300);
+					continue;
+				}
+				SidlWindow::Control *c = wnd ? wnd->Find(id) : nullptr;
+				if (!c || !frontend.Windows().Shown(window)) {
+					printf("[preview] no %s in %s\n", id.c_str(), window.c_str());
+					continue;
+				}
+				if (verb == "rows") {
+					for (const auto &row : c->rows) {
+						printf("[preview]   ");
+						for (const std::string &cell : row)
+							printf("%s | ", cell.c_str());
+						printf("\n");
+					}
+					if (!c->text.empty())
+						printf("[preview]   text: %s\n", c->text.c_str());
+					continue;
+				}
+				Rect at = c->rect;
+				if (verb == "tab")
+					at = wnd->TabRect(*c, std::atoi(rest.c_str()));
+				if (verb == "pick") {
+					int row = -1;
+					for (size_t i = 0; i < c->rows.size() && row < 0; ++i)
+						if (!c->rows[i].empty() && c->rows[i][0].rfind(rest, 0) == 0)
+							row = static_cast<int>(i);
+					if (row < 0) {
+						printf("[preview] no row %s\n", rest.c_str());
+						continue;
+					}
+					at = wnd->ListRowRect(*c, row);
+				}
+				Rect area = frontend.ScreenArea();
+				int x = area.x + at.x + std::min(at.w / 2, 40), y = area.y + at.y + at.h / 2;
+				if (verb == "press" && !c->enabled)
+					printf("[preview] %s is disabled\n", id.c_str());
+				frontend.OnEvent({InputEvent::Type::MouseMove, x, y});
+				frontend.OnEvent({InputEvent::Type::MouseDown, x, y});
+				frontend.OnEvent({InputEvent::Type::MouseUp, x, y});
+				if (verb == "fill")
+					h.Type(rest);
+				run(300);
+			}
 			else if (verb == "skill") {
 				frontend.Skills().Use(std::atoi(arg.c_str()), NowMs());
 				run(300);

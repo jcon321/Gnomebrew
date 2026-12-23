@@ -538,8 +538,16 @@ named in them ("see The ground", "see Keymap") are GameLogic.md's:
   to match, and gives them your keys and zone flags if you're in the same zone (`#botsync`, the same scripts). Bots with
   you follow you through zone lines. Invite them to your group or raid. In a fight one brain gives each a job: tank, heal, mez,
   slow or damage, around the part your own class plays. `/bot log [COUNT]` says what they've been doing and why, the last 10 without a count. `/bot switch NAME` makes
-  you that character and leaves the one you were to the bots; `/bot camp NAME` sends one out; `/bot` lists
-  every bot you've made, online or offline (kept in `[SinglePlayer] Bots`). The same server scripts put every
+  you that character and leaves the one you were to the bots; `/bot camp NAME` sends one out; `/bot list` lists
+  every bot you've made, online or offline (kept in `[SinglePlayer] Bots`). `/bot invite NAME` invites one that's in your zone.
+  Come, sync, camp and invite take `all` too.
+  `/bot` by itself opens and closes the bots' window (`frontend/bots_window.*`), one like eqgame's own: it moves, sizes,
+  minimizes, fades and keeps its place with the character's layout. Its pages are the bots there are (health, mana,
+  what they're doing, where; a button for each command), saved groups, making a new bot, and the live log, of everyone or of one.
+  The log page's Background slider makes only the window's background see-through, not its text (the window menu's
+  Alpha fades both). `/bot group save NAME` keeps the bots in your group under a name (`[SinglePlayer] BotGroups`);
+  `/bot group recall NAME` logs them in, brings them to you from wherever they are and invites each (you have to be able to
+  invite: the group's leader, or in none); `/bot group delete NAME` forgets it, and `/bot group` lists them. The same server scripts put every
   spell of a character's class up to its level in its book as it comes into a zone and as it levels, your own
   character's too (`autoscribe.lua`). A spell the zone puts in the book by itself goes in quietly here
   (`ZoneSession::Event::asked`), where eqgame says "You have finished scribing" for each and clears the cursor.
@@ -1180,6 +1188,9 @@ does something else instead:
   - `$GB_BOT` (`USER:PASS:NAME[:CLASS [RACE]]`) brings a bot in first. `inzone NAME` waits for a player to be here, `me` prints
     who we are with the cast, gems and buffs and their times left, `gem N` clicks a gem (0 to 7), `until TEXT` waits for a chat line, and `say /bot
     switch NAME` switches
+  - `press WINDOW CONTROL` clicks a window's control, `tab WINDOW TABBOX N` a tab, `pick WINDOW LIST TEXT` the row starting so,
+    `mouse X Y` a point of the screen; `fill WINDOW BOX TEXT` types into a box, `rows WINDOW CONTROL` prints a list or a text,
+    `size WINDOW W H` sizes the window
   - `raid`: what the raid module has, and the raid window's rows
   - `say TEXT`: the chat line (`quick TEXT` goes on after 50 ms) (a slash command, or a GM's `#level 30`, `#set skill_all_max`,
     `#summonitem 8009`, `#summon`, `#zone qeynos2`); `wait MS`; `state`; `snap NAME`

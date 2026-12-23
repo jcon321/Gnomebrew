@@ -543,9 +543,10 @@ How it works:
   leader, the fight, and the account. A bot keeps the parts it doesn't use and gives them back.
 - `BotRunner` (`bots/bot_runner.*`) is the bot thread. The game reaches it only through `BotHooks`
   (`frontend/bot_hooks.h`), and tells it each frame how you are. The swap runs between two steps, under the lock.
-- In the game, after a SINGLE PLAYER login: `/bot add NAME CLASS [RACE]`, `/bot switch NAME`, `/bot come NAME`, `/bot sync [NAME]`, `/bot log [COUNT]`, `/bot camp NAME`, `/bot`. A bot's
+- In the game, after a SINGLE PLAYER login: `/bot add NAME CLASS [RACE]`, `/bot switch NAME`, `/bot come NAME`, `/bot sync [NAME]`, `/bot log [COUNT]`, `/bot camp NAME`, `/bot list`,
+  `/bot invite NAME`, `/bot group`, and `/bot`, the window (phase 3). A bot's
   account is `bot` and its name, with your password. Bots camp when you do, and stop if you do.
-- `/bot` lists every bot made on this PC, online or offline: `[SinglePlayer] Bots` keeps them, from the first time each is in.
+- `/bot list` lists every bot made on this PC, online or offline: `[SinglePlayer] Bots` keeps them, from the first time each is in.
 - Refused: between zones, dead, camping, on a boat. A boat isn't worth the work.
 - In a raid it works as in a group. `RaidState` (`frontend/raid_state.h`) is what the raid module knows of a raid; a bot keeps
   its own up to date, and takes a raid invitation from whoever it follows. Checked on 2026-12-23 on the local server, two
@@ -585,7 +586,7 @@ and carries on, with no more than a few orders from you.
 - **Damage** waits until the enemy has been on the tank for 2 s, or 8 s into the fight if the tank can't get it. Casters keep
   mana back (wizard 15%, enchanter 50%, healers 75%).
 - **The log:** each decision is a `BotHooks::Note` (a number, the time, who, what, why), the last 500 kept, for the window to
-  ask what's new. `/bot log [COUNT]` shows the latest in chat for now.
+  ask what's new, and `/bot log [COUNT]` shows the latest in chat.
 
 Checked on 2026-12-23 on the local server: a level 20 warrior, cleric, enchanter and wizard with a rogue leading, all without gear.
 One level 16 gnoll, then two at once, with nobody lost; three more starting with almost no mana was a wipe. Four switches in one fight
@@ -596,8 +597,16 @@ A fight with one that runs is over 10 s after the last blow, even if it comes ba
 for long against a wizard's nukes.
 
 ### 3. Hiring and the roster
-Hire (which runs `#botsync` for you), bench, catch-up, dismiss and saved groups, in a window that looks like our
-OPTIONS screen. The window also does the common `/bot` commands and shows live what the bots are doing and why, from the brain's log.
+Hire (which runs `#botsync` for you), bench, catch-up, dismiss and saved groups, in a window. The window also does the
+`/bot` commands and shows live what the bots are doing and why, from the brain's log.
+
+Built: the window (`frontend/bots_window.*`), and saved groups (`frontend/bot_groups.*`). It's one of EQ's own kind, not like our
+OPTIONS screen: those already move, size, minimize, fade and keep their place, and its background can be made see-through by
+itself. Recalling a group logs its bots in, sends each `/bot come`, and invites them one at a time once they're in
+your zone, asking three times; one that isn't there in 2 minutes is given up on, and said so.
+
+What's missing: hiring that syncs by itself, and a bench.
+
 **Done when** you can hire a cleric at level 20 and have it fighting beside you without typing a command.
 
 ### 4. Commanding

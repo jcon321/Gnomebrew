@@ -105,10 +105,10 @@ public:
 	void SetDrill(bool on) { m_drill = on; }
 	CastRecord TakeCastRecord() { return std::exchange(m_record, CastRecord()); }
 
+	int MaxMana() const;
 	const std::string &Doing() const { return m_doing; } // the current job, for a status line
 	int HealsLanded() const { return m_heals_landed; }
 	int Deaths() const { return m_deaths; }
-	int MaxMana() const;
 	float DamageRate(uint16_t id, uint64_t now_ms) const; // what someone's taken lately, as we see it
 
 private:

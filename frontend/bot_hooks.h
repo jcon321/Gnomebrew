@@ -44,16 +44,30 @@ struct BotHooks
 		std::string what, why;
 	};
 
+	// A bot there is, in the game or not.
+	struct Info
+	{
+		std::string name;
+		int class_id = 0, race = 0, level = 0;
+		bool made = false;   // with /bot add; else your own character, left to us by a switch
+		bool online = false; // in the game, or on its way in
+		bool you = false;    // you play it just now
+		uint32_t zone = 0;   // 0 between zones, or not in one yet
+		std::string place, doing;
+		int hp = -1, mana = -1; // percent; -1 no telling, or it has none
+	};
+
 	std::function<void(const You &)> frame;
 	std::function<void(uint32_t from, uint32_t to, float x, float y, float z)> crossed; // you left by a zone line; `to` 0: not by one
 	// These answer "", or why not.
 	std::function<std::string(const NewBot &, const Login &)> add; // one that's made now comes to you; others stay where they are
-	std::function<std::string(const std::string &name)> come; // to you, from anywhere
+	std::function<std::string(const std::string &name)> come; // to you, from anywhere; "" all of them
 	std::function<std::string(const std::string &name)> sync; // up to your level, skills too; "" all of them
-	std::function<std::string(const std::string &name)> dismiss;
+	std::function<std::string(const std::string &name)> dismiss; // "" all of them
 	std::function<std::string(const std::string &name)> can_switch;
 	// The bot's character into `zone` and `state`, and the one that was there to the bot.
 	std::function<std::string(const std::string &name, ZoneSession &zone, CharacterState &state)> swap;
+	std::function<bool(std::vector<Info> &)> info; // every bot; false: they're busy, ask again next frame
 	std::function<std::vector<std::string>()> list; // a line each, the ones that aren't in the game too
 	// The bots there are, as Gnomebrew.ini keeps them: what it had, and what to keep now, "" for no change.
 	std::function<void(const std::string &)> set_roster;

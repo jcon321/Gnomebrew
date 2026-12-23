@@ -76,6 +76,10 @@ public:
 	void ZoneEvent(const ZoneSession::Event &event);
 
 	void Invite();  // CEverQuest_Invite
+	// Ours (bots): Invite's rules without a target ("" or why nobody can be), and an invitation by name.
+	std::string CantInvite() const;
+	bool HasMember(const std::string &name) const; // now: IsAGroupMember's list keeps those who've left
+	void InviteByName(const std::string &name);
 	void Accept();  // CEverQuest::AcceptGroupInvite
 	void Disband(); // CEverQuest_Disband
 	// /makeleader (@004f397d): the leader names a member (or targets one) to lead; otherwise

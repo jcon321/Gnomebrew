@@ -1359,12 +1359,15 @@ void SidlWindow::DrawFrame(const Control &control, Canvas &canvas, SidlTextures 
 		return;
 	// Client background: the template texture tiled at its natural size, tinted by the window's
 	// BGTint (white leaves it as it is); a window's own (control 0) set to BGType 2, the tint alone.
-	if (!control.def->transparent) {
+	if (!control.def->transparent && m_bg_alpha > 0) {
+		const int window_alpha = canvas.Alpha();
+		canvas.SetAlpha(window_alpha * m_bg_alpha / 255);
 		uint32_t tint = &control == &m_controls.front() ? m_bg_tint : 0xffffff;
 		if (&control == &m_controls.front() && !m_bg_texture)
 			canvas.FillFaded(control.client, tint); // DoAllDrawing's colored rect, at the UI alpha
 		else if (const Image *background = textures.Get(frame->background))
 			Tile(canvas, *background, control.client, tint);
+		canvas.SetAlpha(window_alpha);
 	}
 	if (!control.def->style_border)
 		return;

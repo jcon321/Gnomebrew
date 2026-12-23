@@ -47,6 +47,8 @@
 #include "mounts.h"
 #include "raid.h"
 #include "raid_window.h"
+#include "bot_groups.h"
+#include "bots_window.h"
 #include "pet_window.h"
 #include "friends.h"
 #include "inspect_window.h"
@@ -288,6 +290,7 @@ public:
 	const TimeLeftWindow &TimeLeftForTests() const { return m_time_left; }
 	audio::EqSound *SoundForTests() { return m_sound.get(); }
 	HelpWindow &HelpForTests() { return m_help_window; }
+	WindowManager &WindowsForTests() { return m_windows; }
 	const SidlDefinitions *DefinitionsForTests() const { return m_ui.definitions; }
 	LoadskinWindow &LoadskinForTests() { return m_loadskin; }
 	VideoModesWindow &VideoModesForTests() { return m_video_modes; }
@@ -1381,6 +1384,15 @@ private:
 	bool BotsAllowed() const { return m_ui.bots && m_bots_allowed; }
 	void BotFrame();                         // the bots told how we are, and their news
 	void BotCommand(const std::string &args); // /bot
+	BotHooks::Login BotLogin() const;         // for a bot's own account, where we're logged in
+	std::string InviteBots(const std::string &name); // /bot invite, "" everyone here; "" or why not
+	void BotGroupCommand(const std::string &what, const std::string &name); // /bot group
+	void AttachBotsWindow();
+	BotsWindow m_bots_window;
+	BotGroups m_bot_groups;
+	BotGather m_bot_gather;
+	std::vector<BotHooks::Info> m_bot_infos; // every 250 ms
+	uint64_t m_bot_infos_ms = 0;
 	std::string CantSwitch() const;          // why we can't leave this character now, or ""
 	void SwitchCharacter(const std::string &name);
 	CharacterState SaveCharacter();

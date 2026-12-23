@@ -94,8 +94,10 @@ namespace
 FrontEnd::FrontEnd(FrontEndArt &art, const EqText &strings, TextRenderer &text, const FrontEndConfig &config, GameData ui)
 	: m_art(art), m_strings(strings), m_text(text), m_config(config), m_ui(std::move(ui))
 {
-	if (IniFile ini; m_ui.bots && !m_config.settings_ini.empty() && ini.Load(m_config.settings_ini))
+	if (IniFile ini; m_ui.bots && !m_config.settings_ini.empty() && ini.Load(m_config.settings_ini)) {
 		m_ui.bots.set_roster(ini.Get("SinglePlayer", "Bots"));
+		m_bot_groups.Read(ini.Get("SinglePlayer", "BotGroups"));
+	}
 	m_skin_name = m_ui.skin;
 	m_ui_message = m_ui.skin_message;
 	m_session.SetLogger([this](const std::string &line) { Log(line); });
@@ -118,9 +120,12 @@ FrontEnd::FrontEnd(FrontEndArt &art, const EqText &strings, TextRenderer &text, 
 		if (config.char_select_anim_window)
 			CharSelectAnimWindow::AddDefinitions(*m_ui.definitions);
 	}
-	if (m_ui.definitions)
+	if (m_ui.definitions) {
 		WindowManager::AddDefinitions(*m_ui.definitions); // the context menus' screen
 		StmlWindows::AddDefinitions(*m_ui.definitions);
+		if (m_ui.bots)
+			BotsWindow::AddDefinitions(*m_ui.definitions);
+	}
 	if (!m_ui.eq_dir.empty() && !m_loading.Open(m_ui.eq_dir))
 		Log("loading screen: no bmpwad*.s3d picture in " + m_ui.eq_dir);
 	m_rules.CheckInstall(m_ui.eq_dir);
@@ -1551,6 +1556,7 @@ void FrontEnd::Update(uint64_t now_ms)
 		m_merchant.Frame(now_ms);
 		m_train.Frame(now_ms);
 		m_raid_window.Frame(now_ms);
+		m_bots_window.Frame(now_ms);
 		m_pet_window.Frame(now_ms);
 		m_friends.Frame();
 		m_inspect.Frame(now_ms);
@@ -3128,6 +3134,8 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 		if (!m_windows.Add(window.screen, window.shown, &error))
 			Log("UI: " + error);
 	}
+	if (m_ui.bots)
+		m_windows.Add(BotsWindow::Screen, false);
 	Containers::AddWindows(m_windows);
 	// The sides their constructors let size them (CXWnd's 0x78).
 	m_windows.SetResizeEdges("MerchantWnd", WindowManager::ResizeTop | WindowManager::ResizeBottom);
@@ -3443,6 +3451,7 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 		m_raid_window.Activate();
 	else
 		m_windows.Show(RaidWindow::Screen, false);
+	AttachBotsWindow();
 	// CAAWnd made (Init with our class's abilities); CDisplay_ActivateMainUI leaves it down.
 	AAWindow::Host aa_host;
 	aa_host.send = [this](const std::string &text) { m_zone.SendAltAdv(text); };
@@ -3708,6 +3717,8 @@ bool FrontEnd::UseSkin(const std::string &name, std::string &message)
 		CharSelectAnimWindow::AddDefinitions(*skin->definitions);
 	WindowManager::AddDefinitions(*skin->definitions);
 	StmlWindows::AddDefinitions(*skin->definitions);
+	if (m_ui.bots)
+		BotsWindow::AddDefinitions(*skin->definitions);
 	m_ui.definitions = skin->definitions.get();
 	m_ui.textures = skin->textures.get();
 	m_retired_skin = std::move(m_skin);
@@ -4162,7 +4173,7 @@ void FrontEnd::HandleWindowClicks()
 		    m_feedback.Click(click.window, click.control) || m_alarm.Click(click.window, click.control) ||
 		    m_help_window.Click(click.window, click.control) || m_loadskin.Click(click.window, click.control) ||
 		    m_video_modes.Click(click.window, click.control) || FacePickClick(click.window, click.control) ||
-		    m_gems.Click(click.window, click.control))
+		    m_gems.Click(click.window, click.control) || m_bots_window.Click(click.window, click.control))
 			continue;
 		// CInventoryWnd::WndNotification: the Alt. Adv. button opens the AA window, or closes it.
 		if (click.window == "InventoryWindow" && click.control == "IW_AltAdvBtn") {
@@ -9086,7 +9097,7 @@ void FrontEnd::RepeatKeys(uint64_t now_ms)
 	SidlWindow *editors[] = {m_windows.Find("SocialEditWnd"), m_windows.Find("QuantityWnd"),
 		m_windows.Find(ColorPicker::Screen), m_windows.Find(Friends::Screen), m_windows.Find(TextEntry::Screen),
 		m_windows.Find(InspectWindow::Screen), m_windows.Find(PlayerNotes::Screen), m_windows.Find(BugReport::Screen),
-		m_windows.Find(Feedback::Screen), m_windows.Find(AlarmWindow::Screen)};
+		m_windows.Find(Feedback::Screen), m_windows.Find(AlarmWindow::Screen), m_windows.Find(BotsWindow::Screen)};
 	bool focused = m_chats.Typing() != nullptr || !m_windows.Focused().empty();
 	for (SidlWindow *editor : editors)
 		focused = focused || (editor && editor->Typing());
@@ -9132,6 +9143,7 @@ void FrontEnd::ZoneEvent(const InputEvent &event)
 	SidlWindow *bug_report = m_windows.Find(BugReport::Screen);
 	SidlWindow *feedback = m_windows.Find(Feedback::Screen);
 	SidlWindow *alarm = m_windows.Find(AlarmWindow::Screen);
+	SidlWindow *bots = m_windows.Find(BotsWindow::Screen);
 	// The chat's links light under the mouse, and a click on one asks the zone about it.
 	ItemTag link;
 	if (event.IsMouse() && !m_mouse_turn && !m_mouse_pan) {
@@ -9153,13 +9165,14 @@ void FrontEnd::ZoneEvent(const InputEvent &event)
 			                             : pressed == BugReport::Screen ? bug_report
 			                             : pressed == Feedback::Screen ? feedback
 			                             : pressed == AlarmWindow::Screen ? alarm
+			                             : pressed == BotsWindow::Screen ? bots
 			                                                              : nullptr;
 			int pressed_chat = m_chats.IndexOf(pressed);
 			if (pressed_editor && pressed_editor->Typing()) {
 				for (int i = 0; i < m_chats.Count(); ++i)
 					if (ChatManager::Window *chat = m_chats.At(i))
 						chat->chat->Close();
-				for (SidlWindow *other : {social_editor, quantity, color_picker, friends, text_entry, inspect, notes, bug_report, feedback, alarm})
+				for (SidlWindow *other : {social_editor, quantity, color_picker, friends, text_entry, inspect, notes, bug_report, feedback, alarm, bots})
 					if (other && other != pressed_editor)
 						other->Focus("");
 			}
@@ -9171,7 +9184,7 @@ void FrontEnd::ZoneEvent(const InputEvent &event)
 					for (int i = 0; i < m_chats.Count(); ++i)
 						if (ChatManager::Window *chat = m_chats.At(i); chat && i != pressed_chat)
 							chat->chat->Close();
-					for (SidlWindow *other : {social_editor, quantity, color_picker, friends, text_entry, inspect, notes, bug_report, feedback, alarm})
+					for (SidlWindow *other : {social_editor, quantity, color_picker, friends, text_entry, inspect, notes, bug_report, feedback, alarm, bots})
 						if (other)
 							other->Focus("");
 				}
@@ -9188,6 +9201,7 @@ void FrontEnd::ZoneEvent(const InputEvent &event)
 	                     : bug_report && bug_report->Typing()     ? bug_report
 	                     : feedback && feedback->Typing()         ? feedback
 	                     : alarm && alarm->Typing()               ? alarm
+	                     : bots && bots->Typing()                 ? bots
 	                                                              : social_editor;
 	bool editing = editor && editor->Typing();
 	switch (event.type) {
@@ -9322,6 +9336,8 @@ void FrontEnd::ZoneEvent(const InputEvent &event)
 	// Into the friends window's name boxes, Enter is their Add (CFriendsWnd's notification 6); into
 	// the bazaar search's name box, a search.
 	if (editing && event.key == InputEvent::Key::Enter && editor == friends && m_friends.Enter())
+		return;
+	if (editing && event.key == InputEvent::Key::Enter && editor == bots && m_bots_window.Enter())
 		return;
 	// Into the text entry's box (its notification 6): OK, if it's enabled.
 	if (editing && event.key == InputEvent::Key::Enter && editor == text_entry && m_text_entry.Enter())

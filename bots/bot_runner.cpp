@@ -201,6 +201,15 @@ std::string BotRunner::Add(const BotAccount &account)
 std::string BotRunner::Come(const std::string &name)
 {
 	std::lock_guard<std::mutex> lock(m_mutex);
+	if (name.empty()) {
+		bool any = false;
+		for (auto &bot : m_party.Bots())
+			if (bot->Connection().InZone()) {
+				bot->Come();
+				any = true;
+			}
+		return any ? "" : "None of your bots is in the game.";
+	}
 	Bot *bot = m_party.Find(name);
 	if (!bot)
 		return Absent(name);
@@ -274,6 +283,82 @@ void BotRunner::Remember(const Bot &bot)
 	m_roster_changed = true;
 }
 
+std::string BotRunner::Dismiss(const std::string &name)
+{
+	std::lock_guard<std::mutex> lock(m_mutex);
+	if (name.empty()) {
+		for (auto &bot : m_party.Bots())
+			bot->Dismiss();
+		return m_party.Bots().empty() ? "None of your bots is in the game." : "";
+	}
+	Bot *bot = m_party.Find(name);
+	if (!bot)
+		return Absent(name);
+	bot->Dismiss();
+	return {};
+}
+
+std::vector<BotHooks::Info> BotRunner::Infos()
+{
+	BotHooks::You you;
+	{
+		std::lock_guard<std::mutex> lock(m_you_mutex);
+		you = m_you;
+	}
+	std::vector<BotHooks::Info> infos;
+	auto fill = [](BotHooks::Info &info, const Bot &bot) {
+		const BotConnection &connection = bot.Connection();
+		using State = BotConnection::State;
+		const State state = connection.GetState();
+		info.online = state != State::Offline && !connection.Finished();
+		info.doing = Status(bot);
+		if (!connection.InZone())
+			return;
+		const ZoneSession &zone = connection.Zone();
+		const ZoneProfile &me = zone.Profile();
+		info.class_id = me.class_id;
+		info.race = me.race;
+		info.level = me.level;
+		info.place = zone.Info().long_name;
+		if (state == State::InZone) {
+			info.zone = me.zone_id;
+			info.doing = bot.Doing().empty() ? "waiting" : bot.Doing();
+		}
+		if (zone.MaxHp() > 0)
+			info.hp = std::clamp(BotConnection::CurrentHp(zone) * 100 / zone.MaxHp(), 0, 100);
+		if (int most = bot.MaxMana(); most > 0)
+			info.mana = std::clamp(static_cast<int>(me.mana) * 100 / most, 0, 100);
+	};
+	for (const KnownBot &known : m_roster) {
+		BotHooks::Info info;
+		info.name = known.name;
+		info.class_id = known.class_id;
+		info.race = known.race;
+		info.level = known.level;
+		info.made = true;
+		info.doing = "offline";
+		if (const Bot *bot = m_party.Find(known.name))
+			fill(info, *bot);
+		else if (you.in_game && known.name == you.name) {
+			info.online = info.you = true;
+			info.zone = you.zone;
+			info.level = you.level > 0 ? you.level : known.level;
+			info.hp = you.max_hp > 0 ? std::clamp(you.hp * 100 / you.max_hp, 0, 100) : -1;
+		}
+		infos.push_back(info);
+	}
+	for (const auto &bot : m_party.Bots()) { // as List's
+		if (std::any_of(m_roster.begin(), m_roster.end(), [&](const KnownBot &k) { return k.name == bot->Name(); }))
+			continue;
+		BotHooks::Info info;
+		info.name = bot->Name();
+		info.class_id = bot->Connection().Account().create_class;
+		fill(info, *bot);
+		infos.push_back(info);
+	}
+	return infos;
+}
+
 std::vector<std::string> BotRunner::List()
 {
 	std::string you;
@@ -322,13 +407,12 @@ BotHooks BotRunner::Hooks()
 	hooks.add = [this](const NewBot &bot, const BotHooks::Login &login) { return Add(bot, login); };
 	hooks.come = [this](const std::string &name) { return Come(name); };
 	hooks.sync = [this](const std::string &name) { return Sync(name); };
-	hooks.dismiss = [this](const std::string &name) -> std::string {
-		std::lock_guard<std::mutex> lock(m_mutex);
-		Bot *bot = m_party.Find(name);
-		if (!bot)
-			return Absent(name);
-		bot->Dismiss();
-		return {};
+	hooks.dismiss = [this](const std::string &name) { return Dismiss(name); };
+	hooks.info = [this](std::vector<BotHooks::Info> &out) {
+		std::unique_lock<std::mutex> lock(m_mutex, std::try_to_lock); // never waits for a step
+		if (lock)
+			out = Infos();
+		return static_cast<bool>(lock);
 	};
 	hooks.can_switch = [this](const std::string &name) -> std::string {
 		std::lock_guard<std::mutex> lock(m_mutex);

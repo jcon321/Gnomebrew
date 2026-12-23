@@ -576,6 +576,8 @@ public:
 		m_bg_tint = tint & 0xffffff;
 		m_bg_texture = texture;
 	}
+	// Ours: its backgrounds' own opacity, 0..255, its borders, pieces and text left as they are.
+	void SetBackgroundAlpha(int alpha) { m_bg_alpha = alpha; }
 	bool Minimized() const { return m_minimized; }
 	// A control under (x, y) that takes clicks (a shown button, slot, spell gem, edit box or scrollbar): clicks
 	// there don't drag.
@@ -706,6 +708,7 @@ private:
 	// template's texture (BGType 1) or the tint alone (2).
 	uint32_t m_bg_tint = 0xffffff;
 	bool m_bg_texture = true;
+	int m_bg_alpha = 255;
 	int m_unfaded_alpha = 255;
 	TitleBox m_box_hover = TitleBox::None, m_box_pressed = TitleBox::None;
 };

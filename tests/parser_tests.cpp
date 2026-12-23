@@ -4,6 +4,7 @@
 
 #include "bot_connection.h"
 #include "party.h"
+#include "bot_groups.h"
 #include "bot_runner.h"
 #include "brain.h"
 #include "new_bot.h"
@@ -2171,6 +2172,68 @@ TEST(CharacterStateComesBack)
 	SpellCast::State back = cast.Save();
 	CHECK(back.spell == 200 && back.gem == 2 && back.timeout == 12500 && back.cast_ms == 2500 && back.recast_ms[2] == 20000 &&
 		back.fizzle_ms == 20000 && back.waiting == 1 && back.casts == 1);
+}
+
+// The groups of bots kept by name, and calling one together (frontend/bot_groups.h).
+TEST(BotGroupsKeepAndGather)
+{
+	BotGroups groups;
+	CHECK(groups.Save("  Dungeon crew ", {"Fern", "Oak"}).empty() && groups.Save("Raid", {"Elm"}).empty());
+	CHECK(!groups.Save("", {"Fern"}).empty() && !groups.Save("a|b", {"Fern"}).empty() && !groups.Save("None", {}).empty());
+	CHECK(groups.Write() == "Dungeon crew:Fern,Oak|Raid:Elm");
+	BotGroups again;
+	again.Read(groups.Write());
+	CHECK(again.All().size() == 2 && again.Find("dungeon CREW") && again.Find("dungeon crew")->bots.size() == 2);
+	CHECK(again.Save("raid", {"Ash"}).empty() && again.All().size() == 2 && again.Find("Raid")->bots[0] == "Ash"); // over it
+	CHECK(again.Delete("RAID") && !again.Delete("Raid") && again.All().size() == 1);
+
+	std::vector<std::string> did;
+	std::set<std::string> members;
+	std::string cant;
+	BotGather gather;
+	BotGather::Host host;
+	host.add = [&](const std::string &n) { did.push_back("add " + n); return std::string(); };
+	host.come = [&](const std::string &n) { did.push_back("come " + n); return std::string(); };
+	host.member = [&](const std::string &n) { return members.count(n) != 0; };
+	host.cant_invite = [&] { return cant; };
+	host.invite = [&](const std::string &n) { did.push_back("invite " + n); };
+	host.say = [&](const std::string &t) { did.push_back("say " + t); };
+	gather.SetHost(host);
+	auto info = [](const char *name, bool online, uint32_t zone) {
+		BotHooks::Info i;
+		i.name = name;
+		i.online = online;
+		i.zone = zone;
+		return i;
+	};
+	auto next = [&](std::vector<BotHooks::Info> bots, uint64_t now) {
+		did.clear();
+		gather.Frame(bots, 2, now);
+		std::string all;
+		for (const std::string &d : did)
+			all += (all.empty() ? "" : ", ") + d;
+		return all;
+	};
+	// Fern's offline, Oak's in another zone, Elm's here.
+	gather.Start({"Fern", "Oak", "Elm"}, true, 1000);
+	CHECK(next({info("Fern", false, 0), info("Oak", true, 9), info("Elm", true, 2)}, 1000) == "add Fern, come Oak, come Elm");
+	CHECK(next({info("Fern", true, 0), info("Oak", true, 9), info("Elm", true, 2)}, 1250) == "invite Elm");
+	// Oak's here too, but one invitation at a time.
+	CHECK(next({info("Fern", true, 5), info("Oak", true, 2), info("Elm", true, 2)}, 1500) == "come Fern");
+	members.insert("Elm");
+	CHECK(next({info("Fern", true, 2), info("Oak", true, 2), info("Elm", true, 2)}, 2000) == "invite Fern"); // in the group's order
+	members.insert("Fern");
+	CHECK(next({info("Fern", true, 2), info("Oak", true, 2), info("Elm", true, 2)}, 2500) == "invite Oak");
+	CHECK(next({info("Oak", true, 2)}, 8000) == "invite Oak"); // no answer
+	members.insert("Oak");
+	CHECK(next({info("Oak", true, 2)}, 8250).empty() && !gather.Busy());
+	// Only invited: whoever isn't here is told of. A full group ends it.
+	members.clear();
+	gather.Start({"Oak", "Elm"}, false, 9000);
+	CHECK(next({info("Oak", true, 9), info("Elm", true, 2)}, 9000).rfind("say Oak isn't in your zone", 0) == 0);
+	gather.Start({"Ash"}, false, 20000);
+	cant = "full";
+	CHECK(next({info("Elm", true, 2), info("Ash", true, 2)}, 20000) == "say full" && !gather.Busy());
 }
 
 // The bots' brain (bots/brain.h): who does what in a fight.
