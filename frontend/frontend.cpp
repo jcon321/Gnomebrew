@@ -2370,7 +2370,7 @@ void FrontEnd::LeaveExplorationMode()
 	m_exploring = false;
 	m_keys = HeldKeys{};
 	m_autorun = false;
-	m_mouse_turn = m_mouse_grabbed = false;
+	m_mouse_turn = m_mouse_pan = m_mouse_grabbed = false;
 	if (m_charselect_view)
 		m_charselect_view->LeaveExplore();
 }
@@ -2452,9 +2452,10 @@ void FrontEnd::ExploreEvent(const InputEvent &event)
 {
 	// ProcessNewUICharacterSelectKeys exploring: Escape leaves, Enter (or the keypad's) enters the
 	// world, any other key goes through ProcessMovementKeys to ExecuteCmd, every command it's bound
-	// to (ExploreCommand). The right button looks around (ProcessControls' mouse look), a left click
-	// on another character selects it (LeftClickedOnPlayer) or uses a door (ClickedSwitch), and the
-	// wheel zooms the camera (ours, as in a zone).
+	// to (ExploreCommand). The right button looks around (ProcessControls' mouse look), and the left
+	// one held as well runs forward (CEverQuest_LMouseDown). A left click without the right on another
+	// character selects it (LeftClickedOnPlayer) or uses a door (ClickedSwitch), and the wheel zooms
+	// the camera (ours, as in a zone).
 	switch (event.type) {
 	case InputEvent::Type::Key:
 		if (event.key == InputEvent::Key::Escape)
@@ -2469,6 +2470,11 @@ void FrontEnd::ExploreEvent(const InputEvent &event)
 		m_look_x = event.x;
 		m_look_y = event.y;
 		m_mouse_turn = m_mouse_look; // CEverQuest_RMouseDown
+		return;
+	case InputEvent::Type::MouseDown:
+	case InputEvent::Type::DoubleClick:
+		m_mouse_pan = m_mouse_turn;
+		m_world_click = !m_mouse_turn; // looking, letting go only stops the run (CEverQuest_LMouseUp)
 		return;
 	case InputEvent::Type::MouseMove:
 		if (m_mouse_turn && m_charselect_view) {
@@ -2488,7 +2494,7 @@ void FrontEnd::ExploreEvent(const InputEvent &event)
 		return;
 	case InputEvent::Type::MouseUp:
 		// LMouseUp: CEverQuest_ClickedPlayer, else CEverQuest_ClickedSwitch.
-		if (m_charselect_view) {
+		if (m_world_click && !m_mouse_turn && m_charselect_view) {
 			int slot = m_charselect_view->PickCharacter(event.x, event.y);
 			if (slot >= 0)
 				SelectSlot(slot);
@@ -2617,7 +2623,7 @@ void FrontEnd::RenderCharacterSelect(Canvas &canvas, uint64_t now_ms)
 	if (m_exploring && m_charselect_view) {
 		// ProcessControls, before the frame.
 		MoveControls controls;
-		controls.forward = m_keys.forward || m_autorun;
+		controls.forward = m_keys.forward || m_autorun || (m_mouse_turn && m_mouse_pan); // both buttons, as in a zone
 		controls.back = m_keys.back;
 		controls.left = m_keys.left;
 		controls.right = m_keys.right;

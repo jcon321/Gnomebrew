@@ -759,7 +759,8 @@ rules of its own.
       round the head. Checked with `scene_preview --close-up`.
     - **Done:** `CExploreModeWnd::Activate`'s `CXWnd::Bottom` (@00574a40) on EXW_ExploreModeWindow3:
       the hint box to the screen's bottom left corner each time explore mode opens
-      (`FrontEnd::EnterExplorationMode`; `parser_tests` checks the move on the default skin).
+      (`FrontEnd::EnterExplorationMode`; `parser_tests` checks the move on the default skin), drawn whole
+      though its window's smaller; and both mouse buttons running forward there.
     - **Done:** `Render_MinWorld` on every character there: each a `SpawnActor` (`MovePlayer`'s
       `ProcessAnimation`: the idle, a fidget one time in four each second) and an `ActorSound`, with
       `DoClassRandomAnimation`'s picks handed to it as an `OP_Animation` for all but an exploring us
@@ -767,9 +768,8 @@ rules of its own.
       are heard from the camera. Checked with `scene_preview --char ... --idle MS --sound`.
     - **Not checked:** explore mode's animations, footsteps and door, and the creation close-up, on
       Windows.
-    - **Not checked:** the hint box at the bottom left, and the room's fidgets and swing sounds out
-      of explore mode and the others' in it, live or on Windows (`frontend_preview ... explore`
-      prints the box's place).
+    - **Not checked:** the room's fidgets and swing sounds out
+      of explore mode and the others' in it, live or on Windows.
     - **Not checked:** the face picker in the zone (/facepick, `FrontEnd::ActivateFacePick`,
       `frontend/face_pick.*`, which character creation shares): not checked live (`OP_FaceChange`).
 24. **[UNCHECKED]** **Auto attack and melee** (`frontend/combat.*`, `FrontEnd::ToggleAutoAttack`).

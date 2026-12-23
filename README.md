@@ -1074,7 +1074,7 @@ does something else instead:
   steps through each feature, printing the rows shown and what the model takes, then what's sent
   and what the server lists.
 - **`explore`** goes into explore mode, turns to the chase camera, prints the name tags, clicks the
-  other character, walks forward, works the wheel, then Autorun, Look up held, Center view and Zoom
+  other character, walks forward, runs with both mouse buttons, works the wheel, then Autorun, Look up held, Center view and Zoom
   out held by their keys, and leaves with Escape.
 - **`shop`** stands by the nearest merchant, opens its shop with the right button, sells the first
   thing worth anything and buys it back, then camps.

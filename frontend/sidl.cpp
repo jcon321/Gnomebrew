@@ -892,13 +892,25 @@ SidlWindow::TitleBox SidlWindow::TitleBoxAt(int x, int y) const
 	return TitleBox::None;
 }
 
+namespace
+{
+	// A screen inside another, placed in screen coordinates (RelativePosition false: explore mode's two
+	// boxes, character creation's screens): it isn't cut to its parent. GetClientClipRect and
+	// GetScreenClipRect cut only a window with CXWnd +0x55, which comes with style 0x80; a tab's pages
+	// always have that (CTabWnd::InsertPage).
+	bool OnScreen(const SidlPiece &piece) { return !piece.relative && piece.type == "Screen"; }
+}
+
 bool SidlWindow::HitTest(const Control &control, int x, int y) const
 {
 	if (!control.rect.Contains(x, y) || !Shown(control))
 		return false;
-	for (int p = control.parent; p >= 0; p = m_controls[p].parent)
+	const Control *child = &control;
+	for (int p = control.parent; p >= 0 && !OnScreen(*child->def); p = m_controls[p].parent) {
 		if (!m_controls[p].client.Contains(x, y))
 			return false;
+		child = &m_controls[p];
+	}
 	return true;
 }
 
@@ -1621,7 +1633,8 @@ void SidlWindow::DrawControl(int index, Canvas &canvas, TextRenderer &text, Sidl
 	for (int pass = 0; pass < 2; ++pass)
 		for (int child : control.children)
 			if ((m_controls[child].def->type == "StaticAnimation") == (pass == 0))
-				DrawControl(child, canvas, text, textures, now_ms, client_clip);
+				DrawControl(child, canvas, text, textures, now_ms,
+					OnScreen(*m_controls[child].def) ? Rect{0, 0, canvas.Width(), canvas.Height()} : client_clip);
 	if (control.draw_over) {
 		canvas.SetClip(client_clip);
 		control.draw_over(canvas, textures, now_ms);

@@ -9276,6 +9276,23 @@ int main(int argc, char **argv)
 			printf("[preview] walked from %.1f, %.1f, %.1f to %.1f, %.1f, %.1f\n", before.x, before.y, before.z, after.x,
 				after.y, after.z);
 			h.Snapshot("x3-walked");
+			// The right button and then the left: a run while both are held, and no click as they let go.
+			selected = frontend.SelectedCharacter();
+			frontend.OnEvent({InputEvent::Type::RightDown, 640, 360});
+			frames(300);
+			render::Vec3 looked = view->Position();
+			frontend.OnEvent({InputEvent::Type::MouseDown, 640, 360});
+			frames(700);
+			render::Vec3 ran = view->Position();
+			frontend.OnEvent({InputEvent::Type::MouseUp, 640, 360});
+			frames(300);
+			render::Vec3 stopped = view->Position();
+			frames(300);
+			render::Vec3 still = view->Position();
+			frontend.OnEvent({InputEvent::Type::RightUp, 640, 360});
+			printf("[preview] mouse run: right %.1f, both %.1f, left let go %.1f, selected slot %d -> %d\n",
+				render::Length(looked - after), render::Length(ran - looked), render::Length(still - stopped), selected,
+				frontend.SelectedCharacter());
 			h.Snapshot("x4-clicked");
 			// The wheel: 4 notches out, then 30 in (back to first person).
 			frontend.OnEvent({InputEvent::Type::Wheel, 400, 300, -4});
