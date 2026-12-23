@@ -1331,7 +1331,8 @@ private:
 	bool m_mouse_grabbed = false;
 	int m_look_x = 0, m_look_y = 0;
 	bool m_world_click = false; // the left button went down on the world
-	int m_click_travel = 0;     // pixels the mouse moved since, to tell a click from a drag
+	uint64_t m_world_click_ms = 0; // when: held over 750 ms it's no click (CEverQuest_LMouseUp)
+	int m_click_travel = 0;     // pixels the mouse moved since: in the chase view, panning isn't a click
 
 	// sound
 	std::unique_ptr<audio::EqSound> m_sound;

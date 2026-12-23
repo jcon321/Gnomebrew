@@ -1984,7 +1984,7 @@ ZoneView::Picked ZoneView::Pick(int x, int y, uint16_t me) const
 	render::Vec3 direction = m_renderer->ViewRay(static_cast<float>(x - m_view.x) + 0.5f, static_cast<float>(y - m_view.y) + 0.5f);
 	float world = FarPlane();
 	float fraction;
-	if (m_zone.SegmentHit(from, from + direction * world, fraction, nullptr, false))
+	if (m_zone.ClickStopped(from, from + direction * world, fraction))
 		world *= fraction;
 	float best = world;
 	float distance;
@@ -2124,16 +2124,12 @@ ZoneDoors::Touch ZoneView::TouchSwitch(uint16_t me, uint16_t cursor_item, uint32
 
 ZoneDoors::Use ZoneView::ClickDoor(int x, int y, const ZoneDoors::Held &held, uint8_t &id, uint16_t &item, int16_t &skill) const
 {
-	// CDisplay::GetClickedActor: the nearest actor under the cursor (Pick), when it's a door and the
-	// zone isn't in front of it.
+	// CDisplay::GetClickedActor: the nearest actor under the cursor (Pick, which the zone stops),
+	// when it's a door.
 	if (!m_loaded || !m_error.empty())
 		return ZoneDoors::Use::Nothing;
-	Picked picked = Pick(x, y, m_my_id);
-	int door = picked.door;
-	render::Vec3 from = m_renderer->CurrentCamera().position;
-	render::Vec3 direction = m_renderer->ViewRay(static_cast<float>(x - m_view.x) + 0.5f, static_cast<float>(y - m_view.y) + 0.5f);
-	float fraction;
-	if (door < 0 || m_zone.SegmentHit(from, from + direction * picked.distance, fraction, nullptr, false))
+	int door = Pick(x, y, m_my_id).door;
+	if (door < 0)
 		return ZoneDoors::Use::Nothing;
 	render::Vec3 center = m_feet + render::Vec3{0, 0, MyCenter()};
 	return m_doors.Click(door, center, m_height, held, id, item, skill);
@@ -2160,7 +2156,7 @@ int ZoneView::ClickLadder(int x, int y)
 		}
 	// The zone in front of it hides it (stopping short of the ladder, whose own triangles are solid).
 	float fraction;
-	if (!ladder || m_zone.SegmentHit(from, from + direction * std::max(best - 0.05f, 0.0f), fraction, nullptr, false))
+	if (!ladder || m_zone.ClickStopped(from, from + direction * std::max(best - 0.05f, 0.0f), fraction))
 		return -1;
 	return GetOnLadder(*ladder);
 }
@@ -2538,21 +2534,20 @@ void ZoneView::Render(Canvas &canvas, uint64_t now_ms)
 	DrawNameSprites(camera);
 	m_times.models = since(start);
 	start = Clock::now();
-	// The sky dims with the day period, toward a deep blue at night. RealRender_World draws none
+	// The sky, colored by the day period. RealRender_World draws none
 	// while there's weather, nor (SetFog) in a liquid whose fog ends within 101: the fog's color is
 	// all past it.
 	LiquidFog liquid;
 	bool sky = m_sky.Loaded() && m_sky_mode != 0 && !(WeatherShown() && m_weather.active) &&
 	           !(camera.fog && CameraFog(liquid) && liquid.end < 101);
-	render::Vec3 sky_tint{light.sky + 0.03f * (1 - light.sky), light.sky + 0.04f * (1 - light.sky), light.sky + 0.10f * (1 - light.sky)};
 	if (sky) {
 		m_renderer->BeginBackground();
-		m_renderer->SetVertexLight(sky_tint, {0, 0, 0});
-		m_sky.Draw(*m_renderer, now_ms, m_sky_mode == 2);
+		m_renderer->SetVertexLight({1, 1, 1}, {0, 0, 0});
+		m_sky.Draw(*m_renderer, now_ms, light.period, m_sky_mode == 2);
 		m_renderer->EndBackground();
 	}
 	m_triangles_drawn = m_renderer->TriangleCount();
-	m_renderer->Finish(canvas.Row(m_view.y) + m_view.x, canvas.Stride(), sky ? ScaleColor(m_sky.HorizonColor(), sky_tint) : camera.fog_color);
+	m_renderer->Finish(canvas.Row(m_view.y) + m_view.x, canvas.Stride(), sky ? m_sky.HorizonColor(light.period) : camera.fog_color);
 	// RealRender_World: blind (our ActorInfo+0x18d), CDisplay::ClearScreen's eqgfx call (0) once
 	// the world's drawn, so only the windows show.
 	if (m_blind)

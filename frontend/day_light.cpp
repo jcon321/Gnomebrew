@@ -64,6 +64,7 @@ DayLight TimeOfDayLight(int hour, float minute, int time_type)
 		period = 14;
 	else
 		period = u - 61;
+	light.period = period;
 	int p = static_cast<int>(period);
 	float f = period - p;
 	light.sky = SkyLight[p % 60] + (SkyLight[(p + 1) % 60] - SkyLight[p % 60]) * f;

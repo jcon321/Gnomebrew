@@ -19,6 +19,7 @@
 struct DayLight
 {
 	render::Vec3 ambient{0.6f, 0.6f, 0.6f}; // added to the zone's baked lighting
+	float period = 14;                       // the day's, 0..60: the sky's colors (render/sky.h)
 	float sky = 1;                           // the sky's brightness
 	render::Vec3 sun_direction{0, 0, -1};    // the way the sun shines (SetSunLight)
 	render::Vec3 sun_color;                  // 0 where the time of day doesn't pass

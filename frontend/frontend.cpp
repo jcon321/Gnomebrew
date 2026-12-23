@@ -9184,15 +9184,19 @@ void FrontEnd::ZoneEvent(const InputEvent &event)
 		m_mouse_pan = true;
 		m_world_click = true;
 		m_click_travel = 0;
+		m_world_click_ms = m_now_ms;
 		break;
 	case InputEvent::Type::MouseUp:
-		// CEverQuest_LMouseUp, for a click that didn't drag (and not while a transaction waits:
+		// CEverQuest_LMouseUp, for a click let go within 750 ms (and not while a transaction waits:
 		// DAT_007d0254): what's on the cursor as a button goes; then the spawn under the cursor
 		// (LeftClickedOnPlayer: our target, and an item or coins on the cursor go to them, a
 		// trade); else, not trading, an item on the cursor goes on the ground and with nothing on
 		// it the ground item under it comes up (GroundItems); else the door or switch under it
 		// (CEverQuest_ClickedSwitch). Nobody: the target stays.
-		if (m_world_click && m_click_travel <= 3 && !m_window_state.busy && (!m_ui_hidden || m_mouse_turn)) {
+		// However far the mouse moved, as in eqgame, except in our chase view, where the left button
+		// pans the camera: there it's a click up to 12 pixels.
+		if (m_world_click && m_now_ms - m_world_click_ms <= 750 &&
+			(m_click_travel <= 12 || !m_zone_view || m_zone_view->View() != ZoneView::CameraView::Chase) && !m_window_state.busy && (!m_ui_hidden || m_mouse_turn)) {
 			m_window_state.ClearCursor(); // RemoveAttachment, and the click goes on
 			if (m_zone_view)
 				WorldClick(event.x, event.y);

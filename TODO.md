@@ -1914,7 +1914,16 @@ rules of its own.
         doesn't ask what's underfoot, nor do ours.
     - **[UNCHECKED]** **Doors in Luclin and Planes of Power zones** are hard to click.
       - **Done:** the reach is across the ground, whatever the door's height over us
-        (`ZoneDoors::UseSwitch`).
+        (`ZoneDoors::UseSwitch`). The zone's invisible and see-through polygons let a click by
+        (`ZoneScene::ClickStopped`): 12 of the Plane of Justice's doors stood behind an invisible
+        wall and never took one. A click counts however far the mouse moved, let go within 750 ms.
+      - **Not checked:** live. The doors by the Plane of Justice's zone-in, reported still hard to
+        click after the reach's fix, take a click on every pixel in a replay.
+    - **[UNCHECKED]** **The Planes of Power's skies** move the wrong way and are too bright.
+      - **Done:** each layer's own drift, and its colors by height and time of day (`render::Sky`).
+      - **Not checked:** live.
+    - **[UNCHECKED]** **The Dreadlands' Nexus Scion** (an Iksar) wears a red robe, not a white one.
+      - **Done:** a robe's cloth is looked up in every file: the Iksar's own has only the red one.
       - **Not checked:** live.
     - **[DONE]** **Wall torches in Luclin and Planes of Power zones** have no flames.
       - **Done:** placed objects' particle clouds (`ZoneScene::DrawParticles`).

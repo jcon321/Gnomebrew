@@ -139,6 +139,10 @@ namespace render
 		// The first solid surface on the segment from `from` to `to`, as a fraction of its length,
 		// and that surface's unit normal (facing `from`). `doors`: the doors count too.
 		bool SegmentHit(const Vec3 &from, const Vec3 &to, float &fraction, Vec3 *normal = nullptr, bool doors = true) const;
+		// The first surface a click on the screen stops at (s3dPickObjectOnScreen's filter @100084e0), a
+		// fraction of the way from `from` to `to`: what's drawn solid, walked through or not. An
+		// invisible wall (COLLIDE_MDF) or a see-through one lets the click by. Not the doors.
+		bool ClickStopped(const Vec3 &from, const Vec3 &to, float &fraction) const;
 		// A sphere swept from `from` to `to` (s3dCollideSphereWithWorld): the fraction of the way it
 		// gets before it touches a solid surface, and the unit normal from the touch to its center.
 		// Touching already stops it only going further in. With `doors`, the doors and the solid spawns
@@ -205,7 +209,7 @@ namespace render
 		// triangles into `collision` (3 vertices each) with each one's exposure.
 		void AddMesh(const WldMesh &mesh, const Transform &transform, bool solid, const std::vector<WldLight> &lights,
 			const ZoneLighting &lighting, std::vector<StaticMesh> &meshes, std::vector<Vec3> &collision,
-			std::vector<float> &exposure, bool skeletal = false);
+			std::vector<float> &exposure, bool skeletal = false, bool object = true);
 		// The object files, in the order the world has them (its first definition of a name is the one
 		// kept): InitWorld's global_obj, then StartWorldDisplay's <zone>_obj2, <zone>_obj and
 		// <zone>_2_obj.
@@ -359,6 +363,8 @@ namespace render
 		Vec3 m_constant_ambient;
 		std::vector<Vec3> m_collision; // solid triangles, 3 vertices each
 		std::vector<float> m_collision_exposure; // each one's, s3dGetActorScaledAmbient's
+		std::vector<uint8_t> m_collision_clicked; // each one's: 1 when a click stops at it (ClickStopped)
+		std::vector<Vec3> m_passable_clicked;     // the zone's own that aren't solid but stop a click
 		// m_collision's triangles listed by the top-down grid cells their bounds touch, so the
 		// floor and wall tests look at the triangles nearby instead of the whole zone.
 		float m_cell_size = 16;

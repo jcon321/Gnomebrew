@@ -1015,24 +1015,17 @@ void CharacterSelectView::Render(Canvas &canvas, uint64_t now_ms)
 			{camera.forward.x, camera.forward.y, camera.forward.z});
 	m_effects.Update(now_ms, camera.position, [this](uint16_t, SpellEffects::Actor &) { return true; });
 	m_effects.Draw(*m_renderer);
-	// The sky, around the camera, wherever the zone leaves the screen open, dimmed by the day
+	// The sky, around the camera, wherever the zone leaves the screen open, colored by the day
 	// period as in a zone (ProcessSky).
 	bool sky = m_sky.Loaded();
-	render::Vec3 sky_tint{light.sky + 0.03f * (1 - light.sky), light.sky + 0.04f * (1 - light.sky), light.sky + 0.10f * (1 - light.sky)};
 	if (sky) {
 		m_renderer->BeginBackground();
-		m_renderer->SetVertexLight(sky_tint, {0, 0, 0});
-		m_sky.Draw(*m_renderer, now_ms);
+		m_renderer->SetVertexLight({1, 1, 1}, {0, 0, 0});
+		m_sky.Draw(*m_renderer, now_ms, light.period);
 		m_renderer->EndBackground();
 	}
 	m_triangles_drawn = m_renderer->TriangleCount();
-	uint32_t horizon = 0;
-	if (sky) {
-		uint32_t c = m_sky.HorizonColor();
-		auto channel = [](uint32_t v, float f) { return static_cast<uint32_t>(std::clamp(v * f, 0.0f, 255.0f)); };
-		horizon = channel(c >> 16 & 0xff, sky_tint.x) << 16 | channel(c >> 8 & 0xff, sky_tint.y) << 8 | channel(c & 0xff, sky_tint.z);
-	}
-	m_renderer->Finish(canvas.Row(0), canvas.Stride(), horizon);
+	m_renderer->Finish(canvas.Row(0), canvas.Stride(), sky ? m_sky.HorizonColor(light.period) : 0);
 }
 
 render::ModelLighting CharacterSelectView::ModelLightingAt(const render::Vec3 &center, const render::PointLight *user)

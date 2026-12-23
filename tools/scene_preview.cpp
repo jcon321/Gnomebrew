@@ -119,6 +119,7 @@ namespace
 	SoundCapture g_sound;
 	render::LuclinModels g_luclin; // --luclin
 	bool g_pick_count = false;     // --pick-count
+	bool g_click_map = false;      // --click-map
 	bool g_duck = false;           // --duck
 	float g_mouse_turn = 0;        // --mouse-turn
 	int g_act = 0, g_act_ms = 0;   // --act
@@ -690,6 +691,20 @@ namespace
 			for (const auto &[id, count] : picks)
 				printf("pick: spawn %u on %d pixels (of every 6th)\n", id, count);
 		}
+		if (g_click_map) {
+			// --click-map: what a click on every 10th pixel across and 20th down would do to a door:
+			// its id (in base 36) when it asks the zone, '!' too far, '.' nothing.
+			for (int y = 10; y < Height; y += 20) {
+				for (int x = 5; x < Width; x += 10) {
+					uint8_t id = 0;
+					uint16_t item = 0xffff;
+					int16_t skill = 0;
+					ZoneDoors::Use use = view.ClickDoor(x, y, ZoneDoors::Held{}, id, item, skill);
+					putchar(use == ZoneDoors::Use::Ask ? "0123456789abcdefghijklmnopqrstuvwxyz"[id % 36] : use == ZoneDoors::Use::TooFar ? '!' : '.');
+				}
+				putchar('\n');
+			}
+		}
 		if (click_x >= 0) {
 			uint8_t id = 0;
 			uint16_t item = 0xffff;
@@ -787,6 +802,8 @@ int main(int argc, char **argv)
 		}
 		else if (arg == "--door-open" && i + 1 < argc)
 			door_open_ms = atoi(argv[++i]);
+		else if (arg == "--click-map")
+			g_click_map = true;
 		else if (arg == "--pick-count")
 			g_pick_count = true;
 		else if (arg == "--click" && i + 2 < argc) {
@@ -1065,10 +1082,10 @@ int main(int argc, char **argv)
 		scene.Draw(rasterizer, 0);
 		if (sky.Loaded()) {
 			rasterizer.BeginBackground();
-			sky.Draw(rasterizer, 0);
+			sky.Draw(rasterizer, 0, 14);
 			rasterizer.EndBackground();
 		}
-		rasterizer.Finish(pixels.data(), Width, sky.Loaded() ? sky.HorizonColor() : 0x203040);
+		rasterizer.Finish(pixels.data(), Width, sky.Loaded() ? sky.HorizonColor(14) : 0x203040);
 		total += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 	}
 	printf("%zu triangles drawn, %.1f ms per frame\n", rasterizer.TriangleCount(), total / frames);

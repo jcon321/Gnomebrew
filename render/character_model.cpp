@@ -802,19 +802,6 @@ namespace render
 			slot = -1;
 			textures_from = source;
 			std::string upper = Upper(material.name);
-			// CDisplay::ReplaceCloakMaterials: every CLK material over 9 letters becomes CLK, the robe
-			// - 6 and what follows its number, or, when its fifth letter isn't a digit, what follows
-			// its three letter tag: an Erudite's hood (CLKERM06 on <tag>HE00) wears the robe's
-			// CLK<nn>06. (Taking the robe off, ReplaceSpecialCloakMaterials puts CLK<tag>06..09 back;
-			// ours is built from the race's own materials each time.)
-			if (robe && upper.size() > 9 && upper.compare(0, 3, "CLK") == 0) {
-				slot = 1;
-				char name[64];
-				bool numbered = upper[4] >= '0' && upper[4] <= '9';
-				snprintf(name, sizeof(name), "CLK%02u%s", chest - 6, upper.c_str() + (numbered ? 5 : 6));
-				WldMaterial found;
-				return source->wld.FindMaterial(name, found) ? found : material;
-			}
 			auto find_any = [&](const std::string &name, WldMaterial &found) {
 				if (source->wld.FindMaterial(name, found))
 					return true;
@@ -826,6 +813,20 @@ namespace render
 						}
 				return false;
 			};
+			// CDisplay::ReplaceCloakMaterials: every CLK material over 9 letters becomes CLK, the robe
+			// - 6 and what follows its number, or, when its fifth letter isn't a digit, what follows
+			// its three letter tag: an Erudite's hood (CLKERM06 on <tag>HE00) wears the robe's
+			// CLK<nn>06. (Taking the robe off, ReplaceSpecialCloakMaterials puts CLK<tag>06..09 back;
+			// ours is built from the race's own materials each time.) It's looked up in the whole
+			// world: an Iksar's own file has only CLK04, the red one, the rest are global_chr's.
+			if (robe && upper.size() > 9 && upper.compare(0, 3, "CLK") == 0) {
+				slot = 1;
+				char name[64];
+				bool numbered = upper[4] >= '0' && upper[4] <= '9';
+				snprintf(name, sizeof(name), "CLK%02u%s", chest - 6, upper.c_str() + (numbered ? 5 : 6));
+				WldMaterial found;
+				return find_any(name, found) ? found : material;
+			}
 			// CDisplay_SetEyeMaterial: a Luclin model's eyes (<tag>L_EYE_MDF, <tag>R_EYE_MDF; a
 			// halfling man's R_01) become CHR_EYE<n>_MDF, the color plus the race's first.
 			if (luclin && upper.size() > 8 && upper.compare(0, 3, code) == 0 &&

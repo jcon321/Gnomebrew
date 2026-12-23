@@ -297,7 +297,8 @@ does the same, from these decompiled functions:
   (chest 10 to 16, `CDisplay_SwapMaterial`) swaps in the robed body mesh (`HUM01_DMSPRITEDEF`) and its
   cloth (`CLK04` to `CLK10`, `ReplaceCloakMaterials`), an Erudite's hood (`CLKERM06` on `ERMHE00`)
   too: a CLK material whose fifth letter isn't a digit becomes `CLK<robe - 6>` and what follows its
-  tag (`CLK0406`). An NPC of a player race wears its body texture from the chest to the feet
+  tag (`CLK0406`). They're looked up in the whole world: an Iksar's file (`global4_chr`) has only
+  `CLK04`, and wears `global_chr`'s others. An NPC of a player race wears its body texture from the chest to the feet
   (`EQPlayer::EQPlayer`), which is how a priest in texture 11 gets his robe. The primary and secondary
   are IT model numbers (`gequip*.s3d`): the primary hangs from the right hand's `R_POINT` bone, and the
   secondary from `L_POINT`, or from `SHIELD_POINT` on the forearm when it's a shield
@@ -901,7 +902,14 @@ the rejection).
   doesn't change. There's no sky when it ends within 101 (all but W3). A thunder clap's flash takes
   water's end to 90 and W2's and W3's range to the zone's, and is passed over in lava and VWater.
 - **Sky:** only when the zone's `sky` isn't 0 and the yon is at least 101, as `RealRender_World` checks
-  (`sky.s3d` `LAYER<sky>1` / `LAYER<sky>3`). It dims with the time of day (below).
+  (`sky.s3d` `LAYER<sky>1` / `LAYER<sky>3`). `t3dInitSky` (@10060990) gives each layer's materials a
+  drift along u (`s3dSetMaterialDefUVShiftPerMs`, moved on by `updateMeshAnimations`), in texture widths
+  a ms: the domes -0.0000125 (type 3's -0.000025), the clouds -0.000025 (types 1 and 3 -0.00005). A
+  material both layers have (types 5, 11 and 15) keeps the clouds' and moves twice when both are
+  drawn. `t3dPaintSky` (@10063a00) colors each vertex (`interpolateVertexColors` @10064460) from a
+  table of eqgame's (0x6028d4, `render/sky_colors.h`): 60 day periods, the current one and the next
+  mixed, by 17 heights, 16 at the horizon and 0 from an eighth of the dome's unit up
+  (16 - z * 128, rounded).
 - **Our character:** dressed from `OP_ZoneEntry` (`ServerZoneEntry_Struct`, 356 bytes, not encrypted):
   race, gender, face, the nine equipment materials and tints, the hair, beard and eye colors (for a
   Luclin model), and the size the model is scaled to. The
@@ -4620,14 +4628,17 @@ eqgame's `OP_MoveItem`.
   bounding sphere instead (`checkRaySphereIntersection` @10007d40: at the actor's location, the
   bounding radius times its scale; from inside it, distance 0), the zone still in the way. A small
   model is far easier to click than its triangles: a bixie in Misty Thicket picks on about six times
-  the pixels (`scene_preview --pick-count`). Invisible ones are left out (`t3dIsActorInvisible`).
+  the pixels (`scene_preview --pick-count`). What of the zone and its objects stops the ray is by
+  material (filter @100084e0), solid or not: the zone's drawn, unblended polygons, and an object's
+  drawn, unmasked ones. An invisible wall (`COLLIDE_MDF`, method 0) lets the click by, as on the doors
+  of the Plane of Justice's cells. Invisible ones are left out (`t3dIsActorInvisible`).
   `CEverQuest_ClickedPlayer`, `EQItemList_is_item_actor` and `CEverQuest_ClickedSwitch` each take
   that one actor, so a model in front of an item takes the click, and a door in front of a spawn
   keeps it from being targeted and opens instead (`ZoneView::Pick`, `CharacterModel::RayHit`,
   `ZoneScene::DoorHit` and `DoorSphereHit`, `render::RaySphereEntry`; the zone by
-  `ZoneScene::SegmentHit`'s solid triangles).
-  `CEverQuest_LMouseUp` (new UI) goes, for a click that didn't drag
-  and with no transaction waiting (`DAT_007d0254`): the spawn under the cursor
+  `ZoneScene::ClickStopped`).
+  `CEverQuest_LMouseUp` (new UI) goes, for a click let go within 750 ms (`_DAT_00798630`; however far
+  the mouse moved) and with no transaction waiting (`DAT_007d0254`): the spawn under the cursor
   (`LeftClickedOnPlayer`); else, with no trade, an item on the cursor is dropped (not a common
   item of type 12, 33 or 39, which click the doors), coins do nothing, and with nothing held a
   ground item within 20 (3D) is asked for, `OP_ClickObject` (0x402b: drop id, us), holding

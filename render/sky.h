@@ -2,7 +2,8 @@
 
 // The sky from sky.s3d: for sky type N, LAYERN1 is the dome and LAYERN3 the
 // cloud layer. Both are small domes drawn around the camera before the zone,
-// so only direction matters; the clouds drift.
+// so only direction matters. Both drift, each at its own speed, and each vertex is
+// colored by its height and the time of day (sky_colors.h; t3dInitSky, t3dPaintSky).
 
 #include "zone_scene.h"
 
@@ -36,14 +37,25 @@ namespace render
 		const TextureCache &Textures() const { return m_files->textures; } // for Renderer::Prepare
 		// Draws into a pass whose camera sits at the origin. `dual`: t3dSetSkyDualLayer, the cloud
 		// layer (LAYERn3) too (t3dPaintSky draws it only then).
-		void Draw(Renderer &renderer, uint64_t now_ms, bool dual = true);
-		uint32_t HorizonColor() const { return m_horizon; } // fills below the dome
+		// `period`: the day's, 0..60 (DayLight::period).
+		void Draw(Renderer &renderer, uint64_t now_ms, float period, bool dual = true);
+		uint32_t HorizonColor(float period) const; // fills below the dome
 
 	private:
 		std::shared_ptr<SkyFiles> m_files = std::make_shared<SkyFiles>();
-		std::vector<StaticMesh> m_layers;
-		std::vector<std::vector<float>> m_base_uvs; // per layer, for the cloud drift
-		std::vector<int> m_numbers;                 // per layer, its LAYERn<number> (1 the dome, 3 the clouds)
+		// One material of LAYERn<number> (1 the dome, 3 the clouds).
+		struct Layer
+		{
+			int number = 1;
+			std::string material;
+			StaticMesh mesh;
+			std::vector<float> base_u;
+			std::vector<int> heights; // each vertex's column in SkyColors
+			double drift = 0;         // texture widths a millisecond
+			bool shared = false;      // in both layers: moved on twice when both are drawn
+		};
+		static uint32_t Color(float period, int height); // 0x00RRGGBB
+		std::vector<Layer> m_layers;
 		uint32_t m_horizon = 0;
 	};
 }

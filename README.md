@@ -477,6 +477,8 @@ named in them ("see The ground", "see Keymap") are GameLogic.md's:
   mouse's turn of the one frame an update goes out on, up to 10 times the sensitivity a tick, and says a
   turn is over with the next second's update, the others turning us on till then. Ours sends the speed
   over the last frames, at most the keys' 12, and an update as soon as a turn ends, the keys' too.
+- **A click in the chase view:** eqgame takes any click let go within 750 ms. In our chase view the
+  left button also pans the camera, so there one that moved the mouse over 12 pixels isn't a click.
 - **Mouse sensitivity** (`FrontEnd::MouseLook`, the Mouse page's slider, `[Defaults]
   MouseSensitivity`): mouse look's turn and pitch a pixel are ours (Left out's Mouse look's rates),
   scaled by the sensitivity over 4: the default 4 is 0.6 of a 512th turned and 0.25° pitched, 1 a
@@ -1314,7 +1316,7 @@ build/scene_preview EQDIR OUT.png --player RACE GENDER --zone NAME --at X Y Z [-
                     [--orbit H] [--pitch P] [--first-person] [--view 0..4] [--zoom N] [--walk MS [--turn -1|1]] [--npc ...]
                     [--time HOUR MINUTE] [--time-type T] [--fog START END RRGGBB] [--sky N] [--frames N] [--size WxH]
                     [--debug-draw wireframe,nofog,walls,floor,noculling,noclip] [--door NAME TYPE X Y Z HEADING INCLINE SIZE PARAM]
-                    [--door-open MS] [--click X Y] [--pick-count] [--jump MS] [--stand] [--sound OUT.wav] [--weather rain|snow MS]
+                    [--door-open MS] [--click X Y] [--click-map] [--pick-count] [--jump MS] [--stand] [--sound OUT.wav] [--weather rain|snow MS]
                     [--vision none|infra|ultra] [--spell-effect STAGE EFFECT CASTER TARGET MS [CAST_MS ANIM]]
                     [--missile SOURCE TARGET KIND OBJECT MODEL MS] [--blood TARGET MS] [--grass 0|1] [--details 0|1]
 ```
@@ -1358,7 +1360,8 @@ build/scene_preview EQDIR OUT.png --player RACE GENDER --zone NAME --at X Y Z [-
     `--missile` lets an `OP_Projectile` go from one `--npc` at another as the server fills it for a
     bolt (`28 0 IT68` is its own; `9 SPELL MODEL` a spell's) and prints where it is every 96 ms.
   - **Checks:** `--debug-draw` turns on the debug menu's render toggles (`noculling` too).
-    `--click X Y` reports what a left click there would do, and `--pick-count` how many of every 6th
+    `--click X Y` reports what a left click there would do, `--click-map` prints
+    that for a grid over the whole view (a door's id in base 36, `!` too far), and `--pick-count` how many of every 6th
     pixel pick each spawn (`ZoneView::PickSpawn`). `--sound OUT.wav` mixes what the doors, we and the
     spawns sound like as it runs (no zone music or ambience), printing each wave played.
 

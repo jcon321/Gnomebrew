@@ -262,6 +262,8 @@ namespace render
 		m_regions = {};
 		m_collision.clear();
 		m_collision_exposure.clear();
+		m_collision_clicked.clear();
+		m_passable_clicked.clear();
 		m_cell_start.clear();
 		m_cell_triangles.clear();
 		m_grid_w = m_grid_h = 0;
@@ -334,7 +336,7 @@ namespace render
 			if (zone_wld.Fragments()[i].type != 0x36)
 				continue;
 			if (zone_wld.ReadMesh(i, mesh))
-				AddMesh(mesh, Transform{}, true, lights, lighting, m_meshes, m_collision, m_collision_exposure);
+				AddMesh(mesh, Transform{}, true, lights, lighting, m_meshes, m_collision, m_collision_exposure, false, false);
 			if (++mesh_index % 16 == 0)
 				progress(0.1f + 0.5f * mesh_index / meshes);
 		}
@@ -844,7 +846,7 @@ namespace render
 
 	void ZoneScene::AddMesh(const WldMesh &mesh, const Transform &transform, bool solid, const std::vector<WldLight> &lights,
 		const ZoneLighting &lighting, std::vector<StaticMesh> &meshes, std::vector<Vec3> &collision, std::vector<float> &exposures,
-		bool skeletal)
+		bool skeletal, bool object)
 	{
 		StaticMesh out;
 		out.vertices.resize(mesh.positions.size());
@@ -909,8 +911,23 @@ namespace render
 		unlit.high = high;
 		std::map<uint16_t, uint32_t> unlit_vertex;
 		std::map<uint16_t, size_t> batch_of;
+		// Which materials stop a click (@100084e0): the zone's when drawn and not blended, an object's
+		// when drawn and not masked.
+		std::vector<uint8_t> clicked;
+		if (&collision == &m_collision)
+			for (const WldMaterial &material : mesh.materials) {
+				MaterialInfo info = DescribeRenderMethod(material.render_method);
+				clicked.push_back(info.visible && (object ? info.blend != Blend::Masked
+				                                          : info.blend == Blend::Opaque || info.blend == Blend::Masked));
+			}
 		for (const auto &t : mesh.triangles) {
+			const bool stops_click = t.material < clicked.size() && clicked[t.material];
+			if (stops_click && !object && (t.flags & 0x10))
+				for (int k = 0; k < 3; ++k)
+					m_passable_clicked.push_back(out.vertices[t.v[k]].position);
 			if (solid && !(t.flags & 0x10)) {
+				if (&collision == &m_collision)
+					m_collision_clicked.push_back(stops_click);
 				for (int k = 0; k < 3; ++k)
 					collision.push_back(out.vertices[t.v[k]].position);
 				// s3dGetActorScaledAmbient: the third of its vertices' alphas / 256, 1 without colors.
@@ -1283,6 +1300,28 @@ namespace render
 					for (size_t t = 0; t * 3 + 2 < shape.triangles.size(); ++t)
 						test(&shape.triangles[t * 3]);
 		}
+		return found;
+	}
+
+	bool ZoneScene::ClickStopped(const Vec3 &from, const Vec3 &to, float &fraction) const
+	{
+		Vec3 d = to - from;
+		thread_local std::vector<uint32_t> nearby;
+		Candidates(std::min(from.x, to.x), std::min(from.y, to.y), std::max(from.x, to.x), std::max(from.y, to.y), nearby);
+		bool found = false;
+		fraction = 1;
+		auto test = [&](const Vec3 *triangle) {
+			float t;
+			if (RayHit(from, d, triangle[0], triangle[1], triangle[2], t) && t < fraction) {
+				fraction = t;
+				found = true;
+			}
+		};
+		for (uint32_t triangle : nearby)
+			if (m_collision_clicked[triangle])
+				test(&m_collision[triangle * 3]);
+		for (size_t i = 0; i + 2 < m_passable_clicked.size(); i += 3)
+			test(&m_passable_clicked[i]);
 		return found;
 	}
 
