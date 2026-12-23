@@ -469,8 +469,14 @@ Things learned about the files:
 - Additive surfaces (fires, glows, glass) aren't fogged: `flushSpecialEffects` (@1006d820) turns
   `D3DRS_FOGENABLE` off around its ONE/ONE batches, the particle clouds' sprites with them (the
   warrior's Blade of Strategy, IT142, glows by one). Ours: `Material::fog`, `ParticleCloudDef::fog`.
-- eqgfx makes no mipmaps for a texture of 32x32 or less (`T3D_LoadTextureResource` @1000f9d0) and draws
-  blended batches in texture order; ours has mipmaps for all and sorts by depth (README's Left out).
+- A texture of 32x32 or less has no mipmaps (`T3D_LoadTextureResource` @1000f9d0; `Build`,
+  `render/textures.cpp`): the lines on the 16x16 handle of IT42 (Blood Fire) stay sharp at any
+  distance. eqgfx draws blended batches in texture order; ours sorts by depth (README's Left out).
+- **Materials are shared by name:** `createMaterialDefinitionFromFileContext` (@1002fc90) keeps the
+  first one of a name in the world, and `InitWorld` loads the `GEquip` files before any zone. The
+  Overthere's braziers and torches name `FIRE1_MDF`, opaque (0x80000001) in `overthere_obj`, and burn
+  in gequip's, additive (0x8000000b). Ours: `render::EquipmentMaterials`, for the zones' meshes and
+  objects; the nameless `_MDF` ones stay each file's own.
 - Our mipmaps average a masked texture's color over its opaque texels only. A texture with no opaque
   texel at all (vequip's DXT5 plate, alpha 0 throughout, on an opaque material) averages them all.
 - Zone lighting is the `lights.wld` point lights (linear falloff) over a flat ambient, plus the meshes'
@@ -1294,6 +1300,11 @@ the rejection).
   first frame after. So the once-a-second roll makes a fidget only on the very frame a round of the
   idle ends: dragons and giants, whose idles run 2 to 3.5 s, seldom fidget, and with them their fidget
   loop sounds (`SpawnActor::IdleCycled`, `ZoneView::ChooseAnimation`). It depends on the frame rate.
+- **The second idle and fidget:** `PlayAnimationTrack2` turns an idle (32, `P01`) into 71, `P08`, and a
+  fidget (26, `O01`) into 72, `O02`, unless the animation before was one `isMovementAnimation`
+  (@004d92ff) has: 1..17, 32, 34, 42..47, 75, 254. So `P01` follows a walk or a swing and stays till
+  a fidget, and `P08` a run, a jump, sitting or a fidget; a new actor (+0x184 is 254) starts on `P01`. A
+  model without them keeps `P01` and `O01`. `O02` has no sound. Ours: `render::StandingVariant`.
 - **What they play** (`CDisplay::ProcessAnimation`, for us too): idle, with a fidget rolled one time in
   four each second (pets one in a hundred; none for anyone while our auto attack, `__Attack`, is
   on; sitting, the sitting idle `P07` and fidget `O03` once sat down); shuffling (`P03`, backwards for a positive turn speed; ducked, `L06`) while turning on the spot, by the keys or the mouse (`CEverQuest_procMouse` @00537707 sets `MovementSpeedHeading` too), and played out before the idle (ours: `ZoneView::ChooseAnimation`); crouch walking (`L06`) ducked and moving; walking, or running once faster than the

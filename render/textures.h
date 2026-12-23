@@ -33,7 +33,8 @@ namespace render
 		void SetMaskReference(uint8_t alpha) { m_mask_reference = alpha; }
 
 		// masked: 8-bit BMPs treat palette index 0 as transparent.
-		const Texture *Get(const std::string &name, bool masked);
+		// `from`: out of that archive alone (it must outlive the cache's use of it).
+		const Texture *Get(const std::string &name, bool masked, const PfsArchive *from = nullptr);
 		// A Luclin material's two textures as one (WldMaterial::layer): `layer` over `name` by the
 		// layer's alpha, as eqgfx draws the skin and then the layer blended over it with the same
 		// vertex light (setRenderEffectState's mode 2). Just `name` when the layer is missing.
@@ -48,7 +49,7 @@ namespace render
 		// Into the cache under `key` (null: missing), counted (load_stats) from `start`.
 		const Texture *Keep(const std::string &key, std::unique_ptr<Texture> texture,
 			std::chrono::steady_clock::time_point start);
-		bool Load(const std::string &name, bool masked, Image &image) const; // as drawn: v = 0 the bottom row
+		bool Load(const std::string &name, bool masked, Image &image, const PfsArchive *from = nullptr) const; // as drawn: v = 0 the bottom row
 		std::unique_ptr<Texture> Make(const Image &image, bool masked) const; // built, soft_mask and all
 		std::vector<const PfsArchive *> m_archives;
 		std::map<std::string, std::unique_ptr<Texture>> m_cache; // lowercase name + mask flag

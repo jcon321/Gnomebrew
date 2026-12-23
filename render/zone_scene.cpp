@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cmath>
 #include <map>
+#include <mutex>
 
 namespace render
 {
@@ -206,8 +207,56 @@ namespace render
 		}
 	}
 
+	namespace
+	{
+		std::string UpperCase(std::string s)
+		{
+			for (char &c : s)
+				c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+			return s;
+		}
+	}
+
+	const EquipmentMaterials::Entry *EquipmentMaterials::Find(const std::string &name) const
+	{
+		auto it = materials.find(UpperCase(name));
+		return it == materials.end() ? nullptr : &it->second;
+	}
+
+	std::shared_ptr<const EquipmentMaterials> EquipmentMaterials::Of(const std::string &eq_dir)
+	{
+		static std::mutex mutex;
+		static std::map<std::string, std::shared_ptr<const EquipmentMaterials>> known;
+		std::lock_guard<std::mutex> lock(mutex);
+		auto &result = known[eq_dir];
+		if (result)
+			return result;
+		auto made = std::make_shared<EquipmentMaterials>();
+		for (const char *name : {"gequip", "gequip8", "gequip2", "gequip5", "gequip4", "gequip3"}) { // InitWorld's order
+			auto archive = std::make_unique<PfsArchive>();
+			std::vector<uint8_t> data;
+			WldFile wld;
+			if (!archive->Open(eq_dir + "/" + name + ".s3d", true) || !archive->Read(std::string(name) + ".wld", data) ||
+				!wld.Load(std::move(data)))
+				continue;
+			for (const auto &fragment : wld.Fragments()) {
+				// The nameless "_MDF" ones are left to each file.
+				if (fragment.type != 0x30 || fragment.name.empty() || fragment.name == "_MDF")
+					continue;
+				Entry entry;
+				entry.archive = archive.get();
+				if (wld.FindMaterial(fragment.name, entry.material))
+					made->materials.emplace(UpperCase(fragment.name), std::move(entry));
+			}
+			made->archives.push_back(std::move(archive));
+		}
+		result = std::move(made);
+		return result;
+	}
+
 	bool ZoneScene::Load(const std::string &eq_dir, const std::string &zone, std::string &error, const ZoneLighting &lighting)
 	{
+		m_equipment = EquipmentMaterials::Of(eq_dir);
 		m_meshes.clear();
 		m_vertices = {};
 		m_regions = {};
@@ -871,7 +920,8 @@ namespace render
 
 			if (t.material >= mesh.materials.size())
 				continue;
-			const WldMaterial &source = mesh.materials[t.material];
+			const EquipmentMaterials::Entry *shared = m_equipment ? m_equipment->Find(mesh.materials[t.material].name) : nullptr;
+			const WldMaterial &source = shared ? shared->material : mesh.materials[t.material];
 			MaterialInfo info = DescribeRenderMethod(source.render_method);
 			const bool pen = skeletal && source.textures.empty() && !info.textured;
 			if (!info.visible || (source.textures.empty() && !pen))
@@ -893,7 +943,7 @@ namespace render
 				batch.material.two_sided = source.two_sided;
 				batch.frame_ms = source.frame_ms;
 				for (const auto &name : source.textures)
-					if (const Texture *texture = m_textures.Get(name, info.masked))
+					if (const Texture *texture = m_textures.Get(name, info.masked, shared ? shared->archive : nullptr))
 						batch.frames.push_back(texture);
 				if (pen)
 					batch.frames.push_back(m_textures.Solid(source.pen));

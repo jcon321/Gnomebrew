@@ -656,8 +656,7 @@ no difference in play. Typed, each command answers with our "isn't supported yet
 command without a handler does (`chat_commands.cpp`'s `Command::None`). Zeal's own features (its
 map window, /showhelm, raid shownames) aren't eqgame's, so they stay out of the base client too.
 
-- **eqgfx's rougher drawing:** no mipmaps on textures of 32x32 or less (they shimmer far away), masked
-  texels cut at alpha 192 (far leaves and fences thin out; ours cuts at 128) and blended surfaces drawn in
+- **eqgfx's rougher drawing:** masked texels cut at alpha 192 (far leaves and fences thin out; ours cuts at 128) and blended surfaces drawn in
   texture order rather than back to front.
 - **The old UI** (`DAT_008092d8` 0, eqgame's UI before the SIDL windows: `EQ_Main` and its
   subclasses, `CDisplay::renderDoll`, the hit windows' `DrawHits`, /newui, /edit, /invwinlabels,

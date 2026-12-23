@@ -86,6 +86,23 @@ namespace render
 		bool RayHit(const Vec3 &from, const Vec3 &direction, float max, float &distance) const;
 	};
 
+	// The materials (0x30) of the equipment files, by name. eqgfx keeps the first of a name in its
+	// world (createMaterialDefinitionFromFileContext @1002fc90), and InitWorld loads these before any
+	// zone: The Overthere's braziers burn in gequip's additive FIRE1_MDF, not their own opaque one.
+	struct EquipmentMaterials
+	{
+		struct Entry
+		{
+			WldMaterial material;
+			const PfsArchive *archive = nullptr;
+		};
+		std::vector<std::unique_ptr<PfsArchive>> archives;
+		std::map<std::string, Entry> materials; // by upper case name
+		const Entry *Find(const std::string &name) const;
+		// Read once, then shared (from any thread).
+		static std::shared_ptr<const EquipmentMaterials> Of(const std::string &eq_dir);
+	};
+
 	class ZoneScene
 	{
 	public:
@@ -198,6 +215,7 @@ namespace render
 			WldFile wld;
 		};
 		std::vector<std::unique_ptr<ObjectSource>> m_object_sources;
+		std::shared_ptr<const EquipmentMaterials> m_equipment; // what the zone's materials give way to
 		// The actor definition (0x14) of that name and the file it's in.
 		const WldFile *FindObject(const std::string &name, int &actor) const;
 

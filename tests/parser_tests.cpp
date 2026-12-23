@@ -1252,6 +1252,35 @@ TEST(AnimationRates)
 		  render::AnimationNumber("XYZ") == -1);
 }
 
+TEST(StandingVariants)
+{
+	// PlayAnimationTrack2's P08 and O02, after anything but a movement animation.
+	using render::StandingVariant;
+	CHECK(StandingVariant(32, 32) == 32); // P01 stays
+	CHECK(StandingVariant(32, 17) == 32); // after a walk
+	CHECK(StandingVariant(32, 18) == 71); // a run
+	CHECK(StandingVariant(32, 26) == 71); // a fidget
+	CHECK(StandingVariant(32, 71) == 71);
+	CHECK(StandingVariant(26, 32) == 26);
+	CHECK(StandingVariant(26, 71) == 72);
+	CHECK(StandingVariant(17, 71) == 17); // anything else as it is
+}
+
+TEST(SmallTexturesHaveNoMipmaps)
+{
+	auto levels = [](int width, int height) {
+		Image image;
+		image.width = width;
+		image.height = height;
+		image.pixels.assign(static_cast<size_t>(width) * height, 0xff804020);
+		return render::MakeTexture(image)->levels.size();
+	};
+	CHECK(levels(16, 16) == 1);
+	CHECK(levels(32, 32) == 1);
+	CHECK(levels(64, 32) == 7);
+	CHECK(levels(64, 64) == 7);
+}
+
 TEST(MeleeClassesHaveNoSpellGems)
 {
 	for (int c = 1; c <= 15; ++c)

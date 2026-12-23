@@ -101,6 +101,10 @@ namespace render
 				h = nh;
 			}
 			texture->average = texture->levels.back()[0];
+			// T3D_LoadTextureResource: none for one of 32x32 or less, so its fine lines stay sharp
+			// however small it's drawn (IT42's handle).
+			if (image.width <= 32 && image.height <= 32)
+				texture->levels.resize(1);
 			// Under a GPU renderer, what came as DXT stays block compressed: BC1 when it's opaque,
 			// else BC3 (a DXT1's one-bit alpha too, so its mips keep their soft edges).
 			int64_t bytes = 0;
@@ -135,10 +139,10 @@ namespace render
 		return Build(image, soft);
 	}
 
-	bool TextureCache::Load(const std::string &name, bool masked, Image &image) const
+	bool TextureCache::Load(const std::string &name, bool masked, Image &image, const PfsArchive *from) const
 	{
 		std::vector<uint8_t> file;
-		for (const PfsArchive *archive : m_archives) {
+		for (const PfsArchive *archive : from ? std::vector<const PfsArchive *>{from} : m_archives) {
 			if (!archive->Read(name, file))
 				continue;
 			bool dds = file.size() >= 4 && file[0] == 'D' && file[1] == 'D' && file[2] == 'S';
@@ -173,9 +177,11 @@ namespace render
 		return texture;
 	}
 
-	const Texture *TextureCache::Get(const std::string &name, bool masked)
+	const Texture *TextureCache::Get(const std::string &name, bool masked, const PfsArchive *from)
 	{
 		std::string key = ToLower(name) + (masked ? "|m" : "");
+		if (from)
+			key = from->Path() + "|" + key;
 		auto it = m_cache.find(key);
 		if (it != m_cache.end())
 			return it->second.get();
@@ -183,7 +189,7 @@ namespace render
 		auto start = std::chrono::steady_clock::now();
 		std::unique_ptr<Texture> texture;
 		Image image;
-		if (Load(name, masked, image))
+		if (Load(name, masked, image, from))
 			texture = Make(image, masked);
 		else
 			m_missing.push_back(name);

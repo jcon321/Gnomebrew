@@ -105,6 +105,13 @@ namespace render
 		       id == Anim::Shuffle;
 	}
 
+	int StandingVariant(int id, int last)
+	{
+		if (IsMovementAnimation(last))
+			return id;
+		return id == Anim::Idle ? Anim::Stand2 : id == Anim::Fidget ? Anim::Fidget2 : id;
+	}
+
 	std::string AnimationSource(const std::string &code, bool luclin)
 	{
 		if (code.size() < 3)

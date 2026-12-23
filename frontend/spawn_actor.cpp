@@ -539,6 +539,8 @@ bool SpawnActor::Play(const ZoneSpawn &spawn, const CharacterModel &model, int i
 		if (!has(id))
 			id = Anim::Idle;
 	}
+	if (int variant = render::StandingVariant(id, m_animation); has(variant))
+		id = variant;
 	if (spawn.stance != 100 && (id == Anim::Idle || id == Anim::Shuffle || id == Anim::Stand2 || id == Anim::Fidget ||
 								   id == Anim::Fidget2 || (id > 11 && id < 16)))
 		return false;

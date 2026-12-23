@@ -51,6 +51,10 @@ namespace render
 	bool IsInterruptibleAnimation(int id);
 	// isMovementAnimation (@004d92ff).
 	bool IsMovementAnimation(int id);
+	// PlayAnimationTrack2's idle (32) or fidget (26) after animation `last`: P08 or O02, unless `last`
+	// is a movement one (a walk, a swing or P01 itself; a run, a jump and a fidget aren't). Any other
+	// id as it is. A model without the one it gives plays `id`.
+	int StandingVariant(int id, int last);
 	// isAnimationSitOrStand (@004d92e3): 26, 72 and 73, sitting down and getting up.
 	bool IsSitOrStandAnimation(int id);
 	// The animation number for a track code ("L01" -> 17), -1 for none.

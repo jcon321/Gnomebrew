@@ -1532,8 +1532,13 @@ void ZoneView::ChooseAnimation(float ms)
 			animation = m_model->HasAnimation("P09") ? "P09" : "P01";
 		m_standing_up = false;
 	}
-	// CDisplay::ProcessAnimation standing (or sat down) still: the idle, P01 (P07 sitting), and once
-	// a second, number_percent over 75, a fidget played out once, O01 (O03 sitting); none while
+	// PlayAnimationTrack2's idle or fidget: P01 and O01, or P08 and O02 after what isn't a movement.
+	auto standing = [&](int id) {
+		int variant = render::StandingVariant(id, render::AnimationNumber(m_animation));
+		return render::AnimationCode(m_model && m_model->HasAnimation(render::AnimationCode(variant)) ? variant : id);
+	};
+	// CDisplay::ProcessAnimation standing (or sat down) still: the idle (P07 sitting), and once
+	// a second, number_percent over 75, a fidget played out once (O03 sitting); none while
 	// auto attack's on (__Attack) or while what plays isn't a standing animation (isStandingAnimation),
 	// as sitting down plays out. Moving starts the second over (+0x180 = 0).
 	m_idle_ms += ms;
@@ -1574,7 +1579,8 @@ void ZoneView::ChooseAnimation(float ms)
 				shuffling = true;
 			}
 		}
-		else if (m_animation == "P01" || m_animation == "O01" || m_animation == "P03" || m_animation == "L06") {
+		else if (m_animation == "P01" || m_animation == "O01" || m_animation == "P08" || m_animation == "O02" ||
+				 m_animation == "P03" || m_animation == "L06") {
 			animation = m_animation;
 			reversed = m_animation_reversed;
 			shuffling = true;
@@ -1594,12 +1600,14 @@ void ZoneView::ChooseAnimation(float ms)
 	m_shuffling = shuffling;
 	if (!shuffling && still && (animation.empty() || animation == "P02") && m_model) {
 		const bool sitting = animation == "P02";
-		const char *idle = sitting ? "P07" : "P01", *fidget = sitting ? "O03" : "O01";
+		const char *idle = sitting ? "P07" : standing(render::Anim::Idle);
+		const char *fidget = sitting ? "O03" : standing(render::Anim::Fidget);
+		const bool fidgeting = sitting ? m_animation == "O03" : m_animation == "O01" || m_animation == "O02";
 		const bool sat_down = !sitting || m_animation == "P07" || m_animation == "O03" ||
 		                      (m_animation == "P02" && m_animation_ms >= m_model->AnimationMs("P02") - 1);
 		if (sat_down && m_model->HasAnimation(idle)) {
-			if (m_animation == fidget && m_animation_ms + ms < m_model->AnimationMs(fidget))
-				animation = fidget;
+			if (fidgeting && m_animation_ms + ms < m_model->AnimationMs(m_animation))
+				animation = m_animation;
 			else {
 				animation = idle;
 				// Only on the frame a round of the idle ends: SpawnActor::IdleCycled.
@@ -1631,12 +1639,12 @@ void ZoneView::ChooseAnimation(float ms)
 		else if (m_movement.Strafe() != 0)
 			animation = "L01"; // ProcessAnimation walks while we're moving but not running
 		else
-			animation = "P01";
+			animation = standing(render::Anim::Idle);
 	}
 	if ((animation == "L01" || animation == "L02") && !m_horse)
 		rate = MoveAnimationRate(across);
 	if (m_model && !m_model->HasAnimation(animation))
-		animation = animation == "L01" || animation == "L02" ? animation : "P01";
+		animation = animation == "L01" || animation == "L02" ? animation : standing(render::Anim::Idle);
 	if (animation != m_animation || (animation == "P02" && reversed != m_animation_reversed)) {
 		// Ducked and done turning: ProcessAnimation's L08 at a rate of 10000, straight to its end.
 		m_animation_ms = animation == "L08" && m_animation == "L06" && m_model ? m_model->AnimationMs("L08") : 0;

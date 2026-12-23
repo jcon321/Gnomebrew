@@ -1894,18 +1894,14 @@ rules of its own.
       - **Not checked:** live.
       - **Notes:** the Alter Plane: Hate and
         Plane of Tactics arrivals are clear of walls.
-    - **[TODO]** **Some Velious torches' flames** show their black background.
-      - **To do:** find one: every flame placed in a Velious zone is additive on a black picture,
-        and draws right in `scene_preview`. Needs the zone and place, or a screenshot (Direct3D
-        isn't checked).
+    - **[DONE]** **Some torches' flames** show their black background (The Overthere's braziers).
+      - **Done:** a zone's material gives way to the equipment files' of the same name, as eqgfx
+        keeps the first loaded (`render::EquipmentMaterials`): gequip's additive `FIRE1_MDF`.
     - **[DONE]** **Yelinak has no teeth** (Skyshrine).
       - **Done:** a skeleton's untextured materials are drawn in their pen color
         (`WldMaterial::pen`).
     - **[PARTLY]** **Skyshrine's NPCs idle too often.**
       - **Done:** a fidget starts only as a round of the idle ends (`SpawnActor::IdleCycled`).
-      - **To do:** after a fidget or another one-off animation eqgame idles with `P08` and fidgets
-        with `O02` where a model has them (humans, gnomes, halflings...); ours stay on `P01` and
-        `O01`.
       - **Not checked:** live.
     - **[UNCHECKED]** **Kael's giants are too loud.**
       - **Done:** their fidget loops play as seldom as their fidgets (above); how far they carry
@@ -1922,9 +1918,10 @@ rules of its own.
       - **Done:** placed objects' particle clouds (`ZoneScene::DrawParticles`).
     - **[BLOCKED]** **A chelaki is invisible** in Dragon Necropolis.
       - **Notes:** the server's: NPC 123065 is race 127, an invisible man, with body type 66.
-    - **[DONE]** **The Blood Fire sword's held graphic** seems wrong.
-      - **Notes:** the server's item 11645 is IT42, as ten other blades are, and that's the model
-        drawn.
+    - **[UNCHECKED]** **The Blood Fire sword's held graphic** seems wrong.
+      - **Done:** textures of 32x32 or less have no mipmaps, as in eqgfx: the fine red and black
+        lines on its handle (IT42) no longer blur away.
+      - **Not checked:** live. Only the handle is red and black: IT42's blade is plain grey.
     - **[UNCHECKED]** **True North does nothing.**
       - **Done:** SPA 56 turns the caster north (`ZoneView::FaceNorth`).
       - **Not checked:** live.
