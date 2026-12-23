@@ -37,7 +37,8 @@ struct BotHooks
 	std::function<void(const You &)> frame;
 	std::function<void(uint32_t from, uint32_t to, float x, float y, float z)> crossed; // you left by a zone line; `to` 0: not by one
 	// These answer "", or why not.
-	std::function<std::string(const NewBot &, const Login &)> add; // and to you, from another zone
+	std::function<std::string(const NewBot &, const Login &)> add; // one that's made now comes to you; others stay where they are
+	std::function<std::string(const std::string &name)> come; // to you, from anywhere
 	std::function<std::string(const std::string &name)> dismiss;
 	std::function<std::string(const std::string &name)> can_switch;
 	// The bot's character into `zone` and `state`, and the one that was there to the bot.

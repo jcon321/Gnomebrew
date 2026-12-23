@@ -1,7 +1,7 @@
 # Headless client bots
 
 Status: 2026-12-22. Phases 1a and 1b are done (`bots/`, `gnomebrew-bots`), 1c works against the local server on Linux and
-hasn't been tried in the Windows game yet, and the rest is design. "Checked" means read in the source, not run.
+switches in the Windows game, with more testing there to do. The rest is design. "Checked" means read in the source, not run.
 
 ## Goal
 
@@ -11,11 +11,11 @@ together, command them, and can step into any of them.
 
 The group is the normal case and has to be good by itself. A raid is the same system with more bots and a few extras.
 
-1. **Your roster is permanent.** You hire by class. A bot arrives at your level with spells, skills and basic
-   armor, and keeps its name, level and gear for good.
+1. **Your roster is permanent.** You hire by class. A bot arrives at your level with spells and skills but no
+   armor or weapons, and keeps its name, level and gear for good.
 2. **Bots level with you.** They earn experience as you play. One left on the bench catches up when you bring it
    back, and that boost is permanent.
-3. **Gear is the progression.** Hired armor is only a start. Everything better is won, and you hand it out.
+3. **Gear is the progression.** Hiring gives none. All of it is won, and you hand it out.
    You loot; bots loot only when told.
 4. **Bots play well on their own.** They follow you, attack your target when you're fighting, heal, buff and recover.
 5. **You can override them.** Turn spells on or off, move and position them, call panic orders, and save boss plans.
@@ -241,7 +241,7 @@ It keeps a few reflexes that don't wait for the leader:
 - Get out of trouble: drop aggro, or step out of something harmful.
 - Stand up, eat and drink, answer a resurrection.
 - Retry after a fizzle or interruption.
-- With no job, or in another zone from everyone: defend itself and follow.
+- With no job: defend itself and follow. In another zone from everyone: defend itself and stay there.
 
 ### Class tables
 
@@ -314,7 +314,7 @@ Start with plans that set things up. Reactions, such as "at 20% everyone runs", 
 ## Roster and gear
 
 **Hiring:** pick a class. Race, name and look are filled in and can be changed. It's created, logged in, synced to your
-level, equipped and invited.
+level and invited. It gets no armor or weapons.
 
 **Your usual group:** save a set of bots under a name and bring them all with one click. Up to five bots join your group.
 Beyond that Gnomebrew forms a raid, and goes back to a group when you're down to five, so ordinary play never gets the
@@ -385,32 +385,26 @@ The server needs little, and it may need no C++. Checked in `../my-eqmac-server`
 
 - An unknown `#` command goes to the Lua event `EVENT_COMMAND`. `quests/global/global_player.lua` is ours
   (`#botcome`, above), so there's nothing of upstream's to merge.
-- Lua has `SetLevel(level, true)`, `MaxSkills()`, `ScribeSpells(min, max)` and `SummonItem(...)`.
+- Lua has `SetLevel(level, true)` and `MaxSkills()`.
 
 What it does:
 
 1. Refuse unless bots are on (the data bucket below), which only a Single Player server has.
 2. Raise the level to the one asked for, up to the server's cap. Never lower it.
 3. Raise skills to their caps.
-4. Give basic armor for empty slots only.
+
+It gives no armor or weapons: bots start with what the server gives a new character.
 
 **It's for every character in the party, your main one too.** You can switch into any of them, and the one you leave
-becomes a bot, so there's no "bot account" to check for. A character that isn't behind gets no level or armor from it,
+becomes a bot, so there's no "bot account" to check for. A character that isn't behind gets no level from it,
 only the skills it lacks. Spells need nothing from it: the level gained puts them in the book (above).
 
-**It needs no GM.** The command is Lua, works for ordinary accounts and never touches the GM flag. It's the only `#`
-command the bots use, and only for what a client can't do. Everything else goes through what a player's client sends:
-making the character, wearing armor, memorizing, casting, trading and looting. A bot also scribes by itself any scroll
+**It needs no GM.** The command is Lua, works for ordinary accounts and never touches the GM flag. It and
+`#botcome` are the only `#` commands the bots use, and only for what a client can't do. Everything else goes through what a player's client sends:
+making the character, wearing gear, memorizing, casting, trading and looting. A bot also scribes by itself any scroll
 it's carrying that it can use. (The test scripts for `gnomebrew-bots` do use GM commands, to set up a test.)
 
-Two traps:
-
-- **Armor can't go straight into worn slots.** `Client::SummonItem` tests a fixed slot bit (22) rather than the slot
-  asked for, so ordinary armor lands on the cursor. The server should give the item and the bot should equip it.
-- **`SetLevel(level, true)` resets experience** to the start of that level. Skip it when the bot is already there.
-
-Armor comes from a short hand-picked list by armor type and level range. Use no-drop, no-value items so bots can't
-make platinum.
+A trap: **`SetLevel(level, true)` resets experience** to the start of that level. Skip it when the bot is already there.
 
 **Keys and flags follow you.** If you can enter a zone, your bots can. The sync copies them from your character, so it has
 to name you, and the server should check that you're both on this Single Player server. Keys are in `character_keyring`
@@ -548,18 +542,24 @@ How it works:
   leader, the fight, and the account. A bot keeps the parts it doesn't use and gives them back.
 - `BotRunner` (`bots/bot_runner.*`) is the bot thread. The game reaches it only through `BotHooks`
   (`frontend/bot_hooks.h`), and tells it each frame how you are. The swap runs between two steps, under the lock.
-- In the game, after a SINGLE PLAYER login: `/bot add NAME CLASS [RACE]`, `/bot switch NAME`, `/bot camp NAME`, `/bot`. A bot's
+- In the game, after a SINGLE PLAYER login: `/bot add NAME CLASS [RACE]`, `/bot switch NAME`, `/bot come NAME`, `/bot camp NAME`, `/bot`. A bot's
   account is `bot` and its name, with your password. Bots camp when you do, and stop if you do.
 - `/bot` lists every bot made on this PC, online or offline: `[SinglePlayer] Bots` keeps them, from the first time each is in.
-- Refused for now: between zones, dead, camping, in a raid, on a boat.
+- Refused: between zones, dead, camping, on a boat. A boat isn't worth the work.
+- In a raid it works as in a group. `RaidState` (`frontend/raid_state.h`) is what the raid module knows of a raid; a bot keeps
+  its own up to date, and takes a raid invitation from whoever it follows. Checked on 2026-12-23 on the local server, two
+  characters in a raid: there and back in one zone, and into a bot in another zone, with the members, groups, leader, loot
+  type and raid window right each time. Not yet in a fight, nor with more than two.
 - A bot leaves your own character's spells alone; it only scribes and memorizes for characters that came in as bots.
-- A bot that's added comes to you from any zone: it sends `#botcome` with where you are, and the server's Lua moves it
-  (below). `/bot add NAME` again fetches one that's been left in another zone. It isn't done by itself after a gate, a
-  teleport or a death: only zone lines you walk through can be followed.
-- Switching to a bot in another zone loads that zone, but the character you left has no way to follow you there yet.
+- **Only a bot that's just been made comes to you by itself.** It sends `#botcome` with where you are, and the server's Lua
+  moves it (above). One that's brought back with `/bot add NAME` stays where it logged out, and the character you leave by a
+  switch stays where it is: you may want it there. `/bot come NAME` brings one from any zone.
+- A bot follows you out of a zone only by a line you walk through, and only if it was with you there. A gate, a teleport, a
+  death or a switch to somewhere else leaves it. One in the zone you're in follows you again.
 
 ### 2. A good group
-First `#botsync` with basic armor and spell sets, run by hand, because testing a group needs leveled, equipped bots.
+First `#botsync` and spell sets, run by hand, because testing a group needs leveled bots. No armor or weapons come
+with it.
 Then the shared picture and the leader, with warrior, cleric, enchanter and wizard tables, `.nav` and `.path` movement, camp and
 crawl, mana breaks, and recovering from a wipe.
 **Done when** you and five bots clear a dungeon and hold a camp on auto, with you as the tank, as the healer and as
@@ -617,12 +617,13 @@ Healer and tank assignments, off-tanks, raid group orders, and saved boss plans.
 - Bots level with you, and a catch-up boost is permanent.
 - Bots earn their gear. You loot; bots loot only when told.
 - In a raid, orders go to roles and groups first. In a group, mostly to everyone or one bot.
-- Mid-fight switching is the aim; out of combat is acceptable.
+- Switching works mid-fight and in a raid. On a boat it doesn't, and needn't.
+- Bots stay in the zone they're in. Only a new one comes to you by itself; the rest are told to.
 - The bot window looks like our OPTIONS screen.
 - One central brain runs the party at any size; bots carry out jobs.
 - Experience follows the normal rules, with a setting to raise the rate. The default raid rate is fine for now.
 - Keys and flags follow you. Bots earn alternate abilities.
-- `#botsync` is the only server command the bots use, needs no GM, and applies to every character in the party, your
+- `#botcome` and `#botsync` are the only server commands the bots use. `#botsync` gives no armor or weapons, needs no GM, and applies to every character in the party, your
   main one too. Spells go in the book by themselves, on the server.
 - No-drop loot is assigned to a bot from the corpse.
 - "Go here" works from where you stand first, then by clicking the ground.

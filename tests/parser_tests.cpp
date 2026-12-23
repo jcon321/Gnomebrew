@@ -6,6 +6,7 @@
 #include "party.h"
 #include "bot_runner.h"
 #include "new_bot.h"
+#include "raid.h"
 #include "healing.h"
 #include "trail.h"
 #include "bitmap.h"
@@ -2062,6 +2063,7 @@ TEST(BotRoster)
 	CHECK(hooks.roster_changed().empty());
 	CHECK(hooks.can_switch("fernleaf").find("offline") != std::string::npos);
 	CHECK(hooks.dismiss("Nobody").find("no bot") != std::string::npos);
+	CHECK(hooks.come("fernleaf").find("offline") != std::string::npos);
 }
 
 // /bot add's class and race, and a character for each that can be.
@@ -2164,6 +2166,51 @@ TEST(CharacterStateComesBack)
 	SpellCast::State back = cast.Save();
 	CHECK(back.spell == 200 && back.gem == 2 && back.timeout == 12500 && back.cast_ms == 2500 && back.recast_ms[2] == 20000 &&
 		back.fizzle_ms == 20000 && back.waiting == 1 && back.casts == 1);
+}
+
+// A bot's raid, kept as the raid module keeps the player's (raid_state.h).
+TEST(RaidStateFollowsTheRaid)
+{
+	RaidState raid;
+	ZoneRaid r;
+	r.action = 6;
+	r.raid_id = 7;
+	r.leader = "Warrior";
+	r.members.resize(2);
+	r.members[0].name = "Warrior", r.members[0].level = 20, r.members[0].group = 0, r.members[0].group_leader = true;
+	r.members[1].name = "Cleric", r.members[1].level = 10, r.members[1].group = 0;
+	raid.Apply(r, "Cleric");
+	CHECK(raid.InRaid() && raid.count == 2 && !raid.leading && raid.raid_id == 7 && raid.level_sum == 30);
+	r = ZoneRaid();
+	r.name = "Druid", r.level = 6, r.param = 1, r.group_leader = true; // 0: joined
+	raid.Apply(r, "Cleric");
+	CHECK(raid.count == 3 && raid.Find("druid") == 2 && raid.members[2].group == 1);
+	r.action = 3, r.param = 0;
+	raid.Apply(r, "Cleric");
+	r.action = 13;
+	raid.Apply(r, "Cleric");
+	CHECK(raid.members[2].group == 0 && raid.members[2].group_leader && !raid.members[0].group_leader);
+	r.action = 0x14, r.name = "Cleric";
+	raid.Apply(r, "Cleric");
+	CHECK(raid.leading && raid.leader == "Cleric");
+	r.action = 0x16, r.param = 3;
+	raid.Apply(r, "Cleric");
+	r.action = 0x17, r.name = "Druid";
+	raid.Apply(r, "Cleric");
+	CHECK(raid.loot_type == 3 && raid.looters[0] == "Druid");
+	r.action = 1, r.name = "Warrior";
+	raid.Apply(r, "Cleric");
+	CHECK(raid.count == 2 && raid.level_sum == 16 && raid.Find("Warrior") == -1);
+
+	// Into the module and out again, as it was.
+	Raid module;
+	module.Restore(raid);
+	CHECK(module.InRaid() && module.Leading() && module.Count() == 2 && module.IsRaidMember("Druid"));
+	RaidState back = module.Save();
+	CHECK(back.count == 2 && back.leading && back.looters[0] == "Druid" && back.raid_id == 7);
+	r.name = "Cleric"; // us
+	raid.Apply(r, "Cleric");
+	CHECK(!raid.InRaid() && raid.count == 0);
 }
 
 // Whom the bots follow when the game runs them, and a switch with nobody there.

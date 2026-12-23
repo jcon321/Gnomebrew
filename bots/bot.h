@@ -76,6 +76,7 @@ public:
 		m_come = true;
 		m_come_ms = 0;
 	}
+	void ComeIfMade() { m_come_if_made = true; } // the same, once we're in, if this makes our character
 	std::string TakeNews() { return std::exchange(m_news, {}); } // for the player
 	// Why the player can't switch with us now, or "".
 	std::string CantSwitch() const;
@@ -153,7 +154,7 @@ private:
 	std::string m_doing;
 	std::string m_news;
 
-	bool m_come = false;
+	bool m_come = false, m_come_if_made = false;
 	uint64_t m_come_ms = 0;   // when we asked; 0 not yet
 	uint32_t m_come_zone = 0; // for where
 	Place m_come_to;
@@ -183,6 +184,10 @@ private:
 	bool m_attacking = false;
 
 	bool m_dead = false;
+	// Whose steps we follow out of a zone: the leader we were with. Not one who was never here, or whom
+	// the player has switched to elsewhere: then we stay where we are.
+	std::string m_with;
+	bool m_following_out = false; // the zone change under way is after them
 	bool m_home = false; // sent home by a death: we wait there, for the leader or a resurrection
 	int m_deaths = 0;
 	uint64_t m_next_home_ms = 0;
@@ -196,4 +201,8 @@ private:
 	Crossing m_asked;             // the zone /who found the leader in, when nothing else says
 	std::string m_inviter;
 	uint64_t m_accept_ms = 0;
+	void JoinRaid();
+	std::string m_raid_inviter;
+	bool m_raid_new = false;
+	uint64_t m_raid_accept_ms = 0;
 };

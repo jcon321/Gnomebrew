@@ -175,20 +175,10 @@ std::string BotRunner::Add(const BotAccount &account)
 		if (m_you.name == account.character)
 			return "That's you.";
 	}
-	if (Bot *here = m_party.Find(account.character)) {
-		uint32_t zone = 0;
-		{
-			std::lock_guard<std::mutex> you(m_you_mutex);
-			zone = m_you.zone;
-		}
-		if (here->Connection().InZone() && zone != 0 && here->Connection().Zone().Profile().zone_id != zone) {
-			here->Come();
-			return {};
-		}
+	if (const Bot *here = m_party.Find(account.character))
 		return account.character + " is " + Status(*here) + ".";
-	}
 	Bot &bot = m_party.AddBot(account);
-	bot.Come();
+	bot.ComeIfMade();
 	bot.Connection().SetStringTable(m_strings);
 	bot.Connection().SetRecordDir(m_record_dir);
 	if (!bot.Connection().Start(NowMs())) {
@@ -198,6 +188,18 @@ std::string BotRunner::Add(const BotAccount &account)
 	}
 	if (!m_thread.joinable())
 		m_thread = std::thread([this] { Run(); });
+	return {};
+}
+
+std::string BotRunner::Come(const std::string &name)
+{
+	std::lock_guard<std::mutex> lock(m_mutex);
+	Bot *bot = m_party.Find(name);
+	if (!bot)
+		return Absent(name);
+	if (!bot->Connection().InZone())
+		return bot->Name() + " can't come just now: " + Status(*bot) + ".";
+	bot->Come();
 	return {};
 }
 
@@ -283,6 +285,7 @@ BotHooks BotRunner::Hooks()
 		m_crossed.push_back({from, to, {x, y, z}});
 	};
 	hooks.add = [this](const NewBot &bot, const BotHooks::Login &login) { return Add(bot, login); };
+	hooks.come = [this](const std::string &name) { return Come(name); };
 	hooks.dismiss = [this](const std::string &name) -> std::string {
 		std::lock_guard<std::mutex> lock(m_mutex);
 		Bot *bot = m_party.Find(name);

@@ -103,6 +103,7 @@ add_library(eqrules STATIC
     frontend/buffs.cpp
     frontend/chat_text.cpp
     frontend/pvp_rules.cpp
+    frontend/raid_state.cpp
     frontend/skills.cpp
 )
 target_include_directories(eqrules PUBLIC frontend)

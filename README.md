@@ -531,9 +531,10 @@ named in them ("see The ground", "see Keymap") are GameLogic.md's:
   TAKP folder or the login server). Keymaps and chat colors stay with the in-game Options window.
 - **Bots** (`/bot`, only after SINGLE PLAYER's login; anywhere else it isn't a command): headless characters
   that play beside you (`bots/`, HeadlessClientBots.md). `/bot add NAME CLASS [RACE]` makes one, on an account of its own, of a
-  race picked at random if none's given; `/bot add NAME` brings back one that's made. It comes to where you are,
-  whatever zone it's in (the server's `#botcome`: its `quests/lua_modules/gnomebrew-bots`, which SINGLE PLAYER turns
-  on; an older server hasn't got it), and `/bot add NAME` again fetches it from another zone. Invite it to your group. `/bot switch NAME` makes
+  race picked at random if none's given; `/bot add NAME` brings back one that's made. A new one comes to where
+  you are; one brought back stays where it logged out, and so does the character you leave by a switch. `/bot come NAME`
+  brings one to you from any zone (the server's `#botcome`: its `quests/lua_modules/gnomebrew-bots`, which SINGLE PLAYER
+  turns on; an older server hasn't got it). Bots with you follow you through zone lines. Invite them to your group or raid. `/bot switch NAME` makes
   you that character and leaves the one you were to the bots; `/bot camp NAME` sends one out; `/bot` lists
   every bot you've made, online or offline (kept in `[SinglePlayer] Bots`). The same server scripts put every
   spell of a character's class up to its level in its book as it comes into a zone and as it levels, your own
@@ -1176,6 +1177,7 @@ does something else instead:
   - `$GB_BOT` (`USER:PASS:NAME[:CLASS [RACE]]`) brings a bot in first. `inzone NAME` waits for a player to be here, `me` prints
     who we are with the cast, gems and buffs and their times left, `gem N` clicks a gem (0 to 7), `until TEXT` waits for a chat line, and `say /bot
     switch NAME` switches
+  - `raid`: what the raid module has, and the raid window's rows
   - `say TEXT`: the chat line (`quick TEXT` goes on after 50 ms) (a slash command, or a GM's `#level 30`, `#set skill_all_max`,
     `#summonitem 8009`, `#summon`, `#zone qeynos2`); `wait MS`; `state`; `snap NAME`
   - `skill N` (`UseSkill`), `attack`, `casts` (a gem's, an ability's and an item's cast tried:

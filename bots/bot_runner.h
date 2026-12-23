@@ -35,6 +35,7 @@ private:
 	void Run();
 	void TellNews(); // what changed since the last step, for the player
 	std::string Add(const NewBot &bot, const BotHooks::Login &login);
+	std::string Come(const std::string &name); // /bot come
 	static std::string Status(const Bot &bot); // "online, waiting, in North Qeynos"
 	std::vector<std::string> List();
 	std::string Absent(const std::string &name) const; // why there's no such bot in the party

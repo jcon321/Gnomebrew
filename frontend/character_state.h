@@ -8,6 +8,7 @@
 #include "abilities.h"
 #include "buffs.h"
 #include "login_client.h"
+#include "raid_state.h"
 #include "spell_cast.h"
 
 #include <cstdint>
@@ -25,6 +26,7 @@ struct CharacterState
 	SpellCast::State cast;
 	Abilities::State abilities;
 	std::string group_leader;
+	RaidState raid;
 
 	uint16_t target = 0, toggle_target = 0;
 	bool attack = false, attack_sent = false;

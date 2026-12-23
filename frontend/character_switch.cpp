@@ -90,6 +90,8 @@ void FrontEnd::BotCommand(const std::string &args)
 	}
 	else if (what == "switch" && !name.empty())
 		m_switch_to = name; // between frames: a window may be what asked
+	else if (what == "come" && !name.empty())
+		answer(m_ui.bots.come(name));
 	else if (what == "camp" && !name.empty())
 		answer(m_ui.bots.dismiss(name));
 	else if (what.empty()) {
@@ -100,7 +102,7 @@ void FrontEnd::BotCommand(const std::string &args)
 			ChatOut(line, ChatType::Default);
 	}
 	else
-		ChatOut("Usage: /bot, /bot add <name> <class> [race], /bot switch <name>, /bot camp <name>", ChatType::Default);
+		ChatOut("Usage: /bot, /bot add <name> <class> [race], /bot switch <name>, /bot come <name>, /bot camp <name>", ChatType::Default);
 }
 
 std::string FrontEnd::CantSwitch() const
@@ -111,8 +113,6 @@ std::string FrontEnd::CantSwitch() const
 		return "You can't switch while you're dead.";
 	if (m_zone.CampRemainingMs() != 0)
 		return "You can't switch while you're camping.";
-	if (m_raid.InRaid())
-		return "You can't switch in a raid yet.";
 	if (m_zone_view && (m_zone_view->Vehicle() != 0 || m_zone_view->Steered() != 0))
 		return "You can't switch from a boat, or while you steer something.";
 	return {};
@@ -129,6 +129,7 @@ CharacterState FrontEnd::SaveCharacter()
 	state.cast = m_spell_cast.Save();
 	state.abilities = m_abilities.Save();
 	state.group_leader = m_group.Leader();
+	state.raid = m_raid.Save();
 	state.target = m_game_values.target;
 	state.toggle_target = m_toggle_target;
 	state.attack = m_attack;
@@ -172,6 +173,7 @@ void FrontEnd::RestoreCharacter(const CharacterState &state)
 	m_spell_cast.Restore(state.cast);
 	m_abilities.Restore(state.abilities);
 	m_group.Restore(state.group_leader);
+	m_raid.Restore(state.raid);
 	m_toggle_target = state.toggle_target;
 	SetAutoAttack(state.attack); // the combat music with it
 	m_attack_sent = state.attack_sent;

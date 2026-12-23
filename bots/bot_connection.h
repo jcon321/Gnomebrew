@@ -61,6 +61,7 @@ public:
 	bool MakingAccount() const { return m_state == State::Failed && m_account.create_class != 0 && m_rejections == 1; }
 	// Hit points now, with what's worn (GameValues::CurHp).
 	static int CurrentHp(const ZoneSession &zone);
+	bool Made() const { return m_created; } // this login (or one before it) made the character
 	int ZonesEntered() const { return m_zones_entered; }
 	const BotAccount &Account() const { return m_account; }
 	ZoneSession &Zone() { return *m_zone; } // while InZone, Zoning or Camping

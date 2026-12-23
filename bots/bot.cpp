@@ -62,6 +62,10 @@ void Bot::Pump(uint64_t now_ms, bool may_login, const PartyView &party)
 {
 	std::vector<ZoneSession::Event> events;
 	m_connection.Pump(now_ms, may_login, events);
+	if (m_connection.GetState() == BotConnection::State::LoggingIn) { // from the start: the zone says what's left of them
+		m_kept.group_leader.clear();
+		m_kept.raid = RaidState();
+	}
 	for (const ZoneSession::Event &event : events)
 		Handle(event, now_ms, party);
 }
@@ -73,6 +77,12 @@ void Bot::EnterZone(uint64_t now_ms)
 	m_buffs.Reset(now_ms);
 	m_kept.target = m_kept.toggle_target = 0;
 	m_home = m_dead;
+	if (!m_following_out)
+		m_with.clear();
+	m_following_out = false;
+	if (m_come_if_made && m_connection.Made())
+		Come();
+	m_come_if_made = false;
 	Settle(now_ms);
 }
 
@@ -99,7 +109,7 @@ void Bot::Settle(uint64_t now_ms)
 	m_failed_casts = 0;
 	m_scribing = m_scribe_tries = 0;
 	m_asked = Crossing();
-	m_accept_ms = 0;
+	m_accept_ms = m_raid_accept_ms = 0;
 	m_doing.clear();
 	// The zone hears where we are from the start.
 	Stop(now_ms);
@@ -210,6 +220,8 @@ void Bot::SwapCharacter(ZoneSession &zone, CharacterState &state, uint64_t now_m
 {
 	if (m_accept_ms != 0) // an invitation we were about to take
 		m_connection.Zone().GroupFollow(m_inviter);
+	if (m_raid_accept_ms != 0)
+		JoinRaid();
 	CharacterState ours = Save(now_ms);
 	std::string was = Name();
 	m_connection.SwapCharacter(zone, state);
@@ -219,7 +231,8 @@ void Bot::SwapCharacter(ZoneSession &zone, CharacterState &state, uint64_t now_m
 	std::swap(ours.login, state.login);
 	std::swap(ours, state);
 	m_log("the player has " + was + " now, and I have " + Name());
-	m_come = false;
+	m_come = m_come_if_made = m_following_out = false;
+	m_with.clear();
 	TakeOver(std::move(ours), now_ms);
 }
 
@@ -366,7 +379,11 @@ void Bot::Handle(const ZoneSession::Event &event, uint64_t now_ms, const PartyVi
 			break;
 		}
 		break;
+	case Type::RaidUpdated:
+		m_kept.raid.Apply(event.raid, zone.Profile().name);
+		break;
 	case Type::ZoneDenied:
+		m_following_out = false;
 		++m_zone_refusals;
 		// Longer each time, 2 s to 32: the next zone may still be starting.
 		m_next_zone_ms = now_ms + (2000ull << std::min(m_zone_refusals - 1, 4));
@@ -380,6 +397,17 @@ void Bot::Handle(const ZoneSession::Event &event, uint64_t now_ms, const PartyVi
 		}
 		else
 			zone.GroupCancelInvite(event.group.names[0], 3);
+		break;
+	case Type::RaidInvited:
+		if (event.raid.action != 0 && event.raid.action != 3)
+			break;
+		if (event.raid.name == party.leader && !m_kept.raid.InRaid()) {
+			m_raid_inviter = event.raid.name;
+			m_raid_new = event.raid.action == 3;
+			m_raid_accept_ms = now_ms + 1000;
+		}
+		else // Raid::InviteArrived's "already in a raid", Raid::Respond's no
+			zone.RaidCommand(0x15, event.raid.name, zone.Profile().name, m_kept.raid.InRaid() ? 5060 : 5081);
 		break;
 	case Type::RezzRequested:
 		m_log("accepting a resurrection");
@@ -430,6 +458,7 @@ void Bot::Act(uint64_t now_ms, const PartyView &party)
 		m_trail.Add(m_leader_seen);
 		m_asked = Crossing();
 		m_home = false;
+		m_with = party.leader;
 	}
 	if (m_enemy != 0 && now_ms - m_enemy_ms > EnemyMs) {
 		m_enemy = 0;
@@ -440,6 +469,9 @@ void Bot::Act(uint64_t now_ms, const PartyView &party)
 		m_log("joining " + m_inviter + "'s group");
 		zone.GroupFollow(m_inviter);
 	}
+
+	if (m_raid_accept_ms != 0 && now_ms >= m_raid_accept_ms)
+		JoinRaid();
 
 	if (BeDead(now_ms))
 		return;
@@ -459,6 +491,13 @@ void Bot::Act(uint64_t now_ms, const PartyView &party)
 		Follow(now_ms, party) || Drill(now_ms, party) || Scribe(now_ms) || Memorize(now_ms))
 		return;
 	Rest(now_ms);
+}
+
+void Bot::JoinRaid()
+{
+	m_raid_accept_ms = 0;
+	m_log("joining " + m_raid_inviter + "'s raid");
+	m_connection.Zone().RaidCommand(m_raid_new ? 4 : 1, m_raid_inviter, Name(), 0); // Raid::Respond's
 }
 
 bool Bot::BeDead(uint64_t now_ms)
@@ -835,8 +874,8 @@ bool Bot::FollowOut(uint64_t now_ms, const PartyView &party)
 {
 	ZoneSession &zone = m_connection.Zone();
 	const uint32_t here = zone.Profile().zone_id;
-	if (m_leader_seen_ms == now_ms || m_home)
-		return false; // they're here, or we aren't to run back on our own
+	if (m_leader_seen_ms == now_ms || m_home || m_with.empty() || m_with != party.leader)
+		return false; // they're here, or we aren't to run after them on our own
 	Crossing crossing = m_asked;
 	if (party.crossings) {
 		auto it = party.crossings->find(here);
@@ -863,7 +902,7 @@ bool Bot::FollowOut(uint64_t now_ms, const PartyView &party)
 	Stop(now_ms);
 	if (now_ms >= m_next_zone_ms) {
 		m_next_zone_ms = now_ms + 10000;
-		zone.RequestZoneChange(crossing.to);
+		m_following_out = zone.RequestZoneChange(crossing.to);
 	}
 	return true;
 }

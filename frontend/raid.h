@@ -43,6 +43,7 @@
 //   - ProcessGameLoop's 0xca, a camp's end: SetTargetRaidPlayer(0) and RemoveRaidMember in a raid,
 //     then ResetRaid (FrontEnd's LoggedOut, before the zone session closes).
 
+#include "raid_state.h"
 #include "zone_session.h"
 
 #include <cstdint>
@@ -57,17 +58,9 @@ class RaidWindow;
 class Raid
 {
 public:
-	static constexpr int MaxMembers = 72, MaxLooters = 9;
+	static constexpr int MaxMembers = RaidState::MaxMembers, MaxLooters = RaidState::MaxLooters;
 
-	struct Member
-	{
-		std::string name;
-		uint16_t class_id = 0;
-		uint8_t level = 0;
-		bool flag = false;            // +0xca, the byte before group leader in InitializeRaid's list
-		bool group_leader = false;    // +0xcb
-		uint32_t group = 0xffffffff;  // +0xcc: 0..9, or -1 in none
-	};
+	using Member = RaidState::Member;
 
 	struct Host
 	{
@@ -78,6 +71,9 @@ public:
 
 	void Attach(ZoneSession &zone, const GameValues &values, Group &group, Host host);
 	void Clear(); // out of the game: ResetRaid, and no invitation
+	// Ours (bots): another character's raid, into the windows too. Nothing's said.
+	RaidState Save() const;
+	void Restore(const RaidState &state);
 	void SetWindow(RaidWindow *window) { m_window = window; } // pinstCRaidWnd, pinstCRaidOptionsWnd
 
 	void ZoneEvent(const ZoneSession::Event &event);

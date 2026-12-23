@@ -1153,6 +1153,22 @@ namespace
 						spawn ? spawn->id : 0, spawn ? spawn->name.c_str() : "", spawn ? spawn->hp : 0, gauge, text.c_str());
 				}
 			}
+			else if (verb == "raid") {
+				// What the raid module has, and the raid window's rows.
+				const Raid &raid = frontend.RaidState();
+				printf("[preview] raid: in %d, leading %d, leader '%s', %d members (level average %d), loot type %u\n", raid.InRaid() ? 1 : 0,
+					raid.Leading() ? 1 : 0, raid.Leader().c_str(), raid.Count(), raid.LevelAverage(), raid.LootType());
+				for (int i = 0; i < Raid::MaxMembers; ++i)
+					if (raid.Used(i))
+						printf("[preview]   %s: group %d%s\n", raid.MemberAt(i).name.c_str(), static_cast<int>(raid.MemberAt(i).group),
+							raid.MemberAt(i).group_leader ? ", its leader" : "");
+				const SidlWindow *wnd = frontend.Windows().Find(RaidWindow::Screen);
+				for (const char *id : {"RAID_PlayerList", "RAID_NotInGroupPlayerList"})
+					if (const SidlWindow::Control *list = wnd ? wnd->Find(id) : nullptr)
+						for (const auto &row : list->rows)
+							if (row.size() > 2 && !row[1].empty() && row[1] != "empty")
+								printf("[preview]   window: %s | %s | %s\n", row[0].c_str(), row[1].c_str(), row[2].c_str());
+			}
 			else if (verb == "zoneto") {
 				printf("[preview] MoveToZone %d: %s\n", std::atoi(arg.c_str()),
 					frontend.MoveToZoneForTests(static_cast<uint32_t>(std::atoi(arg.c_str()))) ? "asked" : "not asked");

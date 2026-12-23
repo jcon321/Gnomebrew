@@ -5,8 +5,10 @@
 #include "group.h"
 #include "raid_window.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <iterator>
 
 namespace
 {
@@ -36,6 +38,46 @@ void Raid::Clear()
 	ResetRaid();
 	m_inviter.clear();
 	m_invite_new = false;
+}
+
+RaidState Raid::Save() const
+{
+	RaidState state;
+	std::copy(std::begin(m_used), std::end(m_used), state.used.begin());
+	std::copy(std::begin(m_members), std::end(m_members), state.members.begin());
+	std::copy(std::begin(m_looters), std::end(m_looters), state.looters.begin());
+	state.count = m_count;
+	state.raid_id = m_raid_id;
+	state.leader = m_leader;
+	state.inviter = m_inviter;
+	state.state = m_state;
+	state.invite_new = m_invite_new;
+	state.leading = m_leading;
+	state.loot_type = m_loot_type;
+	state.level_sum = m_level_sum;
+	return state;
+}
+
+void Raid::Restore(const RaidState &state)
+{
+	std::copy(state.used.begin(), state.used.end(), std::begin(m_used));
+	std::copy(state.members.begin(), state.members.end(), std::begin(m_members));
+	std::copy(state.looters.begin(), state.looters.end(), std::begin(m_looters));
+	m_count = state.count;
+	m_raid_id = state.raid_id;
+	m_leader = state.leader;
+	m_inviter = state.inviter;
+	m_state = state.state;
+	m_invite_new = state.invite_new;
+	m_leading = state.leading;
+	m_loot_type = state.loot_type;
+	m_level_sum = state.level_sum;
+	m_selected = -1;
+	if (m_window)
+		m_window->ClearPlayerList();
+	UpdateRaidPlayerList();
+	UpdateOptionsWindow();
+	LevelAverageChanged();
 }
 
 std::string Raid::Text(uint32_t id, const std::vector<std::string> &args, const std::string &fallback) const
