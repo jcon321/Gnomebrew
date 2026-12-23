@@ -1482,7 +1482,9 @@ void SidlWindow::DrawControl(int index, Canvas &canvas, TextRenderer &text, Sidl
 		bool cell_background = !control.cell_animation.empty();
 		// Its own alpha scales the window's for its pictures (DoAllDrawing), not its text.
 		const int window_alpha = canvas.Alpha();
-		if (control.alpha < 255)
+		if (control.unfaded)
+			canvas.SetAlpha(m_unfaded_alpha * std::clamp(control.alpha, 0, 255) / 255);
+		else if (control.alpha < 255)
 			canvas.SetAlpha(window_alpha * std::max(control.alpha, 0) / 255);
 		if (cell_background && control.cell >= 0)
 			DrawCell(canvas, textures, control.cell_animation, control.cell, control.rect);

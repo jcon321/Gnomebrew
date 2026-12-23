@@ -33,6 +33,7 @@ namespace render
 		                                 // the IT model number for primary and secondary (0 empty)
 		uint32_t tint[EquipSlots] = {};  // 0xFFRRGGBB when tinted
 		float height = 0;                // the spawn's size; 0 = the race's default
+		bool player = false;             // a player's (Type 0), for SetHeights
 		uint8_t texture = 0xff;          // 0xFF: dressed per slot; else an NPC's body texture (Spawn_Struct bodytexture)
 		uint8_t helm = 0;                // an NPC's head (Spawn_Struct helm)
 		// do_change_form's SetDefaultFacialFeaturesByFace(-1, 1, 0): the face's defaults on a Luclin

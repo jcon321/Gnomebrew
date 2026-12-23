@@ -5,6 +5,7 @@
 // lit once at load (lights.wld point lights over a flat ambient).
 
 #include "occlusion.h"
+#include "particles.h"
 #include "renderer.h"
 #include "textures.h"
 #include "zone_regions.h"
@@ -12,6 +13,7 @@
 #include <array>
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -51,6 +53,7 @@ namespace render
 		};
 		std::vector<Detail> details;
 		bool unlit = false; // full bright (fire): no dynamic lights
+		std::vector<uint32_t> sources; // an unlit mesh's: the vertex each of its is a copy of
 	};
 
 	struct ZoneLighting
@@ -93,6 +96,11 @@ namespace render
 		// they reach, as the sun does when `sun`.
 		// With occlusion culling on, only what the zone's meshes don't hide (OcclusionBuffer).
 		void Draw(Renderer &renderer, uint64_t now_ms, const std::vector<PointLight> &lights = {}, bool sun = false);
+		// The placed objects' and doors' particle clouds (the flames of Luclin's and the Planes of
+		// Power's torches), after Draw: those in view. `ambient` as ParticleCloud::Draw's.
+		void DrawParticles(Renderer &renderer, uint64_t now_ms, const Vec3 &ambient);
+		size_t AnimatedDrawn() const { return m_animated_drawn; } // the last Draw's moving objects
+		size_t CloudsDrawn() const { return m_clouds_drawn; }     // the last DrawParticles'
 		void SetOcclusionCulling(bool on) { m_occlusion_culling = on; }
 		// The options' Level of Detail (s3dSetDynamicLOD): placed objects and doors past
 		// OutsideLodDistance aren't drawn.
@@ -180,9 +188,94 @@ namespace render
 		// triangles into `collision` (3 vertices each) with each one's exposure.
 		void AddMesh(const WldMesh &mesh, const Transform &transform, bool solid, const std::vector<WldLight> &lights,
 			const ZoneLighting &lighting, std::vector<StaticMesh> &meshes, std::vector<Vec3> &collision,
-			std::vector<float> &exposure);
-		// An object's meshes from the _obj.s3d actor definition, skinned to its skeleton's rest pose.
-		std::vector<WldMesh> ObjectMeshes(int actor) const;
+			std::vector<float> &exposure, bool skeletal = false);
+		// The object files, in the order the world has them (its first definition of a name is the one
+		// kept): InitWorld's global_obj, then StartWorldDisplay's <zone>_obj2, <zone>_obj and
+		// <zone>_2_obj.
+		struct ObjectSource
+		{
+			PfsArchive archive;
+			WldFile wld;
+		};
+		std::vector<std::unique_ptr<ObjectSource>> m_object_sources;
+		// The actor definition (0x14) of that name and the file it's in.
+		const WldFile *FindObject(const std::string &name, int &actor) const;
+
+		// An object's meshes from its actor definition: its own, its skeleton's skins and the meshes
+		// its bones carry (a tree's trunk and branches, `skeletal` on), in the skeleton's rest pose.
+		// `posed` false: left in their bones' space, `pieces` saying whose.
+		struct ObjectMesh
+		{
+			WldMesh mesh;
+			bool on_bone = false;
+		};
+		// `skeletal` meshes' untextured materials are drawn, in their pen (MaterialInfo::textured).
+		std::vector<ObjectMesh> ObjectMeshes(const WldFile &wld, int actor, bool posed = true) const;
+
+		// A placed object or a door that moves by itself: its skeleton's tracks have frames (trees
+		// swaying, the Plane of Water's fish, the Plane of Justice's spheres, a windmill's blades), or
+		// its mesh's vertices do (flags and banners). eqgfx plays each bone's own track round and round
+		// from the world's start (processTransformationNode, t3dUpdateAnimationCycle), blended, and the
+		// vertices' a whole frame at a time (updateSpriteFrameIndex), so all of a kind move together,
+		// and one pose does for them.
+		struct AnimatedModel
+		{
+			struct Track
+			{
+				std::vector<WldBoneTransform> frames;
+				uint32_t frame_ms = 0;
+			};
+			struct Part
+			{
+				StaticMesh mesh; // in its bones' space
+				std::vector<uint16_t> bones; // each vertex's
+				size_t first_color = 0;      // its first vertex in an object's colors
+				std::vector<std::vector<Vec3>> frames; // its vertex track's
+				uint32_t frame_ms = 0;
+				const std::vector<Vec3> *Frame(uint64_t now_ms) const // null: the mesh's own positions
+				{
+					return frames.empty() ? nullptr : &frames[now_ms / std::max(frame_ms, 1u) % frames.size()];
+				}
+				std::vector<Vec3> positions, normals; // posed, in the model's space
+			};
+			WldSkeleton skeleton;
+			std::vector<Track> tracks; // per bone
+			std::vector<Part> parts;
+			float reach = 0; // how far from its origin a vertex gets
+			std::vector<Transform> Pose(uint64_t now_ms) const;
+		};
+		struct AnimatedObject
+		{
+			size_t model = 0;
+			Transform transform;
+			float radius = 0; // the actor's, for the dynamic LOD
+			std::vector<uint32_t> colors; // each part's vertices, lit where it is
+			int door = -1;                // the door it is, whose placement it has
+		};
+		std::map<std::pair<const void *, bool>, size_t> m_animated_index; // by actor definition, with colors or not
+		std::vector<AnimatedModel> m_animated_models;
+		std::vector<AnimatedObject> m_animated;
+		std::vector<std::vector<std::pair<uint32_t, uint32_t>>> m_animated_visible; // per model: lights, object
+		std::vector<Vertex> m_animated_vertices;
+		std::vector<uint32_t> m_animated_indices;
+		size_t m_animated_drawn = 0, m_clouds_drawn = 0;
+		// `rest`: AddMesh's of ObjectMeshes where it stands, for its light.
+		void AddAnimated(const WldFile &wld, int actor, const Transform &transform, float radius,
+			const std::vector<StaticMesh> &rest, bool colored, int door);
+		static bool Moves(const WldFile &wld, int actor, const std::vector<ObjectMesh> &meshes);
+		void DrawAnimated(Renderer &renderer, uint64_t now_ms, const std::vector<PointLight> &lights, bool sun);
+
+		// An object's or door's particle clouds, on its skeleton's bones.
+		struct Emitter
+		{
+			ParticleCloudDef def;
+			Transform place; // in the world, or on a door in its space
+			int door = -1;
+			std::unique_ptr<ParticleCloud> cloud; // made the first time it's in view
+			uint64_t drawn_ms = 0;
+		};
+		std::vector<Emitter> m_emitters;
+		void AddEmitters(const WldFile &wld, int actor, const Transform &transform, int door);
 		// A triangle's details by its material (renderStaticMesh @10051cf0).
 		void AddDetails(const WldMaterial &material, const uint16_t (&v)[3], StaticMesh &mesh);
 		void DrawDetails(Renderer &renderer, const std::vector<PointLight> &lights, bool sun) const;
@@ -191,8 +284,7 @@ namespace render
 		// The solid triangles (indices into m_collision / 3) a top-down box touches, in order.
 		void Candidates(float x0, float y0, float x1, float y1, std::vector<uint32_t> &out) const;
 
-		PfsArchive m_zone_archive, m_object_archive;
-		WldFile m_object_models; // the _obj.s3d's, for the doors
+		PfsArchive m_zone_archive;
 		std::vector<WldLight> m_lights;
 		ZoneLighting m_lighting;
 		struct Door
@@ -207,6 +299,7 @@ namespace render
 			Vec3 low, high, center; // placed
 			float placed_radius = 0;
 			bool hidden = false;
+			bool moves = false; // drawn as one of m_animated
 			bool floor = true;
 			bool player_floor = true;
 		};

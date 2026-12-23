@@ -19,7 +19,6 @@ namespace
 	constexpr float JumpHeight = 2.5f * 1.35f; // EQPlayer::SetHeights: ActorInfo+0xb4, 2.5 x JumpHeightModifier
 	// As in PlayerMovement: process_physics damps once a frame, played here as at 60 frames a second.
 	constexpr float FrameTicks = 1.0f / 3;
-	constexpr float BodyHeight = 0.625f; // ModelHeightOffset over the feet
 
 	float WrapHeading(float heading)
 	{
@@ -49,7 +48,7 @@ void SpawnActor::Update(const ZoneSpawn &spawn, float height, float gravity, uin
 	m_fly_mode = spawn.fly_mode;
 	m_boat = IsBoatRace(spawn.race);
 	m_levitates = spawn.race == 141;
-	m_center = render::ModelHeightOffset(spawn.race, m_height);
+	m_center = render::SetHeights(spawn.race, spawn.gender, m_height, spawn.npc == 0).offset;
 	// RealRender_World moves anyone heard from in the last 12 s, and always a spawn not a player
 	// (Type 0) standing still (MovementSpeed 0) and race 72.
 	m_always_moves = (spawn.npc != 0 && spawn.speed == 0) || spawn.race == 72;
@@ -62,7 +61,7 @@ void SpawnActor::Update(const ZoneSpawn &spawn, float height, float gravity, uin
 	// unpack_physics: the update's position, heading, speed, turn and velocity, as they come.
 	m_updated_ms = spawn.updated_ms;
 	m_taken_ms = now_ms;
-	Vec3 feet{spawn.y, spawn.x, spawn.z - render::ModelHeightOffset(spawn.race, m_height)}; // the server's z is ModelHeightOffset over the feet
+	Vec3 feet{spawn.y, spawn.x, spawn.z - m_center}; // the server's z is ModelHeightOffset over the feet
 	if (m_placed && spawn.fly_mode == 2 && std::fabs(feet.z - m_feet.z) <= 5)
 		feet.z = m_feet.z; // levitating: small corrections in z are ignored
 	if (!m_placed)
@@ -238,7 +237,7 @@ void SpawnActor::UpdateEnvironment(const ZoneScene &scene)
 	const ZoneRegions &regions = scene.Regions();
 	if (regions.Empty())
 		return;
-	Vec3 body = m_feet + Vec3{0, 0, m_height * BodyHeight};
+	Vec3 body = m_feet + Vec3{0, 0, m_center};
 	int region = regions.RegionAt(body);
 	if (region >= 0 && region != m_body_region) {
 		m_body_region = region;
@@ -411,6 +410,8 @@ void SpawnActor::ProcessAnimation(const ZoneSpawn &spawn, const CharacterModel &
 			if (roll <= (spawn.pet_owner != 0 ? 99 : 75))
 				id = Anim::Idle;
 			else {
+				if (!IdleCycled(model))
+					return;
 				id = Anim::Fidget;
 				kind = Kind::Fidget;
 				end = End::Once;
@@ -472,6 +473,8 @@ void SpawnActor::ProcessAnimation(const ZoneSpawn &spawn, const CharacterModel &
 		else
 			id = Anim::TreadWater;
 	}
+	if (id == Anim::Idle && IdleCycled(model))
+		m_idle_cycles = static_cast<int>(m_ms / model.AnimationMs(AnimationCode(m_animation)));
 	// A fidget or a stance's transition plays out while standing about.
 	if ((m_kind == Kind::Fidget || m_kind == Kind::Transition) && !Finished(model) && IsStandingAnimation(id))
 		return;
@@ -560,7 +563,14 @@ bool SpawnActor::Play(const ZoneSpawn &spawn, const CharacterModel &model, int i
 	m_reversed = reversed;
 	m_rate = rate;
 	m_ms = 0;
+	m_idle_cycles = 0;
 	return true;
+}
+
+bool SpawnActor::IdleCycled(const CharacterModel &model) const
+{
+	double length = model.AnimationMs(AnimationCode(m_animation));
+	return IsStandingAnimation(m_animation) && length > 0 && m_ms >= (m_idle_cycles + 1) * length;
 }
 
 bool SpawnActor::Finished(const CharacterModel &model) const

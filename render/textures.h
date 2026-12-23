@@ -27,7 +27,9 @@ namespace render
 		// The alpha a masked texture's texel needs to be drawn (the rasterizer's is 128). eqgfx's alpha
 		// test is 192, but 16 for the textures of a file whose name has "_chr" or "equip" in it
 		// (t3dLoadWorldFile's flag 0x80, flushSpecialEffects): the Luclin models' DXT5 skirts and
-		// robes are mostly alpha 96..127. Their masked textures are loaded with alpha 0 or 255 by it.
+		// robes are mostly alpha 96..127. Those files' models are drawn blended by that alpha as well
+		// (renderPrimitive's list 8, flushSpecialEffects @10065180): their masked textures keep it, 0
+		// up to the reference, and are marked Texture::soft_mask when any of it is in between.
 		void SetMaskReference(uint8_t alpha) { m_mask_reference = alpha; }
 
 		// masked: 8-bit BMPs treat palette index 0 as transparent.
@@ -36,6 +38,7 @@ namespace render
 		// layer's alpha, as eqgfx draws the skin and then the layer blended over it with the same
 		// vertex light (setRenderEffectState's mode 2). Just `name` when the layer is missing.
 		const Texture *GetLayered(const std::string &name, const std::string &layer, bool masked);
+		const Texture *Solid(uint32_t rgb); // one texel of that color: an untextured material's pen
 		bool Exists(const std::string &name) const;
 		const std::vector<std::string> &Missing() const { return m_missing; }
 		// Every texture loaded so far (the renderer's Prepare, ahead of drawing them).
@@ -46,6 +49,7 @@ namespace render
 		const Texture *Keep(const std::string &key, std::unique_ptr<Texture> texture,
 			std::chrono::steady_clock::time_point start);
 		bool Load(const std::string &name, bool masked, Image &image) const; // as drawn: v = 0 the bottom row
+		std::unique_ptr<Texture> Make(const Image &image, bool masked) const; // built, soft_mask and all
 		std::vector<const PfsArchive *> m_archives;
 		std::map<std::string, std::unique_ptr<Texture>> m_cache; // lowercase name + mask flag
 		std::vector<std::string> m_missing;
@@ -66,6 +70,7 @@ namespace render
 	struct MaterialInfo
 	{
 		bool visible = true;
+		bool textured = true; // bits 8..15: without, a skeleton's meshes are drawn in the material's pen
 		bool masked = false;
 		Blend blend = Blend::Opaque;
 		uint8_t opacity = 255;

@@ -18,7 +18,7 @@ namespace render
 				{46, "IMP"}, {47, "GRI"}, {48, "KOB"}, {49, "DRA"}, {50, "LI"}, {51, "LIZ"}, {52, "MI"}, {53, "MIN"},
 				{54, "ORC"}, {55, "BG"}, {56, "PI"}, {57, "DR"}, {58, "SOL"}, {59, "BGG"}, {60, "SKE"}, {61, "SHA"},
 				{62, "TUN"}, {63, "TIG"}, {64, "TRE"}, {65, "DV"}, {66, "RAL"}, {67, "HH"}, {68, "TE"}, {69, "WIL"},
-				{70, "ZO"}, {71, "QC"}, {72, "SHIP"}, {73, "LAUNCH"}, {74, "PIR"}, {75, "ELE"}, {76, "PUM"}, {77, "NG"},
+				{70, "ZO"}, {71, "QC"}, {73, "LAUNCH"}, {74, "PIR"}, {75, "ELE"}, {76, "PUM"}, {77, "NG"},
 				{78, "EG"}, {79, "BIX"}, {80, "REA"}, {81, "RI"}, {82, "SCA"}, {83, "SKU"}, {84, "SNE"}, {85, "SPE"},
 				{86, "SPH"}, {87, "ARM"}, {88, "CL"}, {89, "DRK"}, {90, "HL"}, {91, "ALL"}, {92, "GR"}, {93, "OK"}, {94, "KA"},
 				{95, "CAZ"}, {96, "COC"}, {97, "DIA"}, {98, "VS"}, {99, "DEN"}, {100, "DER"}, {101, "EFR"}, {102, "FRT"},
@@ -94,19 +94,38 @@ namespace render
 		}
 	}
 
+	SpawnHeights SetHeights(uint16_t race, uint8_t gender, float size, bool player)
+	{
+		switch (race) {
+		case 49: case 158: case 196: return {1, 20};           // dragons, wurms, ghost dragons
+		case 72: return {2, 0.1f};                             // ships
+		case 73: case 114: case 141: case 252: return {1, 0.1f}; // launches, ghost ships, rowboats
+		case 108: return {0.05f, 3};                           // the Eye of Zomm
+		case 142: case 143: return {1, 0.1f};                  // Minor Illusion, Tree: 0, then 0.1
+		}
+		// global6's larger WOL and WOE, which the world keeps over a zone's own (misty_chr's old WOL).
+		if (race == 63 || ((race == 42 || race == 120) && gender == 2))
+			size *= 0.45f;
+		float scale = size * 0.2f;
+		if (player && (race == 120 || race == 171))
+			return {scale, 2.5f};
+		return {scale, 3.125f * scale};
+	}
+
 	std::string ActorTag(uint16_t race, uint8_t gender)
 	{
 		if (race == 252)
 			return "MINIPOM200";
 		if (race >= 2253 && race <= 2257)
 			return "PPOINT";
+		if (race == 72) // the two ships: the Maiden's Voyage and Icebreaker, and all the others
+			return gender == 0 ? "SHIP" : "PRE";
 		auto it = RaceTags().find(race);
 		bool listed = it != RaceTags().end() && race >= 13;
 		std::string tag = listed ? it->second : PlayerRaceTag(race);
 		switch (gender) {
 		case 0:
-			if (race != 72)
-				tag += "M";
+			tag += "M";
 			break;
 		case 1:
 			tag += "F";

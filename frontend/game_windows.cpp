@@ -129,6 +129,7 @@ namespace
 			button->cell = spell ? std::max(spell->icon, 0) : -1;
 			button->background = !spell ? "" : spell->good_effect == 0 ? "RedIconBackground" : "BlueIconBackground";
 			button->alpha = 255;
+			button->unfaded = true;
 			if (spell) {
 				const ZoneBuff &buff = values.buffs->Slot(i);
 				bool short_song = Buffs::Duration(*spell, buff.level, values.zone->Profile().aa_ranks[0x37]) < 4 && values.zone->Profile().class_id == 8 &&

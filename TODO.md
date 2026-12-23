@@ -1849,6 +1849,107 @@ rules of its own.
     - **Notes:** `ProcessUpdateStats`' vehicle marker ('B' at +2 and +4, `0x12345678` at +11:
       `IsMovingTimer` 1, never hidden) isn't read: EQMacEmu never sends it.
 
+48. **[PARTLY]** **Reported by players**, each checked against eqgame.
+    - **[UNCHECKED]** **Rallos Zek's sword has no flame** (Plane of Tactics).
+      - **Done:** particle clouds on a model's own bones (`render/character_model.cpp`), not only
+        on what it holds; his blade burns in `scene_preview`.
+      - **Not checked:** live.
+    - **[UNCHECKED]** **Buff icons fade** with alpha.
+      - **Done:** drawn unfaded whatever the window's alpha (`frontend/sidl.*`).
+      - **Not checked:** on screen, in a window that has faded.
+    - **[UNCHECKED]** **Emote NPCs' nameplates show** in Velious and Planes of Power zones.
+      - **Done:** body types over 0x40 are hidden, name and all (`frontend/frontend.cpp`).
+      - **Not checked:** live.
+    - **[BLOCKED]** **No sky** in the Plane of Justice, the Plane of Valor and the Wakening Land.
+      - **Done:** `sky.s3d`'s TGA pictures are read (`DecodeTga`): the skies of 13 Planes of Power zones,
+        Justice and Valor among them.
+      - **Notes:** the Wakening Land's row in the server's `zone` table has sky 0, none.
+    - **[DONE]** **The Seventh Hammer's skyline orb** stands still.
+      - **Done:** meshes with vertex tracks move (`WldMesh::frames`).
+    - **[DONE]** **The Plane of Water's fish** don't swim.
+      - **Done:** their vertex tracks play (`ZoneScene::DrawAnimated`).
+    - **[DONE]** **No trees** in the Wakening Land and the Plane of Growth.
+      - **Done:** skeletal placed objects are drawn, animated (`ZoneScene::AddAnimated`). 36 zones
+        had some missing: most of Kunark's and Velious's trees, Emerald Jungle's and Trakanon's
+        plants, the Plane of Torment's chains.
+      - **Notes:** zones load slower for it (Emerald Jungle 0.9 s to 1.7 s), and Emerald Jungle
+        draws 42 ms a frame in the software renderer, from 7.
+    - **[UNCHECKED]** **Quest NPCs drawn as humans** (a Norrath's Scion).
+      - **Done:** hidden: its body type is 66 (with the nameplates above).
+      - **Not checked:** live.
+    - **[DONE]** **Firiona Vie's two ships** share one model.
+      - **Done:** race 72 is `SHIP` for gender 0, else `PRE` (`render/actor_tags.cpp`).
+    - **[DONE]** **Dragons stand in the ground** in Sleeper's Tomb, by Kerafyrm.
+      - **Done:** `EQPlayer::SetHeights`' fixed scales and offsets (`render::SetHeights`).
+    - **[UNCHECKED]** **A new halfling warrior starts in the ground.**
+      - **Done:** an actor of ours made outside every region goes up to one, else to the zone's safe
+        point, as `CreatePlayerActor` has it (`ZoneView::PlacePlayer`): Rivervale's, 0, 0. The
+        client's own start (`InitPlayerStart`'s z 28), which world keeps, is between two floors.
+      - **To do:** the same for other spawns: only ours is moved.
+      - **Not checked:** live, with a character made for it; a replay with the start patched in is.
+    - **[UNCHECKED]** **Zoning into the Plane of Hate** puts us in the wall.
+      - **Done:** we can walk out of the pillar the safe point, 0, 0, 0, is in, as in eqgame: its
+        faces block only from outside (`ZoneScene::SweepSphere`). In a simulation all 16 ways out
+        work, from none.
+      - **Not checked:** live.
+      - **Notes:** the Alter Plane: Hate and
+        Plane of Tactics arrivals are clear of walls.
+    - **[TODO]** **Some Velious torches' flames** show their black background.
+      - **To do:** find one: every flame placed in a Velious zone is additive on a black picture,
+        and draws right in `scene_preview`. Needs the zone and place, or a screenshot (Direct3D
+        isn't checked).
+    - **[DONE]** **Yelinak has no teeth** (Skyshrine).
+      - **Done:** a skeleton's untextured materials are drawn in their pen color
+        (`WldMaterial::pen`).
+    - **[PARTLY]** **Skyshrine's NPCs idle too often.**
+      - **Done:** a fidget starts only as a round of the idle ends (`SpawnActor::IdleCycled`).
+      - **To do:** after a fidget or another one-off animation eqgame idles with `P08` and fidgets
+        with `O02` where a model has them (humans, gnomes, halflings...); ours stay on `P01` and
+        `O01`.
+      - **Not checked:** live.
+    - **[UNCHECKED]** **Kael's giants are too loud.**
+      - **Done:** their fidget loops play as seldom as their fidgets (above); how far they carry
+        matches eqgame's.
+      - **Not checked:** live.
+    - **[DONE]** **Footsteps on ice** may be the wrong sound.
+      - **Notes:** eqgame has no other step for ice: `CDisplay_PlayAnimationSound` (@004da6a2)
+        doesn't ask what's underfoot, nor do ours.
+    - **[UNCHECKED]** **Doors in Luclin and Planes of Power zones** are hard to click.
+      - **Done:** the reach is across the ground, whatever the door's height over us
+        (`ZoneDoors::UseSwitch`).
+      - **Not checked:** live.
+    - **[DONE]** **Wall torches in Luclin and Planes of Power zones** have no flames.
+      - **Done:** placed objects' particle clouds (`ZoneScene::DrawParticles`).
+    - **[BLOCKED]** **A chelaki is invisible** in Dragon Necropolis.
+      - **Notes:** the server's: NPC 123065 is race 127, an invisible man, with body type 66.
+    - **[DONE]** **The Blood Fire sword's held graphic** seems wrong.
+      - **Notes:** the server's item 11645 is IT42, as ten other blades are, and that's the model
+        drawn.
+    - **[UNCHECKED]** **True North does nothing.**
+      - **Done:** SPA 56 turns the caster north (`ZoneView::FaceNorth`).
+      - **Not checked:** live.
+    - **[BLOCKED]** **Every amygdalan in the Plane of Fear faced the same way.**
+      - **Notes:** the server's: 13 of its 32 spawn points, the crowd's, head 217 to 223.
+    - **[UNCHECKED]** **Invisible walls in the Plane of Sky** stop jumping and falling off.
+      - **Done:** a triangle blocks only from its front (`ZoneScene::SweepSphere`, as
+        `checkRayTriangleCollision` @10004760), and a floor is found however far down. Of 1376
+        walks off the islands in a simulation, 905 fall, from 248.
+      - **Not checked:** live.
+    - **[UNCHECKED]** **Rocks in the Temple of Veeshan and Veeshan's Peak** are slightly out of
+      place.
+      - **Done:** a placed object's second rotation turns the other way (`PlacementRotation`), from
+        eqgfx's code and as doors do.
+      - **Not checked:** by eye: the pictures there are too dark.
+    - **[DONE]** **The Temple of Veeshan's wall banners** don't wave.
+      - **Done:** with the trees (`ZoneScene::AddAnimated`).
+    - **[DONE]** **Manaetic Prototype IX's light beams** (Plane of Innovation) are solid.
+      - **Done:** a character's masked texture is blended by its alpha (`Blend::MaskedSoft`).
+    - **[UNCHECKED]** **The lighting flashes** as we break the water's surface.
+      - **Done:** a torch or lantern goes out in the water and stays out
+        (`ZoneSession::SetBodyInWater`); it was relit at each bob over the surface.
+      - **Not checked:** live, and with no light carried.
+      - **Notes:** the fog changes at once at the surface, as eqgame's does.
+
 ## Infrastructure / tooling
 
 16. **[DONE]** **Packet record and replay.**

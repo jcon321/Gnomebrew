@@ -979,6 +979,7 @@ void CharacterSelectView::Render(Canvas &canvas, uint64_t now_ms)
 	m_renderer->SetVertexLight({1, 1, 1}, light.ambient, light.special);
 	m_zone.Draw(*m_renderer, now_ms, scene_lights, true);
 	m_renderer->SetVertexLight({1, 1, 1}, {0, 0, 0});
+	m_zone.DrawParticles(*m_renderer, now_ms, light.ambient);
 	m_name_tags.clear();
 	for (Other &other : m_others) {
 		if (!other.model)

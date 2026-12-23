@@ -1,5 +1,8 @@
 #include "particles.h"
 
+#include "textures.h"
+#include "wld.h"
+
 #include <algorithm>
 #include <cmath>
 #include <ctime>
@@ -40,6 +43,38 @@ namespace render
 
 	void SetPCloudDensity(float density) { g_density = density; }
 	float PCloudDensity() { return g_density; }
+
+	// A 0x34 as t3dDefineParticleCloud keeps it, with its sprite's frames.
+	bool ReadCloudDef(const WldFile &wld, TextureCache &textures, int index, ParticleCloudDef &def)
+	{
+		WldParticleCloud cloud;
+		if (!wld.ReadParticleCloud(index, cloud) || cloud.kind < 1 || cloud.kind > 4 || cloud.spawn_type > 5)
+			return false;
+		auto vec = [](const WldVec3 &v) { return Vec3{v.x, v.y, v.z}; };
+		def.kind = static_cast<ParticleCloudDef::Kind>(cloud.kind);
+		def.spawn = static_cast<ParticleCloudDef::Spawn>(cloud.spawn_type);
+		def.flags = cloud.flags;
+		def.max_particles = cloud.max_particles;
+		def.low = vec(cloud.low);
+		def.high = vec(cloud.high);
+		def.normal = vec(cloud.normal);
+		def.radius = cloud.radius;
+		def.angle = cloud.angle;
+		def.speed = cloud.speed;
+		def.lifespan_ms = cloud.lifespan_ms;
+		def.interval_ms = cloud.interval_ms;
+		def.gravity = cloud.gravity;
+		def.gravity_direction = vec(cloud.gravity_direction);
+		def.size = cloud.size;
+		def.color = cloud.color & 0xffffff;
+		MaterialInfo info = DescribeRenderMethod(cloud.sprite.render_method);
+		for (const std::string &name : cloud.sprite.textures)
+			if (const Texture *texture = textures.Get(name, info.masked))
+				def.frames.push_back(texture);
+		def.frame_ms = cloud.sprite.frame_ms;
+		def.fog = info.blend != Blend::Additive; // flushSpecialEffects @1006d820
+		return true;
+	}
 
 	ParticleCloud::ParticleCloud(const ParticleCloudDef &def, float density, ParticleCloud *ground, ParticleCloud *water)
 		: m_def(def), m_ground(ground), m_water(water), m_random(static_cast<uint32_t>(time(nullptr)))

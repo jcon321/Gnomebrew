@@ -270,7 +270,8 @@ namespace render
 		tri.texture = material.texture;
 		tri.blend = material.blend;
 		tri.opacity = material.opacity;
-		tri.texel_alpha = material.texel_alpha && material.texture && (material.blend == Blend::Translucent || material.blend == Blend::Additive);
+		tri.texel_alpha = material.texture && (material.blend == Blend::MaskedSoft ||
+			(material.texel_alpha && (material.blend == Blend::Translucent || material.blend == Blend::Additive)));
 		tri.row_start = row_start;
 		tri.row_end = row_end;
 		tri.depth = far_depth;
@@ -378,6 +379,15 @@ namespace render
 						if (Mode == Blend::Masked && (texel >> 24) < 0x80)
 							goto next;
 						c = Shade(texel, static_cast<int>(s.r) + 1, static_cast<int>(s.g) + 1, static_cast<int>(s.b) + 1);
+						if (Mode == Blend::MaskedSoft) {
+							int alpha = static_cast<int>(texel >> 24);
+							if (alpha < 8)
+								goto next;
+							pixels[i] = Over(Fog(c, fog_color, static_cast<int>(s.fog * 256)), pixels[i], alpha + 1);
+							if (!Background)
+								depth[i] = s.iw;
+							goto next;
+						}
 						if ((Mode == Blend::Translucent || Mode == Blend::Additive) && (opacity & TexelAlpha)) {
 							// Material::texel_alpha: the texel's alpha times the opacity, tested against 8.
 							int alpha = static_cast<int>((texel >> 24) * (opacity & ~TexelAlpha)) >> 8;
@@ -423,7 +433,7 @@ namespace render
 		SpanFunction PickSpan(bool textured, bool filtered)
 		{
 			if (!textured)
-				return DrawSpan<Mode == Blend::Masked ? Blend::Opaque : Mode, false, false, Background>;
+				return DrawSpan<Mode == Blend::Masked || Mode == Blend::MaskedSoft ? Blend::Opaque : Mode, false, false, Background>;
 			return filtered ? DrawSpan<Mode, true, true, Background> : DrawSpan<Mode, true, false, Background>;
 		}
 
@@ -438,6 +448,8 @@ namespace render
 			switch (blend) {
 			case Blend::Masked:
 				return PickSpan<Blend::Masked>(textured, filtered, background);
+			case Blend::MaskedSoft:
+				return PickSpan<Blend::MaskedSoft>(textured, filtered, background);
 			case Blend::Translucent:
 				return PickSpan<Blend::Translucent>(textured, filtered, background);
 			case Blend::Additive:
@@ -568,9 +580,13 @@ namespace render
 		for (uint32_t i = 0; i < m_triangles.size(); ++i)
 			if (m_triangles[i].background)
 				m_order.push_back(i);
+		for (uint32_t i = 0; i < m_triangles.size(); ++i)
+			if (!m_triangles[i].background && m_triangles[i].blend == Blend::MaskedSoft)
+				m_order.push_back(i);
 		size_t solid = m_order.size();
 		for (uint32_t i = 0; i < m_triangles.size(); ++i)
-			if (!m_triangles[i].background && !solid_blend(m_triangles[i].blend) && m_triangles[i].blend != Blend::Detail)
+			if (!m_triangles[i].background && !solid_blend(m_triangles[i].blend) && m_triangles[i].blend != Blend::Detail &&
+				m_triangles[i].blend != Blend::MaskedSoft)
 				m_order.push_back(i);
 		std::stable_sort(m_order.begin() + solid, m_order.end(),
 			[&](uint32_t a, uint32_t b) { return m_triangles[a].depth > m_triangles[b].depth; });

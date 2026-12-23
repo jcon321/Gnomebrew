@@ -193,6 +193,12 @@ private:
 	float m_legs_rate = 1;
 	bool m_legs_reversed = false;
 	uint64_t m_fidget_ms = 0; // the last fidget roll (0: moving)
+	// The idle has played through since it was last asked for and taken. PlayAnimationTrack2 drops an
+	// idle or a fidget asked for (isKeyEventValid's 0) till the track playing has gone round once
+	// (t3dGetDagNumCycles), and each frame asks for the idle again, which starts the count over. So a
+	// fidget starts only when its roll, one frame a second, is the frame a round ends on.
+	bool IdleCycled(const render::CharacterModel &model) const;
+	int m_idle_cycles = 0; // the rounds behind the last idle taken
 	uint32_t m_random = 0;
 	uint8_t m_stance = 100;
 	bool m_dead = false;

@@ -99,6 +99,7 @@ bool WldFile::ReadMaterial(int index, WldMaterial &material) const
 	material.name = f.name;
 	material.two_sided = (Get<uint32_t>(f.offset) & 1) != 0;
 	material.render_method = Get<uint32_t>(f.offset + 4);
+	material.pen = Get<uint32_t>(f.offset + 8) & 0xffffff;
 
 	ReadSpriteFrames(Ref(Get<int32_t>(f.offset + 20)), material); // none: untextured (invisible collision surfaces)
 	return true;
@@ -270,6 +271,27 @@ bool WldFile::ReadMesh(int index, WldMesh &mesh) const
 			if (ref >= 0)
 				ReadMaterial(ref, material);
 			mesh.materials.push_back(std::move(material));
+		}
+	}
+
+	// The vertex track (defineDMTrack2FromFileContext @1002f8c0): flags, u16 vertices, frames, ms a
+	// frame, 0 and the scale's shift, then i16 x, y, z a vertex, a frame after the other, from the center.
+	const Fragment *instance = Ref(Get<int32_t>(o + 8));
+	const Fragment *track = instance && instance->type == 0x2f && instance->size >= 4 ? Ref(Get<int32_t>(instance->offset)) : nullptr;
+	if (track && track->type == 0x37 && track->size >= 14) {
+		const size_t t = track->offset;
+		uint16_t count = Get<uint16_t>(t + 4), frames = Get<uint16_t>(t + 6);
+		if (count == vertices && frames > 1 && 14 + size_t{6} * count * frames <= track->size) {
+			const float step = 1.0f / static_cast<float>(1 << (Get<int16_t>(t + 12) & 31));
+			mesh.frame_ms = Get<uint16_t>(t + 8);
+			mesh.frames.assign(frames, std::vector<WldVec3>(count));
+			size_t at = t + 14;
+			for (auto &frame : mesh.frames)
+				for (auto &v : frame) {
+					v = {mesh.center.x + Get<int16_t>(at) * step, mesh.center.y + Get<int16_t>(at + 2) * step,
+						mesh.center.z + Get<int16_t>(at + 4) * step};
+					at += 6;
+				}
 		}
 	}
 	return true;

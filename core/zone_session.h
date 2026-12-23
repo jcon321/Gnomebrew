@@ -1212,13 +1212,15 @@ public:
 	// counting the looks); each change goes to the zone, OP_WearChange and OP_SpawnAppearance, as
 	// eqgame tells it.
 	void UpdateAppearance();
-	// Our body in water (ActorInfo+0xa1, SwimmingWaterType) as DoMainLoop's UpdateLight reads it each
-	// frame: a flame (light types 1, 2, 4, 6) goes out (light 0, told to the zone), and comes back
-	// out of it. Runs UpdateAppearance's light part when it changes.
+	// Our body in water (ActorInfo+0xa1, SwimmingWaterType). bodyEnvironmentChange (@0050baed): going
+	// in puts a flame (light types 1, 2, 4, 6) out, told to the zone, and a lit torch (IT36) in the
+	// secondary hand becomes the unlit one (IT13). Out of the water it stays out till UpdateLight
+	// next runs, which is as our items move or in the next zone (DoMainLoop's is before its loop).
 	// ShowDynamicLights (DAT_007cf25c, /dynamiclights): off, a change of our light isn't told the zone
 	// (CDisplay::ChangeLight does nothing).
 	void SetDynamicLights(bool on) { m_dynamic_lights = on; }
 	void SetBodyInWater(bool in_water);
+	bool TorchOut() const { return m_torch_out; } // the secondary hand's torch drawn as IT13
 	// The guild names, from the world (SetGuilds, before Begin) and then the zone. `packet` is the
 	// world's OP_GuildsList as it came: a recording starts with it, as if the zone had sent it (the
 	// zone's own is the same opcode), so a replay has the names.
@@ -1314,6 +1316,8 @@ private:
 	bool m_self_corpse = false; // BecomeCorpse renamed us already
 	uint16_t m_my_id = 0;
 	bool m_body_in_water = false; // SetBodyInWater
+	bool m_torch_out = false;
+	void TellLight(); // CEverQuest_SendLightInfo
 	bool m_dynamic_lights = true; // SetDynamicLights
 	bool m_berserk = false;
 	int m_chat_language = 0;

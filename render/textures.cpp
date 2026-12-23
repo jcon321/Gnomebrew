@@ -3,6 +3,7 @@
 #include "bitmap.h"
 #include "block_compress.h"
 #include "dds.h"
+#include "tga.h"
 
 #include <algorithm>
 #include <atomic>
@@ -141,10 +142,12 @@ namespace render
 			if (!archive->Read(name, file))
 				continue;
 			bool dds = file.size() >= 4 && file[0] == 'D' && file[1] == 'D' && file[2] == 'S';
-			bool ok = dds ? DecodeDds(file, image) : DecodeBmp(file, image, masked);
+			bool bmp = file.size() >= 2 && file[0] == 'B' && file[1] == 'M';
+			// Neither: a TGA, as the Planes of Power's skies are (sky.s3d's postormsky2.tga, type 12's).
+			bool ok = dds ? DecodeDds(file, image) : bmp ? DecodeBmp(file, image, masked) : DecodeTga(file, image);
 			if (!ok || image.width <= 0 || image.height <= 0)
 				return false;
-			// The engine uses BMP rows in file order (bottom-up), so v = 0 is the bottom of
+			// The engine uses BMP (and TGA) rows in file order (bottom-up), so v = 0 is the bottom of
 			// the picture; DDS rows are already stored that way round.
 			if (!dds)
 				for (int y = 0; y < image.height / 2; ++y)
@@ -153,10 +156,21 @@ namespace render
 						image.pixels.begin() + static_cast<size_t>(image.height - 1 - y) * image.width);
 			if (masked && m_mask_reference != 0x80)
 				for (uint32_t &p : image.pixels)
-					p = (p & 0xffffff) | ((p >> 24) >= m_mask_reference ? 0xff000000u : 0u);
+					if ((p >> 24) <= m_mask_reference) // D3DCMP_GREATER
+						p &= 0xffffff;
 			return true;
 		}
 		return false;
+	}
+
+	std::unique_ptr<Texture> TextureCache::Make(const Image &image, bool masked) const
+	{
+		bool soft = masked && m_mask_reference != 0x80 &&
+		            std::any_of(image.pixels.begin(), image.pixels.end(), [](uint32_t p) { return (p >> 24) != 0 && (p >> 24) != 0xff; });
+		std::unique_ptr<Texture> texture = Build(image, soft);
+		if (texture)
+			texture->soft_mask = soft;
+		return texture;
 	}
 
 	const Texture *TextureCache::Get(const std::string &name, bool masked)
@@ -170,10 +184,23 @@ namespace render
 		std::unique_ptr<Texture> texture;
 		Image image;
 		if (Load(name, masked, image))
-			texture = Build(image);
+			texture = Make(image, masked);
 		else
 			m_missing.push_back(name);
 		return Keep(key, std::move(texture), start);
+	}
+
+	const Texture *TextureCache::Solid(uint32_t rgb)
+	{
+		std::string key = "#" + std::to_string(rgb & 0xffffff);
+		auto it = m_cache.find(key);
+		if (it != m_cache.end())
+			return it->second.get();
+		auto start = std::chrono::steady_clock::now();
+		Image image;
+		image.width = image.height = 1;
+		image.pixels = {0xff000000 | (rgb & 0xffffff)};
+		return Keep(key, Build(image), start);
 	}
 
 	const Texture *TextureCache::GetLayered(const std::string &name, const std::string &layer, bool masked)
@@ -193,7 +220,7 @@ namespace render
 		}
 		else if (!Load(layer, false, over)) {
 			m_missing.push_back(layer);
-			texture = Build(base);
+			texture = Make(base, masked);
 		}
 		else {
 			// Both at the larger size (they share the UVs): the layer's color over the skin's by
@@ -216,7 +243,7 @@ namespace render
 					out.pixels[static_cast<size_t>(y) * out.width + x] = (b & 0xff000000) | mix(16) | mix(8) | mix(0);
 				}
 			}
-			texture = Build(out);
+			texture = Make(out, masked);
 		}
 		return Keep(key, std::move(texture), start);
 	}
@@ -271,7 +298,9 @@ namespace render
 	// past the table's end; it's drawn as a plain lit textured one here.
 	// Bits 8..15 (no texture when 0) only count in eqgfx's software path, not the TnL one we follow:
 	// what has a bitmap is drawn with it (MaterialInfo), as `powar`'s 0x53 tunnel walls and
-	// `poinnovation`'s 0x80000004 POITMMCHN05 are, and what has none isn't.
+	// `poinnovation`'s 0x80000004 POITMMCHN05 are, and what has none isn't. A skeleton's meshes do
+	// go through the software one (renderSceneHierarchy @10044510, renderMeshTriangles @1004f0e0):
+	// untextured, they're drawn in the material's pen, lit (Yelinak's teeth).
 	MaterialInfo DescribeRenderMethod(uint32_t method)
 	{
 		MaterialInfo info;
@@ -286,6 +315,7 @@ namespace render
 			info.visible = false; // collision boundaries
 			return info;
 		}
+		info.textured = (bits & 0xff00) != 0;
 		info.masked = (bits & 0x80) != 0;
 		info.unlit = (bits & 0x1c) == 4;
 		if (bits & 0x1000000) {

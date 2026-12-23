@@ -146,38 +146,6 @@ namespace render
 			       (it >= 11001 && it <= 11020);
 		}
 
-		// A 0x34 as t3dDefineParticleCloud keeps it, with its sprite's frames.
-		bool CloudDef(const WldFile &wld, TextureCache &textures, int index, ParticleCloudDef &def)
-		{
-			WldParticleCloud cloud;
-			if (!wld.ReadParticleCloud(index, cloud) || cloud.kind < 1 || cloud.kind > 4 || cloud.spawn_type > 5)
-				return false;
-			auto vec = [](const WldVec3 &v) { return Vec3{v.x, v.y, v.z}; };
-			def.kind = static_cast<ParticleCloudDef::Kind>(cloud.kind);
-			def.spawn = static_cast<ParticleCloudDef::Spawn>(cloud.spawn_type);
-			def.flags = cloud.flags;
-			def.max_particles = cloud.max_particles;
-			def.low = vec(cloud.low);
-			def.high = vec(cloud.high);
-			def.normal = vec(cloud.normal);
-			def.radius = cloud.radius;
-			def.angle = cloud.angle;
-			def.speed = cloud.speed;
-			def.lifespan_ms = cloud.lifespan_ms;
-			def.interval_ms = cloud.interval_ms;
-			def.gravity = cloud.gravity;
-			def.gravity_direction = vec(cloud.gravity_direction);
-			def.size = cloud.size;
-			def.color = cloud.color & 0xffffff;
-			MaterialInfo info = DescribeRenderMethod(cloud.sprite.render_method);
-			for (const std::string &name : cloud.sprite.textures)
-				if (const Texture *texture = textures.Get(name, info.masked))
-					def.frames.push_back(texture);
-			def.frame_ms = cloud.sprite.frame_ms;
-			def.fog = info.blend != Blend::Additive; // flushSpecialEffects @1006d820
-			return true;
-		}
-
 		// CDisplay_GetRaceOffsetForAttachmentITs: where a race's Luclin items start (IT1000 + this is
 		// its hair, IT5000 + this its helms); women's 30 on.
 		unsigned AttachmentOffset(uint16_t race, uint8_t gender)
@@ -549,8 +517,9 @@ namespace render
 	bool CharacterModels::AddZone(const std::string &eq_dir, const std::string &zone)
 	{
 		// CDisplay::StartWorldDisplay loads <zone>_chr2 and <zone>_chr (and <zone>2_chr for a few zones),
-		// after InitWorld's globals. The world keeps the first definition of a name, so zone models
-		// are searched after the global ones: a name both have is the global's.
+		// after InitWorld's globals, in that order: _chr2, 2_chr, _chr. The world keeps the first
+		// definition of a name, so zone models are searched after the global ones: a name both have is
+		// the global's, and sleeper_chr2's wyvern is Sleeper's Tomb's, not sleeper_chr's.
 		m_eq_dir = eq_dir;
 		m_zone = zone;
 		m_objects.reset();
@@ -559,8 +528,13 @@ namespace render
 		m_zone_sources = 0;
 		m_animation_sets.clear(); // some came from the last zone's skeletons
 		size_t before = m_sources.size();
-		for (const std::string &name : {zone + "_chr", zone + "_chr2", zone + "2_chr"})
+		for (const std::string &name : {zone + "_chr2", zone + "2_chr", zone + "_chr"}) {
+			static const char *const Second[] = {"oasis", "butcher", "timorous", "nro", "thurgadinb", "mischiefplane",
+				"growthplane", "necropolis", "skyshrine", "sleeper"};
+			if (name == zone + "2_chr" && std::none_of(std::begin(Second), std::end(Second), [&](const char *z) { return zone == z; }))
+				continue;
 			AddSource(m_sources, eq_dir, name);
+		}
 		m_zone_sources = m_sources.size() - before;
 		return m_sources.size() > before;
 	}
@@ -984,7 +958,8 @@ namespace render
 					Source *textures_from = &from;
 					WldMaterial material = body ? material_for(mesh.materials[t.material], slot, textures_from) : mesh.materials[t.material];
 					MaterialInfo info = DescribeRenderMethod(material.render_method);
-					if (!info.visible || material.textures.empty() ||
+					const bool pen = material.textures.empty() && !info.textured;
+					if (!info.visible || (material.textures.empty() && !pen) ||
 					    (body && hidden_by_helm(mesh.materials[t.material]))) {
 						batch_of.emplace(t.material, SIZE_MAX);
 						continue;
@@ -996,7 +971,10 @@ namespace render
 					// Both sides only when the material says so (its 0x30 flags' bit 1, all eqgfx's back
 					// face culling goes by, blended or not).
 					batch.material.two_sided = material.two_sided;
-					batch.material.texture = textures_from->textures.GetLayered(material.textures[0], material.layer, info.masked);
+					batch.material.texture = pen ? textures_from->textures.Solid(material.pen)
+					                             : textures_from->textures.GetLayered(material.textures[0], material.layer, info.masked);
+					if (info.blend == Blend::Masked && batch.material.texture && batch.material.texture->soft_mask)
+						batch.material.blend = Blend::MaskedSoft;
 					batch.full_bright = info.unlit;
 					batch.tint = body ? tint_for(material, slot) : 0xffffffu;
 					found = batch_of.emplace(t.material, model->m_batches.size()).first;
@@ -1028,6 +1006,16 @@ namespace render
 				std::find(skeleton.meshes.begin(), skeleton.meshes.end(), skeleton.bones[b].mesh) == skeleton.meshes.end() &&
 				source->wld.ReadMesh(skeleton.bones[b].mesh, mesh))
 				append(mesh, *source, static_cast<int>(b), true);
+		// And its DAGs' particle clouds: the flames of Rallos Zek's sword and the Planes of Power's
+		// fiery ones (RAZ_HS_DEF's twelve), on the bone itself.
+		for (size_t b = 0; b < skeleton.bones.size(); ++b) {
+			CharacterModel::Emitter emitter;
+			if (skeleton.bones[b].particle_cloud >= 0 &&
+				ReadCloudDef(source->wld, source->textures, skeleton.bones[b].particle_cloud, emitter.def)) {
+				emitter.bone = static_cast<uint16_t>(b);
+				model->m_emitters.push_back(std::move(emitter));
+			}
+		}
 
 		// EQPlayer::DisplayWeaponsAndArmor -> CDisplay_UpdateItemSlot2: IT<primary> in the right hand
 		// (<tag>R_POINT_DAG), IT<secondary> in the left (L_POINT_DAG), or on the arm (SHIELD_POINT_DAG)
@@ -1150,16 +1138,13 @@ namespace render
 		// given; races 63, and 42 and 120 neuter, a little under half that), its origin 3.125 * scale
 		// over the feet. The models are built for that, feet ~3.125 under the origin and ~6.5 tall
 		// once their bones' scales are applied (the halfling male's pelvis scales him by 1.6).
-		// The neuter wolves' shrink is for global6's larger WOL and WOE, which the world keeps over a
-		// zone's own (misty_chr's old WOL).
 		float height = appearance.height > 0 ? appearance.height : player_race ? RaceHeight(appearance.race) : 6;
-		if (appearance.race == 63 || ((appearance.race == 42 || appearance.race == 120) && appearance.gender == 2))
-			height *= 0.45f;
-		model->m_scale = height * 0.2f;
+		const SpawnHeights heights = SetHeights(appearance.race, appearance.gender, height, appearance.player);
+		model->m_scale = heights.scale;
 		model->m_min_z *= model->m_scale;
 		model->m_max_z *= model->m_scale;
 		model->m_head_z *= model->m_scale;
-		model->m_origin_over_feet = 3.125f * model->m_scale;
+		model->m_origin_over_feet = heights.offset;
 		return model;
 	}
 
@@ -1208,13 +1193,12 @@ namespace render
 			model->m_min_z = std::min(model->m_min_z, p.z);
 			model->m_max_z = std::max(model->m_max_z, p.z);
 		}
-		// EQPlayer::SetHeights: the height / 5, the origin 3.125 of that over the feet.
-		float height = appearance.height > 0 ? appearance.height : 6;
-		model->m_scale = height * 0.2f;
+		const SpawnHeights heights = SetHeights(appearance.race, appearance.gender, appearance.height > 0 ? appearance.height : 6, appearance.player);
+		model->m_scale = heights.scale;
 		model->m_min_z *= model->m_scale;
 		model->m_max_z *= model->m_scale;
 		model->m_head_z = model->m_max_z;
-		model->m_origin_over_feet = 3.125f * model->m_scale;
+		model->m_origin_over_feet = heights.offset;
 		return model;
 	}
 
@@ -1250,6 +1234,8 @@ namespace render
 				batch.material.opacity = info.opacity;
 				batch.material.two_sided = material.two_sided;
 				batch.material.texture = from.textures.GetLayered(material.textures[0], material.layer, info.masked);
+				if (info.blend == Blend::Masked && batch.material.texture && batch.material.texture->soft_mask)
+					batch.material.blend = Blend::MaskedSoft;
 				batch.full_bright = info.unlit;
 				batch.tint = tint;
 				found = batch_of.emplace(t.material, model.m_batches.size()).first;
@@ -1295,7 +1281,7 @@ namespace render
 					AppendItemMesh(model, piece, *from, point);
 				}
 				CharacterModel::Emitter emitter;
-				if (item.bones[b].particle_cloud >= 0 && CloudDef(from->wld, from->textures, item.bones[b].particle_cloud, emitter.def)) {
+				if (item.bones[b].particle_cloud >= 0 && ReadCloudDef(from->wld, from->textures, item.bones[b].particle_cloud, emitter.def)) {
 					emitter.bone = point;
 					emitter.item = it;
 					emitter.item_bone = static_cast<uint16_t>(b);

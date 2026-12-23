@@ -381,6 +381,9 @@ public:
 		// A Button's own opacity, 0..255 (CBuffWindow::RefreshBuffDisplay sets a buff's UnfadedAlpha
 		// as it blinks out); a Label's text's (its TextColor's alpha byte: the gems game's).
 		int alpha = 255;
+		// A Button drawn at its window's UnfadedAlpha (times `alpha`) however far the window has faded:
+		// CBuffWindow's constructor gives each BuffN style 0x800, as CGaugeWnd has.
+		bool unfaded = false;
 		// A screen's selection lasso (CXWnd_DrawLasso): a one-pixel box of this color (0xRRGGBB)
 		// round its client area, over everything in it; 0 none (CPlayerWnd::DrawSelectionLasso).
 		uint32_t lasso = 0;
@@ -565,6 +568,7 @@ public:
 	int BorderPieceAt(int x, int y) const;
 	// Minimized (CXWnd::IsMinimized): just the title bar and border, no client area or pieces.
 	void SetMinimized(bool minimized) { m_minimized = minimized; }
+	void SetUnfadedAlpha(int alpha) { m_unfaded_alpha = alpha; } // the window's Alpha, no fade in it
 	// CXWnd::DoAllDrawing's background: the template's texture tinted (BGType 1, DrawClientBackground's
 	// DrawTexturedQuadWithAlpha), or the client area filled with the tint (2, DrawColoredRect).
 	void SetBackground(uint32_t tint, bool texture)
@@ -702,5 +706,6 @@ private:
 	// template's texture (BGType 1) or the tint alone (2).
 	uint32_t m_bg_tint = 0xffffff;
 	bool m_bg_texture = true;
+	int m_unfaded_alpha = 255;
 	TitleBox m_box_hover = TitleBox::None, m_box_pressed = TitleBox::None;
 };

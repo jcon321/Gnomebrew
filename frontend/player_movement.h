@@ -104,6 +104,7 @@ public:
 	bool Step(const MoveControls &controls, float ms, const render::ZoneScene &scene);
 	// Turns by `delta` 512ths at once (mouse look).
 	void Turn(float delta);
+	void FaceNorth() { m_heading = m_heading_speed = 0; } // True North
 
 	const render::Vec3 &Feet() const { return m_feet; }
 	float Heading() const { return m_heading; }

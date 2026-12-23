@@ -29,6 +29,7 @@ struct WldMaterial
 	// The 0x30 fragment's flags bit 1: drawn from both sides (createMaterialDefinitionFromFileContext's
 	// s3dSetMaterialDefTwoSided; the material's +0x20, which the back face culling skips).
 	bool two_sided = false;
+	uint32_t pen = 0; // the 0x30's color, 0xRRGGBB: what an untextured one on a skeleton is drawn in
 	std::vector<std::string> textures; // file names; more than one is an animation
 	uint32_t frame_ms = 0;
 	// The bitmap's second name when it's "<file>_LAYER" (the Luclin models' armor over their
@@ -73,6 +74,9 @@ struct WldMesh
 	std::vector<Triangle> triangles;
 	std::vector<Piece> pieces;
 	std::vector<WldMaterial> materials; // the mesh's palette (0x31)
+	// Its vertex animation (0x2f -> 0x37): every vertex in each frame, center added; empty without.
+	std::vector<std::vector<WldVec3>> frames;
+	uint32_t frame_ms = 0;
 };
 
 // An object placement (0x15) from objects.wld.

@@ -482,6 +482,7 @@ public:
 	// race 216) or 3 (race 141, the boat turned rather than us) times the frame's ticks, the same
 	// top speed as the keys. The rest of a fast move is lost, as in eqgame.
 	void Turn(float delta);
+	void FaceNorth(); // True North (HitBySpell's SPA 56): we, or the horse we ride
 	void FaceCamera();
 	void Pitch(float degrees);
 	// Mouse look's pitch: procMouse's view 0 with a Mount keeps the rider's Pitch to -64 (45° down;
@@ -836,6 +837,7 @@ private:
 	MouseTurnSpeed m_mouse_turn_speed; // the same, as the zone is told it (Movement)
 	float m_turn_heading = 0; // our heading at the last ChooseAnimation: MovePlayer's turning
 	double m_idle_ms = 0, m_fidget_ms = 0; // ProcessAnimation's clock for us, and its last roll (+0x180)
+	int m_idle_cycles = 0;                 // our idle's rounds behind the last one taken
 	uint32_t m_fidget_random = 0x2468aceu; // number_percent's for our fidgets
 	bool m_auto_attack = false;            // __Attack: no fidgets (ProcessAnimation)
 	uint8_t m_stance = 100;                // our StandingState as SetStance last had it

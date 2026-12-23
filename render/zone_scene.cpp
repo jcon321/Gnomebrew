@@ -65,9 +65,11 @@ namespace render
 			return t >= 0;
 		}
 
-		// A sphere of radius `r` swept from `p` along `d` (0..1) against a triangle, both sides, as
-		// detectSphereCollision does: the first touch of the face, an edge or a corner, and the unit
-		// normal from what it touches to the sphere's center. Already touching counts only when the
+		// A sphere of radius `r` swept from `p` along `d` (0..1) against a triangle, as
+		// checkRayTriangleCollision @10004760 does: the first touch of the face, an edge or a corner,
+		// and the unit normal from what it touches to the sphere's center. Only from the side it's
+		// drawn from (the back face culling's plane): one whose plane the center is behind, or that
+		// the move doesn't go against, isn't there at all. Already touching counts only when the
 		// move goes further in, so a sphere can always slide or back away.
 		bool SweepSphere(const Vec3 &p, const Vec3 &d, float r, const Vec3 &a, const Vec3 &b, const Vec3 &c, float &t_out,
 			Vec3 &n_out)
@@ -78,11 +80,10 @@ namespace render
 				return false;
 			n = n * (1 / n_length);
 			const Vec3 wound = n; // the winding's side, for the inside test
+			n = n * -1.0f;        // the front's
 			float dist = Dot(p - a, n);
-			if (dist < 0) {
-				n = n * -1.0f;
-				dist = -dist;
-			}
+			if (dist <= 0 || Dot(d, n) >= 0)
+				return false;
 			if (dist >= r + Length(d))
 				return false; // never comes near the plane
 			auto inside = [&](const Vec3 &q) {
@@ -174,11 +175,12 @@ namespace render
 			       low2.z <= high1.z;
 		}
 
-		// Placement rotations are in 512ths of a turn: [0] about z (heading), then y, then x.
+		// Placement rotations are in 512ths of a turn: [0] about z (heading), then y, then x. eqgfx turns
+		// the second the other way (updateObjectTransformationMatrix @10047820: x goes to +sin of it in z).
 		Quat PlacementRotation(const WldVec3 &rotation)
 		{
 			Quat z = AxisAngle({0, 0, 1}, HeadingToRadians(rotation.x));
-			Quat y = AxisAngle({0, 1, 0}, HeadingToRadians(rotation.y));
+			Quat y = AxisAngle({0, 1, 0}, -HeadingToRadians(rotation.y));
 			Quat x = AxisAngle({1, 0, 0}, HeadingToRadians(rotation.z));
 			return z * y * x;
 		}
@@ -217,6 +219,10 @@ namespace render
 		m_warnings.clear();
 		m_object_count = 0;
 		m_objects.clear();
+		m_animated.clear();
+		m_animated_models.clear();
+		m_animated_index.clear();
+		m_emitters.clear();
 		m_doors.clear();
 		m_palettes.clear();
 		m_lighting = lighting;
@@ -232,24 +238,31 @@ namespace render
 		}
 		std::vector<uint8_t> data;
 		WldFile zone_wld, objects_wld, lights_wld;
-		m_object_models = WldFile();
+		m_textures = TextureCache();
+		m_object_sources.clear();
 		if (!m_zone_archive.Read(zone + ".wld", data) || !zone_wld.Load(std::move(data))) {
 			error = "Couldn't read " + zone + ".wld";
 			return false;
 		}
-		m_textures.AddArchive(&m_zone_archive);
 		m_lights.clear();
 		if (m_zone_archive.Read("lights.wld", data) && lights_wld.Load(std::move(data)))
 			m_lights = lights_wld.Lights();
 		const std::vector<WldLight> &lights = m_lights;
-		bool have_objects = m_object_archive.Open(base + "_obj.s3d", true);
-		if (have_objects) {
-			m_textures.AddArchive(&m_object_archive);
-			if (!m_object_archive.Read(zone + "_obj.wld", data) || !m_object_models.Load(std::move(data))) {
-				m_warnings.push_back("couldn't read " + zone + "_obj.wld");
-				have_objects = false;
+		for (const std::string &name : {std::string("global_obj"), zone + "_obj2", zone + "_obj", zone + "_2_obj"}) {
+			auto source = std::make_unique<ObjectSource>();
+			if (!source->archive.Open(eq_dir + "/" + name + ".s3d", true))
+				continue;
+			if (!source->archive.Read(name + ".wld", data) || !source->wld.Load(std::move(data))) {
+				m_warnings.push_back("couldn't read " + name + ".wld");
+				continue;
 			}
+			m_textures.AddArchive(&source->archive);
+			m_object_sources.push_back(std::move(source));
 		}
+		// eqgfx shares textures by name, the first loaded kept (T3D_LoadTextureResource), and the zone's
+		// file comes last: qeytoqrg.s3d's tree70.bmp has none of qeytoqrg_obj's transparency.
+		m_textures.AddArchive(&m_zone_archive);
+		const bool have_objects = !m_object_sources.empty();
 
 		WldMesh mesh;
 		WldRegionMap region_map;
@@ -280,13 +293,14 @@ namespace render
 
 		if (have_objects && m_zone_archive.Read("objects.wld", data) && objects_wld.Load(std::move(data))) {
 			std::map<std::string, int> unknown;
-			std::map<int, float> radii; // each actor definition's bounding radius
+			std::map<std::string, float> radii; // each actor definition's bounding radius
 			size_t placed = 0, placements = objects_wld.Placements().size();
 			for (const auto &placement : objects_wld.Placements()) {
 				if (placed++ % 64 == 0)
 					progress(0.6f + 0.35f * placed / placements);
-				int actor = m_object_models.Find(placement.actor);
-				if (actor < 0) {
+				int actor;
+				const WldFile *models = FindObject(placement.actor, actor);
+				if (!models) {
 					++unknown[placement.actor];
 					continue;
 				}
@@ -295,37 +309,48 @@ namespace render
 				transform.translation = ToVec(placement.position);
 				transform.scale = placement.scale;
 
-				std::vector<WldMesh> meshes = ObjectMeshes(actor);
+				std::vector<ObjectMesh> meshes = ObjectMeshes(*models, actor);
 				// The placement's vertex colors run through the meshes in turn.
 				size_t vertices = 0;
-				for (const auto &m : meshes)
+				for (const auto &[m, on_bone] : meshes)
 					vertices += m.positions.size();
 				if (!placement.colors.empty() && placement.colors.size() == vertices) {
 					size_t next = 0;
-					for (auto &m : meshes) {
+					for (auto &[m, on_bone] : meshes) {
 						m.colors.assign(placement.colors.begin() + next, placement.colors.begin() + next + m.positions.size());
 						next += m.positions.size();
 					}
 				}
 				size_t first_mesh = m_meshes.size();
-				for (const auto &m : meshes)
-					AddMesh(m, transform, true, lights, lighting, m_meshes, m_collision, m_collision_exposure);
+				// One that moves is drawn as it goes (DrawAnimated); it's solid where it rests.
+				int skeleton_index = models->ActorSkeleton(actor);
+				WldSkeleton skeleton;
+				const bool skeletal = skeleton_index >= 0 && models->ReadSkeleton(skeleton_index, skeleton);
+				const bool moves = Moves(*models, actor, meshes);
+				std::vector<StaticMesh> rest;
+				for (const auto &[m, on_bone] : meshes)
+					AddMesh(m, transform, !skeletal || models->ActorCollides(actor), lights, lighting, moves ? rest : m_meshes,
+						m_collision, m_collision_exposure, skeletal);
 				++m_object_count;
+				if (skeletal)
+					AddEmitters(*models, actor, transform, -1);
 
 				// SpriteCallBack's type for it: SetActorBoundingRadius(actor, 1, 0) is the definition's
 				// bounding radius, each sprite's offset out plus its radius at the most (a mesh's
 				// center and radius, a skeleton's bounding radius).
-				auto known = radii.find(actor);
+				auto known = radii.find(placement.actor);
 				if (known == radii.end()) {
 					float radius = 0;
-					for (const auto &m : meshes)
-						radius = std::max(radius, Length(ToVec(m.center)) + m.radius);
-					int skeleton_index = m_object_models.ActorSkeleton(actor);
-					WldSkeleton skeleton;
-					if (skeleton_index >= 0 && m_object_models.ReadSkeleton(skeleton_index, skeleton))
+					for (const auto &[m, on_bone] : meshes)
+						if (!on_bone)
+							radius = std::max(radius, Length(ToVec(m.center)) + m.radius);
+					if (skeletal)
 						radius = std::max(radius, skeleton.bounding_radius);
-					known = radii.emplace(actor, radius).first;
+					known = radii.emplace(placement.actor, radius).first;
 				}
+				if (moves)
+					AddAnimated(*models, actor, transform, known->second * transform.scale, rest,
+						!placement.colors.empty() && placement.colors.size() == vertices, -1);
 				for (size_t m = first_mesh; m < m_meshes.size(); ++m) {
 					m_meshes[m].actor_position = transform.translation;
 					m_meshes[m].actor_radius = known->second * transform.scale;
@@ -338,7 +363,7 @@ namespace render
 				object.heading = placement.rotation.x;
 				if (StartsWithNoCase(placement.actor, "LADDER")) {
 					object.type = 6;
-					for (const auto &m : meshes)
+					for (const auto &[m, on_bone] : meshes)
 						for (const auto &t : m.triangles)
 							for (int k = 0; k < 3; ++k)
 								object.triangles.push_back(transform.Apply(ToVec(m.positions[t.v[k]])));
@@ -350,9 +375,9 @@ namespace render
 				// calculateBoundingBox: the actor's first sprite's mesh, its vertices' least and most
 				// (about its center), the 8 corners through the actor's transform.
 				if ((placement.flags & 0x200) && (object.type == 7 || object.type == 8) &&
-				    m_object_models.ActorSkeleton(actor) < 0 && !meshes.empty() && !meshes[0].positions.empty()) {
-					Vec3 low = ToVec(meshes[0].positions[0]), high = low;
-					for (const auto &position : meshes[0].positions) {
+				    !skeletal && !meshes.empty() && !meshes[0].mesh.positions.empty()) {
+					Vec3 low = ToVec(meshes[0].mesh.positions[0]), high = low;
+					for (const auto &position : meshes[0].mesh.positions) {
 						Vec3 v = ToVec(position);
 						low = {std::min(low.x, v.x), std::min(low.y, v.y), std::min(low.z, v.z)};
 						high = {std::max(high.x, v.x), std::max(high.y, v.y), std::max(high.z, v.z)};
@@ -365,7 +390,7 @@ namespace render
 				m_objects.push_back(std::move(object));
 			}
 			for (const auto &[name, count] : unknown)
-				m_warnings.push_back("object " + name + " not in " + zone + "_obj.wld (" + std::to_string(count) + "x)");
+				m_warnings.push_back("object " + name + " not in " + zone + "'s object files (" + std::to_string(count) + "x)");
 		}
 		for (const auto &name : m_textures.Missing())
 			m_warnings.push_back("missing texture " + name);
@@ -454,26 +479,284 @@ namespace render
 		}
 	}
 
-	std::vector<WldMesh> ZoneScene::ObjectMeshes(int actor) const
+	const WldFile *ZoneScene::FindObject(const std::string &name, int &actor) const
 	{
-		std::vector<WldMesh> meshes;
-		WldMesh mesh;
-		for (int index : m_object_models.ActorMeshes(actor)) {
-			if (m_object_models.ReadMesh(index, mesh))
-				meshes.push_back(mesh);
+		for (const auto &source : m_object_sources) {
+			actor = source->wld.Find(name);
+			if (actor >= 0 && source->wld.Fragments()[actor].type == 0x14)
+				return &source->wld;
 		}
-		int skeleton_index = m_object_models.ActorSkeleton(actor);
+		actor = -1;
+		return nullptr;
+	}
+
+	std::vector<ZoneScene::ObjectMesh> ZoneScene::ObjectMeshes(const WldFile &wld, int actor, bool posed) const
+	{
+		std::vector<ObjectMesh> meshes;
+		WldMesh mesh;
+		for (int index : wld.ActorMeshes(actor)) {
+			if (wld.ReadMesh(index, mesh))
+				meshes.push_back({mesh, false});
+		}
+		int skeleton_index = wld.ActorSkeleton(actor);
 		WldSkeleton skeleton;
-		if (skeleton_index >= 0 && m_object_models.ReadSkeleton(skeleton_index, skeleton)) {
+		if (skeleton_index >= 0 && wld.ReadSkeleton(skeleton_index, skeleton)) {
 			auto bones = PoseSkeleton(skeleton, nullptr, 0);
-			for (int index : skeleton.meshes) {
-				if (m_object_models.ReadMesh(index, mesh)) {
+			auto add = [&](bool on_bone) {
+				if (posed)
 					SkinMesh(mesh, bones);
-					meshes.push_back(mesh);
-				}
+				meshes.push_back({mesh, on_bone});
+			};
+			for (int index : skeleton.meshes)
+				if (wld.ReadMesh(index, mesh))
+					add(false);
+			// What a bone carries itself, whole on that bone (checkRayCollisionWithHierarchicalObject's
+			// second part, over the DAGs' own sprites): every part of the Kunark and Velious trees.
+			for (size_t b = 0; b < skeleton.bones.size(); ++b) {
+				if (skeleton.bones[b].mesh < 0 || !wld.ReadMesh(skeleton.bones[b].mesh, mesh))
+					continue;
+				mesh.pieces = {{static_cast<uint16_t>(mesh.positions.size()), static_cast<uint16_t>(b)}};
+				add(true);
 			}
 		}
 		return meshes;
+	}
+
+	std::vector<Transform> ZoneScene::AnimatedModel::Pose(uint64_t now_ms) const
+	{
+		// t3dUpdateAnimationCycle: each track by its own count and frame time. PoseSkeleton of the
+		// tracks where they are now, as the bones' base pose.
+		WldSkeleton at = skeleton;
+		for (size_t b = 0; b < tracks.size(); ++b) {
+			const Track &track = tracks[b];
+			if (track.frames.size() < 2)
+				continue;
+			SkeletonAnimation cycle;
+			cycle.frames = {track.frames};
+			cycle.frame_ms = track.frame_ms;
+			cycle.length = track.frames.size();
+			at.bones[b].pose = PoseTrack(cycle, 0, now_ms);
+		}
+		return PoseSkeleton(at, nullptr, 0);
+	}
+
+	bool ZoneScene::Moves(const WldFile &wld, int actor, const std::vector<ObjectMesh> &meshes)
+	{
+		for (const auto &[mesh, on_bone] : meshes)
+			if (!mesh.frames.empty())
+				return true;
+		int index = wld.ActorSkeleton(actor);
+		WldSkeleton skeleton;
+		if (index < 0 || !wld.ReadSkeleton(index, skeleton))
+			return false;
+		for (const auto &bone : skeleton.bones) {
+			std::vector<WldBoneTransform> frames;
+			uint32_t frame_ms;
+			if (wld.ReadTrack(bone.track, frames, frame_ms) && frames.size() > 1)
+				return true;
+		}
+		return false;
+	}
+
+	void ZoneScene::AddAnimated(const WldFile &wld, int actor, const Transform &transform, float radius,
+		const std::vector<StaticMesh> &rest, bool colored, int door)
+	{
+		auto [found, added] = m_animated_index.try_emplace({&wld.Fragments()[actor], colored}, m_animated_models.size());
+		if (added) {
+			AnimatedModel model;
+			int index = wld.ActorSkeleton(actor);
+			if (index >= 0)
+				wld.ReadSkeleton(index, model.skeleton);
+			model.tracks.resize(model.skeleton.bones.size());
+			for (size_t b = 0; b < model.tracks.size(); ++b)
+				wld.ReadTrack(model.skeleton.bones[b].track, model.tracks[b].frames, model.tracks[b].frame_ms);
+			uint64_t longest = 0;
+			for (const auto &track : model.tracks)
+				longest = std::max<uint64_t>(longest, track.frames.size() * std::max(track.frame_ms, 1u));
+			size_t next = 0;
+			for (auto &[mesh, on_bone] : ObjectMeshes(wld, actor, false)) {
+				std::vector<uint16_t> bones;
+				for (const auto &piece : mesh.pieces)
+					bones.insert(bones.end(), piece.count, piece.bone);
+				bones.resize(mesh.positions.size(), 0xffff); // on none: where the model is
+				if (colored) // what decides AddMesh's parts, as it did for `rest`
+					mesh.colors.assign(mesh.positions.size(), 0);
+				std::vector<StaticMesh> parts;
+				std::vector<Vec3> collision;
+				std::vector<float> exposures;
+				AddMesh(mesh, Transform{}, false, {}, m_lighting, parts, collision, exposures, !model.skeleton.bones.empty());
+				for (StaticMesh &part : parts) {
+					AnimatedModel::Part out;
+					auto source = [&](size_t v) { return part.unlit ? part.sources[v] : v; };
+					for (size_t v = 0; v < part.vertices.size(); ++v)
+						out.bones.push_back(bones[source(v)]);
+					for (const auto &frame : mesh.frames) {
+						out.frames.emplace_back();
+						for (size_t v = 0; v < part.vertices.size(); ++v)
+							out.frames.back().push_back(ToVec(frame[source(v)]));
+					}
+					out.frame_ms = mesh.frame_ms;
+					longest = std::max<uint64_t>(longest, mesh.frames.size() * std::max(mesh.frame_ms, 1u));
+					out.first_color = next;
+					next += part.vertices.size();
+					part.details.clear();
+					part.occluders.clear();
+					out.mesh = std::move(part);
+					model.parts.push_back(std::move(out));
+				}
+			}
+			// How far it reaches over its longest track, a few looks along it.
+			for (int look = 0; look < 16; ++look) {
+				const uint64_t at = longest * look / 16;
+				std::vector<Transform> pose = model.Pose(at);
+				for (const auto &part : model.parts) {
+					const std::vector<Vec3> *frame = part.Frame(at);
+					for (size_t v = 0; v < part.bones.size(); ++v) {
+						const Vec3 &p = frame ? (*frame)[v] : part.mesh.vertices[v].position;
+						model.reach = std::max(model.reach, Length(part.bones[v] < pose.size() ? pose[part.bones[v]].Apply(p) : p));
+					}
+				}
+			}
+			m_animated_models.push_back(std::move(model));
+		}
+		AnimatedObject object;
+		object.model = found->second;
+		object.transform = transform;
+		object.radius = radius;
+		object.door = door;
+		for (const StaticMesh &mesh : rest)
+			for (const Vertex &vertex : mesh.vertices)
+				object.colors.push_back(vertex.color);
+		m_animated.push_back(std::move(object));
+	}
+
+	void ZoneScene::DrawAnimated(Renderer &renderer, uint64_t now_ms, const std::vector<PointLight> &lights, bool sun)
+	{
+		m_animated_drawn = 0;
+		m_animated_visible.resize(m_animated_models.size());
+		for (auto &list : m_animated_visible)
+			list.clear();
+		for (size_t i = 0; i < m_animated.size(); ++i) {
+			AnimatedObject &object = m_animated[i];
+			if (object.door >= 0) {
+				if (m_doors[object.door].hidden)
+					continue;
+				object.transform = m_doors[object.door].placement;
+			}
+			const Vec3 &at = object.transform.translation;
+			const float reach = m_animated_models[object.model].reach * object.transform.scale;
+			if (!renderer.SphereVisible(at, reach) || !InView(at, reach) ||
+				(m_dynamic_lod && OutsideLodDistance(renderer.CurrentCamera(), at,
+				                      object.door >= 0 ? object.radius * object.transform.scale : object.radius)))
+				continue;
+			uint32_t mask = 0;
+			for (size_t l = 0; l < lights.size() && l < Renderer::SceneLightLimit; ++l)
+				if (Length(lights[l].position - at) < lights[l].radius + reach)
+					mask |= 1u << l;
+			m_animated_visible[object.model].push_back({mask, static_cast<uint32_t>(i)});
+			++m_animated_drawn;
+		}
+		for (size_t m = 0; m < m_animated_models.size(); ++m) {
+			auto &visible = m_animated_visible[m];
+			if (visible.empty())
+				continue;
+			AnimatedModel &model = m_animated_models[m];
+			std::vector<Transform> pose = model.Pose(now_ms);
+			// Those the same lights reach go in one draw a material.
+			std::sort(visible.begin(), visible.end());
+			for (AnimatedModel::Part &part : model.parts) {
+				const std::vector<Vertex> &from = part.mesh.vertices;
+				const std::vector<Vec3> *frame = part.Frame(now_ms);
+				part.positions.resize(from.size());
+				part.normals.resize(from.size());
+				for (size_t v = 0; v < from.size(); ++v) {
+					const Transform bone = part.bones[v] < pose.size() ? pose[part.bones[v]] : Transform{};
+					part.positions[v] = bone.Apply(frame ? (*frame)[v] : from[v].position);
+					part.normals[v] = bone.ApplyDirection(from[v].normal);
+				}
+				for (size_t begin = 0, end; begin < visible.size(); begin = end) {
+					end = begin + 1;
+					while (end < visible.size() && (part.mesh.unlit || visible[end].first == visible[begin].first))
+						++end;
+					m_animated_vertices.clear();
+					for (size_t i = begin; i < end; ++i) {
+						const AnimatedObject &object = m_animated[visible[i].second];
+						for (size_t v = 0; v < from.size(); ++v) {
+							Vertex vertex = from[v];
+							vertex.position = object.transform.Apply(part.positions[v]);
+							vertex.normal = object.transform.ApplyDirection(part.normals[v]);
+							vertex.color = object.colors[part.first_color + v];
+							m_animated_vertices.push_back(vertex);
+						}
+					}
+					renderer.SetDynamicLights(sun && !part.mesh.unlit, part.mesh.unlit ? 0 : visible[begin].first);
+					bool first = true;
+					for (const auto &batch : part.mesh.batches) {
+						m_animated_indices.clear();
+						for (size_t i = begin; i < end; ++i)
+							for (uint32_t index : batch.indices)
+								m_animated_indices.push_back(index + static_cast<uint32_t>((i - begin) * from.size()));
+						Material material = batch.material;
+						if (!batch.frames.empty())
+							material.texture = batch.frames[batch.frame_ms ? (now_ms / batch.frame_ms) % batch.frames.size() : 0];
+						renderer.Draw(m_animated_vertices.data(), m_animated_vertices.size(), m_animated_indices.data(),
+							m_animated_indices.size(), material, !first);
+						first = false;
+					}
+				}
+			}
+		}
+	}
+
+	void ZoneScene::AddEmitters(const WldFile &wld, int actor, const Transform &transform, int door)
+	{
+		int index = wld.ActorSkeleton(actor);
+		WldSkeleton skeleton;
+		if (index < 0 || !wld.ReadSkeleton(index, skeleton))
+			return;
+		std::vector<Transform> pose;
+		for (size_t b = 0; b < skeleton.bones.size(); ++b) {
+			Emitter emitter;
+			if (skeleton.bones[b].particle_cloud < 0 ||
+				!ReadCloudDef(wld, m_textures, skeleton.bones[b].particle_cloud, emitter.def))
+				continue;
+			if (pose.empty())
+				pose = PoseSkeleton(skeleton, nullptr, 0);
+			emitter.place = transform * pose[b];
+			emitter.door = door;
+			m_emitters.push_back(std::move(emitter));
+		}
+	}
+
+	void ZoneScene::DrawParticles(Renderer &renderer, uint64_t now_ms, const Vec3 &ambient)
+	{
+		m_clouds_drawn = 0;
+		static const ParticleCloud::Collide no_collision;
+		constexpr uint64_t Forget = 5000; // out of view this long, it starts afresh
+		const Vec3 camera = renderer.CurrentCamera().position;
+		for (Emitter &emitter : m_emitters) {
+			if (emitter.door >= 0 && m_doors[emitter.door].hidden)
+				continue;
+			const Transform place = emitter.door >= 0 ? m_doors[emitter.door].placement * emitter.place : emitter.place;
+			// How far its particles get: where they're made, and their speed and fall over their life.
+			const float life = emitter.def.lifespan_ms / 1000.0f;
+			const float reach = std::min(200.0f, (emitter.def.radius + emitter.def.size +
+				std::fabs(emitter.def.speed) * Length(emitter.def.normal) * life +
+				std::fabs(emitter.def.gravity) * life * life / 2) * std::max(place.scale, 1.0f) +
+				Length(emitter.def.low) + Length(emitter.def.high));
+			if (!renderer.SphereVisible(place.translation, reach) || !InView(place.translation, reach)) {
+				if (emitter.cloud && now_ms > emitter.drawn_ms + Forget)
+					emitter.cloud.reset();
+				continue;
+			}
+			if (!emitter.cloud)
+				emitter.cloud = std::make_unique<ParticleCloud>(emitter.def, PCloudDensity(), nullptr, nullptr);
+			emitter.drawn_ms = now_ms;
+			emitter.cloud->SetEmitter(place);
+			emitter.cloud->Update(now_ms, camera, no_collision);
+			emitter.cloud->Draw(renderer, now_ms, 0, ambient);
+			++m_clouds_drawn;
+		}
 	}
 
 	bool ZoneObject::RayHit(const Vec3 &from, const Vec3 &direction, float max, float &distance) const
@@ -506,7 +789,8 @@ namespace render
 	}
 
 	void ZoneScene::AddMesh(const WldMesh &mesh, const Transform &transform, bool solid, const std::vector<WldLight> &lights,
-		const ZoneLighting &lighting, std::vector<StaticMesh> &meshes, std::vector<Vec3> &collision, std::vector<float> &exposures)
+		const ZoneLighting &lighting, std::vector<StaticMesh> &meshes, std::vector<Vec3> &collision, std::vector<float> &exposures,
+		bool skeletal)
 	{
 		StaticMesh out;
 		out.vertices.resize(mesh.positions.size());
@@ -589,7 +873,8 @@ namespace render
 				continue;
 			const WldMaterial &source = mesh.materials[t.material];
 			MaterialInfo info = DescribeRenderMethod(source.render_method);
-			if (!info.visible || source.textures.empty())
+			const bool pen = skeletal && source.textures.empty() && !info.textured;
+			if (!info.visible || (source.textures.empty() && !pen))
 				continue;
 			bool full_bright = info.unlit && mesh.colors.empty();
 			if (solid && !(t.flags & 0x10) && info.blend == Blend::Opaque && !info.masked)
@@ -610,6 +895,8 @@ namespace render
 				for (const auto &name : source.textures)
 					if (const Texture *texture = m_textures.Get(name, info.masked))
 						batch.frames.push_back(texture);
+				if (pen)
+					batch.frames.push_back(m_textures.Solid(source.pen));
 				found = batch_of.emplace(t.material, target.batches.size()).first;
 				target.batches.push_back(std::move(batch));
 			}
@@ -627,6 +914,7 @@ namespace render
 					Vertex v = out.vertices[t.v[k]];
 					v.color = 0x00ffffff;
 					unlit.vertices.push_back(v);
+					unlit.sources.push_back(t.v[k]);
 				}
 				indices.push_back(copy->second);
 			}
@@ -702,6 +990,7 @@ namespace render
 			}
 			DrawStaticMesh(renderer, mesh, now_ms, &m_vertices);
 		}
+		DrawAnimated(renderer, now_ms, lights, sun);
 		DrawDoors(renderer, now_ms, lights, sun);
 		DrawDetails(renderer, lights, sun);
 		renderer.SetDynamicLights(false, 0);
@@ -833,6 +1122,8 @@ namespace render
 		uint16_t on = 0, testing = 0;
 		auto test = [&](const Vec3 *triangle, float triangle_exposure) {
 			float z;
+			if (Cross(triangle[1] - triangle[0], triangle[2] - triangle[0]).z >= 0)
+				return; // its back: SweepSphere
 			if (HeightAt(triangle[0], triangle[1], triangle[2], from.x, from.y, z) && z <= from.z + 0.01f &&
 				z >= from.z - depth && (!found || z > floor_z)) {
 				floor_z = z;
@@ -995,13 +1286,17 @@ namespace render
 
 	int ZoneScene::AddDoor(const std::string &name, const Transform &placement, bool hidden)
 	{
-		int actor = m_object_models.Find(name + "_ACTORDEF");
-		if (actor < 0 || m_object_models.Fragments()[actor].type != 0x14)
+		int actor;
+		const WldFile *models = FindObject(name + "_ACTORDEF", actor);
+		if (!models)
 			return -1;
 		// Lit like an object where it stands now, then taken back into its own space to move.
 		Door door;
-		for (const WldMesh &mesh : ObjectMeshes(actor)) {
-			AddMesh(mesh, placement, true, m_lights, m_lighting, door.meshes, door.collision, door.exposure);
+		const std::vector<ObjectMesh> meshes = ObjectMeshes(*models, actor);
+		door.moves = Moves(*models, actor, meshes);
+		for (const auto &[mesh, on_bone] : meshes) {
+			AddMesh(mesh, placement, true, m_lights, m_lighting, door.meshes, door.collision, door.exposure,
+				models->ActorSkeleton(actor) >= 0);
 			door.radius = std::max(door.radius, mesh.radius);
 		}
 		if (door.meshes.empty())
@@ -1026,6 +1321,9 @@ namespace render
 		door.floor = !hidden;
 		m_doors.push_back(std::move(door));
 		int index = static_cast<int>(m_doors.size()) - 1;
+		if (m_doors[index].moves)
+			AddAnimated(*models, actor, placement, m_doors[index].radius, m_doors[index].meshes, false, index);
+		AddEmitters(*models, actor, Transform{}, index);
 		PlaceDoor(index, placement);
 		return index;
 	}
@@ -1158,7 +1456,7 @@ namespace render
 	{
 		uint32_t set = ~0u;
 		for (const Door &door : m_doors) {
-			if (door.hidden || !renderer.SphereVisible(door.center, door.placed_radius) || !InView(door.center, door.placed_radius))
+			if (door.hidden || door.moves || !renderer.SphereVisible(door.center, door.placed_radius) || !InView(door.center, door.placed_radius))
 				continue;
 			if (m_dynamic_lod && OutsideLodDistance(renderer.CurrentCamera(), door.placement.translation,
 			                         door.radius * door.placement.scale))

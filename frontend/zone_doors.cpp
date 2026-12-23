@@ -533,8 +533,9 @@ ZoneDoors::Use ZoneDoors::UseSwitch(const Door &door, bool spawn, const render::
 		// A trap does nothing without the skill (EQSwitch_GetSwitchDamage2).
 		if (damage != 0 && (skill < 1 || skill == 0xfe))
 			return Use::Nothing;
-		// Within reach: a quarter of the model's radius, our height, and 20.
-		if (render::Length(door.at - center) > door.radius * 0.25f + height + 20)
+		// Within reach: a quarter of the model's radius, our height, and 20, across the ground
+		// (CDisplay_TrueDistance with 0: no height, whatever the door's origin is over us).
+		if (std::hypot(door.at.x - center.x, door.at.y - center.y) > door.radius * 0.25f + height + 20)
 			return Use::TooFar;
 	}
 	id = door.spawn.id;

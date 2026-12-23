@@ -58,6 +58,7 @@ namespace
 		appearance.gender = me.gender;
 		appearance.face = me.face;
 		appearance.height = me.size;
+		appearance.player = true;
 		appearance.class_id = me.class_id ? me.class_id : static_cast<uint8_t>(zone.Profile().class_id);
 		appearance.hair_style = me.hair_style;
 		appearance.hair_color = me.hair_color;
@@ -1407,8 +1408,13 @@ void FrontEnd::Update(uint64_t now_ms)
 		// sends each player's position every 9 s for this (Client::Process' position_timer).
 		uint16_t my_horse = m_mounts.MountOf(m_zone.MySpawnId()); // pinstCharSpawn: stamped each frame
 		for (const auto &[id, spawn] : m_zone.Spawns()) {
-			if (spawn.body_type > 0x40)
+			// Over 0x40 (the invisible men that say a zone's emotes, triggers): CreatePlayerActor hides
+			// the actor as it's made (@004adf2c's end), its name sprite with it, and
+			// UpdatePlayerVisibility passes it by, so it's never shown.
+			if (spawn.body_type > 0x40) {
+				hidden.insert(id);
 				continue;
+			}
 			uint16_t horse = m_mounts.MountOf(id);
 			bool gone = InvisibleToMe(spawn);
 			if (!gone && id != my_horse && spawn.npc < 2 && spawn.hp > 0 && (spawn.npc != 1 || spawn.speed != 0) && spawn.race != 72 &&
@@ -1462,9 +1468,11 @@ void FrontEnd::Update(uint64_t now_ms)
 						? static_cast<uint16_t>(std::atoi(it->second.idfile.c_str() + 2))
 						: 0;
 			}
+			if (m_zone.TorchOut())
+				look.equip[8] = 13;
 			m_zone_view->SetPlayer(look, me.walk_speed, me.run_speed);
 		}
-		// DoMainLoop's UpdateLight: with our body in water a flame goes out.
+		// bodyEnvironmentChange: a flame goes out as our body goes in the water, and stays out.
 		m_zone.SetBodyInWater(m_zone_view->Placed() && m_zone_view->BodyEnvironment() != render::Environment::Dry);
 		m_zone_view->SetMyLight(m_zone.Self().light);
 		m_zone_view->SetMyLevel(m_zone.Profile().level);
@@ -4426,6 +4434,10 @@ void FrontEnd::BuffEffect(const SpellInfo &spell, int slot, int level, bool land
 				break;
 			case 12: case 28: case 29:
 				m_abilities.UpdateMyVisibleStatus();
+				break;
+			case 56: // True North: Heading and MovementSpeedHeading 0, ours and our horse's (a buff's too)
+				if (m_zone_view)
+					m_zone_view->FaceNorth();
 				break;
 			case 73: // Bind Sight: our target's eyes, or with none 214 and the buff cleared
 				if (m_game_values.target == 0) {

@@ -1575,7 +1575,8 @@ TEST(GroundItemsAreAsSolidAsTheirModels)
 
 	// A floor with each solid item dropped at our feet: in the way and a floor, but never a trap.
 	const float W = 500;
-	std::vector<render::Vec3> ground{{-W, -W, 0}, {W, -W, 0}, {W, W, 0}, {-W, -W, 0}, {W, W, 0}, {-W, W, 0}};
+	// Wound as WLD polygons are, front up: they're solid from their front only.
+	std::vector<render::Vec3> ground{{-W, -W, 0}, {W, W, 0}, {W, -W, 0}, {-W, -W, 0}, {-W, W, 0}, {W, W, 0}};
 	int count = 0, stuck = 0;
 	for (int it = 1; it < 12000; ++it) {
 		if (!models.HasItemModel(static_cast<unsigned>(it)))
@@ -1595,8 +1596,20 @@ TEST(GroundItemsAreAsSolidAsTheirModels)
 			top = std::max(top, p.z);
 		scene.SetGroundItem(7, triangles);
 		CHECK(scene.SolidGroundItems() == 1);
-		render::Vec3 middle = (triangles[0] + triangles[1] + triangles[2]) * (1.0f / 3);
-		CHECK(scene.FloorBelow({middle.x, middle.y, top + 5}, 100, z) && z > 0);
+		// Over the highest one that faces up (its winding's normal down): only that side is a floor.
+		render::Vec3 middle{0, 0, 0};
+		bool level = false;
+		for (size_t t = 0; t + 2 < triangles.size(); t += 3) {
+			render::Vec3 at_middle = (triangles[t] + triangles[t + 1] + triangles[t + 2]) * (1.0f / 3);
+			if (render::Cross(triangles[t + 1] - triangles[t], triangles[t + 2] - triangles[t]).z < -1e-3f && at_middle.z > middle.z) {
+				middle = at_middle;
+				level = true;
+			}
+		}
+		if (level)
+			CHECK(scene.FloorBelow({middle.x, middle.y, top + 5}, 100, z) && z > 0);
+		else
+			printf("  IT%d: nothing of it faces up\n", it);
 		// One way out at least is open, whichever way we face.
 		int out = 0;
 		for (int way = 0; way < 8; ++way) {

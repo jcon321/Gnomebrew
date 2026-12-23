@@ -425,7 +425,7 @@ Things learned about the files:
   0x80000031). The non-user methods are read as the same bits: the files use 0x553 and 0x54b, 0x4b
   and 0x53, and 0 (not drawn).
 - **What draws a mesh:** with eqclient.ini's defaults (`UseTnL` and `UseUmbra` on) the zone's
-  regions, placed objects and characters all go through eqgfx's TnL path (`renderVisibleEntities`
+  regions and placed objects go through eqgfx's TnL path (`renderVisibleEntities`
   @1007dea0: `renderStaticMesh` @10051cf0 and `renderDynamicMeshSprite` @10052320, each material
   through `renderMeshElement` @1006c7f0). It reads only the method's 0 (not drawn), 0x80 (masked),
   0x1000000 with bits 16..19 (50%, 25%, 75% as 0x80, 0x40, 0xc0 alpha) and 0x100000 (additive); a
@@ -439,6 +439,16 @@ Things learned about the files:
   drawn textured, and the 16 materials with an untextured method and no bitmap (0x4b on gequip5's
   items, `hateplane_obj`'s statue and well, `soldungb`'s 0x80000003 `M0009`/`M0010`) aren't drawn.
   Full bright is ours (see README's Custom changes).
+- **What draws a skeleton** (characters, what they hold, skeletal objects): never the TnL path.
+  `renderSprite` @100442b0 -> `renderSceneHierarchy` @10044510 -> `renderSpriteWithoutTransformation`
+  @100480f0, which takes `processSpecialEffects` (@10053560, @10053fb0) for a mesh wholly in view and
+  `renderMeshTriangles` (@1004f0e0, @1004f6f0, `renderPrimitive` @10066740) for a clipped one. Both draw
+  an untextured material (method bits 8..15 0) in its pen, the 0x30 fragment's color at +8: Yelinak's
+  teeth (`WldMaterial::pen`, `TextureCache::Solid`). Both list a masked triangle as 8, which
+  `flushSpecialEffects` @10065180 draws with the alpha test (over 0x10 for `_chr` and `equip` files)
+  and SRCALPHA over INVSRCALPHA, writing depth: the light beams of Innovation's Manaetic Prototypes
+  (`CLBCH0002`, `CLBHE0001`, DXT5) fade out along their length. Ours: `Blend::MaskedSoft`, for
+  the textures with any alpha in between (`Texture::soft_mask`).
 - **Two-sided materials:** the 0x30 fragment's first word (its flags), bit 1, is
   `s3dSetMaterialDefTwoSided` (`createMaterialDefinitionFromFileContext` @1002fc90; the material's
   +0x20). eqgfx culls back faces itself, a triangle at a time (`processDynamicMeshBackfaceCulling`
@@ -454,8 +464,8 @@ Things learned about the files:
 - A masked texel is drawn at alpha 192 and over (`initializeRenderDeviceState`'s alpha reference), but
   16 and over for the textures of a file whose name has `_chr` or `equip` in it (`t3dLoadWorldFile`
   flags its bitmaps 0x80, and `flushSpecialEffects` uses 0x10 for them): the Luclin skirts' DXT5
-  alpha is mostly 96..127. We draw at 128 and over, and load those files' masked textures as alpha
-  0 or 255 by 16 (`TextureCache::SetMaskReference`).
+  alpha is mostly 96..127. We draw the zone's at 128 and over; those files' keep their alpha over 16
+  and are blended by it (`TextureCache::SetMaskReference`, What draws a skeleton).
 - Additive surfaces (fires, glows, glass) aren't fogged: `flushSpecialEffects` (@1006d820) turns
   `D3DRS_FOGENABLE` off around its ONE/ONE batches, the particle clouds' sprites with them (the
   warrior's Blade of Strategy, IT142, glows by one). Ours: `Material::fog`, `ParticleCloudDef::fog`.
@@ -699,8 +709,9 @@ of a Lake Rathetear rowboat and a Stormbreaker spawned with `#npctypespawn 770`.
 - **Models:** a boat's `<tag>_ACTORDEF` is a mesh, not a skeleton: `SHIP` and `LAUNCH` in the
   zones' own `_chr.s3d` (butcher, erudnext, erudsxing, freporte, qeynos, oot, timorous...), `GSP`
   (the ghost ship) in `oot_chr`, `BOAT` in `global_chr`. `CreatePlayerActor` makes any actor of it
-  (`r3dCreateActorEx`), scaled by `SetHeights` as any spawn (size / 5) with its origin at the
-  spawn's position. `EQPlayer::GetActorTag` gives race 72 no gender letter but race 73's men an
+  (`r3dCreateActorEx`), scaled by `SetHeights` whatever its size (72 by 2, 73, 114 and 141 by 1) with
+  its origin 0.1 over its feet. `EQPlayer::GetActorTag` gives race 72 `SHIP` for gender 0 and `PRE`
+  for any other (Firiona Vie's second ship), with no gender letter, but race 73's men an
   `M` (`LAUNCHM`, which no file has: a gender 0 launch falls back, as in eqgame). We build them in
   `CharacterModels::BuildStatic`: the `_DMSPRITEDEF` on one bone, and its polygons without the
   passable flag (0x10) as its solid triangles.
@@ -1061,6 +1072,11 @@ the rejection).
   %2, %3, %4, moving to safe point." (eqstr 1279: the zone's full name, `%.3f` each, y first;
   `CEverQuest_dsp_chat`) and `CDisplay_MoveLocalPlayerToSafeCoords`. Checked on a replay
   (`frontend_preview ... fall`).
+- **An actor made outside every region** (`CDisplay::CreatePlayerActor` @004adf2c;
+  `ZoneView::PlacePlayer`, for us): `Position.z` goes up 2 at a time, 4 times at most, until
+  `t3dGetRegionFromWorldAndXYZ` finds a region, else `Position` is the zone's safe point. A new
+  halfling warrior needs it: `InitPlayerStart`'s z 28 is in the slab under Rivervale's guildhall
+  (its floor at 36), and EQMacEmu's zone snaps it to about 22 plus the offset, too low for 8 to reach.
 - **`CDisplay_MoveLocalPlayerToSafeCoords`** (@004b459c; `ZoneView::MoveToSafePoint`): `Position`
   the safe point (our center), `MovementSpeed`, `X/Y/Z` and `Heading` 0, the climb
   (`ActorInfo`+0x189) and `AttachedEntity` and the touched switch cleared, the profile's boat
@@ -1157,11 +1173,15 @@ the rejection).
   with a skill under 1 or 254 (`EQSwitch_GetSwitchDamage2`); otherwise the cursor's item id (0xffff
   for none), with our Pick Lock skill (`HasSkill(35)`) for lockpicks (common, item type 12), the
   item's `HouseLockID` (Item_Struct @284) for item type 39, and 0 for a key (33), a container, a
-  book or anything else. `UseSwitch` caps the skill at 0xfe. Type 39 on a door of type 56 also sends
+  book or anything else. `UseSwitch` (@00521d91) reaches a door within a quarter
+  of its model's radius, our height and 20, across the ground only (`CDisplay_TrueDistance` with 0 for
+  the height): a door whose origin is far over or under us still opens. It caps the skill at 0xfe. Type 39 on a door of type 56 also sends
   0x410f (MSG_REQ_HOUSELOCK), Sony's housing, which isn't ours. The lock's answer is the zone's.
   The zone answers everyone with `OP_MoveDoor {id, state}` (2 opening, 3 closing), which is
   `ChangeState`. A door is solid where it stands, so closed doors block, lifts carry, and the camera
-  stops at them. Our own floor drop (`GetPlayerFloorHeight`) goes by `CDisplay_IsCollisionValid`,
+  stops at them. A triangle blocks only from its front (`checkRayTriangleCollision` @10004760): the Plane
+  of Sky's islands can be walked off, and so can the pillar round the Plane of Hate's safe point, 0, 0, 0,
+  from inside. Our own floor drop (`GetPlayerFloorHeight`) goes by `CDisplay_IsCollisionValid`,
   which takes only switches of 8..59 and 78..114 (70 only in zone 59) but the plates (50, 51) for
   floors: a swinging door (0..7) opening onto us passes through rather than lifting us, as do the
   portcullises and gates (60..77); the lifts are 54 and 59. The sideways sweep's callback (@0050418b)
@@ -1232,7 +1252,9 @@ the rejection).
   with the model's origin `ModelHeightOffset` (3.125 x size / 5) over the feet. The models are built for
   that, ~6.5 units tall with their feet ~3.125 under the origin, once their bones' scales are applied:
   a halfling (3.5) is 4.7 tall, a human (6) 8. Races 63, and 42 and 120 neuter, are shrunk to 0.45 of
-  that, for global6's larger `WOL` and `WOE`. The world keeps the first definition of a name and
+  that, for global6's larger `WOL` and `WOE`. Some have a scale and an offset of their own whatever
+  their size: the dragons 49, 158 and 196 1 and 20, 108 0.05 and 3, the boats 0.1 over
+  their feet (`render::SetHeights`). The world keeps the first definition of a name and
   `StartWorldDisplay` loads a zone's `_chr` files after `InitWorld`'s globals, so a name both have
   is the global's (`CharacterModels::AddZone` puts the zone's last): Misty Thicket's wolves are
   global6's `WOL`, not `misty_chr`'s old one. Their names float over them within 120 units,
@@ -1266,7 +1288,13 @@ the rejection).
   `UpdatePlayerVisibility` hides it, see Invisible spawns). The server updates a moving NPC only for
   clients in its range, so one that walks out of range walks on for 12 s and stops there. Ours:
   `SpawnActor::Step`, timed from when we took the update.
-- **What they play** (`CDisplay::ProcessAnimation`, for us too): idle, with a fidget one time in
+- **A fidget waits for the idle to come round:** `PlayAnimationTrack2` (@004d938f, `isKeyEventValid`
+  @004db2ba) drops an idle or fidget asked for (its last argument 0) until the track playing has gone
+  round once (`t3dGetDagNumCycles`), and the idle, asked for each frame, starts that count again on the
+  first frame after. So the once-a-second roll makes a fidget only on the very frame a round of the
+  idle ends: dragons and giants, whose idles run 2 to 3.5 s, seldom fidget, and with them their fidget
+  loop sounds (`SpawnActor::IdleCycled`, `ZoneView::ChooseAnimation`). It depends on the frame rate.
+- **What they play** (`CDisplay::ProcessAnimation`, for us too): idle, with a fidget rolled one time in
   four each second (pets one in a hundred; none for anyone while our auto attack, `__Attack`, is
   on; sitting, the sitting idle `P07` and fidget `O03` once sat down); shuffling (`P03`, backwards for a positive turn speed; ducked, `L06`) while turning on the spot, by the keys or the mouse (`CEverQuest_procMouse` @00537707 sets `MovementSpeedHeading` too), and played out before the idle (ours: `ZoneView::ChooseAnimation`); crouch walking (`L06`) ducked and moving; walking, or running once faster than the
   walk speed, at `1 + velocity / 2`; swimming or treading water; jumping and falling. Stances play
@@ -1333,8 +1361,11 @@ the rejection).
   number), `UpdateEquipmentDisplay`'s weapons (the ranged item in the left hand when both hands are
   empty) and `UpdateLight` (@004f0c7b: the brightest worn light, a lightstone in a general slot
   over it, and a flame, light types 1, 2, 4 and 6, out while ActorInfo+0xa1, SwimmingWaterType,
-  says our body's in water; `DoMainLoop` runs it every frame, so the light comes back as we leave
-  the water: `ZoneSession::SetBodyInWater`). The slots that changed go to the zone as
+  says our body's in water). `DoMainLoop` runs it once, before its loop. Going into the water,
+  `EQPlayer::bodyEnvironmentChange` (@0050baed) puts our flame out, tells the zone, and turns a lit
+  torch in the secondary hand (IT36) into the unlit IT13; it stays out as we leave the water, till our
+  items next move (`ZoneSession::SetBodyInWater`). Another spawn's light is only asked about water as it
+  changes (`CDisplay::ChangeLight` @004af2a3). The slots that changed go to the zone as
   `OP_WearChange` and the light as `OP_SpawnAppearance`. `CanItemEquipInSlot` (@004f0db4) lets a
   weapon into the secondary hand by `EQ_Character::HasSkill(0x16)`, the class table's Dual Wield
   (`Skills::HasSkill`), not the profile's value alone. `CInvSlot::HandleLButtonUp` does nothing at

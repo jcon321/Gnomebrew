@@ -441,6 +441,14 @@ void ZoneView::MouseLookPitch(float degrees)
 		m_pitch = std::max(m_pitch, -45.0f);
 }
 
+void ZoneView::FaceNorth()
+{
+	m_movement.FaceNorth();
+	m_heading = 0;
+	m_mouse_turn = 0;
+	m_position_dirty = true;
+}
+
 void ZoneView::FaceCamera()
 {
 	Turn(m_orbit);
@@ -544,8 +552,10 @@ void ZoneView::ZoomBy(float delta)
 
 void ZoneView::PlacePlayer()
 {
+	bool made = false;
 	if (m_model_dirty) {
 		m_model_dirty = false;
+		made = true;
 		m_model.reset();
 		if (m_appearance) {
 			std::string error, object;
@@ -565,8 +575,19 @@ void ZoneView::PlacePlayer()
 		return;
 	m_position_dirty = false;
 
-	// The server's z is the model's center height, size / 5 * 3.125 over the feet
-	// (Mob::CalcZOffset). Settle the feet onto the floor right below, like
+	// CDisplay::CreatePlayerActor: an actor made outside every region goes up 2 at a time, 8 at
+	// most, to one, else to the zone's safe point (a new halfling warrior, between two floors).
+	if (made && !m_zone.Regions().Empty()) {
+		auto in_region = [&](const render::Vec3 &server) {
+			return m_zone.Regions().RegionAt({server.y, server.x, server.z}) >= 0;
+		};
+		render::Vec3 at = m_server_position;
+		for (int raise = 0; raise < 4 && !in_region(at); ++raise)
+			at.z += 2;
+		m_server_position = in_region(at) ? at : render::Vec3{m_info.safe_x, m_info.safe_y, m_info.safe_z};
+	}
+
+	// The server's z is the model's center height, ModelHeightOffset over the feet. Settle the feet onto the floor right below, like
 	// EQPlayer::PositionOnFloor, in case the zone's floor and the server's map differ a little.
 	float height = 6; // the size, which the model is drawn 1.25 x as tall as
 	if (m_appearance)
@@ -579,7 +600,7 @@ void ZoneView::PlacePlayer()
 	if (m_distance <= 0)
 		m_distance = m_zoom_target = height * 2 + 6;
 	m_movement.SetRace(m_appearance ? m_appearance->race : 1);
-	m_movement.SetModelHeightOffset(m_appearance && render::IsObjectRace(m_appearance->race) ? MyCenter() : -1);
+	m_movement.SetModelHeightOffset(MyCenter());
 	m_movement.Place(m_feet, m_heading, height, m_walk_speed, m_run_speed, m_info.gravity);
 	m_movement.SetEyeHeight(MyEyeHeight());
 	m_placed = true;
@@ -590,7 +611,7 @@ void ZoneView::PlacePlayer()
 float ZoneView::MyCenter() const
 {
 	// Our ModelHeightOffset: the server's z over our feet.
-	return render::ModelHeightOffset(m_appearance ? m_appearance->race : 1, m_height);
+	return m_appearance ? render::SetHeights(m_appearance->race, m_appearance->gender, m_height, true).offset : m_height * 0.625f;
 }
 
 float ZoneView::MyEyeHeight() const
@@ -660,7 +681,7 @@ void ZoneView::StopRiding()
 	m_feet = feet;
 	m_movement.SetMounted(false);
 	m_movement.SetRace(m_appearance ? m_appearance->race : 1);
-	m_movement.SetModelHeightOffset(m_appearance && render::IsObjectRace(m_appearance->race) ? MyCenter() : -1);
+	m_movement.SetModelHeightOffset(MyCenter());
 	m_movement.Place(m_feet, m_heading, m_height, m_walk_speed, m_run_speed, m_info.gravity);
 	m_movement.SetEyeHeight(MyEyeHeight());
 	m_server_position = {m_feet.y, m_feet.x, m_feet.z + MyCenter()};
@@ -1581,11 +1602,18 @@ void ZoneView::ChooseAnimation(float ms)
 				animation = fidget;
 			else {
 				animation = idle;
+				// Only on the frame a round of the idle ends: SpawnActor::IdleCycled.
+				const double round = m_model->AnimationMs(idle);
+				if (m_animation != idle || m_animation_ms < m_idle_cycles * round)
+					m_idle_cycles = 0;
+				const bool cycled = m_animation == idle && round > 0 && m_animation_ms >= (m_idle_cycles + 1) * round;
+				if (cycled)
+					m_idle_cycles = static_cast<int>(m_animation_ms / round);
 				if (m_idle_ms - m_fidget_ms > 1000) {
 					m_fidget_ms = m_idle_ms;
 					m_fidget_random = m_fidget_random * 1664525u + 1013904223u;
 					int roll = static_cast<int>((m_fidget_random >> 8) % 100) + 1;
-					if (roll > 75 && !m_auto_attack && m_animation == idle && m_model->HasAnimation(fidget))
+					if (roll > 75 && !m_auto_attack && cycled && m_model->HasAnimation(fidget))
 						animation = fidget;
 				}
 			}
@@ -2475,6 +2503,7 @@ void ZoneView::Render(Canvas &canvas, uint64_t now_ms)
 	m_zone.SetDynamicLod(m_dynamic_lod);
 	m_zone.Draw(*m_renderer, now_ms, scene_lights, true);
 	m_renderer->SetVertexLight({1, 1, 1}, {0, 0, 0});
+	m_zone.DrawParticles(*m_renderer, now_ms, light.ambient);
 	m_times.zone = since(start);
 	start = Clock::now();
 	// Our own model isn't drawn in first person (but for the head camera's), or with the camera
@@ -2749,9 +2778,9 @@ void ZoneView::DrawDebugOverlays(Canvas &canvas) const
 std::string ZoneView::SpawnModelKey(const ZoneSpawn &spawn)
 {
 	char key[512];
-	int length = snprintf(key, sizeof(key), "%u/%u/%u/%.2f/%u/%u/%u/%u.%u.%u.%u.%u.%u/%d", spawn.race, spawn.gender, spawn.face,
+	int length = snprintf(key, sizeof(key), "%u/%u/%u/%.2f/%u/%u/%u/%u.%u.%u.%u.%u.%u/%d%d", spawn.race, spawn.gender, spawn.face,
 		spawn.size, spawn.body_texture, spawn.helm, spawn.class_id, spawn.hair_style, spawn.hair_color, spawn.beard,
-		spawn.beard_color, spawn.eye_color1, spawn.eye_color2, spawn.default_features ? 1 : 0);
+		spawn.beard_color, spawn.eye_color1, spawn.eye_color2, spawn.default_features ? 1 : 0, spawn.npc == 0 ? 1 : 0);
 	for (int k = 0; k < render::EquipSlots; ++k)
 		length += snprintf(key + length, sizeof(key) - static_cast<size_t>(length), "/%u:%08x", spawn.equipment[k], spawn.colors[k]);
 	return key;
@@ -2768,6 +2797,7 @@ std::shared_ptr<render::CharacterModel> ZoneView::SpawnModel(const ZoneSpawn &sp
 	appearance.gender = spawn.gender;
 	appearance.face = spawn.face;
 	appearance.height = spawn.size;
+	appearance.player = spawn.npc == 0;
 	appearance.texture = spawn.body_texture;
 	appearance.helm = spawn.helm;
 	appearance.class_id = spawn.class_id;
@@ -3101,10 +3131,10 @@ void ZoneView::UpdateSpawns(const std::map<uint16_t, ZoneSpawn> &spawns, uint16_
 		view.actor.auto_attack = m_auto_attack;
 		view.actor.Update(*spawn, size, m_info.gravity, now_ms);
 		if (view.light != spawn->light && m_dynamic_lights)
-			view.lit = spawn->light;
+			view.lit = render::Swimming(view.actor.BodyEnvironment()) && !render::CarriedLightShinesInWater(spawn->light) ? 0 : spawn->light;
 		view.light = spawn->light;
 		view.warm = spawn->body_type != 3 && spawn->body_type != 5 && spawn->body_type != 8 && spawn->body_type != 12;
-		view.center_height = render::ModelHeightOffset(spawn->race, size);
+		view.center_height = render::SetHeights(spawn->race, spawn->gender, size, spawn->npc == 0).offset;
 		view.size = size;
 		render::Transform dag;
 		view.attached = RiderDag(horse, dag);
@@ -3127,14 +3157,13 @@ void ZoneView::UpdateSpawns(const std::map<uint16_t, ZoneSpawn> &spawns, uint16_
 
 void ZoneView::PlaceCarriedLights(uint64_t now_ms)
 {
-	// ChangeLight / MoveLight: 2 in front of the spawn and 4 over its center, none in water but
-	// the magic ones.
+	// ChangeLight / MoveLight: 2 in front of the spawn and 4 over its center. Whether water puts it
+	// out is asked as the light changes (`lit`) and as our own body goes in (SetBodyInWater), not here.
 	m_carried_lights.clear();
 	m_carried_light_regions.clear();
-	auto add = [&](uint8_t type, const render::Vec3 &feet, float center_height, float heading, render::Environment body) {
+	auto add = [&](uint8_t type, const render::Vec3 &feet, float center_height, float heading) {
 		render::PointLight light;
-		if (!type || (render::Swimming(body) && !render::CarriedLightShinesInWater(type)) ||
-			!render::CarriedLight(type, m_info.short_name.c_str(), now_ms, light.color, light.radius))
+		if (!type || !render::CarriedLight(type, m_info.short_name.c_str(), now_ms, light.color, light.radius))
 			return;
 		float a = render::HeadingToRadians(heading);
 		light.position = feet + render::Vec3{std::cos(a) * 2, std::sin(a) * 2, center_height + 4};
@@ -3142,9 +3171,9 @@ void ZoneView::PlaceCarriedLights(uint64_t now_ms)
 		m_carried_light_regions.push_back(m_zone.Regions().RegionsTouched(light.position, light.radius));
 	};
 	if (m_placed)
-		add(m_my_lit, m_feet, MyCenter(), m_heading, m_movement.BodyEnvironment());
+		add(m_my_lit, m_feet, MyCenter(), m_heading);
 	for (const auto &[id, view] : m_actors)
-		add(view.lit, view.Feet(), view.center_height, view.actor.Heading(), view.actor.BodyEnvironment());
+		add(view.lit, view.Feet(), view.center_height, view.actor.Heading());
 	// The missiles' (CreateLight, MoveLight): right where they are.
 	for (const Missiles::Missile &missile : m_missiles.All()) {
 		render::PointLight light;
@@ -3239,10 +3268,10 @@ void ZoneView::PoseSpawn(SpawnView &view, const ZoneSpawn &spawn, uint64_t now_m
 	view.actor.auto_attack = m_auto_attack;
 	view.actor.Update(spawn, size, m_info.gravity, now_ms);
 	if (view.light != spawn.light && m_dynamic_lights)
-		view.lit = spawn.light;
+		view.lit = render::Swimming(view.actor.BodyEnvironment()) && !render::CarriedLightShinesInWater(spawn.light) ? 0 : spawn.light;
 	view.light = spawn.light;
 	view.warm = spawn.body_type != 3 && spawn.body_type != 5 && spawn.body_type != 8 && spawn.body_type != 12;
-	view.center_height = render::ModelHeightOffset(spawn.race, size);
+	view.center_height = render::SetHeights(spawn.race, spawn.gender, size, spawn.npc == 0).offset;
 	view.size = size;
 
 	// Up close they move with the floor and the water under them; far off they just carry on.

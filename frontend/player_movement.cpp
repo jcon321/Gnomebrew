@@ -597,14 +597,20 @@ bool PlayerMovement::FloorUnder(const render::Vec3 &center, const render::ZoneSc
 	// Its start outside every region (s3dGetRegionNumberFromWorldAndXYZ 0) has no floor.
 	if (!scene.Regions().Empty() && scene.Regions().RegionAt(from) < 0)
 		return false;
-	render::Vec3 to = from - render::Vec3{0, 0, 1000};
-	float fraction;
+	// Down to z -32767, however far that is: the Plane of Sky's islands have only the bottom of the
+	// invisible shell round the zone under their edges, and without a floor CanIFitHere undoes the
+	// step off. The first 1000 on their own keep a near floor's height exact.
+	constexpr float Near = 1000, Bottom = -32767;
+	float fraction, depth = Near;
 	render::Vec3 hit_normal{0, 0, 1};
-	if (!scene.SphereHit(from, to, radius, fraction, &hit_normal, true, vehicle, true))
-		return false;
+	if (!scene.SphereHit(from, from - render::Vec3{0, 0, depth}, radius, fraction, &hit_normal, true, vehicle, true)) {
+		depth = from.z - Bottom;
+		if (depth <= Near || !scene.SphereHit(from, from - render::Vec3{0, 0, depth}, radius, fraction, &hit_normal, true, vehicle, true))
+			return false;
+	}
 	if (normal)
 		*normal = hit_normal.z < 0 ? hit_normal * -1.0f : hit_normal;
-	floor_z = from.z - 1000 * fraction - radius + 0.001f;
+	floor_z = from.z - depth * fraction - radius + 0.001f;
 	return true;
 }
 

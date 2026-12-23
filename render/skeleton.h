@@ -28,6 +28,9 @@ namespace render
 	SkeletonAnimation LoadAnimation(const std::vector<const WldFile *> &wlds, const WldSkeleton &skeleton,
 		const std::string &animation, const std::string &own_code, const std::string &source_code);
 
+	// One track of an animation at time_ms, looping: its frames blended, the last back into the first.
+	WldBoneTransform PoseTrack(const SkeletonAnimation &animation, size_t track, uint64_t time_ms);
+
 	// Model-space transform of every bone, at time_ms into the animation (nullptr: the base pose).
 	// Frames are interpolated; a looping one blends its last frame back into the first, one that
 	// doesn't loop stops on its last frame.

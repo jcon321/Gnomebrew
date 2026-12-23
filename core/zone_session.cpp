@@ -1512,7 +1512,28 @@ void ZoneSession::SetBodyInWater(bool in_water)
 	if (in_water == m_body_in_water)
 		return;
 	m_body_in_water = in_water;
-	UpdateAppearance();
+	const uint8_t light = m_self.light;
+	if (!in_water || light == 0 || (light > 2 && light != 4 && light != 6))
+		return;
+	auto held = m_items.find(Inventory::Secondary);
+	if (held != m_items.end() && held->second.idfile == "IT36") {
+		m_torch_out = true;
+		++m_self.look_serial;
+	}
+	m_self.light = 0;
+	TellLight();
+}
+
+void ZoneSession::TellLight()
+{
+	// SpawnAppearance_Struct {u16 spawn, u16 type, u32 value}.
+	uint8_t body[8] = {};
+	memcpy(body, &m_my_id, 2);
+	uint16_t type = AppearanceLight;
+	memcpy(body + 2, &type, 2);
+	uint32_t value = m_self.light;
+	memcpy(body + 4, &value, 4);
+	Send(ZoneOp::SpawnAppearance, body, sizeof(body), "OP_SpawnAppearance light " + std::to_string(m_self.light));
 }
 
 void ZoneSession::UpdateAppearance()
@@ -1546,8 +1567,10 @@ void ZoneSession::UpdateAppearance()
 		Send(ZoneOp::WearChange, body, sizeof(body),
 			"OP_WearChange slot " + std::to_string(k) + " material " + std::to_string(material[k]));
 	}
-	if (looks)
+	if (looks) {
 		++m_self.look_serial;
+		m_torch_out = false;
+	}
 
 	auto at = [&](int16_t slot) -> const ZoneItem * {
 		auto it = m_items.find(slot);
@@ -1573,16 +1596,8 @@ void ZoneSession::UpdateAppearance()
 		light = 0;
 	if (light != m_self.light) {
 		m_self.light = light;
-		// CDisplay::ChangeLight -> CEverQuest_SendLightInfo: SpawnAppearance_Struct {u16 spawn, u16 type, u32 value}.
-		if (tell && m_dynamic_lights) {
-			uint8_t body[8] = {};
-			memcpy(body, &m_my_id, 2);
-			uint16_t type = AppearanceLight;
-			memcpy(body + 2, &type, 2);
-			uint32_t value = light;
-			memcpy(body + 4, &value, 4);
-			Send(ZoneOp::SpawnAppearance, body, sizeof(body), "OP_SpawnAppearance light " + std::to_string(light));
-		}
+		if (tell && m_dynamic_lights) // CDisplay::ChangeLight
+			TellLight();
 	}
 }
 

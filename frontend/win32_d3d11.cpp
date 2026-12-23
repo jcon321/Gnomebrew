@@ -576,7 +576,8 @@ namespace
 		uint32_t count = static_cast<uint32_t>(m_indices.size()) - first;
 		if (count == 0)
 			return;
-		float texel_alpha = !material.texel_alpha || !material.texture ? 0.0f
+		float texel_alpha = material.texture && material.blend == render::Blend::MaskedSoft ? 1.0f
+		                    : !material.texel_alpha || !material.texture ? 0.0f
 		                    : material.blend == render::Blend::Translucent ? 1.0f
 		                    : material.blend == render::Blend::Additive    ? 2.0f
 		                                                                   : 0.0f;
@@ -623,12 +624,13 @@ namespace
 		ID3D11DeviceContext *context = m.context.Get();
 		if (!m_state || m_state->blend != state.blend || m_state->background != state.background) {
 			context->PSSetShader(state.blend == render::Blend::Masked ? m.masked_ps.Get() : m.scene_ps.Get(), nullptr, 0);
-			ID3D11BlendState *blend = state.blend == render::Blend::Translucent || state.blend == render::Blend::Detail ? m.blend_alpha.Get()
+			ID3D11BlendState *blend = state.blend == render::Blend::Translucent || state.blend == render::Blend::Detail || state.blend == render::Blend::MaskedSoft
+			                              ? m.blend_alpha.Get()
 			                          : state.blend == render::Blend::Additive  ? m.blend_add.Get()
 			                                                                    : m.blend_opaque.Get();
 			context->OMSetBlendState(blend, nullptr, 0xffffffff);
 			ID3D11DepthStencilState *depth = state.background || state.blend == render::Blend::Detail ? m.depth_background.Get()
-			                                 : state.Solid()  ? m.depth_write.Get()
+			                                 : state.Solid() || state.blend == render::Blend::MaskedSoft ? m.depth_write.Get()
 			                                                  : m.depth_test.Get();
 			context->OMSetDepthStencilState(depth, 0);
 		}
@@ -692,7 +694,7 @@ namespace
 		m_sorted.clear();
 		for (uint32_t b = 0; b < m_batches.size(); ++b) {
 			const Batch &batch = m_batches[b];
-			if (batch.background || batch.Solid() || batch.blend == render::Blend::Detail)
+			if (batch.background || batch.Solid() || batch.blend == render::Blend::Detail || batch.blend == render::Blend::MaskedSoft)
 				continue;
 			for (uint32_t i = batch.first; i < batch.first + batch.count; i += 3) {
 				float depth = -1e30f;
@@ -792,6 +794,9 @@ namespace
 				context->VSSetConstantBuffers(0, 1, m.scene_pass.GetAddressOf());
 				context->PSSetConstantBuffers(0, 1, m.scene_pass.GetAddressOf());
 			}
+
+			// Characters' soft masked textures, in draw order.
+			draw_batches(m_batches, [](const Batch &b) { return !b.background && b.blend == render::Blend::MaskedSoft; });
 
 			// Translucent and additive, back to front.
 			const Batch *run = nullptr;

@@ -814,6 +814,7 @@ void WindowManager::Pieces(TextRenderer &text, uint64_t now_ms, std::vector<Reta
 			// that alpha for its textures and background only, so its text never fades.
 			auto start = std::chrono::steady_clock::now();
 			canvas.SetAlpha(EffectiveAlpha(w));
+			w.wnd.SetUnfadedAlpha(w.settings.alpha);
 			w.wnd.SetBackground(w.settings.tint, w.settings.texture);
 			w.wnd.Draw(canvas, text, *m_textures, now_ms);
 			canvas.SetAlpha(255);

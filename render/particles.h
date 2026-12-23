@@ -31,6 +31,8 @@
 #include <functional>
 #include <vector>
 
+class WldFile;
+
 namespace render
 {
 	struct ParticleCloudDef
@@ -91,6 +93,10 @@ namespace render
 	// take it (t3dCreateParticleCloud); the ones already going keep theirs.
 	void SetPCloudDensity(float density);
 	float PCloudDensity();
+
+	class TextureCache;
+	// A 0x34 as t3dDefineParticleCloud keeps it, with its sprite's frames; false when it isn't one.
+	bool ReadCloudDef(const WldFile &wld, TextureCache &textures, int index, ParticleCloudDef &def);
 
 	class ParticleCloud
 	{

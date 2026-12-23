@@ -29,6 +29,7 @@ namespace render
 		mutable std::vector<std::vector<uint8_t>> blocks;
 		uint8_t block_format = 0;
 		bool has_alpha = false;
+		bool soft_mask = false; // masked, and some of its alpha is in between: Blend::MaskedSoft
 		uint32_t average = 0; // the 1x1 mip's texel: the whole texture's color
 		// The GPU copy, made by the Direct3D renderer (Renderer::Prepare, or the first time it draws
 		// the texture) and released with it.
@@ -47,6 +48,10 @@ namespace render
 	{
 		Opaque,
 		Masked,      // texels with alpha < 128 are skipped
+		// A character's masked texture whose alpha isn't all or nothing: its texels are blended by
+		// their alpha (none under 8), writing depth, in the order drawn, after the solid ones and the
+		// sky and before the sorted ones (eqgfx's flushSpecialEffects @10065180).
+		MaskedSoft,
 		Translucent, // blended at Material::opacity, drawn after opaque, back to front
 		Additive,
 		// Over what's solid, in the order drawn, before the sky and the sorted ones: blended by each

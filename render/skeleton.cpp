@@ -93,6 +93,13 @@ namespace render
 		};
 	}
 
+	WldBoneTransform PoseTrack(const SkeletonAnimation &animation, size_t track, uint64_t time_ms)
+	{
+		WldBoneTransform pose;
+		FrameAt(&animation, time_ms, true).Pose(track, pose);
+		return pose;
+	}
+
 	std::vector<Transform> PoseSkeleton(const WldSkeleton &skeleton, const SkeletonAnimation *animation, uint64_t time_ms,
 		bool loop, const SkeletonAnimation *legs, uint64_t legs_ms, const std::vector<bool> *upper)
 	{
