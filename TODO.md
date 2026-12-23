@@ -2088,7 +2088,8 @@ rules of its own.
     - **Done:** a switch in a raid (`frontend/raid_state.*`), and bots taking a raid invitation.
     - **Done:** spells in the book by themselves, at login and at each level, for bots and the player's own characters
       (the server's `autoscribe.lua`).
-    - **To do:** the later phases.
+    - **Done:** `/bot sync [NAME]`, up to the player's level with its skills, keys and zone flags (the server's `#botsync`).
+    - **To do:** the later phases. Of phase 2: spell sets for other classes than the healers, and the rest.
     - **To do:** the other zone's weather after a switch into it (the bot has had its `OP_Weather`).
     - **To do:** the chat server (UCS) stays logged in as the character first entered with.
     - **To do:** a chat window the other character's layout doesn't have loses its text in a switch.

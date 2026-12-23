@@ -203,6 +203,34 @@ std::string BotRunner::Come(const std::string &name)
 	return {};
 }
 
+std::string BotRunner::Sync(const std::string &name)
+{
+	std::lock_guard<std::mutex> lock(m_mutex);
+	BotHooks::You you;
+	{
+		std::lock_guard<std::mutex> lock_you(m_you_mutex);
+		you = m_you;
+	}
+	if (you.level <= 0)
+		return "You can't do that between zones.";
+	if (!name.empty()) {
+		Bot *bot = m_party.Find(name);
+		if (!bot)
+			return Absent(name);
+		if (!bot->Connection().InZone())
+			return bot->Name() + " can't do that just now: " + Status(*bot) + ".";
+		bot->Sync(you.level, you.name, NowMs());
+		return {};
+	}
+	bool any = false;
+	for (auto &bot : m_party.Bots())
+		if (bot->Connection().InZone()) {
+			bot->Sync(you.level, you.name, NowMs());
+			any = true;
+		}
+	return any ? "" : "None of your bots is in the game.";
+}
+
 std::string BotRunner::Status(const Bot &bot)
 {
 	using State = BotConnection::State;
@@ -286,6 +314,7 @@ BotHooks BotRunner::Hooks()
 	};
 	hooks.add = [this](const NewBot &bot, const BotHooks::Login &login) { return Add(bot, login); };
 	hooks.come = [this](const std::string &name) { return Come(name); };
+	hooks.sync = [this](const std::string &name) { return Sync(name); };
 	hooks.dismiss = [this](const std::string &name) -> std::string {
 		std::lock_guard<std::mutex> lock(m_mutex);
 		Bot *bot = m_party.Find(name);

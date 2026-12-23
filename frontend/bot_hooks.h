@@ -25,6 +25,7 @@ struct BotHooks
 		uint32_t zone = 0;    // 0: between zones
 		float x = 0, y = 0, z = 0;
 		int hp = 0, max_hp = 0;
+		int level = 0;
 	};
 	// The local server, as the player logged in to it. Each bot has an account of its own there.
 	struct Login
@@ -39,6 +40,7 @@ struct BotHooks
 	// These answer "", or why not.
 	std::function<std::string(const NewBot &, const Login &)> add; // one that's made now comes to you; others stay where they are
 	std::function<std::string(const std::string &name)> come; // to you, from anywhere
+	std::function<std::string(const std::string &name)> sync; // up to your level, skills too; "" all of them
 	std::function<std::string(const std::string &name)> dismiss;
 	std::function<std::string(const std::string &name)> can_switch;
 	// The bot's character into `zone` and `state`, and the one that was there to the bot.

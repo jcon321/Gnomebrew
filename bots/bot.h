@@ -76,6 +76,9 @@ public:
 		m_come = true;
 		m_come_ms = 0;
 	}
+	// Up to this level, with its skills, and the leader's keys and flags if they're here: the server's
+	// #botsync. What comes of it is news.
+	void Sync(int level, const std::string &leader, uint64_t now_ms);
 	void ComeIfMade() { m_come_if_made = true; } // the same, once we're in, if this makes our character
 	std::string TakeNews() { return std::exchange(m_news, {}); } // for the player
 	// Why the player can't switch with us now, or "".
@@ -158,6 +161,8 @@ private:
 	uint64_t m_come_ms = 0;   // when we asked; 0 not yet
 	uint32_t m_come_zone = 0; // for where
 	Place m_come_to;
+
+	uint64_t m_sync_ms = 0; // when we asked; 0 not waiting for an answer
 
 	Trail m_trail;
 	bool m_following = false;

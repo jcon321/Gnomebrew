@@ -2063,6 +2063,10 @@ TEST(BotRoster)
 	CHECK(hooks.roster_changed().empty());
 	CHECK(hooks.can_switch("fernleaf").find("offline") != std::string::npos);
 	CHECK(hooks.dismiss("Nobody").find("no bot") != std::string::npos);
+	CHECK(hooks.sync("fernleaf").find("between zones") != std::string::npos);
+	you.level = 10;
+	hooks.frame(you);
+	CHECK(hooks.sync("fernleaf").find("offline") != std::string::npos && hooks.sync("").find("None") != std::string::npos);
 	CHECK(hooks.come("fernleaf").find("offline") != std::string::npos);
 }
 

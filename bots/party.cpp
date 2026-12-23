@@ -57,6 +57,7 @@ std::string Party::Swap(const std::string &name, ZoneSession &zone, CharacterSta
 	you.x = me.x, you.y = me.y, you.z = me.z;
 	you.hp = BotConnection::CurrentHp(zone);
 	you.max_hp = zone.MaxHp();
+	you.level = me.level;
 	SetLeader(you);
 	return {};
 }

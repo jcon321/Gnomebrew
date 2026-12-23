@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string_view>
 
 namespace
 {
@@ -232,6 +233,7 @@ void Bot::SwapCharacter(ZoneSession &zone, CharacterState &state, uint64_t now_m
 	std::swap(ours, state);
 	m_log("the player has " + was + " now, and I have " + Name());
 	m_come = m_come_if_made = m_following_out = false;
+	m_sync_ms = 0;
 	m_with.clear();
 	TakeOver(std::move(ours), now_ms);
 }
@@ -435,6 +437,11 @@ void Bot::Handle(const ZoneSession::Event &event, uint64_t now_ms, const PartyVi
 		m_log("level " + std::to_string(event.value));
 		break;
 	case Type::Message:
+		if (constexpr std::string_view Synced = "botsync: "; m_sync_ms != 0 && event.text.rfind(Synced, 0) == 0) {
+			m_sync_ms = 0;
+			m_news = Name() + ": " + event.text.substr(Synced.size()) + ".";
+			m_log(event.text);
+		}
 		// Why a cast or a blow didn't work: worth having in the log while we're at it.
 		if (m_cast.spell != 0)
 			m_log("(" + event.text + ")");
@@ -472,6 +479,12 @@ void Bot::Act(uint64_t now_ms, const PartyView &party)
 
 	if (m_raid_accept_ms != 0 && now_ms >= m_raid_accept_ms)
 		JoinRaid();
+
+	if (m_sync_ms != 0 && now_ms - m_sync_ms > 10000) {
+		m_sync_ms = 0;
+		m_news = Name() + " got no answer from the server.  It may be too old for that (pick a newer one in SINGLE PLAYER).";
+		m_log("the server didn't answer #botsync");
+	}
 
 	if (BeDead(now_ms))
 		return;
@@ -512,6 +525,12 @@ bool Bot::BeDead(uint64_t now_ms)
 		zone.RequestZoneChange(zone.Profile().bind_zone, 10);
 	}
 	return true;
+}
+
+void Bot::Sync(int level, const std::string &leader, uint64_t now_ms)
+{
+	m_sync_ms = now_ms;
+	m_connection.Zone().Say("#botsync " + std::to_string(level) + " " + leader);
 }
 
 bool Bot::ComeToLeader(uint64_t now_ms, const PartyView &party)

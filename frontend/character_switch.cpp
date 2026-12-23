@@ -51,6 +51,7 @@ void FrontEnd::BotFrame()
 			you.x = me.x, you.y = me.y, you.z = me.z;
 			you.hp = m_game_values.CurHp();
 			you.max_hp = m_zone.MaxHp();
+			you.level = me.level;
 		}
 	}
 	m_ui.bots.frame(you);
@@ -92,6 +93,8 @@ void FrontEnd::BotCommand(const std::string &args)
 		m_switch_to = name; // between frames: a window may be what asked
 	else if (what == "come" && !name.empty())
 		answer(m_ui.bots.come(name));
+	else if (what == "sync")
+		answer(m_ui.bots.sync(name));
 	else if (what == "camp" && !name.empty())
 		answer(m_ui.bots.dismiss(name));
 	else if (what.empty()) {
@@ -102,7 +105,7 @@ void FrontEnd::BotCommand(const std::string &args)
 			ChatOut(line, ChatType::Default);
 	}
 	else
-		ChatOut("Usage: /bot, /bot add <name> <class> [race], /bot switch <name>, /bot come <name>, /bot camp <name>", ChatType::Default);
+		ChatOut("Usage: /bot, /bot add <name> <class> [race], /bot switch <name>, /bot come <name>, /bot sync [name], /bot camp <name>", ChatType::Default);
 }
 
 std::string FrontEnd::CantSwitch() const

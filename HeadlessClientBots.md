@@ -379,19 +379,19 @@ in too) and as it gains a level, and puts every spell of its class up to its lev
 one too. When the 256 pages run out (a druid's or an enchanter's near 65), the lowest spells that aren't memorized make
 room for higher ones. It can't use `EVENT_CONNECT`: nothing in this server sets `firstlogon` back to 1, so it never comes.
 
-## Server: `#botsync <level>`
+## Server: `#botsync <level> [name]`
 
-The server needs little, and it may need no C++. Checked in `../my-eqmac-server`:
+Built, in the same directory and behind the same bucket: `botsync.lua`. In the game, `/bot sync NAME` sends it for one bot
+and `/bot sync` for all of them, with your level and your name. It:
 
-- An unknown `#` command goes to the Lua event `EVENT_COMMAND`. `quests/global/global_player.lua` is ours
-  (`#botcome`, above), so there's nothing of upstream's to merge.
-- Lua has `SetLevel(level, true)` and `MaxSkills()`.
+1. Raises the level to the one asked for, up to the server's cap (`Character:MaxLevel`). Never lowers it.
+2. Raises skills to what that level allows, with specializations to 50. Not fishing, trade skills, alcohol tolerance or
+   begging, which `MaxSkills()` would raise too.
+3. Copies the keys and zone flags of the character named, if they're in the same zone. Not a GM's: the server says a GM has
+   them all.
 
-What it does:
-
-1. Refuse unless bots are on (the data bucket below), which only a Single Player server has.
-2. Raise the level to the one asked for, up to the server's cap. Never lower it.
-3. Raise skills to their caps.
+Checked on 2026-12-23 on the local server: a cleric from 19 to 24 and to 59, which then memorized its new heals, and a key and a
+flag copied between two characters who aren't GMs.
 
 It gives no armor or weapons: bots start with what the server gives a new character.
 
@@ -404,21 +404,22 @@ only the skills it lacks. Spells need nothing from it: the level gained puts the
 making the character, wearing gear, memorizing, casting, trading and looting. A bot also scribes by itself any scroll
 it's carrying that it can use. (The test scripts for `gnomebrew-bots` do use GM commands, to set up a test.)
 
-A trap: **`SetLevel(level, true)` resets experience** to the start of that level. Skip it when the bot is already there.
+`SetLevel(level, true)` starts the level's experience over, so it's skipped when the character is already there.
 
-**Keys and flags follow you.** If you can enter a zone, your bots can. The sync copies them from your character, so it has
-to name you, and the server should check that you're both on this Single Player server. Keys are in `character_keyring`
+**Keys and flags follow you.** If you can enter a zone, your bots can. The sync copies them from your character, so it
+names you. Keys are in `character_keyring`
 and zone flags in `character_zone_flags`. Lua can check and add both (`KeyRingCheck`, `KeyRingAdd`, `HasZoneFlag`,
-`SetZoneFlag`), but no call to list keys was found, so the handler loops over a list of known keys and zones. Alternate abilities don't follow: bots earn them by playing.
+`SetZoneFlag`), but no call to list keys was found, so `botsync.lua` has a list of the keys in `keyring_data`, and tries every zone. Alternate abilities don't follow: bots earn them by playing.
 
 **Experience** is split by the normal rules, with a Single Player setting to raise the rate. The server already has the
 rules: `Character:ExpMultiplier`, `GroupExpMultiplier`, `RaidExpMultiplier` (0.6 by default) and `AAExpMultiplier`.
 
-The same sync runs when you hire a bot, when anyone comes off the bench, and when anyone gains a level.
+Later the same sync runs by itself when you hire a bot, when anyone comes off the bench, and when anyone gains a level.
 
 After a sync, the bot memorizes its spell set. That's the brain's job.
 
-**Turning it on:** the launcher sets a `gnomebrew-bots` data bucket through SQL, and the Lua checks it. No other install has it set, so the command is off everywhere else.
+**Turning it on:** the launcher sets a `gnomebrew-bots` data bucket through SQL, and the Lua checks it. `native/bots.sh on` in the server's repo sets it on the native
+server. No other install has it set, so the commands are off everywhere else.
 
 ## Accounts
 
@@ -542,7 +543,7 @@ How it works:
   leader, the fight, and the account. A bot keeps the parts it doesn't use and gives them back.
 - `BotRunner` (`bots/bot_runner.*`) is the bot thread. The game reaches it only through `BotHooks`
   (`frontend/bot_hooks.h`), and tells it each frame how you are. The swap runs between two steps, under the lock.
-- In the game, after a SINGLE PLAYER login: `/bot add NAME CLASS [RACE]`, `/bot switch NAME`, `/bot come NAME`, `/bot camp NAME`, `/bot`. A bot's
+- In the game, after a SINGLE PLAYER login: `/bot add NAME CLASS [RACE]`, `/bot switch NAME`, `/bot come NAME`, `/bot sync [NAME]`, `/bot camp NAME`, `/bot`. A bot's
   account is `bot` and its name, with your password. Bots camp when you do, and stop if you do.
 - `/bot` lists every bot made on this PC, online or offline: `[SinglePlayer] Bots` keeps them, from the first time each is in.
 - Refused: between zones, dead, camping, on a boat. A boat isn't worth the work.
@@ -558,7 +559,7 @@ How it works:
   death or a switch to somewhere else leaves it. One in the zone you're in follows you again.
 
 ### 2. A good group
-First `#botsync` and spell sets, run by hand, because testing a group needs leveled bots. No armor or weapons come
+First `#botsync` (built: `/bot sync`) and spell sets, run by hand, because testing a group needs leveled bots. No armor or weapons come
 with it.
 Then the shared picture and the leader, with warrior, cleric, enchanter and wizard tables, `.nav` and `.path` movement, camp and
 crawl, mana breaks, and recovering from a wipe.

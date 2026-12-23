@@ -534,7 +534,9 @@ named in them ("see The ground", "see Keymap") are GameLogic.md's:
   race picked at random if none's given; `/bot add NAME` brings back one that's made. A new one comes to where
   you are; one brought back stays where it logged out, and so does the character you leave by a switch. `/bot come NAME`
   brings one to you from any zone (the server's `#botcome`: its `quests/lua_modules/gnomebrew-bots`, which SINGLE PLAYER
-  turns on; an older server hasn't got it). Bots with you follow you through zone lines. Invite them to your group or raid. `/bot switch NAME` makes
+  turns on; an older server hasn't got it). `/bot sync [NAME]` brings one, or all of them, up to your level with the skills
+  to match, and gives them your keys and zone flags if you're in the same zone (`#botsync`, the same scripts). Bots with
+  you follow you through zone lines. Invite them to your group or raid. `/bot switch NAME` makes
   you that character and leaves the one you were to the bots; `/bot camp NAME` sends one out; `/bot` lists
   every bot you've made, online or offline (kept in `[SinglePlayer] Bots`). The same server scripts put every
   spell of a character's class up to its level in its book as it comes into a zone and as it levels, your own
