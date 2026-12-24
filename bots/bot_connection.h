@@ -44,6 +44,11 @@ public:
 	bool Start(uint64_t now_ms); // false: not a local server
 	void Camp();                 // out of the game properly: 30 s, then Offline
 	void CancelCamp();           // and back, while it's still in the zone
+	// The character off the server for good: out of the game if it's in it, then in again as far as the
+	// character list, and out once it isn't on it. Camp and CancelCamp do nothing from here on.
+	void Delete();
+	bool Deleting() const { return m_delete; }
+	bool Deleted() const { return m_deleted; }
 	// Trades characters with whoever runs `zone` (both in one): the session, the account and the way back
 	// through world. The rest of `state` is Bot's.
 	void SwapCharacter(ZoneSession &zone, CharacterState &state);
@@ -69,6 +74,7 @@ public:
 
 private:
 	void To(State state);
+	void Leave(); // camps, if it's in a zone
 	void Fail(uint64_t now_ms, const std::string &why, bool may_retry = true);
 	void PumpLogin(uint64_t now_ms);
 	void PumpWorld(uint64_t now_ms);
@@ -86,6 +92,8 @@ private:
 	bool m_wanted = false;     // we're to be in the game
 	bool m_played = false;     // the login server's asked for the world
 	bool m_created = false;
+	bool m_delete = false, m_deleted = false;
+	bool m_delete_sent = false; // on this world connection
 	bool m_no_character = false;
 	int m_rejections = 0;      // a new account's first login is always one
 	bool m_dead = false;       // since the zone was entered

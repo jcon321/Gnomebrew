@@ -38,12 +38,16 @@ private:
 	std::string Add(const NewBot &bot, const BotHooks::Login &login);
 	std::string Come(const std::string &name); // /bot come
 	std::string Sync(const std::string &name); // /bot sync, "" everyone
+	// The orders of one bot, or of everyone (""), changed. For one that isn't in the game, why not.
+	std::string Order(const std::string &name, const std::function<void(BotOrders &)> &change);
 	static std::string Status(const Bot &bot); // "online, waiting, in North Qeynos"
 	std::string Dismiss(const std::string &name); // /bot camp
 	std::vector<std::string> List();
 	std::vector<BotHooks::Info> Infos();
 	std::string Absent(const std::string &name) const; // why there's no such bot in the party
 	void Remember(const Bot &bot);
+	std::string Delete(const std::string &name, const BotHooks::Login &login); // /bot delete, once it's confirmed
+	static BotAccount AccountOf(const std::string &name, const BotHooks::Login &login);
 
 	const EqStr *m_strings = nullptr;
 	std::string m_record_dir;
@@ -65,6 +69,7 @@ private:
 
 	std::vector<KnownBot> m_roster; // every bot there is, in the game or not
 	bool m_roster_changed = false;
+	std::vector<std::string> m_deleted; // since the game last asked; under m_you_mutex
 
 	std::thread m_thread; // from the first bot on
 };

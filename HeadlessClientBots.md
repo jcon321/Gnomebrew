@@ -605,7 +605,15 @@ OPTIONS screen: those already move, size, minimize, fade and keep their place, a
 itself. Recalling a group logs its bots in, sends each `/bot come`, and invites them one at a time once they're in
 your zone, asking three times; one that isn't there in 2 minutes is given up on, and said so.
 
-What's missing: hiring that syncs by itself, and a bench.
+`/bot delete NAME`, and the window's Delete, ask in EQ's confirmation dialog, then the bot camps if it's in the game, logs in as far
+as the character list, and deletes itself from it (`BotConnection::Delete`). The account stays, empty. The server only marks a
+character of level 30 or more as deleted, so its name stays taken.
+
+Orders (`BotOrders`, kept by character in `Party`): stay or follow, and a stance. The brain knows them (`BrainMember`), so a bot
+that's out of the fight isn't the tank and gets no jobs it won't do. One that stays fights what comes within 75 of its place while
+the party's fight is elsewhere. A cast under way that the new stance doesn't allow is stopped.
+
+What's missing: hiring that syncs by itself, a bench, and orders kept from one game to the next.
 
 **Done when** you can hire a cleric at level 20 and have it fighting beside you without typing a command.
 

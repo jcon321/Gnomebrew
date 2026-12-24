@@ -53,7 +53,21 @@ bool BotConnection::Start(uint64_t now_ms)
 
 void BotConnection::Camp()
 {
+	if (m_delete)
+		return; // it's on its way out already
 	m_wanted = false;
+	Leave();
+}
+
+void BotConnection::Delete()
+{
+	m_delete = m_wanted = true;
+	m_retry_ms = 0;
+	Leave();
+}
+
+void BotConnection::Leave()
+{
 	if (m_state == State::InZone && m_zone->Camp()) {
 		m_camp_ms = 0; // the next pump sets it
 		To(State::Camping);
@@ -62,6 +76,8 @@ void BotConnection::Camp()
 
 void BotConnection::CancelCamp()
 {
+	if (m_delete)
+		return;
 	m_wanted = true;
 	if (m_state != State::Camping || m_zone->GetState() != ZoneSession::State::InZone)
 		return;
@@ -183,6 +199,7 @@ void BotConnection::PumpLogin(uint64_t now_ms)
 			m_world->SetVerbose(m_verbose);
 			if (m_verbose)
 				m_world->SetLogger(m_log);
+			m_delete_sent = false;
 			To(State::AtWorld);
 			if (!m_world->Begin(m_account.host, m_account.world_port, m_login_result.session_name, m_login_result.world_key))
 				Fail(now_ms, "couldn't reach the world server");
@@ -252,6 +269,25 @@ void BotConnection::PumpWorld(uint64_t now_ms)
 			bool have = false;
 			for (const CharacterSlot &slot : m_world->Characters())
 				have |= slot.name == m_account.character;
+			if (m_delete) {
+				// It answers with the list again.
+				if (have && !m_delete_sent) {
+					m_log("deleting " + m_account.character);
+					m_delete_sent = m_world->DeleteCharacter(m_account.character);
+				}
+				else if (have) {
+					Fail(now_ms, "the server didn't delete " + m_account.character, false);
+					return;
+				}
+				else {
+					m_deleted = true;
+					m_wanted = false;
+					m_world.reset();
+					To(State::Offline);
+					return;
+				}
+				break;
+			}
 			if (have)
 				m_world->EnterWorld(m_account.character);
 			else if (!m_created && !Create()) {
@@ -298,8 +334,8 @@ void BotConnection::PumpZone(uint64_t now_ms, std::vector<ZoneSession::Event> &e
 			m_failures = 0;
 			To(State::InZone);
 			m_log("in " + m_zone->Info().long_name);
-			if (!m_wanted)
-				Camp();
+			if (!m_wanted || m_delete)
+				Leave();
 			break;
 		case Type::ZoneApproved:
 			To(State::Zoning);

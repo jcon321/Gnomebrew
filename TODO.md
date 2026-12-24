@@ -2093,9 +2093,11 @@ rules of its own.
       bot: tanking and taunts, shared healing, mez, root, slow, nukes. Gems by class. `/bot log` shows what was decided and why.
     - **Done:** the bots' window (`/bot`, `frontend/bots_window.*`): every `/bot` command, the live log, and a background
       that goes see-through by itself. Groups saved by name and recalled into the player's group (`frontend/bot_groups.*`).
+      `/bot stay`, `follow`, `active`, `permissive` and `passive`: orders the brain goes by (`BotOrders`).
+      `/bot delete`, confirmed, takes the character off the server (`BotConnection::Delete`).
     - **To do:** the rest of phase 2: `.nav`/`.path` movement, camp and crawl, mana breaks, recovering from a wipe.
     - **To do:** the brain's missing jobs: buffs, cures, resurrection, resist debuffs, snares, off-tanks, pets, abilities besides taunt.
-    - **To do:** phase 3's hiring that syncs by itself, and a bench.
+    - **To do:** phase 3's hiring that syncs by itself, a bench, and orders kept from one game to the next.
     - **To do:** the later phases.
     - **To do:** the other zone's weather after a switch into it (the bot has had its `OP_Weather`).
     - **To do:** the chat server (UCS) stays logged in as the character first entered with.

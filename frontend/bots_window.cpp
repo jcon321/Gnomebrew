@@ -90,20 +90,33 @@ namespace
 	{
 		std::string x = "<?xml version=\"1.0\"?>\n<XML ID=\"EQInterfaceDefinitionLanguage\">\n";
 		// The bots.
-		x += List(BotList, 48, {{"Name", 78}, {"Lvl", 28}, {"Class", 78}, {"HP", 34}, {"Mana", 40}, {"Doing", 160}, {"Zone", 200}});
-		x += Button("BOTW_Login", "Log in", "Brings the bot into the game, where it was left", {2, 45, 58, 20});
-		x += Button("BOTW_Invite", "Invite", "Into your group: it has to be in your zone", {62, 45, 58, 20});
-		x += Button("BOTW_Come", "Come", "Brings the bot to you, from any zone", {122, 45, 58, 20});
-		x += Button("BOTW_Sync", "Sync", "Up to your level, with the skills to match", {182, 45, 58, 20});
-		x += Button("BOTW_Switch", "Switch", "You become that bot, and it plays the one you were", {242, 45, 58, 20});
-		x += Button("BOTW_Camp", "Camp", "Sends the bot out of the game", {302, 45, 58, 20});
-		x += Label("BOTW_AllLabel", "All:", {6, 20, 54, 16});
-		x += Button("BOTW_InviteAll", "Invite", "Every bot in your zone, into your group", {62, 23, 58, 20});
-		x += Button("BOTW_ComeAll", "Come", "Brings every bot in the game to you", {122, 23, 58, 20});
-		x += Button("BOTW_SyncAll", "Sync", "Every bot up to your level", {182, 23, 58, 20});
-		x += Button("BOTW_CampAll", "Camp", "Sends every bot out of the game", {302, 23, 58, 20});
-		x += Page("BOTW_BotsPage", "Bots", {BotList, "BOTW_Login", "BOTW_Invite", "BOTW_Come", "BOTW_Sync", "BOTW_Switch", "BOTW_Camp",
-			"BOTW_AllLabel", "BOTW_InviteAll", "BOTW_ComeAll", "BOTW_SyncAll", "BOTW_CampAll"});
+		x += List(BotList, 92, {{"Name", 78}, {"Lvl", 28}, {"Class", 78}, {"HP", 34}, {"Mana", 40}, {"Orders", 104}, {"Doing", 160}, {"Zone", 200}});
+		x += Button("BOTW_Login", "Log in", "Brings the bot into the game, where it was left", {2, 89, 58, 20});
+		x += Button("BOTW_Invite", "Invite", "Into your group: it has to be in your zone", {62, 89, 58, 20});
+		x += Button("BOTW_Come", "Come", "Brings the bot to you, from any zone", {122, 89, 58, 20});
+		x += Button("BOTW_Sync", "Sync", "Up to your level, with the skills to match", {182, 89, 58, 20});
+		x += Button("BOTW_Switch", "Switch", "You become that bot, and it plays the one you were", {242, 89, 58, 20});
+		x += Button("BOTW_Camp", "Camp", "Sends the bot out of the game", {302, 89, 58, 20});
+		x += Button("BOTW_DeleteBot", "Delete", "Deletes the bot's character for good; asks first", {362, 89, 58, 20});
+		auto orders = [&](const std::string &all, int y) {
+			x += Button("BOTW_Stay" + all, "Stay", "Stays where it is, and fights only what comes near", {62, y, 58, 20});
+			x += Button("BOTW_Follow" + all, "Follow", "Follows you again", {122, y, 58, 20});
+			x += Button("BOTW_Active" + all, "Active", "Fights, heals and all", {182, y, 58, 20});
+			x += Button("BOTW_Permissive" + all, "Permissive", "Keeps out of fights, but heals", {242, y, 74, 20});
+			x += Button("BOTW_Passive" + all, "Passive", "No fighting, and no spells", {318, y, 58, 20});
+		};
+		x += Label("BOTW_OrderLabel", "Orders:", {6, 64, 54, 16});
+		orders("", 67);
+		x += Label("BOTW_AllLabel", "All:", {6, 42, 54, 16});
+		x += Button("BOTW_InviteAll", "Invite", "Every bot in your zone, into your group", {62, 45, 58, 20});
+		x += Button("BOTW_ComeAll", "Come", "Brings every bot in the game to you", {122, 45, 58, 20});
+		x += Button("BOTW_SyncAll", "Sync", "Every bot up to your level", {182, 45, 58, 20});
+		x += Button("BOTW_CampAll", "Camp", "Sends every bot out of the game", {302, 45, 58, 20});
+		orders("All", 23);
+		x += Page("BOTW_BotsPage", "Bots", {BotList, "BOTW_Login", "BOTW_Invite", "BOTW_Come", "BOTW_Sync", "BOTW_Switch", "BOTW_Camp", "BOTW_DeleteBot",
+			"BOTW_OrderLabel", "BOTW_Stay", "BOTW_Follow", "BOTW_Active", "BOTW_Permissive", "BOTW_Passive",
+			"BOTW_AllLabel", "BOTW_InviteAll", "BOTW_ComeAll", "BOTW_SyncAll", "BOTW_CampAll",
+			"BOTW_StayAll", "BOTW_FollowAll", "BOTW_ActiveAll", "BOTW_PermissiveAll", "BOTW_PassiveAll"});
 		// The groups kept.
 		x += List(GroupList, 48, {{"Group", 130}, {"Bots", 500}});
 		x += Button("BOTW_Recall", "Recall", "Logs its bots in, brings them to you and invites them", {2, 45, 88, 20});
@@ -138,11 +151,17 @@ namespace
 			"<TabBorderTemplate>FT_DefTabBorder</TabBorderTemplate><PageBorderTemplate>FT_DefPageBorder</PageBorderTemplate>"
 			"<Pages>BOTW_BotsPage</Pages><Pages>BOTW_GroupsPage</Pages><Pages>BOTW_NewPage</Pages><Pages>BOTW_LogPage</Pages></TabBox>\n";
 		x += std::string("<Screen item=\"") + BotsWindow::Screen + "\"><RelativePosition>false</RelativePosition><Location><X>120</X><Y>90</Y></Location>"
-			"<Size><CX>470</CX><CY>280</CY></Size><Text>Bots</Text><Style_Transparent>false</Style_Transparent>"
+			"<Size><CX>560</CX><CY>320</CY></Size><Text>Bots</Text><Style_Transparent>false</Style_Transparent>"
 			"<DrawTemplate>WDT_Rounded</DrawTemplate><Style_Titlebar>true</Style_Titlebar><Style_Closebox>true</Style_Closebox>"
 			"<Style_Minimizebox>true</Style_Minimizebox><Style_Border>true</Style_Border><Style_Sizable>true</Style_Sizable>"
 			"<Pieces>BOTW_Tabs</Pieces></Screen>\n</XML>\n";
 		return x;
+	}
+
+	std::string OrdersText(const BotOrders &orders)
+	{
+		std::string stance = orders.stance == BotStance::Active ? "active" : orders.stance == BotStance::Passive ? "passive" : "permissive";
+		return stance + (orders.stay ? ", stay" : "");
 	}
 
 	std::string Escaped(const std::string &text)
@@ -193,7 +212,7 @@ void BotsWindow::Attach(WindowManager &windows, const BotGroups &groups, const C
 			list->column_sizing = true;
 		}
 	if (SidlWindow::Control *list = wnd->Find(BotList))
-		list->justification = {0, 1, 0, 1, 1, 0, 0};
+		list->justification = {0, 1, 0, 1, 1, 0, 0, 0};
 	if (SidlWindow::Control *box = wnd->Find("BOTW_GroupName"))
 		box->max_chars = BotGroups::MaxName;
 	if (SidlWindow::Control *box = wnd->Find("BOTW_NewName")) {
@@ -261,7 +280,7 @@ void BotsWindow::SetBots(const std::vector<BotHooks::Info> &bots)
 		if (bot.name == selected)
 			list->selected_row = static_cast<int>(list->rows.size());
 		list->rows.push_back({bot.name, bot.level > 0 ? std::to_string(bot.level) : "", bot.class_id > 0 ? ClassName(static_cast<uint8_t>(bot.class_id)) : "",
-			percent(bot.hp), percent(bot.mana), bot.you ? "played by you" : bot.doing, bot.place});
+			percent(bot.hp), percent(bot.mana), bot.online && !bot.you ? OrdersText(bot.orders) : "", bot.you ? "played by you" : bot.doing, bot.place});
 		list->row_colors.push_back(!bot.online ? Gray : bot.you || m_host.member(bot.name) ? Green : bot.zone == 0 ? Yellow : White);
 	}
 	wnd->UpdateListScroll(*list);
@@ -303,9 +322,17 @@ void BotsWindow::EnableButtons()
 	enable("BOTW_Invite", here && !m_host.member(name));
 	for (const char *id : {"BOTW_Come", "BOTW_Sync", "BOTW_Switch"})
 		enable(id, here);
-	enable("BOTW_Camp", bot && bot->online && !bot->you);
-	for (const char *id : {"BOTW_InviteAll", "BOTW_ComeAll", "BOTW_SyncAll", "BOTW_CampAll"})
+	enable("BOTW_Camp", bot && bot->online && !bot->you && !bot->deleting);
+	enable("BOTW_DeleteBot", bot && bot->made && !bot->you && !bot->deleting);
+	for (const char *id : {"BOTW_InviteAll", "BOTW_ComeAll", "BOTW_SyncAll", "BOTW_CampAll", "BOTW_StayAll", "BOTW_FollowAll", "BOTW_ActiveAll",
+		     "BOTW_PermissiveAll", "BOTW_PassiveAll"})
 		enable(id, any);
+	// The ones it hasn't been given already.
+	enable("BOTW_Stay", here && !bot->orders.stay);
+	enable("BOTW_Follow", here && bot->orders.stay);
+	enable("BOTW_Active", here && bot->orders.stance != BotStance::Active);
+	enable("BOTW_Permissive", here && bot->orders.stance != BotStance::Permissive);
+	enable("BOTW_Passive", here && bot->orders.stance != BotStance::Passive);
 	const bool group = !Selected(GroupList).empty();
 	enable("BOTW_Recall", group);
 	enable("BOTW_Delete", group);
@@ -460,11 +487,13 @@ bool BotsWindow::Click(const std::string &window, const std::string &control)
 		const char *button, *command;
 	};
 	for (const Command &c : {Command{"BOTW_Login", "add"}, {"BOTW_Invite", "invite"}, {"BOTW_Come", "come"}, {"BOTW_Sync", "sync"},
-		     {"BOTW_Switch", "switch"}, {"BOTW_Camp", "camp"}})
+		     {"BOTW_Switch", "switch"}, {"BOTW_Camp", "camp"}, {"BOTW_DeleteBot", "delete"}, {"BOTW_Stay", "stay"}, {"BOTW_Follow", "follow"},
+		     {"BOTW_Active", "active"}, {"BOTW_Permissive", "permissive"}, {"BOTW_Passive", "passive"}})
 		if (control == c.button && !bot.empty())
 			m_host.command(std::string(c.command) + " " + bot);
 	for (const Command &c : {Command{"BOTW_InviteAll", "invite all"}, {"BOTW_ComeAll", "come all"}, {"BOTW_SyncAll", "sync all"},
-		     {"BOTW_CampAll", "camp all"}})
+		     {"BOTW_CampAll", "camp all"}, {"BOTW_StayAll", "stay all"}, {"BOTW_FollowAll", "follow all"},
+		     {"BOTW_ActiveAll", "active all"}, {"BOTW_PermissiveAll", "permissive all"}, {"BOTW_PassiveAll", "passive all"}})
 		if (control == c.button)
 			m_host.command(c.command);
 	if (control == "BOTW_Recall" && !group.empty())

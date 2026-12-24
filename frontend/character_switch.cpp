@@ -57,8 +57,13 @@ void FrontEnd::BotFrame()
 		}
 	}
 	m_ui.bots.frame(you);
-	if (std::string roster = m_ui.bots.roster_changed(); !roster.empty())
+	if (std::string roster; m_ui.bots.roster_changed(roster))
 		SaveSetting("SinglePlayer", "Bots", roster);
+	for (const std::string &name : m_ui.bots.deleted())
+		if (m_bot_groups.Forget(name)) {
+			SaveSetting("SinglePlayer", "BotGroups", m_bot_groups.Write());
+			m_bots_window.ShowGroups();
+		}
 	if (!you.in_game)
 		m_bot_gather.Clear();
 	else if (BotsAllowed() && m_now_ms - m_bot_infos_ms >= 250 && m_ui.bots.info(m_bot_infos)) {
@@ -100,6 +105,18 @@ void FrontEnd::BotCommand(const std::string &args)
 		answer(m_ui.bots.come(one));
 	else if (what == "sync")
 		answer(m_ui.bots.sync(one));
+	else if (what == "stay" || what == "follow" || what == "active" || what == "permissive" || what == "passive") {
+		std::string why = what == "stay" || what == "follow" ? m_ui.bots.stay(one, what == "stay")
+			: m_ui.bots.stance(one, what == "active" ? BotStance::Active : what == "passive" ? BotStance::Passive : BotStance::Permissive);
+		std::string who = one.empty() ? "All your bots" : Lower(one);
+		who[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(who[0])));
+		if (!why.empty())
+			answer(why);
+		else
+			ChatOut(who + ": " + (what == "stay" ? "staying put." : what == "follow" ? "following you."
+				: what == "active" ? "active, fighting and all." : what == "passive" ? "passive, no fighting and no spells." : "permissive, no fighting, but healing."),
+				ChatType::Default);
+	}
 	else if (what == "log") { // what the bots have been doing, and why: the last 10, or as many as asked
 		std::vector<BotHooks::Note> notes = m_ui.bots.notes(0);
 		const size_t count = static_cast<size_t>(std::clamp(name.empty() ? 10 : std::atoi(name.c_str()), 1, 100));
@@ -116,6 +133,8 @@ void FrontEnd::BotCommand(const std::string &args)
 			m_bot_gather.Clear(); // no more waiting for them
 		answer(m_ui.bots.dismiss(one));
 	}
+	else if (what == "delete" && !name.empty())
+		DeleteBot(name);
 	else if (what == "invite" && !name.empty())
 		answer(InviteBots(one));
 	else if (what == "group" || what == "groups")
@@ -130,7 +149,8 @@ void FrontEnd::BotCommand(const std::string &args)
 			ChatOut(line, ChatType::Default);
 	}
 	else
-		ChatOut("Usage: /bot (the window), /bot list, /bot add <name> [<class> [race]], /bot invite, come, sync or camp <name or all>, /bot switch <name>, "
+		ChatOut("Usage: /bot (the window), /bot list, /bot add <name> [<class> [race]], /bot invite, come, sync or camp <name or all>, /bot switch or delete <name>, "
+			"/bot stay, follow, active, permissive or passive [name], "
 			"/bot group save, recall or delete <group>, /bot group, /bot log [count]", ChatType::Default);
 }
 
@@ -143,6 +163,31 @@ BotHooks::Login FrontEnd::BotLogin() const
 	login.world_port = m_config.world_port;
 	login.password = m_account_password;
 	return login;
+}
+
+void FrontEnd::DeleteBot(const std::string &name)
+{
+	auto red = [this](const std::string &why) { ChatOut(why, ChatType::Red); };
+	auto bot = std::find_if(m_bot_infos.begin(), m_bot_infos.end(),
+		[&](const BotHooks::Info &b) { return Lower(b.name) == Lower(name); });
+	if (bot == m_bot_infos.end() || !bot->made)
+		red(bot == m_bot_infos.end() ? "There's no bot called " + name + "." : bot->name + " is your own character, not a bot.");
+	else if (bot->you)
+		red("You're playing " + bot->name + ": switch to another character first.");
+	else if (bot->deleting)
+		red(bot->name + " is being deleted.");
+	else if (!AskInGame("Delete " + bot->name + ", your level " + std::to_string(bot->level) + " " + RaceName(static_cast<uint16_t>(bot->race)) +
+				 " " + ClassName(static_cast<uint8_t>(bot->class_id)) + ", and everything they carry?  This can't be undone.",
+			 0, [this, red, who = bot->name](bool yes) {
+				 if (!yes)
+					 return;
+				 m_bot_gather.Forget(who);
+				 if (std::string why = m_ui.bots.remove(who, BotLogin()); !why.empty())
+					 red(why);
+				 else
+					 ChatOut("Deleting " + who + ".  One that's in the game camps out first.", ChatType::Default);
+			 }))
+		red("Answer the question that's up first.");
 }
 
 std::string FrontEnd::InviteBots(const std::string &name)

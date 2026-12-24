@@ -197,8 +197,10 @@ const BrainMember *Brain::PickTank(const Picture &p) const
 	for (Role role : {Role::Tank, Role::Melee}) {
 		const BrainMember *best = nullptr;
 		for (const BrainMember &m : p.members) {
-			if (!m.up || RoleOf(m.class_id) != role)
+			if (!m.up || !m.Fights() || RoleOf(m.class_id) != role)
 				continue;
+			if (!p.enemies.empty() && std::none_of(p.enemies.begin(), p.enemies.end(), [&](const BrainEnemy &e) { return m.Reaches(e.at); }))
+				continue; // told to stay, and the fight's elsewhere
 			if (!best || (!m.ours && best->ours) || (m.ours == best->ours && m.level > best->level))
 				best = &m;
 		}
@@ -261,7 +263,7 @@ void Brain::Heal(const Picture &p, std::map<uint16_t, Job> &jobs) const
 	// Whoever's here for it first, then whoever has the most mana left.
 	std::vector<const BrainMember *> healers;
 	for (const BrainMember &m : p.members)
-		if (m.ours && m.able && !m.casting)
+		if (m.Heals() && m.able && !m.casting)
 			healers.push_back(&m);
 	std::stable_sort(healers.begin(), healers.end(), [](const BrainMember *a, const BrainMember *b) {
 		bool ha = RoleOf(a->class_id) == Role::Healer, hb = RoleOf(b->class_id) == Role::Healer;
@@ -275,10 +277,22 @@ void Brain::Heal(const Picture &p, std::map<uint16_t, Job> &jobs) const
 				heals.push_back({s.spell, s.gem, s.power, s.cast_ms, s.mana, s.range});
 				from.push_back(&s);
 			}
-		HealChoice choice = ChooseHeal(patients, heals, healer->mana, players_job ? 35 : healer->ManaPercent() < LowMana ? 50 : 0);
+		// One that stays where it is heals whom it can from there.
+		std::vector<Patient> near;
+		std::vector<size_t> which;
+		for (size_t i = 0; i < patients.size(); ++i) { // as p.members
+			float range = 0;
+			for (const HealSpell &heal : heals)
+				range = std::max(range, heal.range);
+			if (healer->Reaches(p.members[i].at, range)) {
+				near.push_back(patients[i]);
+				which.push_back(i);
+			}
+		}
+		HealChoice choice = ChooseHeal(near, heals, healer->mana, players_job ? 35 : healer->ManaPercent() < LowMana ? 50 : 0);
 		if (!choice)
 			continue;
-		const Patient patient = patients[static_cast<size_t>(choice.patient)];
+		const Patient patient = patients[which[static_cast<size_t>(choice.patient)]];
 		const BrainSpell &spell = *from[static_cast<size_t>(choice.spell)];
 		jobs[healer->id] = CastJob(spell, patient.id, patient.name, (patient.id == healer->id ? "I'm at " : "they're at ") + Percent(patient.hp, patient.max_hp) +
 			" and expected at " + std::to_string(choice.expected) + "%, my mana " + std::to_string(healer->ManaPercent()) + "%");
@@ -291,7 +305,7 @@ void Brain::Control(const Picture &p, const BrainEnemy &main, std::map<uint16_t,
 	auto free_with = [&](SpellUse use, const auto &fits) {
 		std::pair<const BrainMember *, const BrainSpell *> best{nullptr, nullptr};
 		for (const BrainMember &m : p.members) {
-			if (!m.ours || !m.able || m.casting || jobs.count(m.id))
+			if (!m.ours || !m.Fights() || !m.able || m.casting || jobs.count(m.id))
 				continue;
 			for (const BrainSpell &s : m.spells)
 				if (s.use == use && s.ready && s.mana <= m.mana && fits(m, s) &&
@@ -322,7 +336,7 @@ void Brain::Control(const Picture &p, const BrainEnemy &main, std::map<uint16_t,
 		std::string left = add->mezzed_until > p.now_ms ? "it wakes in " + std::to_string((add->mezzed_until - p.now_ms) / 1000) + " s"
 		                                               : "we're on " + main.name;
 		if (Resisted(*add, SpellUse::Mez) < GiveUp && !under_way(add->id, SpellUse::Mez)) {
-			auto [who, spell] = free_with(SpellUse::Mez, [&](const BrainMember &, const BrainSpell &s) { return s.power >= add->level; });
+			auto [who, spell] = free_with(SpellUse::Mez, [&](const BrainMember &m, const BrainSpell &s) { return s.power >= add->level && m.Reaches(add->at, s.range); });
 			if (who) {
 				jobs[who->id] = CastJob(*spell, add->id, add->name, left);
 				continue;
@@ -335,14 +349,14 @@ void Brain::Control(const Picture &p, const BrainEnemy &main, std::map<uint16_t,
 		if (add->rooted_until > p.now_ms || !victim || victim->id == m_tank || Distance(add->at, victim->at) < 25 || Resisted(*add, SpellUse::Root) >= GiveUp ||
 			under_way(add->id, SpellUse::Root))
 			continue;
-		auto [who, spell] = free_with(SpellUse::Root, [](const BrainMember &, const BrainSpell &) { return true; });
+		auto [who, spell] = free_with(SpellUse::Root, [&](const BrainMember &m, const BrainSpell &s) { return m.Reaches(add->at, s.range); });
 		if (who)
 			jobs[who->id] = CastJob(*spell, add->id, add->name, "nobody can mez it");
 	}
 
 	// One slow on whom we fight.
 	if (main.slowed_until <= p.now_ms && main.hp > 30 && Resisted(main, SpellUse::Slow) < GiveUp && !under_way(main.id, SpellUse::Slow)) {
-		auto [who, spell] = free_with(SpellUse::Slow, [](const BrainMember &, const BrainSpell &) { return true; });
+		auto [who, spell] = free_with(SpellUse::Slow, [&](const BrainMember &m, const BrainSpell &s) { return m.Reaches(main.at, s.range); });
 		if (who)
 			jobs[who->id] = CastJob(*spell, main.id, main.name, "it isn't slowed");
 	}
@@ -376,7 +390,7 @@ std::map<uint16_t, Job> Brain::Decide(const Picture &all)
 	}
 	Heal(p, jobs);
 	for (const BrainMember &m : p.members) {
-		if (RoleOf(m.class_id) != Role::Healer || !m.ours || !m.up)
+		if (RoleOf(m.class_id) != Role::Healer || !m.Heals() || !m.up)
 			continue;
 		if (m.ManaPercent() < LowMana && m_low.insert(m.id).second)
 			say(m.name + " is low on mana", std::to_string(m.ManaPercent()) + "% left");
@@ -400,7 +414,7 @@ std::map<uint16_t, Job> Brain::Decide(const Picture &all)
 			const BrainMember *victim = nullptr;
 			for (const BrainEnemy &e : p.enemies) {
 				const BrainMember *on = Find(p.members, e.hitting);
-				if (!on || on == tank || e.mezzed_until > p.now_ms || p.now_ms - e.hitting_ms > 4000)
+				if (!on || on == tank || e.mezzed_until > p.now_ms || p.now_ms - e.hitting_ms > 4000 || !tank->Reaches(e.at))
 					continue;
 				if (!loose || on->hp * victim->max_hp < victim->hp * on->max_hp) {
 					loose = &e;
@@ -419,14 +433,31 @@ std::map<uint16_t, Job> Brain::Decide(const Picture &all)
 		Control(p, *main, jobs);
 
 		// Damage waits for the tank, but not for ever.
-		const bool held = !tank || (main->hitting == tank->id && p.now_ms - main->hitting_since >= SettledMs) ||
+		const bool main_held = !tank || (main->hitting == tank->id && p.now_ms - main->hitting_since >= SettledMs) ||
 			(main->hitting != tank->id && p.now_ms - main->first_ms > PickUpMs);
 		for (const BrainMember &m : p.members) {
-			if (!m.ours || !m.able || m.casting || jobs.count(m.id))
+			if (!m.ours || !m.Fights() || !m.able || m.casting || jobs.count(m.id))
 				continue;
 			const Role role = RoleOf(m.class_id);
+			// One that stays where it is, away from the fight, sees to what comes to it.
+			const BrainEnemy *foe = main;
+			bool alone = false;
+			float range = 0;
+			for (const BrainSpell &s : m.spells)
+				if (s.use == SpellUse::Nuke && role != Role::Tank)
+					range = std::max(range, s.range);
+			if (!m.Reaches(main->at, range)) {
+				foe = nullptr;
+				for (const BrainEnemy &e : p.enemies)
+					if (e.mezzed_until <= p.now_ms && m.Reaches(e.at) && (!foe || (e.hitting == m.id && foe->hitting != m.id)))
+						foe = &e;
+				if (!foe)
+					continue;
+				alone = true;
+			}
+			const bool held = alone || main_held;
 			// Nukes: the most damage for the mana. Not from whoever it's on, nor for its last breath.
-			if (held && role != Role::Tank && main->hp > 8 && (main->hitting != m.id || !tank)) {
+			if (held && role != Role::Tank && foe->hp > 8 && (foe->hitting != m.id || !tank || alone)) {
 				const BrainSpell *best = nullptr;
 				int most = 0; // little ones, when that's all it has mana for, only keep it from resting
 				for (const BrainSpell &s : m.spells)
@@ -437,7 +468,7 @@ std::map<uint16_t, Job> Brain::Decide(const Picture &all)
 						(!best || s.power * std::max(best->mana, 1) > best->power * std::max(s.mana, 1)))
 						best = &s;
 				if (best) {
-					jobs[m.id] = CastJob(*best, main->id, main->name, "it's at " + std::to_string(main->hp) + "%, my mana " +
+					jobs[m.id] = CastJob(*best, foe->id, foe->name, "it's at " + std::to_string(foe->hp) + "%, my mana " +
 						std::to_string(m.ManaPercent()) + "%");
 					continue;
 				}
@@ -445,13 +476,13 @@ std::map<uint16_t, Job> Brain::Decide(const Picture &all)
 			bool fights = role == Role::Tank || role == Role::Melee;
 			if (role == Role::Healer) // with only the player to help, every blow counts
 				fights = p.members.size() <= 2 && m.ManaPercent() >= HealerMelee;
-			if (!fights || (!held && tank != &m))
+			if (!fights || (!held && tank != &m) || !m.Reaches(foe->at))
 				continue;
 			Job job;
 			job.kind = Job::Kind::Attack;
-			job.target = main->id;
-			job.target_name = main->name;
-			job.why = tank == &m ? "I'm the tank" : tank ? tank->name + " has it" : "nobody tanks";
+			job.target = foe->id;
+			job.target_name = foe->name;
+			job.why = alone ? "it's come to where I stay" : tank == &m ? "I'm the tank" : tank ? tank->name + " has it" : "nobody tanks";
 			jobs[m.id] = job;
 		}
 	}

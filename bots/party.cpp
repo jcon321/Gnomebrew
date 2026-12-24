@@ -25,7 +25,15 @@ Bot &Party::AddBot(const BotAccount &account)
 		if (on_note)
 			on_note((*bot)->Name(), what, why);
 	};
+	if (auto orders = m_orders.find(name); orders != m_orders.end())
+		(*bot)->SetOrders(orders->second);
 	return *m_bots.back();
+}
+
+void Party::Order(Bot &bot, const BotOrders &orders)
+{
+	m_orders[bot.Name()] = orders;
+	bot.SetOrders(orders);
 }
 
 void Party::SetLeader(const BotHooks::You &you)
@@ -53,6 +61,8 @@ std::string Party::Swap(const std::string &name, ZoneSession &zone, CharacterSta
 	if (std::string why = bot->CantSwitch(); !why.empty())
 		return why;
 	bot->SwapCharacter(zone, state, now_ms);
+	auto orders = m_orders.find(bot->Name()); // the other character's, now
+	bot->SetOrders(orders != m_orders.end() ? orders->second : BotOrders());
 	if (bot->Fighting() != 0 && bot->Connection().InZone())
 		m_minds[bot->Connection().Zone().Profile().zone_id].watch.PlayerOn(bot->Fighting(), now_ms);
 	const ZoneProfile &me = zone.Profile();

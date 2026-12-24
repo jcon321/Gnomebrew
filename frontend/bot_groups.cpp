@@ -87,6 +87,24 @@ bool BotGroups::Delete(const std::string &name)
 	return true;
 }
 
+bool BotGroups::Forget(const std::string &bot)
+{
+	bool any = false;
+	for (BotGroup &group : m_groups) {
+		auto gone = std::remove_if(group.bots.begin(), group.bots.end(), [&](const std::string &b) { return Same(b, bot); });
+		any |= gone != group.bots.end();
+		group.bots.erase(gone, group.bots.end());
+	}
+	m_groups.erase(std::remove_if(m_groups.begin(), m_groups.end(), [](const BotGroup &g) { return g.bots.empty(); }), m_groups.end());
+	return any;
+}
+
+void BotGather::Forget(const std::string &bot)
+{
+	m_waiting.erase(std::remove_if(m_waiting.begin(), m_waiting.end(), [&](const Waiting &w) { return Same(w.name, bot); }),
+		m_waiting.end());
+}
+
 void BotGather::Start(const std::vector<std::string> &bots, bool bring, uint64_t now_ms)
 {
 	for (const std::string &name : bots) {

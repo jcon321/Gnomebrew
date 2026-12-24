@@ -540,7 +540,12 @@ named in them ("see The ground", "see Keymap") are GameLogic.md's:
   slow or damage, around the part your own class plays. `/bot log [COUNT]` says what they've been doing and why, the last 10 without a count. `/bot switch NAME` makes
   you that character and leaves the one you were to the bots; `/bot camp NAME` sends one out; `/bot list` lists
   every bot you've made, online or offline (kept in `[SinglePlayer] Bots`). `/bot invite NAME` invites one that's in your zone.
-  Come, sync, camp and invite take `all` too.
+  Come, sync, camp and invite take `all` too. `/bot stay [NAME]` keeps one, or all of them, where they are: they go no
+  further than 75 from there for a fight or a heal, and back again after; `/bot follow [NAME]` or `/bot come NAME` ends it. `/bot active`,
+  `/bot permissive` and `/bot passive [NAME]` say how much they do: everything; no part in a fight, but heals; or neither, only
+  following, resting and eating. Orders last until the game's closed. `/bot delete NAME` asks first, then deletes the bot's character from the
+  server, as character select's Delete does, and takes it off the list and out of the saved groups; one in the game camps out first.
+  Your own characters and the one you're playing can't be deleted so.
   `/bot` by itself opens and closes the bots' window (`frontend/bots_window.*`), one like eqgame's own: it moves, sizes,
   minimizes, fades and keeps its place with the character's layout. Its pages are the bots there are (health, mana,
   what they're doing, where; a button for each command), saved groups, making a new bot, and the live log, of everyone or of one.

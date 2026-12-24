@@ -2062,9 +2062,12 @@ TEST(BotRoster)
 	auto lines = hooks.list();
 	CHECK(lines.size() == 2 && lines[0] == "Fernleaf, level 4 Halfling Druid: offline");
 	CHECK(lines.size() == 2 && lines[1] == "Druid, level 1 Human Cleric: online, played by you");
-	CHECK(hooks.roster_changed().empty());
+	std::string kept;
+	CHECK(!hooks.roster_changed(kept));
 	CHECK(hooks.can_switch("fernleaf").find("offline") != std::string::npos);
 	CHECK(hooks.dismiss("Nobody").find("no bot") != std::string::npos);
+	CHECK(hooks.remove("Nobody", {}).find("no bot") != std::string::npos && hooks.remove("druid", {}).find("You're playing") == 0);
+	CHECK(hooks.deleted().empty());
 	CHECK(hooks.sync("fernleaf").find("between zones") != std::string::npos);
 	you.level = 10;
 	hooks.frame(you);
@@ -2185,6 +2188,8 @@ TEST(BotGroupsKeepAndGather)
 	again.Read(groups.Write());
 	CHECK(again.All().size() == 2 && again.Find("dungeon CREW") && again.Find("dungeon crew")->bots.size() == 2);
 	CHECK(again.Save("raid", {"Ash"}).empty() && again.All().size() == 2 && again.Find("Raid")->bots[0] == "Ash"); // over it
+	BotGroups less = groups;
+	CHECK(less.Forget("elm") && less.Write() == "Dungeon crew:Fern,Oak" && less.Forget("Oak") && !less.Forget("Oak") && less.Write() == "Dungeon crew:Fern");
 	CHECK(again.Delete("RAID") && !again.Delete("Raid") && again.All().size() == 1);
 
 	std::vector<std::string> did;
@@ -2330,6 +2335,34 @@ TEST(BrainRunsAGroup)
 	// The first one's dead: the mezzed one's next.
 	p.enemies.erase(p.enemies.begin());
 	CHECK(brain.Decide(p)[War].target == B && brain.MainTarget() == B);
+
+	// The player's orders. Out of the fight, only the healer still has something to do; passive, not even that.
+	{
+		Brain told;
+		p = party(now);
+		p.enemies = {EnemyOf(A, War, now)};
+		p.members[0].hp = p.members[0].max_hp / 5;
+		for (BrainMember &m : p.members)
+			m.stance = BotStance::Permissive;
+		jobs = told.Decide(p);
+		CHECK(told.Tank() == You && jobs[War].kind == Kind::None && jobs[Enc].kind == Kind::None && jobs[Wiz].kind == Kind::None);
+		CHECK(jobs[Clr].use == SpellUse::Heal && jobs[Clr].target == War);
+		p.members[1].stance = BotStance::Passive;
+		CHECK(told.Decide(p)[Clr].kind == Kind::None);
+		// Staying far from the fight: no job there, but what comes to it is fought.
+		p = party(now);
+		p.enemies = {EnemyOf(A, You, now)};
+		p.enemies[0].at = p.members[0].at;
+		p.members[0].stays = true;
+		p.members[0].post = {p.members[0].at.x + 500, p.members[0].at.y, p.members[0].at.z};
+		CHECK(Brain().Decide(p)[War].kind == Kind::None);
+		p.enemies[0].by_player_ms = now;
+		p.enemies.push_back(EnemyOf(B, War, now));
+		p.enemies[1].at = p.members[0].post;
+		p.members[2].able = false; // nobody to mez it
+		jobs = Brain().Decide(p);
+		CHECK((jobs[War].kind == Kind::Attack || jobs[War].kind == Kind::Taunt) && jobs[War].target == B);
+	}
 
 	// It isn't on the tank yet: damage waits, and not for ever.
 	Brain early;

@@ -24,6 +24,13 @@ namespace
 		return name + ", level " + std::to_string(level) + " " + RaceName(static_cast<uint16_t>(race)) + " " +
 			ClassName(static_cast<uint8_t>(class_id));
 	}
+
+	void FollowAgain(Party &party, Bot &bot) // called to the player, it's done staying
+	{
+		BotOrders orders = bot.Orders();
+		orders.stay = false;
+		party.Order(bot, orders);
+	}
 }
 
 std::vector<KnownBot> ReadRoster(const std::string &text)
@@ -115,6 +122,19 @@ void BotRunner::TellNews()
 			news.push_back(line);
 		const BotAccount &account = connection.Account();
 		Remember(*bot);
+		if (connection.Finished() && connection.Deleting()) {
+			if (connection.Deleted()) {
+				m_roster.erase(std::remove_if(m_roster.begin(), m_roster.end(), [&](const KnownBot &k) { return k.name == bot->Name(); }),
+					m_roster.end());
+				m_roster_changed = true;
+				std::lock_guard<std::mutex> lock(m_you_mutex);
+				m_deleted.push_back(bot->Name());
+			}
+			news.push_back(connection.Deleted() ? bot->Name() + " has been deleted."
+				: bot->Name() + " wasn't deleted: " + connection.Problem());
+			m_told.erase(bot.get());
+			continue;
+		}
 		if (connection.Finished() && connection.NoCharacter()) {
 			m_log("bot " + bot->Name() + ": " + connection.Problem());
 			news.push_back("There's no bot called " + bot->Name() + " yet.  /bot add " + bot->Name() + " <class> [race] makes one.");
@@ -158,20 +178,55 @@ std::string BotRunner::Add(const NewBot &bot, const BotHooks::Login &login)
 	if (name.size() < 4 || name.size() > 15)
 		return "A name is 4 to 15 letters.";
 
-	BotAccount account;
-	account.user = "bot" + name; // an account each: the server lets one character of an account in
-	std::transform(account.user.begin(), account.user.end(), account.user.begin(), [](unsigned char c) {
-		return static_cast<char>(std::tolower(c));
-	});
-	account.password = login.password;
-	account.character = name;
+	BotAccount account = AccountOf(name, login);
 	account.create_class = bot.class_id;
 	account.create_race = bot.race;
 	account.create_gender = bot.gender;
+	return Add(account);
+}
+
+BotAccount BotRunner::AccountOf(const std::string &name, const BotHooks::Login &login)
+{
+	BotAccount account;
+	account.user = "bot" + Lower(name); // an account each: the server lets one character of an account in
+	account.password = login.password;
+	account.character = name;
 	account.host = login.host;
 	account.login_port = login.port;
 	account.world_port = login.world_port;
-	return Add(account);
+	return account;
+}
+
+std::string BotRunner::Delete(const std::string &typed, const BotHooks::Login &login)
+{
+	std::lock_guard<std::mutex> lock(m_mutex);
+	// Only one that's been made as a bot: never the player's own character, left to us by a switch.
+	auto known = std::find_if(m_roster.begin(), m_roster.end(), [&](const KnownBot &k) { return Lower(k.name) == Lower(typed); });
+	if (known == m_roster.end())
+		return "There's no bot called " + typed + ".";
+	const std::string name = known->name;
+	{
+		std::lock_guard<std::mutex> you(m_you_mutex);
+		if (m_you.name == name)
+			return "You're playing " + name + ": switch to another character first.";
+	}
+	if (Bot *here = m_party.Find(name)) {
+		if (here->Connection().Account().user != "bot" + Lower(name))
+			return name + " isn't on a bot's account.";
+		if (!here->Connection().Deleting())
+			here->Delete();
+		return {};
+	}
+	Bot &bot = m_party.AddBot(AccountOf(name, login));
+	if (!bot.Connection().Start(NowMs())) {
+		std::string why = bot.Connection().Problem();
+		m_party.Bots().pop_back();
+		return why;
+	}
+	bot.Delete();
+	if (!m_thread.joinable())
+		m_thread = std::thread([this] { Run(); });
+	return {};
 }
 
 std::string BotRunner::Add(const BotAccount &account)
@@ -205,6 +260,7 @@ std::string BotRunner::Come(const std::string &name)
 		bool any = false;
 		for (auto &bot : m_party.Bots())
 			if (bot->Connection().InZone()) {
+				FollowAgain(m_party, *bot);
 				bot->Come();
 				any = true;
 			}
@@ -215,6 +271,7 @@ std::string BotRunner::Come(const std::string &name)
 		return Absent(name);
 	if (!bot->Connection().InZone())
 		return bot->Name() + " can't come just now: " + Status(*bot) + ".";
+	FollowAgain(m_party, *bot);
 	bot->Come();
 	return {};
 }
@@ -247,15 +304,39 @@ std::string BotRunner::Sync(const std::string &name)
 	return any ? "" : "None of your bots is in the game.";
 }
 
+std::string BotRunner::Order(const std::string &name, const std::function<void(BotOrders &)> &change)
+{
+	std::lock_guard<std::mutex> lock(m_mutex);
+	auto order = [&](Bot &bot) {
+		BotOrders orders = bot.Orders();
+		change(orders);
+		m_party.Order(bot, orders);
+	};
+	if (name.empty()) {
+		for (auto &bot : m_party.Bots())
+			order(*bot);
+		return m_party.Bots().empty() ? "None of your bots is in the game." : "";
+	}
+	Bot *bot = m_party.Find(name);
+	if (!bot)
+		return Absent(name);
+	order(*bot);
+	return {};
+}
+
 std::string BotRunner::Status(const Bot &bot)
 {
 	using State = BotConnection::State;
 	const BotConnection &connection = bot.Connection();
 	if (connection.MakingAccount())
 		return "being made";
+	if (connection.Deleting())
+		return "being deleted";
 	switch (connection.GetState()) {
 	case State::InZone:
-		return "online, " + (bot.Doing().empty() ? std::string("waiting") : bot.Doing()) + ", in " + connection.Zone().Info().long_name;
+		return "online, " + (bot.Doing().empty() ? std::string("waiting") : bot.Doing()) + ", in " + connection.Zone().Info().long_name +
+			(bot.Orders().stay ? ", told to stay" : "") + (bot.Orders().stance == BotStance::Passive ? ", passive"
+				: bot.Orders().stance == BotStance::Permissive ? ", permissive" : "");
 	case State::Zoning: return "online, between zones";
 	case State::Camping: return "online, camping";
 	case State::LoggingIn:
@@ -294,6 +375,8 @@ std::string BotRunner::Dismiss(const std::string &name)
 	Bot *bot = m_party.Find(name);
 	if (!bot)
 		return Absent(name);
+	if (bot->Connection().Deleting())
+		return bot->Name() + " is being deleted.";
 	bot->Dismiss();
 	return {};
 }
@@ -312,6 +395,8 @@ std::vector<BotHooks::Info> BotRunner::Infos()
 		const State state = connection.GetState();
 		info.online = state != State::Offline && !connection.Finished();
 		info.doing = Status(bot);
+		info.deleting = connection.Deleting();
+		info.orders = bot.Orders();
 		if (!connection.InZone())
 			return;
 		const ZoneSession &zone = connection.Zone();
@@ -408,6 +493,12 @@ BotHooks BotRunner::Hooks()
 	hooks.come = [this](const std::string &name) { return Come(name); };
 	hooks.sync = [this](const std::string &name) { return Sync(name); };
 	hooks.dismiss = [this](const std::string &name) { return Dismiss(name); };
+	hooks.stance = [this](const std::string &name, BotStance stance) {
+		return Order(name, [&](BotOrders &orders) { orders.stance = stance; });
+	};
+	hooks.stay = [this](const std::string &name, bool stay) {
+		return Order(name, [&](BotOrders &orders) { orders.stay = stay; });
+	};
 	hooks.info = [this](std::vector<BotHooks::Info> &out) {
 		std::unique_lock<std::mutex> lock(m_mutex, std::try_to_lock); // never waits for a step
 		if (lock)
@@ -437,9 +528,17 @@ BotHooks BotRunner::Hooks()
 		std::lock_guard<std::mutex> lock(m_mutex);
 		m_roster = ReadRoster(text);
 	};
-	hooks.roster_changed = [this]() -> std::string {
+	hooks.roster_changed = [this](std::string &text) {
 		std::unique_lock<std::mutex> lock(m_mutex, std::try_to_lock); // each frame: never waits for a step
-		return lock && std::exchange(m_roster_changed, false) ? WriteRoster(m_roster) : std::string();
+		if (!lock || !std::exchange(m_roster_changed, false))
+			return false;
+		text = WriteRoster(m_roster);
+		return true;
+	};
+	hooks.remove = [this](const std::string &name, const BotHooks::Login &login) { return Delete(name, login); };
+	hooks.deleted = [this] {
+		std::lock_guard<std::mutex> lock(m_you_mutex);
+		return std::exchange(m_deleted, {});
 	};
 	hooks.notes = [this](uint64_t after) {
 		std::lock_guard<std::mutex> lock(m_you_mutex);

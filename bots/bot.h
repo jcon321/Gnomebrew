@@ -86,6 +86,12 @@ public:
 		m_dismissed = true;
 		Camp();
 	}
+	void Delete() // the character, for good
+	{
+		m_dismissed = true;
+		Camp(); // sits, and stops fighting
+		m_connection.Delete();
+	}
 	// To the leader, wherever they are, by the server's #botcome (its quests/lua_modules/gnomebrew-bots).
 	void Come()
 	{
@@ -95,6 +101,9 @@ public:
 	// Up to this level, with its skills, and the leader's keys and flags if they're here: the server's
 	// #botsync. What comes of it is news.
 	void Sync(int level, const std::string &leader, uint64_t now_ms);
+	// The player's orders. Staying is where it is when it's told, or where it comes into the zone.
+	void SetOrders(const BotOrders &orders);
+	const BotOrders &Orders() const { return m_orders; }
 	void ComeIfMade() { m_come_if_made = true; } // the same, once we're in, if this makes our character
 	std::string TakeNews() { return std::exchange(m_news, {}); } // for the player
 	// Why the player can't switch with us now, or "".
@@ -146,6 +155,7 @@ private:
 	bool Fight(uint64_t now_ms);
 	bool Follow(uint64_t now_ms, const PartyView &party);
 	void Rest(uint64_t now_ms);
+	bool KeepPost(uint64_t now_ms); // on its way back to where it stays
 	void Eat(uint64_t now_ms);
 
 	const ZoneSpawn *Leader(const PartyView &party) const;
@@ -179,6 +189,9 @@ private:
 	Place m_come_to;
 
 	uint64_t m_sync_ms = 0; // when we asked; 0 not waiting for an answer
+
+	BotOrders m_orders;
+	Place m_post; // where we stay
 
 	Trail m_trail;
 	bool m_following = false;

@@ -1387,6 +1387,7 @@ private:
 	BotHooks::Login BotLogin() const;         // for a bot's own account, where we're logged in
 	std::string InviteBots(const std::string &name); // /bot invite, "" everyone here; "" or why not
 	void BotGroupCommand(const std::string &what, const std::string &name); // /bot group
+	void DeleteBot(const std::string &name); // /bot delete: asks first
 	void AttachBotsWindow();
 	BotsWindow m_bots_window;
 	BotGroups m_bot_groups;

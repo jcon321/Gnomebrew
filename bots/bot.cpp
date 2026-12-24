@@ -87,7 +87,17 @@ void Bot::EnterZone(uint64_t now_ms)
 	if (m_come_if_made && m_connection.Made())
 		Come();
 	m_come_if_made = false;
+	m_post = Here();
 	Settle(now_ms);
+}
+
+void Bot::SetOrders(const BotOrders &orders)
+{
+	if (orders.stay && !m_orders.stay && m_connection.InZone())
+		m_post = Here();
+	if (orders.stance != m_orders.stance)
+		m_job.kind = Job::Kind::None; // the brain has another for us soon
+	m_orders = orders;
 }
 
 void Bot::Settle(uint64_t now_ms)
@@ -244,6 +254,7 @@ void Bot::SwapCharacter(ZoneSession &zone, CharacterState &state, uint64_t now_m
 	m_come = m_come_if_made = m_following_out = false;
 	m_sync_ms = 0;
 	m_with.clear();
+	m_post = Here();
 	TakeOver(std::move(ours), now_ms);
 }
 
@@ -632,6 +643,9 @@ BrainMember Bot::Describe(uint64_t now_ms) const
 	m.max_mana = MaxMana();
 	m.at = Here();
 	m.up = !m_dead && m.hp >= 1 && !m_come;
+	m.stance = m_orders.stance;
+	m.stays = m_orders.stay;
+	m.post = m_post;
 	m.able = m.up && !m_frozen && now_ms >= m_helpless_until_ms;
 	m.casting = m_cast.spell != 0 && !m_cast.stopped;
 	m.cast_use = m_cast.use;
@@ -698,6 +712,14 @@ bool Bot::KeepCasting(uint64_t now_ms, const PartyView &party)
 	if (now_ms > m_cast.ends_ms + 5000) { // its end got lost
 		m_cast = Cast();
 		return false;
+	}
+	// Told since to keep out of it.
+	const bool heals = m_cast.use == SpellUse::Heal;
+	if ((heals ? m_orders.stance == BotStance::Passive : m_orders.stance != BotStance::Active) && !m_cast.drill && !m_cast.players && !m_cast.stopped &&
+		now_ms + 300 < m_cast.ends_ms) {
+		m_cast.stopped = true;
+		m_log("stopping the cast: told to");
+		zone.StopCasting();
 	}
 	// Someone else healed them, or they're gone: keep the mana.
 	const SpellInfo *spell = m_spells->Find(m_cast.spell);
@@ -907,7 +929,7 @@ bool Bot::FollowOut(uint64_t now_ms, const PartyView &party)
 {
 	ZoneSession &zone = m_connection.Zone();
 	const uint32_t here = zone.Profile().zone_id;
-	if (m_leader_seen_ms == now_ms || m_home || m_with.empty() || m_with != party.leader)
+	if (m_orders.stay || m_leader_seen_ms == now_ms || m_home || m_with.empty() || m_with != party.leader)
 		return false; // they're here, or we aren't to run after them on our own
 	Crossing crossing = m_asked;
 	if (party.crossings) {
@@ -989,8 +1011,24 @@ void Bot::Target(uint16_t id)
 	m_connection.Zone().SetTarget(id);
 }
 
+bool Bot::KeepPost(uint64_t now_ms)
+{
+	// Back from a fight or a heal.
+	if (FlatDistance(Here(), m_post) > (m_moving ? 2.0f : 8.0f)) {
+		Do("going back to where I stay");
+		Walk(m_post, now_ms);
+		return true;
+	}
+	Stop(now_ms);
+	return false;
+}
+
 bool Bot::Follow(uint64_t now_ms, const PartyView &party)
 {
+	if (m_orders.stay) {
+		m_following = false;
+		return KeepPost(now_ms);
+	}
 	if (m_leader_seen_ms != now_ms) {
 		m_following = false;
 		Stop(now_ms);
@@ -1022,7 +1060,7 @@ void Bot::Rest(uint64_t now_ms)
 	else if (m_job.hunted)
 		Stand(); // sitting, every blow lands, and it draws them
 	else if (!tired && !hurt)
-		Do("waiting");
+		Do(m_orders.stay ? "staying here" : "waiting");
 }
 
 void Bot::Eat(uint64_t now_ms)
@@ -1064,6 +1102,9 @@ int Bot::MaxMana() const
 	const ZoneProfile &me = zone.Profile();
 	if (me.class_id == 1 || me.class_id == 7 || me.class_id == 9)
 		return 0;
+	// Paladins, rangers, shadow knights and beastlords have none of their own before level 9.
+	const bool hybrid = me.class_id == 3 || me.class_id == 4 || me.class_id == 5 || me.class_id == 15;
+	const int level = hybrid && me.level < 9 ? 0 : me.level;
 	bool wisdom = WisdomCaster(me.class_id);
 	int stat = wisdom ? me.wis : me.int_;
 	int item_mana = 0;
@@ -1077,7 +1118,7 @@ int Bot::MaxMana() const
 		stat = (stat - 200) / 2 + 200;
 	if (stat > 100)
 		stat += (stat - 100) * 3 / 2;
-	return me.level * 15 + me.level * 15 * stat / 200 + item_mana + std::min(m_buffs.Total(97, false), 500);
+	return level * 15 + level * 15 * stat / 200 + item_mana + std::min(m_buffs.Total(97, false), 500);
 }
 
 // ---- Moving

@@ -28,6 +28,7 @@ public:
 	// In place of one with that name. "" or why not.
 	std::string Save(const std::string &name, const std::vector<std::string> &bots);
 	bool Delete(const std::string &name);
+	bool Forget(const std::string &bot); // out of every group, and those left empty gone; whether any had it
 
 private:
 	std::vector<BotGroup> m_groups;
@@ -48,6 +49,7 @@ public:
 	// `bring`: log in those who aren't, and fetch them. Else only whoever's in the zone is invited.
 	void Start(const std::vector<std::string> &bots, bool bring, uint64_t now_ms);
 	void Clear() { m_waiting.clear(); }
+	void Forget(const std::string &bot);
 	bool Busy() const { return !m_waiting.empty(); }
 	void Frame(const std::vector<BotHooks::Info> &bots, uint32_t our_zone, uint64_t now_ms);
 

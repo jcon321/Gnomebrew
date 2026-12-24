@@ -31,6 +31,7 @@ public:
 	// follow changes with it. "" or why not, with nothing done.
 	std::string Swap(const std::string &name, ZoneSession &zone, CharacterState &state, uint64_t now_ms);
 	Bot &AddBot(const BotAccount &account);
+	void Order(Bot &bot, const BotOrders &orders); // kept by its character
 
 	bool Start(uint64_t now_ms); // false: one of them wasn't for a local server
 	void Step(uint64_t now_ms);  // call it about every 50 ms
@@ -68,5 +69,6 @@ private:
 	std::vector<ZoneSession::Event> m_leader_events;
 	bool m_leader_dead = false; // going home isn't a way to follow
 	std::map<uint32_t, Crossing> m_crossings;
+	std::map<std::string, BotOrders> m_orders;
 	std::vector<std::unique_ptr<Bot>> m_bots;
 };

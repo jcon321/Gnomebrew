@@ -4,6 +4,7 @@
 // what they're fighting, one job for each bot, with why. No sessions, so it's tested on its own: Party makes
 // the picture from the bots' sessions, and the bots carry the jobs out.
 
+#include "bot_hooks.h"
 #include "spell_use.h"
 #include "trail.h"
 #include "zone_session.h"
@@ -48,6 +49,15 @@ struct BrainMember
 	bool taunt_ready = false;
 	std::vector<BrainSpell> spells; // in the gems, ready or not
 
+	// The player's orders, for a bot.
+	BotStance stance = BotStance::Active;
+	bool stays = false; // at `post`: it goes no further from there than Leash
+	Place post;
+
+	static constexpr float Leash = 75;
+	bool Fights() const { return !ours || stance == BotStance::Active; }
+	bool Heals() const { return ours && stance != BotStance::Passive; }
+	bool Reaches(const Place &there, float range = 0) const { return !stays || Distance(post, there) <= Leash + range * 0.8f; }
 	int ManaPercent() const { return max_mana > 0 ? mana * 100 / max_mana : 100; }
 };
 

@@ -14,6 +14,20 @@
 class ZoneSession;
 struct CharacterState;
 
+// What the player's told a bot. By character, until the game's closed: a switch leaves the one who's left with
+// their own.
+enum class BotStance : uint8_t
+{
+	Active,     // fights, and does all else
+	Permissive, // no part in a fight, but heals (and buffs, once bots can)
+	Passive,    // neither: it only follows, rests and eats
+};
+struct BotOrders
+{
+	BotStance stance = BotStance::Active;
+	bool stay = false; // where it is, rather than follow
+};
+
 struct BotHooks
 {
 	// Whoever the player is just now, each frame: the bots never look at the game's own session.
@@ -52,6 +66,8 @@ struct BotHooks
 		bool made = false;   // with /bot add; else your own character, left to us by a switch
 		bool online = false; // in the game, or on its way in
 		bool you = false;    // you play it just now
+		bool deleting = false;
+		BotOrders orders;
 		uint32_t zone = 0;   // 0 between zones, or not in one yet
 		std::string place, doing;
 		int hp = -1, mana = -1; // percent; -1 no telling, or it has none
@@ -63,15 +79,21 @@ struct BotHooks
 	std::function<std::string(const NewBot &, const Login &)> add; // one that's made now comes to you; others stay where they are
 	std::function<std::string(const std::string &name)> come; // to you, from anywhere; "" all of them
 	std::function<std::string(const std::string &name)> sync; // up to your level, skills too; "" all of them
+	std::function<std::string(const std::string &name, BotStance)> stance; // "" all of them
+	std::function<std::string(const std::string &name, bool stay)> stay;   // or follow again; "" all of them
 	std::function<std::string(const std::string &name)> dismiss; // "" all of them
 	std::function<std::string(const std::string &name)> can_switch;
 	// The bot's character into `zone` and `state`, and the one that was there to the bot.
 	std::function<std::string(const std::string &name, ZoneSession &zone, CharacterState &state)> swap;
 	std::function<bool(std::vector<Info> &)> info; // every bot; false: they're busy, ask again next frame
 	std::function<std::vector<std::string>()> list; // a line each, the ones that aren't in the game too
-	// The bots there are, as Gnomebrew.ini keeps them: what it had, and what to keep now, "" for no change.
+	// A bot's character off the server for good, in the game or not: whoever asks has confirmed it. Those that
+	// are gone since the last call are in `deleted`.
+	std::function<std::string(const std::string &name, const Login &)> remove;
+	std::function<std::vector<std::string>()> deleted;
+	// The bots there are, as Gnomebrew.ini keeps them: what it had, and what to keep now (false: no change).
 	std::function<void(const std::string &)> set_roster;
-	std::function<std::string()> roster_changed;
+	std::function<bool(std::string &)> roster_changed;
 	std::function<std::vector<Note>(uint64_t after)> notes; // the latest there are, after that serial
 	std::function<std::vector<std::string>()> news; // what's happened since the last call
 
