@@ -8,16 +8,16 @@ design. "Checked" means read in the source, not run.
 
 The last thing done is routes (Movement, 2). Nothing is half done in the code. Next, in the order suggested:
 
-1. **Stuck:** no progress for a few seconds means a new route, then `#botcome` to you as a last resort, with a setting. The same
-   where the map shows no way, instead of a straight line through walls.
-2. **Line of sight for casters:** they still go by failed casts to get closer. `ZoneRoutes::Sees` can tell them.
-3. **Swimming:** bots go at their running speed in water, and others see them jump. The `.wtr` files say where water is;
+1. **Line of sight for casters:** they still go by failed casts to get closer. `ZoneRoutes::Sees` can tell them.
+2. **Swimming:** bots go at their running speed in water, and others see them jump. The `.wtr` files say where water is;
    the damping is in `frontend/spawn_actor.cpp`.
-4. **Fights:** melee round the enemy instead of all from one side, rogues behind it, casters at a distance.
-5. **Cures and resurrection.** For buffs: resists, runes, short ones in a fight, and a choice of which each bot casts.
-6. **The rest of the brain:** resist debuffs, snares, off-tanks, pets, abilities besides taunt; camp and crawl, mana breaks,
+3. **Fights:** melee round the enemy instead of all from one side, rogues behind it, casters at a distance.
+4. **Cures and resurrection.** For buffs: resists, runes, short ones in a fight, and a choice of which each bot casts.
+5. **The rest of the brain:** resist debuffs, snares, off-tanks, pets, abilities besides taunt; camp and crawl, mana breaks,
    recovering from a wipe.
-7. **The roster:** hiring that syncs by itself, a bench, and orders and stances kept from one game to the next.
+6. **The roster:** hiring that syncs by itself, a bench, and orders and stances kept from one game to the next.
+
+Left out on purpose: a rule for a bot that's stuck. Routes needn't be perfect, since `/bot come` summons it (Movement, 3).
 
 Looked at and left: Lua can't give a route (only line of sight and the floor's height), so it's for `#botcome` and the like. No
 server C++ is needed for any of this.
@@ -394,7 +394,9 @@ also need their name typed.
    Checked on 2026-12-24 on the local server with a warrior and a cleric, `gnomebrew-bots`' `walls` step counting every step that went
    through one: Lower Guk (1,592 units each over four moves), Blackburrow with fights, a heal and a stay, Qeynos and Erudin (meshes). None
    did. In the front end's own bot thread too. Not yet: on Windows, a full group, the way out of a zone off the trail.
-3. **Stuck:** no progress for a few seconds means a new route, then ask the player. Warping is a last resort and a setting. Not built.
+3. **Stuck:** the player's call. Following is on foot; `/bot come` summons, always, however near the bot is (`#botcome`). Within 200
+   units it used to be left to walk, which was no help to one behind a wall. Checked on 2026-12-24 on the local server: six
+   summons from 40 units off, each there in 0.1 s. It doesn't break off a fight: a bot with an enemy goes back to it.
 
 Bots move at their real run speed. The server's warp detector is off by default. The zone,
 gate and fast-memorize detectors are on, but they only log, so they won't block a bot.

@@ -375,6 +375,8 @@ void Bot::Handle(const ZoneSession::Event &event, uint64_t now_ms, const PartyVi
 		m.heading = t.heading >= 513 ? p.heading : t.heading;
 		zone.SetMovement(m);
 		m_trail.Clear();
+		m_route.Clear();
+		m_come_moved = true;
 		break;
 	}
 	case Type::GroupUpdated:
@@ -563,7 +565,7 @@ void Bot::Sync(int level, const std::string &leader, uint64_t now_ms)
 
 bool Bot::ComeToLeader(uint64_t now_ms, const PartyView &party)
 {
-	constexpr float Near = 200;          // we can walk that
+	constexpr float Near = 200;          // of where they were: else the zone put us somewhere else
 	constexpr uint64_t AnswerMs = 10000; // a move begins at once
 	if (!m_come)
 		return false;
@@ -572,11 +574,8 @@ bool Bot::ComeToLeader(uint64_t now_ms, const PartyView &party)
 	if (m_come_ms == 0) {
 		if (party.leader_zone == 0)
 			return false; // between zones: once they're somewhere
-		if (here == party.leader_zone && Distance(Here(), party.leader_at) < Near) {
-			m_come = false;
-			return false;
-		}
-		m_come_ms = now_ms;
+		m_come_ms = now_ms; // however near they are: a wall may be between us
+		m_come_moved = here != party.leader_zone;
 		m_come_zone = party.leader_zone;
 		m_come_to = party.leader_at;
 		Do("coming to " + party.leader);
@@ -586,7 +585,7 @@ bool Bot::ComeToLeader(uint64_t now_ms, const PartyView &party)
 		zone.Say(text);
 		return true;
 	}
-	if (here == m_come_zone && Distance(Here(), m_come_to) < Near) {
+	if (m_come_moved && here == m_come_zone && Distance(Here(), m_come_to) < Near) {
 		m_come = m_home = false;
 		m_news = Name() + " has come to you.";
 		return false;

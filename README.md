@@ -541,7 +541,7 @@ named in them ("see The ground", "see Keymap") are GameLogic.md's:
   that play beside you (`bots/`, HeadlessClientBots.md). `/bot add NAME CLASS [RACE]` makes one, on an account of its own, of a
   race picked at random if none's given; `/bot add NAME` brings back one that's made. A new one comes to where
   you are; one brought back stays where it logged out, and so does the character you leave by a switch. `/bot come NAME`
-  brings one to you from any zone (the server's `#botcome`: its `quests/lua_modules/gnomebrew-bots`, which SINGLE PLAYER
+  summons one to you at once, from any zone or from round the corner if it's stuck (the server's `#botcome`: its `quests/lua_modules/gnomebrew-bots`, which SINGLE PLAYER
   turns on; an older server hasn't got it). `/bot sync [NAME]` brings one, or all of them, up to your level,
   and gives them your keys and zone flags if you're in the same zone (`#botsync`, the same scripts). Bots with
   you follow you the way you walked, all to the same place behind you, and through zone lines. Invite them to your group or raid. In a fight one brain gives each a job: tank, heal, mez,

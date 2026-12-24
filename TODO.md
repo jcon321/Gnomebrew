@@ -2106,8 +2106,8 @@ rules of its own.
     - **Done:** routes round the walls (`bots/zone_walls.*`, `bots/zone_routes.*`), from the server's Maps: `.map`, `.path` and `.nav`
       (Detour), and a search over the floor where those have gaps. For what's off the leader's trail: enemies, heals, where a bot
       stays, catching up. Checked live in Lower Guk, Blackburrow, Qeynos and Erudin.
-    - **To do:** a stuck rule (now it walks straight where the map shows no way), casters who move until they see their target, and
-      bots' speed in water.
+    - **Done:** `/bot come` summons a bot however near it is, so one that's stuck needs no rule of its own.
+    - **To do:** casters who move until they see their target, and bots' speed in water.
     - **To do:** the rest of phase 2: camp and crawl, mana breaks, recovering from a wipe.
     - **Done:** buffs out of a fight (`bots/buffing.*`, `Brain::Buff`): health, armor, mana, haste, stats, damage shield, run speed, by what
       stacks, for the group at once when it pays; `/bot buff [NAME]` tops them up.

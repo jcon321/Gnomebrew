@@ -104,7 +104,7 @@ public:
 		Camp(); // sits, and stops fighting
 		m_connection.Delete();
 	}
-	// To the leader, wherever they are, by the server's #botcome (its quests/lua_modules/gnomebrew-bots).
+	// To the leader at once, wherever they are and however near, by the server's #botcome (its quests/lua_modules/gnomebrew-bots).
 	void Come()
 	{
 		m_come = true;
@@ -209,6 +209,7 @@ private:
 	std::string m_news;
 
 	bool m_come = false, m_come_if_made = false;
+	bool m_come_moved = false; // the server's moved us since we asked, or it's another zone we're to come to
 	uint64_t m_come_ms = 0;   // when we asked; 0 not yet
 	uint32_t m_come_zone = 0; // for where
 	Place m_come_to;
