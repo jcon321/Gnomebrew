@@ -1519,6 +1519,17 @@ void SidlWindow::DrawControl(int index, Canvas &canvas, TextRenderer &text, Sidl
 			SidlDrawButtonText(text, canvas, text_rect, control.text, height, color, weight);
 		}
 		canvas.SetAlpha(window_alpha);
+		if (!control.badge.empty()) {
+			// White on a see-through black box, so it reads on any icon.
+			int badge_height = SidlFontHeight(1), badge_weight = SidlFontWeight(1);
+			TextSize size = text.Measure(control.badge, badge_height, badge_weight);
+			Rect box{control.rect.x + (control.rect.w - size.w - 4) / 2, control.rect.Bottom() - size.h - 2, size.w + 4, size.h};
+			std::vector<uint32_t> kept;
+			canvas.Keep(box, kept);
+			canvas.Fill(box, 0x000000);
+			canvas.BlendKept(box, kept, 0xa0);
+			text.Draw(canvas, box.x + 2, box.y, control.badge, badge_height, 0xffffff, badge_weight);
+		}
 	}
 	else if (def.type == "InvSlot") {
 		// CInvSlotWnd: the slot's own picture (tinted by 0x128, or 0x124 under the mouse), and what's

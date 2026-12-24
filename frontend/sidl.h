@@ -384,6 +384,8 @@ public:
 		// A Button drawn at its window's UnfadedAlpha (times `alpha`) however far the window has faded:
 		// CBuffWindow's constructor gives each BuffN style 0x800, as CGaugeWnd has.
 		bool unfaded = false;
+		// Ours: a Button's small label over its picture, centered at the bottom (a buff's time left).
+		std::string badge;
 		// A screen's selection lasso (CXWnd_DrawLasso): a one-pixel box of this color (0xRRGGBB)
 		// round its client area, over everything in it; 0 none (CPlayerWnd::DrawSelectionLasso).
 		uint32_t lasso = 0;

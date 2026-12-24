@@ -50,6 +50,7 @@ public:
 	const Group *group = nullptr; // the group's members (the group window's gauges)
 	bool player_pets = true;      // CPlayerWnd+0x144, its menu's Pet Display: PetHP shown with a pet
 	uint64_t now_ms = 0;          // the frame's (pinstCDisplay->GameTimeMs: a buff blinks by it)
+	bool buff_timers = true;      // ours: the time left on each buff's icon (BuffTimers)
 	uint16_t target = 0; // spawn id; 0 none
 	bool running = true; // run mode (eqgame's @0079856d), not walking
 	bool attacking = false; // auto attack (__Attack)

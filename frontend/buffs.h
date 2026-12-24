@@ -112,6 +112,11 @@ public:
 	uint16_t LandingCaster() const { return m_landing_caster; } // during `effects` as a spell lands: its caster
 	// IsValidAffect: a buff there of a spell we know.
 	const SpellInfo *SlotSpell(int slot) const;
+	// Ours: the seconds until Frame takes a counting buff off (its ticks, then what's left of this
+	// one), or -1 for an empty slot or a buff that lasts for ever. The zone's own tick can come first.
+	int SecondsLeft(int slot, uint64_t now_ms) const;
+	// The buff icon's label, as Zeal's: "2h", "14m", "35s"; "" under 0.
+	static std::string TimeText(int seconds);
 	// EQ_Character::TotalSpellAffects (@004c6b6d): the buffs' `spa` (a bard's song by its modifier,
 	// type 4 taken off), and with `worn` the worn items' too (WornTotal's). SPA 3 is the worst snare
 	// of either, else the best speed of either; 11 is AttackSpeed; 120 the buffs' smallest, under

@@ -159,7 +159,7 @@ rules of its own.
      - **Done:** our buffs from the profile, those landing on us (HitBySpell's FindAffectSlot
        stacking and overwriting), `OP_Buff`, the 6 s tick and its expiry, clicking a beneficial one
        off, their icons on red or blue, names (tooltips and EQTypes 45..59) and the blink in their
-       last ticks. Their effects count in the stats, resists, AC, max HP (worked out as `Max_HP`
+       last ticks, and the time left on each icon (ours, `BuffTimers`). Their effects count in the stats, resists, AC, max HP (worked out as `Max_HP`
        does, not the zone's), max mana and our speed (SoW, snares, roots).
      - **Done:** what their effects do as they land and fade (`Buffs::effects`,
        `FrontEnd::BuffEffect`, HitBySpell's loop and RemovePCAffectex), for levitation (SPA 57:
@@ -779,7 +779,7 @@ rules of its own.
       asking a merchant (1466), entering a zone, our target dying or going and our death; on with
       AttackOnAssist; DoPassageOfTime sends OP_AutoAttack2 and OP_AutoAttack as it changes. The
       combat music follows it (/combatmusic, `CombatMusic`); the player window's red lasso blinks
-      (UpdatePlayerWindowState); a trade asked meanwhile is busy (msg_req_trade). The zone's swings
+      (UpdatePlayerWindowState, by the clock: README's Custom changes); a trade asked meanwhile is busy (msg_req_trade). The zone's swings
       of ours play on our model with their sound. OP_Damage that isn't a spell's:
       ReportSuccessfulHit's hits, misses and defences, the skill's or race's verb, the environment's
       damage, their colors, the victim's D02 (or the environment's animation) and get-hit, flesh-hit

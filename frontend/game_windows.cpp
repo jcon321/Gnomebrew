@@ -24,6 +24,7 @@
 
 namespace
 {
+	constexpr uint64_t LassoBlinkMs = 125; // the player window's lasso: this long on, then off
 	constexpr int BuffSlots = 15;    // CBuffWindow's buttons, Buff0..Buff14
 	constexpr int GroupMembers = 5;  // the others in a group
 	constexpr int Pages = 10;        // of socials, and of hot buttons
@@ -65,8 +66,9 @@ namespace
 		// CPlayerWnd::UpdatePlayerWindowState: PetHP with a pet and Pet Display checked.
 		Show(wnd, "PetHP", values.player_pets && values.Pet() != nullptr);
 		// CPlayerWnd::UpdatePlayerWindowState: while auto attack's on, a red lasso every other frame.
+		// Ours goes by the clock: at a modern frame rate every other frame looks like a solid line.
 		SidlWindow::Control &root = wnd.Root();
-		root.lasso = root.lasso == 0 && values.attacking ? 0xff0000 : 0;
+		root.lasso = values.attacking && values.now_ms / LassoBlinkMs % 2 == 0 ? 0xff0000 : 0;
 	}
 
 	// Invite's enabled (UpdateButtons, MainPageOnProcessFrame): another player targeted, and no group
@@ -130,6 +132,8 @@ namespace
 			button->background = !spell ? "" : spell->good_effect == 0 ? "RedIconBackground" : "BlueIconBackground";
 			button->alpha = 255;
 			button->unfaded = true;
+			// Ours, after Zeal's: the time left on the icon.
+			button->badge = spell && values.buff_timers ? Buffs::TimeText(values.buffs->SecondsLeft(i, values.now_ms)) : "";
 			if (spell) {
 				const ZoneBuff &buff = values.buffs->Slot(i);
 				bool short_song = Buffs::Duration(*spell, buff.level, values.zone->Profile().aa_ranks[0x37]) < 4 && values.zone->Profile().class_id == 8 &&

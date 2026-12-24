@@ -2471,7 +2471,7 @@ eqgame's `OP_MoveItem`.
 - **Buffs** (`frontend/buffs.*`): the profile's, a spell landing on us (`HitBySpell`, with
   `FindAffectSlot`'s stacking, blocking and overwriting), `OP_Buff` both ways, the 6 s tick and
   expiry, and a click taking a beneficial one off. The buff window shows the icons on red or blue
-  and blinks their last ticks. With Alt down and the mouse over it, `CBuffWindow::PostDraw`
+  and blinks their last ticks (the time left on them is ours, see README's Custom changes). With Alt down and the mouse over it, `CBuffWindow::PostDraw`
   (@004095fe) draws every button's tooltip at the button's right less 5, less its column's number
   times the button's width (plus 1) over the columns, and at its top plus 15 times the column's
   number mod 3. Buffs count in the stats, resists, AC, max mana and speed (SoW,
@@ -2699,7 +2699,8 @@ eqgame's `OP_MoveItem`.
   `CBankWnd::Activate`). The assist's answer turns it on with AttackOnAssist (the TAKP exe reads
   Zeal's `_Zeal_attack_on_assist` there). While it's on, a trade asked of us is busy
   (`msg_req_trade`), and the player window draws a red one-pixel lasso round its client area every
-  other frame (`CPlayerWnd::UpdatePlayerWindowState`, `DrawSelectionLasso`).
+  other frame (`CPlayerWnd::UpdatePlayerWindowState`, `DrawSelectionLasso`; ours blinks by the clock,
+  see README's Custom changes).
 - **Melee is the zone's:** the client says auto attack's on, and swings for itself only to check
   and tell (below). EQMacEmu swings on its own
   attack timers (`Client::Process`: in `CombatRange`, in line of sight and facing the target),

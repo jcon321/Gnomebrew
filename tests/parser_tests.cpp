@@ -2270,6 +2270,15 @@ TEST(CharacterStateComesBack)
 		back.fizzle_ms == 20000 && back.waiting == 1 && back.casts == 1);
 }
 
+// The label on a buff's icon (ours): the largest unit whole, as Zeal's.
+TEST(BuffTimeText)
+{
+	CHECK(Buffs::TimeText(-1).empty());
+	CHECK(Buffs::TimeText(1) == "1s" && Buffs::TimeText(59) == "59s");
+	CHECK(Buffs::TimeText(60) == "1m" && Buffs::TimeText(3599) == "59m");
+	CHECK(Buffs::TimeText(3600) == "1h" && Buffs::TimeText(60000) == "16h");
+}
+
 // The groups of bots kept by name, and calling one together (frontend/bot_groups.h).
 TEST(BotGroupsKeepAndGather)
 {

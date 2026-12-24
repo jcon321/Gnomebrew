@@ -446,6 +446,10 @@ namespace
 			"1 = names over heads show as far out as the zone is drawn (as TAKP's eqgame.dll and Zeal\n"
 			"do); 0 = only within eqgame's own 70 units. Default: 1",
 			Check(Page::Gnomebrew, "Names as far as the zone is drawn")},
+		{"Defaults", "BuffTimers", "1",
+			"1 = the time left on each icon in the buff window (2h, 14m, 35s), as Zeal shows; 0 = icons\n"
+			"alone, as eqgame. Default: 1",
+			Check(Page::Gnomebrew, "Buff timers")},
 		{"Sound", "Music", "midi",
 			"What plays the older zones' music (the XMI tunes before Luclin). midi = Windows' own MIDI\n"
 			"synth, as the real client; sf2 = our own mix through the SoundFont below. The MP3 music\n"

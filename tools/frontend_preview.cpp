@@ -7499,6 +7499,14 @@ int main(int argc, char **argv)
 		if (const SidlWindow *buffs = windows.Find("BuffWindow"))
 			printf("[preview] buff window %s, Buff0 '%s'\n", windows.Shown("BuffWindow") ? "shown" : "hidden",
 				buffs->Find("Buff0") ? buffs->Find("Buff0")->tooltip.c_str() : "(none)");
+		// The time left on each icon (ours).
+		if (const SidlWindow *buffs = windows.Find("BuffWindow"); buffs && windows.Shown("BuffWindow")) {
+			for (int i = 0; i < Buffs::Slots; ++i)
+				if (const SidlWindow::Control *b = buffs->Find("Buff" + std::to_string(i)); b && !b->tooltip.empty())
+					printf("[preview]   buff %d '%s': %d ticks, label '%s'\n", i, b->tooltip.c_str(),
+						frontend.BuffsForTests().Slot(i).duration, b->badge.c_str());
+			h.Snapshot("q0-buff-timers");
+		}
 		if (const SidlWindow *buffs = windows.Find("BuffWindow"); buffs && windows.Shown("BuffWindow"))
 			if (const SidlWindow::Control *b = buffs->Find("Buff0"); b && !b->tooltip.empty()) {
 				int bx = b->rect.x + b->rect.w / 2, by = b->rect.y + b->rect.h / 2;
@@ -8887,7 +8895,7 @@ int main(int argc, char **argv)
 		}
 		// Auto attack: Q (Autoattack) turns it on and off standing, said; /attack on and off say
 		// nothing; sitting turns it off ("Auto attack is off."); while it's on the player window's red
-		// lasso is drawn every other frame.
+		// lasso blinks, an eighth of a second on and off.
 		{
 			auto attack_key = [&] {
 				InputEvent e;
@@ -8901,12 +8909,13 @@ int main(int argc, char **argv)
 			auto attack_report = [&](const char *when) {
 				SidlWindow *player = frontend.Windows().Find("PlayerWindow");
 				int lit = 0;
-				for (int i = 0; i < 6; ++i) {
+				for (int i = 0; i < 20; ++i) { // half a second: two blinks
 					frontend.Update(NowMs());
 					lit += player && player->Root().lasso != 0;
+					std::this_thread::sleep_for(std::chrono::milliseconds(25));
 				}
 				const auto &lines = frontend.Chat().Lines();
-				printf("[preview] auto attack %s: %d, stance %d, lasso %d of 6 frames, last chat '%s'\n", when,
+				printf("[preview] auto attack %s: %d, stance %d, lasso %d of 20 frames, last chat '%s'\n", when,
 					frontend.AutoAttack(), frontend.Zone().Self().stance, lit, lines.empty() ? "" : lines.back().text.c_str());
 			};
 			if (frontend.Chat().Typing())
@@ -8915,8 +8924,10 @@ int main(int argc, char **argv)
 			attack_key();
 			attack_report("after Q");
 			if (SidlWindow *player = frontend.Windows().Find("PlayerWindow")) {
-				for (int i = 0; i < 2 && player->Root().lasso == 0; ++i)
+				for (int i = 0; i < 20 && player->Root().lasso == 0; ++i) {
+					std::this_thread::sleep_for(std::chrono::milliseconds(25));
 					frontend.Update(NowMs());
+				}
 				h.Snapshot("q1-auto-attack-lasso");
 			}
 			attack_key();

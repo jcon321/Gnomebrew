@@ -241,6 +241,7 @@ MouseLook=1
 MouseSensitivity=4
 MousePointerSpeedMod=0
 EnableExtendedNameplateDistance=1
+BuffTimers=1
 CharSelectAnimWindow=1
 CharSelectEmotes=0
 LastCharSel=0
@@ -383,7 +384,8 @@ What the keys mean, in the file's order. Sections named below ("see Keymap", "un
     `MousePointerSpeedMod` is /mousespeed's multiplier of the cursor's movement, 0 to 10 (0 and 1 as
     the mouse moves it).
   - **Ours:** `EnableExtendedNameplateDistance=1` shows names as far out as the zone is drawn, as
-    TAKP's eqgame.dll and Zeal do; `0` keeps eqgame's own 70 units. `CharSelectAnimWindow=1` shows
+    TAKP's eqgame.dll and Zeal do; `0` keeps eqgame's own 70 units. `BuffTimers=1` shows
+    the time left on each icon in the buff window; `0` the icons alone. `CharSelectAnimWindow=1` shows
     our own Animations window at character select: every animation the model has, by name, played
     by double clicking one. `CharSelectEmotes` picks what the character plays now and then: `0`
     eqgame's own picks for its class (combat moves, casting, the fidget), `1` half of them a social's
@@ -516,7 +518,7 @@ named in them ("see The ground", "see Keymap") are GameLogic.md's:
   window" heading, eqgame's keys it has no control for (slash commands, eqclient.ini keys, eqw's
   FullScreenMode; on Display also the Luclin models as a race by Male and Female grid with All
   Luclin and All classic). Then Gnomebrew (ours: the TAKP folder, login server, Single Player's
-  folder, renderer, VSync, extended nameplate distance, the music synth and SoundFont, character select's Animations window,
+  folder, renderer, VSync, extended nameplate distance, buff timers, the music synth and SoundFont, character select's Animations window,
   old skeletons) and Debug. Each key's control, page, label and heading come from the table, so a
   key added there shows up here (`parser_tests` checks every key is placed or hidden, and that
   each placed key's comment gives its `Default:`); the hidden ones are state Gnomebrew writes itself
@@ -637,6 +639,14 @@ named in them ("see The ground", "see Keymap") are GameLogic.md's:
   chat.
 - **Extended nameplate distance** (`EnableExtendedNameplateDistance=1`): names show as far as the zone
   is drawn, as TAKP's eqgame.dll and Zeal do, not eqgame's 70 units.
+- **Buff timers** (`BuffTimers=1`): each icon in the buff window has the time left on it in a small
+  label along its bottom (`2h`, `14m`, `35s`: the largest unit, rounded down, as Zeal's; seconds
+  count down in the last minute), none for a buff that lasts for ever. The time is to our own tick
+  that takes the buff off (`Buffs::SecondsLeft`); the zone keeps a tick of its own and can end it up
+  to 6 s sooner. eqgame shows only the name (the tooltip) and blinks the icon in its last ticks.
+- **Auto attack's lasso by the clock:** the red box in the player window is on for 125 ms and off for
+  125 ms. eqgame turns it on and off every frame (`CPlayerWnd::UpdatePlayerWindowState`), which at
+  today's frame rates looks like a solid, dimmer line.
 - **Hitch log and memory rows:** a frame in the world that takes 50 ms or more writes a `hitch:` line
   to `Gnomebrew.log` with what it loaded (spawn models built, textures decoded and made on the GPU,
   `core/load_stats.h`) and the debug menu's frame parts; the first in a zone says "(entering the

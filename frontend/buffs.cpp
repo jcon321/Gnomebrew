@@ -151,6 +151,25 @@ const SpellInfo *Buffs::SlotSpell(int slot) const
 	return Spell(m_slots[slot].spell);
 }
 
+int Buffs::SecondsLeft(int slot, uint64_t now_ms) const
+{
+	if (!SlotSpell(slot) || m_slots[slot].type < 2 || m_slots[slot].duration < 0)
+		return -1;
+	uint64_t gone = now_ms > m_tick_ms ? std::min<uint64_t>(now_ms - m_tick_ms, TickMs) : 0;
+	return static_cast<int>((m_slots[slot].duration * uint64_t{TickMs} + TickMs - gone + 999) / 1000);
+}
+
+std::string Buffs::TimeText(int seconds)
+{
+	if (seconds < 0)
+		return "";
+	if (seconds >= 3600)
+		return std::to_string(seconds / 3600) + "h";
+	if (seconds >= 60)
+		return std::to_string(seconds / 60) + "m";
+	return std::to_string(seconds) + "s";
+}
+
 void Buffs::Say(uint32_t id, const std::string &fallback, int type) const
 {
 	if (m_chat)
