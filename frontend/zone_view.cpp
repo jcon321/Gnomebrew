@@ -2513,9 +2513,10 @@ void ZoneView::Render(Canvas &canvas, uint64_t now_ms)
 				time = length - 1 - time % length;
 		}
 		m_player_time_ms = time;
-		// Jumps, falls and the crouch stop at the end.
+		// Jumps, falls, the crouch, sitting down, kneeling and lying stop at the end (looping, the last
+		// frame would blend back into the first, standing).
 		m_player_loops = !(m_animation == "L03" || m_animation == "L04" || m_animation == "L05" || m_animation == "L08" ||
-		                   m_animation == "P02" || m_animation == "D05");
+		                   m_animation == "P02" || m_animation == "P05" || m_animation == "D05");
 	}
 	PlaceHeadCamera();
 	render::Camera camera = MakeCamera(distance);

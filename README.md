@@ -702,6 +702,9 @@ map window, /showhelm, raid shownames) aren't eqgame's, so they stay out of the 
 
 - **eqgfx's rougher drawing:** masked texels cut at alpha 192 (far leaves and fences thin out; ours cuts at 128) and blended surfaces drawn in
   texture order rather than back to front.
+- **A swing while kneeling:** `PlayAnimationTrack2` (@004d938f) plays a swing that comes while we kneel
+  (looting right after a kill), standing up, and refuses the idle that would end it, so we'd freeze on
+  its last frame. Ours drops the swing and stays kneeling.
 - **The old UI** (`DAT_008092d8` 0, eqgame's UI before the SIDL windows: `EQ_Main` and its
   subclasses, `CDisplay::renderDoll`, the hit windows' `DrawHits`, /newui, /edit, /invwinlabels,
   /wincolor): Gnomebrew has only the new UI. TODO.md's Old UI section lists what's there.

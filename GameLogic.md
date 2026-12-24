@@ -1046,7 +1046,10 @@ the rejection).
   up (`P02` backwards) plays out. In first person the view follows the head bone down and up.
   `EQPlayer::ChangeStance` (@0050be3c) plays animation 36 (`P05`) kneeling (105), 16 (`D05`, held)
   lying (115, feign death), 33 (`P02`) sitting; to 100 it plays 36 backwards from kneeling, 24
-  (`L08`) backwards from crouching, nothing from 102, else 33 backwards.
+  (`L08`) backwards from crouching, nothing from 102, else 33 backwards. Kneeling (looting, bind
+  wound) stays down on its last frame: in any stance but 100 `PlayAnimationTrack2` refuses the idles,
+  the fidgets, the shuffle and 12..15. The swings (1..11) it doesn't, so one that comes while we kneel
+  plays standing up; ours leaves it out (README's Left out).
 - **Collision** (`frontend/player_movement.cpp`, `render/zone_scene.cpp`), as `CDisplay::MovePlayer`
   (@00504765) does it: the body (`ModelHeightOffset`, `MHO`, 5/8 of the height, over the feet) is
   lifted by a step height (`MHO * 0.75`, 5.4375 at most; barbarians, trolls and ogres `MHO * 0.5`;

@@ -787,6 +787,8 @@ rules of its own.
       up and taking its HP at once. OP_Death: ReportDeath's killing blow and death lines, closing a
       dead partner's trade, merchant or bank. Checked live against a sewer rat in South Qeynos
       (`eqclient --attack`) and through its replay.
+    - **Left out:** a swing of ours that comes while we kneel, which eqgame plays standing up
+      (README's Left out).
     - **Done:** skills (`frontend/abilities.*`, `frontend/skills.*`): InitializeSkillData's table
       (taken from the exe by running its decompile), HasSkill, the Actions window's ability and
       combat skill buttons ([Abilities], [CombatSkills]) and SkillsSelectWindow to pick them,
