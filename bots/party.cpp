@@ -252,12 +252,8 @@ void Party::Step(uint64_t now_ms)
 	}
 	Think(now_ms);
 	PartyView view = View();
-	std::map<uint32_t, int> slots; // in each zone, those who follow
-	for (auto &bot : m_bots) {
-		if (bot->Connection().InZone() && !bot->Orders().stay)
-			bot->SetSlot(slots[bot->Connection().Zone().Profile().zone_id]++);
+	for (auto &bot : m_bots)
 		bot->Act(now_ms, view);
-	}
 }
 
 void Party::Camp()

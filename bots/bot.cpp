@@ -1050,11 +1050,8 @@ bool Bot::Follow(uint64_t now_ms, const PartyView &party)
 		Stop(now_ms);
 		return false;
 	}
-	// Beside each other outdoors, in a line indoors: we don't know where the walls are.
-	const uint8_t time = m_connection.Zone().Info().time_type;
-	const bool outdoors = time == 1 || time == 2 || time == 5;
 	const bool resting = m_connection.Zone().Self().stance == Sitting;
-	FollowStep step = PlanFollow(Here(), m_leader, m_trail, m_slot, outdoors, MostSpeed(), m_following ? m_walk.speed : 0, resting ? RestSlack : 0);
+	FollowStep step = PlanFollow(Here(), m_leader, m_trail, MostSpeed(), m_following ? m_walk.speed : 0, resting ? RestSlack : 0);
 	if (!step.go) {
 		if (m_following && m_leader.HasDirection() && m_leader.Speed() < 0.15f) { // there: we look their way
 			Place here = Here();

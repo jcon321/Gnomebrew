@@ -74,54 +74,16 @@ void LeaderMotion::Add(const Place &at, uint64_t now_ms)
 	}
 }
 
-FormationSpot SpotOf(int slot)
+FollowStep PlanFollow(const Place &here, const LeaderMotion &leader, Trail &trail, float most, float now, float slack)
 {
-	// Two, then three, then two: nobody straight behind another of the next row.
-	int row = slot / 5 * 2, in_row = slot % 5;
-	float right;
-	if (in_row < 2)
-		right = in_row == 0 ? -5.0f : 5.0f;
-	else {
-		++row;
-		right = in_row == 2 ? 0.0f : in_row == 3 ? -9.0f : 9.0f;
-	}
-	return {8.0f + 7.0f * static_cast<float>(row), right};
-}
-
-FollowStep PlanFollow(const Place &here, const LeaderMotion &leader, Trail &trail, int slot, bool loose, float most, float now, float slack)
-{
-	constexpr float Gain = 0.06f;    // of speed, for each unit out of place
-	constexpr float Ahead = 10;      // we walk towards a place in front of our own, so as to go their way
-	constexpr float Near = 45, Steep = 0.25f;
+	constexpr float Gain = 0.06f; // of speed, for each unit too far behind
+	constexpr float Behind = 7;   // where we stop
 	const Place &them = leader.At();
-	const FormationSpot spot = SpotOf(slot);
 	const bool moving = leader.Speed() > 0.15f;
-
-	const float direct = FlatDistance(here, them), way = trail.Length(here, them);
-	const float rise = std::fabs(them.z - here.z);
-	// Straight to our spot only where the way they walked is as good as straight: round a corner or up a stair
-	// we go as they went.
-	loose = loose && leader.HasDirection() && direct < Near && way < direct * 1.15f + 6 && rise < std::max(direct, 8.0f) * Steep;
+	const float behind = trail.Length(here, them) - Behind;
 
 	FollowStep step;
-	float behind; // how far we are behind our place
-	if (loose) {
-		const float dx = leader.DirectionX(), dy = leader.DirectionY();
-		Place place = {them.x - dx * spot.behind + dy * spot.right, them.y - dy * spot.behind - dx * spot.right, them.z};
-		if (moving) {
-			behind = (place.x - here.x) * dx + (place.y - here.y) * dy;
-			place.x += dx * Ahead;
-			place.y += dy * Ahead;
-		}
-		else
-			behind = FlatDistance(here, place);
-		step.towards = place;
-	}
-	else {
-		behind = way - (7.0f + 6.0f * static_cast<float>(slot));
-		step.towards = trail.Next(here, them);
-	}
-
+	step.towards = trail.Next(here, them);
 	if (moving) {
 		step.speed = std::clamp(leader.Speed() + behind * Gain, 0.0f, most);
 		step.go = step.speed >= 0.15f && (now > 0 || behind > 3 + slack);

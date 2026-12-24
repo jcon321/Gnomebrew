@@ -1988,8 +1988,8 @@ TEST(BotTrailFollowsTheWayTheyWent)
 	CHECK(std::fabs(HeadingTo({0, 0, 0}, {10, 0, 0}) - 128) < 0.01f && HeadingTo({0, 0, 0}, {0, 10, 0}) == 0);
 }
 
-// Bots keep up with their leader, keep apart, and go where they went (bots/walk.h).
-TEST(BotsWalkInFormation)
+// Bots keep up with their leader, stop when they do, and go where they went (bots/walk.h).
+TEST(BotsFollow)
 {
 	CHECK(std::fabs(TickDistance(0.7f) * 20 - 29.87f) < 0.01f && std::fabs(WholeTenths(0.7f) - 0.7f) < 0.001f);
 	struct One
@@ -2003,14 +2003,13 @@ TEST(BotsWalkInFormation)
 	LeaderMotion leader;
 	Place them;
 	uint64_t now = 1000;
-	auto step = [&](const Place &to, float speed, bool loose) {
+	auto step = [&](const Place &to, float speed) {
 		them = StepTowards(them, to, TickDistance(speed));
 		now += 50;
 		leader.Add(them, now);
-		for (size_t i = 0; i < bots.size(); ++i) {
-			One &b = bots[i];
+		for (One &b : bots) {
 			b.trail.Add(them);
-			FollowStep s = PlanFollow(b.walk.at, leader, b.trail, static_cast<int>(i), loose, 0.7f, b.going ? b.walk.speed : 0);
+			FollowStep s = PlanFollow(b.walk.at, leader, b.trail, 0.7f, b.going ? b.walk.speed : 0);
 			b.starts += s.go && !b.going;
 			b.going = s.go;
 			if (s.go)
@@ -2019,20 +2018,13 @@ TEST(BotsWalkInFormation)
 				b.walk.Coast(50);
 		}
 	};
-	auto run = [&](const Place &to, float speed, bool loose) {
+	auto run = [&](const Place &to, float speed) {
 		while (FlatDistance(them, to) > 0.1f)
-			step(to, speed, loose);
+			step(to, speed);
 	};
-	auto stand = [&](bool loose) {
+	auto stand = [&] {
 		for (int i = 0; i < 100; ++i)
-			step(them, 0, loose);
-	};
-	auto apart = [&] {
-		float least = 1000;
-		for (size_t i = 0; i < bots.size(); ++i)
-			for (size_t j = 0; j < i; ++j)
-				least = std::min(least, FlatDistance(bots[i].walk.at, bots[j].walk.at));
-		return least;
+			step(them, 0);
 	};
 	auto furthest = [&] {
 		float most = 0;
@@ -2042,19 +2034,19 @@ TEST(BotsWalkInFormation)
 	};
 	// Across a field, running: they start once, and stay with them.
 	leader.Add(them, now);
-	run({0, 600, 0}, 0.7f, true);
-	CHECK(furthest() < 40 && apart() > 4);
+	run({0, 600, 0}, 0.7f);
+	CHECK(furthest() < 40);
 	for (const One &b : bots)
 		CHECK(b.starts == 1);
-	stand(true);
-	CHECK(furthest() < 20 && apart() > 4);
+	stand();
+	CHECK(furthest() < 20);
 	for (const One &b : bots)
 		CHECK(!b.going && b.walk.Still() && b.starts <= 2);
 	// Walking.
-	run({200, 600, 0}, 0.46f, true);
-	CHECK(furthest() < 30 && apart() > 4);
-	stand(true);
-	// In a line indoors, round two corners: never off the way they went.
+	run({200, 600, 0}, 0.46f);
+	CHECK(furthest() < 30);
+	stand();
+	// Round two corners: never off the way they went.
 	std::vector<Place> corners = {{200, 600, 0}, {400, 600, 0}, {400, 800, 0}, {600, 800, 0}};
 	for (One &b : bots) {
 		b.walk.at = {180, 600, 0};
@@ -2063,12 +2055,29 @@ TEST(BotsWalkInFormation)
 	float off = 0;
 	for (size_t c = 1; c < corners.size(); ++c)
 		while (FlatDistance(them, corners[c]) > 0.1f) {
-			step(corners[c], 0.7f, false);
+			step(corners[c], 0.7f);
 			for (const One &b : bots)
 				off = std::max(off, std::min({std::fabs(b.walk.at.y - 600), std::fabs(b.walk.at.x - 400), std::fabs(b.walk.at.y - 800)}));
 		}
-	stand(false);
-	CHECK(off < 1.5f && furthest() < 36 && apart() > 4);
+	stand();
+	CHECK(off < 1.5f && furthest() < 14);
+	// Short turns this way and that, from wherever they stand: all of them come to rest.
+	uint32_t seed = 1;
+	auto any = [&](float from, float to) {
+		seed = seed * 1664525 + 1013904223;
+		return from + (to - from) * static_cast<float>(seed >> 16) / 65535;
+	};
+	for (int i = 0; i < 100; ++i) {
+		for (One &b : bots)
+			b.walk.at = {them.x + any(-30, 30), them.y + any(-30, 30), 0};
+		for (int leg = 0; leg < 4; ++leg)
+			run({them.x + any(-60, 60), them.y + any(-60, 60), 0}, 0.7f);
+		for (int wait = 0; wait < 4; ++wait)
+			stand();
+		CHECK(furthest() < 14);
+		for (const One &b : bots)
+			CHECK(!b.going && b.walk.Still());
+	}
 }
 
 // Whom a healer heals and with what (bots/healing.h).

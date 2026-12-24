@@ -53,19 +53,13 @@ private:
 	float m_speed = 0, m_dx = 0, m_dy = 0;
 };
 
-// A place in the formation: this far behind the leader, and to the right.
-struct FormationSpot
-{
-	float behind, right;
-};
-FormationSpot SpotOf(int slot);
-
 struct FollowStep
 {
 	bool go = false;
 	Place towards;
 	float speed = 0;
 };
-// The next step of the bot in `slot`. `loose`: beside each other, where there's room; else in a line, along the
-// trail. `now`: its speed so far, 0 standing. `slack`: how much further they may get before one that stands goes.
-FollowStep PlanFollow(const Place &here, const LeaderMotion &leader, Trail &trail, int slot, bool loose, float most, float now, float slack = 0);
+// A bot's next step after its leader: along the trail, the way they walked, to a little behind them. Every bot
+// has the same place, so they may stand in each other: places of their own had some walking about for good.
+// `now`: its speed so far, 0 standing. `slack`: how much further they may get before one that stands goes.
+FollowStep PlanFollow(const Place &here, const LeaderMotion &leader, Trail &trail, float most, float now, float slack = 0);

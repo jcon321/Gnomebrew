@@ -105,7 +105,6 @@ public:
 	// The player's orders. Staying is where it is when it's told, or where it comes into the zone.
 	void SetOrders(const BotOrders &orders);
 	const BotOrders &Orders() const { return m_orders; }
-	void SetSlot(int slot) { m_slot = slot; } // its place in the formation
 	void ComeIfMade() { m_come_if_made = true; } // the same, once we're in, if this makes our character
 	std::string TakeNews() { return std::exchange(m_news, {}); } // for the player
 	// Why the player can't switch with us now, or "".
@@ -204,7 +203,6 @@ private:
 	bool m_moving = false;
 	Walker m_walk;
 	LeaderMotion m_leader;
-	int m_slot = 0;
 	uint64_t m_step_ms = 0;    // the last step
 	uint64_t m_stopped_ms = 0; // since when we've stood still
 	uint64_t m_helpless_until_ms = 0;

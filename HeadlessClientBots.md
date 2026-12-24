@@ -6,16 +6,15 @@ design. "Checked" means read in the source, not run.
 
 ## Where it was left
 
-The last thing done is walking (Movement, 1): bots keep your pace, in formation, and are where others see them. Nothing is half
+The last thing done is walking (Movement, 1): bots keep your pace, along your trail, and are where others see them. Nothing is half
 done in the code. Next, in the order suggested:
 
 1. **Routes** (Movement, 2): a way to a destination from the server's `../Maps`, inside the client. `.nav` (117 zones) with
    Detour, `.path` (the other 61) with a small search of our own. For what's a straight line now, through walls if need be: to an
    enemy, to whoever needs a heal, back to where a bot stays, and catching up when it's lost your trail. First to find out: where
    the game finds `Maps` in SINGLE PLAYER's server folder, and what a zone's file costs to load and keep.
-2. **Walls and floors** from the `.map` files: a place in the formation that's inside a wall is given up for the line, the right
-   height on a slope beside you, no walking off ledges, and casters who move until they see their target. With it, bots could
-   spread out indoors where there's room.
+2. **Walls and floors** from the `.map` files: the right height on a slope away from your trail, no walking off ledges, and casters
+   who move until they see their target.
 3. **Stuck:** no progress for a few seconds means a new route, then `#botcome` to you as a last resort, with a setting.
 4. **Swimming:** bots go at their running speed in water, and others see them jump. The `.wtr` files say where water is;
    the damping is in `frontend/spawn_actor.cpp`.
@@ -372,11 +371,11 @@ also need their name typed.
    - A bot moves by the physics every client draws it with between its updates (`frontend/spawn_actor.*`), and sends its
      velocity, so it's where others see it. The first version covered half the ground that its speed told of, and every update
      pulled it back 15 units; now it's under 1 as a rule, 2.2 at worst (three bots, 24 s of running and stopping).
-   - It matches your pace, and has a place of its own (`SpotOf`): rows of two and three behind you. Indoors, round corners and on
-     steep ground it's a line, the way you walked. One that's resting lets you stray further before it gets up.
+   - It matches your pace and walks the way you walked, to 7 units behind you (`PlanFollow`). All of them have that same place,
+     so they stand in each other. Places of their own, in rows, were tried and taken out: a bot could go between its place and
+     your trail for good, and never stand still. One that's resting lets you stray further before it gets up.
    - Heights go by the middle of the body, so they're put right for the difference between your size and the bot's.
-   - Not yet: walls beside the trail (outdoors a place in the formation can be inside one), the slope under a place off the trail,
-     and swimming, which is slower than a bot thinks.
+   - Not yet: the slope under a place off the trail, and swimming, which is slower than a bot thinks.
 2. **Navigation:** use the server's map files when a bot is off the trail or closing on a target.
    `../Maps` has 178 `.map` files: 117 zones also have a `.nav`, and the other 61 have a `.path`. Every zone has one.
    - `.nav` needs the Detour library, as in the server's `pathfinder_nav_mesh.cpp`.
