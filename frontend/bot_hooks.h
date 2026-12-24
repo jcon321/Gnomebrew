@@ -5,13 +5,13 @@
 // own; these are called from the game's.
 
 #include "new_bot.h"
+#include "zone_session.h"
 
 #include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
 
-class ZoneSession;
 struct CharacterState;
 
 // What the player's told a bot. By character, until the game's closed: a switch leaves the one who's left with
@@ -19,7 +19,7 @@ struct CharacterState;
 enum class BotStance : uint8_t
 {
 	Active,     // fights, and does all else
-	Permissive, // no part in a fight, but heals (and buffs, once bots can)
+	Permissive, // no part in a fight, but heals and buffs
 	Passive,    // neither: it only follows, rests and eats
 };
 struct BotOrders
@@ -40,6 +40,7 @@ struct BotHooks
 		float x = 0, y = 0, z = 0;
 		int hp = 0, max_hp = 0;
 		int level = 0;
+		ZoneBuff buffs[ZoneProfile::BuffSlots];
 	};
 	// The local server, as the player logged in to it. Each bot has an account of its own there.
 	struct Login
@@ -79,6 +80,7 @@ struct BotHooks
 	std::function<std::string(const NewBot &, const Login &)> add; // one that's made now comes to you; others stay where they are
 	std::function<std::string(const std::string &name)> come; // to you, from anywhere; "" all of them
 	std::function<std::string(const std::string &name)> sync; // up to your level, skills too; "" all of them
+	std::function<std::string(const std::string &name)> buff; // casts all the buffs it can now; "" all of them
 	std::function<std::string(const std::string &name, BotStance)> stance; // "" all of them
 	std::function<std::string(const std::string &name, bool stay)> stay;   // or follow again; "" all of them
 	std::function<std::string(const std::string &name)> dismiss; // "" all of them

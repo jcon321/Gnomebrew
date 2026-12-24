@@ -102,7 +102,7 @@ namespace
 			x += Button("BOTW_Stay" + all, "Stay", "Stays where it is, and fights only what comes near", {62, y, 58, 20});
 			x += Button("BOTW_Follow" + all, "Follow", "Follows you again", {122, y, 58, 20});
 			x += Button("BOTW_Active" + all, "Active", "Fights, heals and all", {182, y, 58, 20});
-			x += Button("BOTW_Permissive" + all, "Permissive", "Keeps out of fights, but heals", {242, y, 74, 20});
+			x += Button("BOTW_Permissive" + all, "Permissive", "Keeps out of fights, but heals and buffs", {242, y, 74, 20});
 			x += Button("BOTW_Passive" + all, "Passive", "No fighting, and no spells", {318, y, 58, 20});
 		};
 		x += Label("BOTW_OrderLabel", "Orders:", {6, 64, 54, 16});
@@ -111,11 +111,12 @@ namespace
 		x += Button("BOTW_InviteAll", "Invite", "Every bot in your zone, into your group", {62, 45, 58, 20});
 		x += Button("BOTW_ComeAll", "Come", "Brings every bot in the game to you", {122, 45, 58, 20});
 		x += Button("BOTW_SyncAll", "Sync", "Every bot up to your level", {182, 45, 58, 20});
+		x += Button("BOTW_BuffAll", "Buff", "All the buffs they can cast, now", {242, 45, 58, 20});
 		x += Button("BOTW_CampAll", "Camp", "Sends every bot out of the game", {302, 45, 58, 20});
 		orders("All", 23);
 		x += Page("BOTW_BotsPage", "Bots", {BotList, "BOTW_Login", "BOTW_Invite", "BOTW_Come", "BOTW_Sync", "BOTW_Switch", "BOTW_Camp", "BOTW_DeleteBot",
 			"BOTW_OrderLabel", "BOTW_Stay", "BOTW_Follow", "BOTW_Active", "BOTW_Permissive", "BOTW_Passive",
-			"BOTW_AllLabel", "BOTW_InviteAll", "BOTW_ComeAll", "BOTW_SyncAll", "BOTW_CampAll",
+			"BOTW_AllLabel", "BOTW_InviteAll", "BOTW_ComeAll", "BOTW_SyncAll", "BOTW_BuffAll", "BOTW_CampAll",
 			"BOTW_StayAll", "BOTW_FollowAll", "BOTW_ActiveAll", "BOTW_PermissiveAll", "BOTW_PassiveAll"});
 		// The groups kept.
 		x += List(GroupList, 48, {{"Group", 130}, {"Bots", 500}});
@@ -324,7 +325,7 @@ void BotsWindow::EnableButtons()
 		enable(id, here);
 	enable("BOTW_Camp", bot && bot->online && !bot->you && !bot->deleting);
 	enable("BOTW_DeleteBot", bot && bot->made && !bot->you && !bot->deleting);
-	for (const char *id : {"BOTW_InviteAll", "BOTW_ComeAll", "BOTW_SyncAll", "BOTW_CampAll", "BOTW_StayAll", "BOTW_FollowAll", "BOTW_ActiveAll",
+	for (const char *id : {"BOTW_InviteAll", "BOTW_ComeAll", "BOTW_SyncAll", "BOTW_BuffAll", "BOTW_CampAll", "BOTW_StayAll", "BOTW_FollowAll", "BOTW_ActiveAll",
 		     "BOTW_PermissiveAll", "BOTW_PassiveAll"})
 		enable(id, any);
 	// The ones it hasn't been given already.
@@ -491,7 +492,7 @@ bool BotsWindow::Click(const std::string &window, const std::string &control)
 		     {"BOTW_Active", "active"}, {"BOTW_Permissive", "permissive"}, {"BOTW_Passive", "passive"}})
 		if (control == c.button && !bot.empty())
 			m_host.command(std::string(c.command) + " " + bot);
-	for (const Command &c : {Command{"BOTW_InviteAll", "invite all"}, {"BOTW_ComeAll", "come all"}, {"BOTW_SyncAll", "sync all"},
+	for (const Command &c : {Command{"BOTW_InviteAll", "invite all"}, {"BOTW_ComeAll", "come all"}, {"BOTW_SyncAll", "sync all"}, {"BOTW_BuffAll", "buff all"},
 		     {"BOTW_CampAll", "camp all"}, {"BOTW_StayAll", "stay all"}, {"BOTW_FollowAll", "follow all"},
 		     {"BOTW_ActiveAll", "active all"}, {"BOTW_PermissiveAll", "permissive all"}, {"BOTW_PassiveAll", "passive all"}})
 		if (control == c.button)

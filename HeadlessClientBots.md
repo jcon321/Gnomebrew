@@ -6,8 +6,7 @@ design. "Checked" means read in the source, not run.
 
 ## Where it was left
 
-The last thing done is walking (Movement, 1): bots keep your pace, along your trail, and are where others see them. Nothing is half
-done in the code. Next, in the order suggested:
+The last thing done is buffs (Phases, 2: Buffs, as built). Nothing is half done in the code. Next, in the order suggested:
 
 1. **Routes** (Movement, 2): a way to a destination from the server's `../Maps`, inside the client. `.nav` (117 zones) with
    Detour, `.path` (the other 61) with a small search of our own. For what's a straight line now, through walls if need be: to an
@@ -19,7 +18,7 @@ done in the code. Next, in the order suggested:
 4. **Swimming:** bots go at their running speed in water, and others see them jump. The `.wtr` files say where water is;
    the damping is in `frontend/spawn_actor.cpp`.
 5. **Fights:** melee round the enemy instead of all from one side, rogues behind it, casters at a distance.
-6. **Buffs**, then cures and resurrection. Until bots buff, the permissive stance only heals.
+6. **Cures and resurrection.** For buffs: resists, runes, short ones in a fight, and a choice of which each bot casts.
 7. **The rest of the brain:** resist debuffs, snares, off-tanks, pets, abilities besides taunt; camp and crawl, mana breaks,
    recovering from a wipe.
 8. **The roster:** hiring that syncs by itself, a bench, and orders and stances kept from one game to the next.
@@ -610,7 +609,7 @@ and carries on, with no more than a few orders from you.
   when, resists in a row), and `Brain::Decide` turns a `Picture` into one `Job` per bot. Neither needs a session, so the
   tests give it made-up fights. `Party::Think` builds the picture and runs it every 250 ms, and at once after a death or a finished
   cast. Bots in another zone from you get a brain of their own.
-- `bots/spell_use.*`: what a spell is for (heal, nuke, mez, root, slow), told from its effects, and how many of each kind a class
+- `bots/spell_use.*`: what a spell is for in a fight (heal, nuke, mez, root, slow), told from its effects, and how many of each kind a class
   keeps in its gems. Only single-target spells: one that hits an area would wake what's mezzed.
 - **Tank:** your class if you're a warrior, paladin or shadow knight, else the best bot, else anyone who fights hand to hand. A bot tank
   taunts whatever is on somebody else, whoever is worst off first.
@@ -628,7 +627,28 @@ Checked on 2026-12-23 on the local server: a level 20 warrior, cleric, enchanter
 One level 16 gnoll, then two at once, with nobody lost; three more starting with almost no mana was a wipe. Four switches in one fight
 with a warrior and a cleric. Not yet: you as the tank or the healer in a full group, a real dungeon, more than one group.
 
-What's missing: panic orders, off-tanks, resist debuffs, buffs, cures, resurrection, snares, pets, and class abilities besides taunt.
+**Buffs, as built** (`bots/buffing.*`, `Brain::Buff`):
+
+- **Kinds**, told from the effects: a caster's own shield, health with armor, health alone (the Symbols, shamans' talismans), armor
+  alone, mana regeneration, haste, strength, dexterity, damage shield, run speed. Haste, strength and dexterity are for those who
+  fight hand to hand, mana for those who have it, the damage shield for the tank, the rest for everyone. Not illusions,
+  invisibility, levitation, resists, runes, nor what lasts under 5 minutes (90 s for haste, damage shields and one's own).
+- **Whether it takes** is `Buffs::WouldTake`, eqgame's FindAffectSlot on a copy. One that would take the place of a better one isn't
+  cast, and one that's less than a fifth better than what's there isn't either, so two bots never undo each other's.
+- **Who casts:** whoever has the best of the kind. A group's version when three or more in the caster's group need it and it isn't
+  much worse. If the best is somebody low on mana, the others wait for them.
+- **When:** nothing to fight, the player standing for 2 s, the caster keeping 40% of its mana (or full). Again with a minute left, or a
+  quarter of a short one. `/bot buff` recasts what's under three quarters, down to 10% mana. A fight stops the cast.
+- **Gems:** what's in one is cast on everyone first. Then the gem that's gone unused the longest, never one of a fight's, makes room.
+  Your own characters keep the gems you gave them, and buff only from those.
+- **Reagents** only if it carries them. A buff that goes off twice and doesn't show, or is lost four times, is left for 5 minutes.
+- Your buffs come from the game each frame (`BotHooks::You`). With somebody else's client leading (`--follow`), theirs aren't known,
+  and they get none unless a group's spell catches them.
+
+Checked on 2026-12-24 on the local server: a level 59 cleric, druid and enchanter with a warrior leading ended with 5 to 7 buffs each,
+through two fights, with a GM giving mana. Not yet: from the game itself, reagents, a raid.
+
+What's missing: panic orders, off-tanks, resist debuffs, cures, resurrection, snares, pets, and class abilities besides taunt.
 A fight with one that runs is over 10 s after the last blow, even if it comes back. Without gear a warrior bot can't hold an enemy
 for long against a wizard's nukes.
 

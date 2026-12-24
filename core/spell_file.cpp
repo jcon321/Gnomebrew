@@ -9,7 +9,7 @@ namespace
 	constexpr size_t NameField = 1, TeleportZoneField = 3, YouCastField = 4, OtherCastsField = 5, CastOnYouField = 6, CastOnOtherField = 7,
 	                 FadesField = 8, RangeField = 9, AoeRangeField = 10, CastTimeField = 13, RecoveryField = 14, RecastField = 15, DurationFormulaField = 16, DurationField = 17,
 	                 AeDurationField = 18, ManaField = 19, FirstBaseField = 20, FirstMaxField = 32, FirstFormulaField = 58,
-	                 GoodEffectField = 71, ActivatedField = 72, ResistTypeField = 73, FirstSpaField = 74, TargetTypeField = 86, SkillField = 88, FirstClassField = 92,
+	                 GoodEffectField = 71, ActivatedField = 72, ResistTypeField = 73, FirstSpaField = 74, TargetTypeField = 86, SkillField = 88, ZoneTypeField = 89, FirstComponentField = 46, FirstCountField = 50, FirstFocusItemField = 54, FirstClassField = 92,
 	                 CastingAnimField = 107, TargetAnimField = 108, TravelTypeField = 109, EffectField = 110, IconField = 131,
 	                 NewEffectField = 132, DeletableField = 136, RecourseField = 137;
 }
@@ -67,6 +67,12 @@ bool SpellFile::Load(const std::string &path)
 		spell.first_spa = spell.spas[0];
 		spell.target_type = static_cast<uint8_t>(number(TargetTypeField));
 		spell.skill = number(SkillField);
+		spell.zone_type = static_cast<uint8_t>(number(ZoneTypeField));
+		for (int i = 0; i < 4; ++i) {
+			spell.components[i] = number(FirstComponentField + i);
+			spell.component_counts[i] = number(FirstCountField + i);
+			spell.focus_items[i] = number(FirstFocusItemField + i);
+		}
 		for (int i = 0; i < 15; ++i)
 			spell.class_levels[i] = static_cast<uint8_t>(number(FirstClassField + i));
 		// An empty field is ParserGetIntField's atoi(""), 0, not the constructor's default.

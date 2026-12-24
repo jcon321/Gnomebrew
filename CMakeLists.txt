@@ -247,6 +247,7 @@ add_library(eqbots STATIC
     bots/bot_connection.cpp
     bots/bot_runner.cpp
     bots/brain.cpp
+    bots/buffing.cpp
     bots/healing.cpp
     bots/party.cpp
     bots/spell_use.cpp

@@ -72,7 +72,16 @@ public:
 	BrainMember Describe(uint64_t now_ms) const;
 	void SetJob(const Job &job);
 	// A spell of ours at an enemy that went off since the last call, for the watch to see if it lands.
+	const Buffs &OnUs() const { return m_buffs; }
 	uint16_t Fighting() const { return m_enemy; } // whom we swing at, 0 nobody
+	// A buff of ours that's over, for the brain: on whom, and whether it went off.
+	struct BuffDone
+	{
+		uint16_t target = 0;
+		int spell = 0;
+		bool went_off = false;
+	};
+	std::optional<BuffDone> TakeBuffDone() { return std::exchange(m_buff_done, std::nullopt); }
 	std::optional<std::pair<uint16_t, SpellUse>> TakeWentOff() { return std::exchange(m_went_off, std::nullopt); }
 	// Each thing we take up, and why: the player's log.
 	std::function<void(const std::string &what, const std::string &why)> on_doing;
@@ -150,6 +159,10 @@ private:
 	bool KeepCasting(uint64_t now_ms, const PartyView &party);
 	bool CastJob(uint64_t now_ms, const PartyView &party);
 	bool Drill(uint64_t now_ms, const PartyView &party);
+	void BeginCast(uint64_t now_ms); // the job's
+	void CastLost();                 // it never went off
+	bool Buff(uint64_t now_ms);
+	bool HasReagents(const SpellInfo &spell) const;
 	bool Scribe(uint64_t now_ms);
 	bool Memorize(uint64_t now_ms);
 	bool FollowOut(uint64_t now_ms, const PartyView &party);
@@ -223,6 +236,8 @@ private:
 	Job m_job;
 	std::vector<ZoneSession::Event> m_events;
 	std::optional<std::pair<uint16_t, SpellUse>> m_went_off;
+	std::optional<BuffDone> m_buff_done;
+	uint64_t m_gem_used_ms[ZoneProfile::Gems] = {}; // the last cast from each, for which buff makes room
 	uint16_t m_enemy = 0;    // whom we swing at
 	uint16_t m_targeted = 0; // as the zone has it
 	uint64_t m_taunt_ms = 0; // the last

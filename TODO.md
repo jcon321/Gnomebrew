@@ -2098,7 +2098,11 @@ rules of its own.
     - **Done:** walking by the physics clients draw them with, at the leader's pace, along their trail (`bots/walk.*`).
     - **To do:** bots' walls and floors from the `.map` files (slopes, ledges, line of sight), their speed in water, and a stuck rule.
     - **To do:** the rest of phase 2: `.nav`/`.path` movement, camp and crawl, mana breaks, recovering from a wipe.
-    - **To do:** the brain's missing jobs: buffs, cures, resurrection, resist debuffs, snares, off-tanks, pets, abilities besides taunt.
+    - **Done:** buffs out of a fight (`bots/buffing.*`, `Brain::Buff`): health, armor, mana, haste, stats, damage shield, run speed, by what
+      stacks, for the group at once when it pays; `/bot buff [NAME]` tops them up.
+    - **To do:** buffs: resists, runes, short ones in a fight, and choosing which each bot casts.
+    - **Not checked:** buffs with the game's own player as the leader, with reagents, and in a raid.
+    - **To do:** the brain's missing jobs: cures, resurrection, resist debuffs, snares, off-tanks, pets, abilities besides taunt.
     - **To do:** phase 3's hiring that syncs by itself, a bench, and orders kept from one game to the next.
     - **To do:** the later phases.
     - **To do:** the other zone's weather after a switch into it (the bot has had its `OP_Weather`).

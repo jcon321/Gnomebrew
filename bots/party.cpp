@@ -1,5 +1,7 @@
 #include "party.h"
 
+#include "spell_file.h"
+
 #include <algorithm>
 #include <cctype>
 #include <vector>
@@ -34,6 +36,12 @@ void Party::Order(Bot &bot, const BotOrders &orders)
 {
 	m_orders[bot.Name()] = orders;
 	bot.SetOrders(orders);
+}
+
+void Party::TopUp(const Bot &bot, uint64_t now_ms)
+{
+	if (bot.Connection().InZone())
+		m_minds[bot.Connection().Zone().Profile().zone_id].brain.TopUp(bot.Connection().Zone().MySpawnId(), now_ms);
 }
 
 void Party::SetLeader(const BotHooks::You &you)
@@ -73,6 +81,7 @@ std::string Party::Swap(const std::string &name, ZoneSession &zone, CharacterSta
 	you.x = me.x, you.y = me.y, you.z = me.z;
 	you.hp = BotConnection::CurrentHp(zone);
 	you.max_hp = zone.MaxHp();
+	std::copy(std::begin(state.buffs.slots), std::end(state.buffs.slots), you.buffs);
 	you.level = me.level;
 	SetLeader(you);
 	return {};
@@ -160,9 +169,12 @@ void Party::Think(uint64_t now_ms)
 
 	for (auto &[zone, bots] : by_zone) {
 		Mind &mind = m_minds[zone];
-		for (Bot *bot : bots)
+		for (Bot *bot : bots) {
 			if (auto went_off = bot->TakeWentOff())
 				mind.watch.WentOff(went_off->first, went_off->second, now_ms);
+			if (auto buff = bot->TakeBuffDone())
+				mind.brain.BuffCast(buff->target, buff->spell, buff->went_off, now_ms);
+		}
 		if (now_ms < mind.next_ms)
 			continue;
 		mind.next_ms = now_ms + RoundMs;
@@ -171,6 +183,11 @@ void Party::Think(uint64_t now_ms)
 			if (on_note)
 				on_note("", what, why);
 		};
+
+		if (m_spells)
+			mind.brain.fit = [this](const BrainMember &on, const BuffSpell &buff, const BrainMember &caster) {
+				return FitBuff(*m_spells, on.buffs, buff, caster.level, caster.class_id);
+			};
 
 		Picture picture;
 		picture.now_ms = now_ms;
@@ -194,10 +211,15 @@ void Party::Think(uint64_t now_ms)
 			if (m_leader && m_leader->InZone()) {
 				m.hp = BotConnection::CurrentHp(m_leader->Zone());
 				m.max_hp = m_leader->Zone().MaxHp();
+				m.buffs_known = true;
+				for (int i = 0; i < Buffs::Slots; ++i)
+					m.buffs[i] = m_leader_buffs.Slot(i);
 			}
 			else if (m_have_you && m_you.max_hp > 0) {
 				m.hp = m_you.hp;
 				m.max_hp = m_you.max_hp;
+				m.buffs_known = true;
+				std::copy(std::begin(m_you.buffs), std::end(m_you.buffs), m.buffs);
 			}
 			else { // somebody else's client: a percentage, and a guess at the rest
 				m.max_hp = GuessMaxHp(m.class_id, m.level);
@@ -234,6 +256,14 @@ void Party::Step(uint64_t now_ms)
 		busy |= m_leader->LoggingIn();
 		for (const ZoneSession::Event &event : m_leader_events) {
 			using Type = ZoneSession::Event::Type;
+			if (m_leader->InZone() && m_spells) {
+				if (event.type == Type::InZone) {
+					m_leader_buffs.Attach(m_leader->Zone(), m_spells, nullptr, {});
+					m_leader_buffs.Reset(now_ms);
+				}
+				else if (event.type == Type::SpellAction || event.type == Type::BuffChanged)
+					m_leader_buffs.ZoneEvent(event);
+			}
 			if (event.type == Type::InZone)
 				m_leader_dead = false;
 			else if (event.type == Type::Died && m_leader->InZone() && event.cast.target == m_leader->Zone().MySpawnId())
@@ -243,6 +273,8 @@ void Party::Step(uint64_t now_ms)
 				m_crossings[out.from] = out;
 			}
 		}
+		if (m_leader->InZone())
+			m_leader_buffs.Frame(now_ms);
 	}
 	// The view's sessions are looked up again after each pump: a pump can end one.
 	for (auto &bot : m_bots) {
@@ -268,6 +300,24 @@ void Party::CancelCamp()
 {
 	for (auto &bot : m_bots)
 		bot->CancelCamp();
+}
+
+std::vector<std::pair<std::string, std::string>> Party::BuffsOnUs() const
+{
+	std::vector<std::pair<std::string, std::string>> all;
+	auto add = [&](const std::string &name, const Buffs &buffs) {
+		std::string text;
+		for (int i = 0; i < Buffs::Slots; ++i)
+			if (const SpellInfo *spell = buffs.SlotSpell(i))
+				text += (text.empty() ? "" : ", ") + spell->name + " (" + std::to_string(buffs.Slot(i).duration / 10) + ")";
+		all.emplace_back(name, text);
+	};
+	if (m_leader && m_leader->InZone())
+		add(m_leader_name, m_leader_buffs);
+	for (const auto &bot : m_bots)
+		if (bot->Connection().InZone())
+			add(bot->Name(), bot->OnUs());
+	return all;
 }
 
 void Party::DropFinished()

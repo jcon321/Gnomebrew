@@ -52,6 +52,7 @@ const char *SpellUseName(SpellUse use)
 	case SpellUse::Mez: return "mez";
 	case SpellUse::Root: return "root";
 	case SpellUse::Slow: return "slow";
+	case SpellUse::Buff: return "buff";
 	default: return "none";
 	}
 }

@@ -540,9 +540,11 @@ named in them ("see The ground", "see Keymap") are GameLogic.md's:
   slow or damage, around the part your own class plays. `/bot log [COUNT]` says what they've been doing and why, the last 10 without a count. `/bot switch NAME` makes
   you that character and leaves the one you were to the bots; `/bot camp NAME` sends one out; `/bot list` lists
   every bot you've made, online or offline (kept in `[SinglePlayer] Bots`). `/bot invite NAME` invites one that's in your zone.
-  Come, sync, camp and invite take `all` too. `/bot stay [NAME]` keeps one, or all of them, where they are: they go no
+  Come, sync, camp and invite take `all` too. Out of a fight, and while you stand still, bots keep each other and you buffed (health,
+  armor, mana, haste, stats, a damage shield on the tank, run speed), with reagents only if they carry them; `/bot buff [NAME]`
+  tops them up at once. `/bot stay [NAME]` keeps one, or all of them, where they are: they go no
   further than 75 from there for a fight or a heal, and back again after; `/bot follow [NAME]` or `/bot come NAME` ends it. `/bot active`,
-  `/bot permissive` and `/bot passive [NAME]` say how much they do: everything; no part in a fight, but heals; or neither, only
+  `/bot permissive` and `/bot passive [NAME]` say how much they do: everything; no part in a fight, but heals and buffs; or neither, only
   following, resting and eating. Orders last until the game's closed. `/bot delete NAME` asks first, then deletes the bot's character from the
   server, as character select's Delete does, and takes it off the list and out of the saved groups; one in the game camps out first.
   Your own characters and the one you're playing can't be deleted so.
@@ -1057,7 +1059,7 @@ build/eqclient -u USER -p PASS [options]
 ## Bots console
 
 `gnomebrew-bots` (Linux and Windows) runs the `bots/` library without the game: headless characters that log in,
-follow a leader through zone lines, fight as a group (tank, heal, mez, slow, nuke), scribe and memorize their spells, rest, eat and
+follow a leader through zone lines, fight as a group (tank, heal, mez, slow, nuke), buff each other, scribe and memorize their spells, rest, eat and
 go home when they die. It's the first step of [HeadlessClientBots.md](HeadlessClientBots.md); the game runs the same
 library for `/bot` (Custom changes). Bots only log in to a server on this computer (127.0.0.1).
 

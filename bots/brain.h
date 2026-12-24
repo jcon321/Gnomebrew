@@ -5,6 +5,7 @@
 // the picture from the bots' sessions, and the bots carry the jobs out.
 
 #include "bot_hooks.h"
+#include "buffing.h"
 #include "spell_use.h"
 #include "trail.h"
 #include "zone_session.h"
@@ -46,7 +47,13 @@ struct BrainMember
 	SpellUse cast_use = SpellUse::None;
 	uint16_t cast_target = 0;
 	int cast_power = 0;
+	BuffKind cast_buff = BuffKind::None;
+	bool cast_group = false;
 	bool taunt_ready = false;
+	bool buffs_known = false; // somebody else's client: we can't tell
+	ZoneBuff buffs[BuffSlots];
+	std::set<std::string> group;        // the names in its group
+	std::vector<BuffSpell> buff_spells; // what it can cast on us, from the book too
 	std::vector<BrainSpell> spells; // in the gems, ready or not
 
 	// The player's orders, for a bot.
@@ -91,7 +98,7 @@ struct Job
 	uint16_t target = 0;
 	std::string target_name;
 	SpellUse use = SpellUse::None;
-	int spell = 0, gem = 0;
+	int spell = 0, gem = 0; // a buff's gem can be -1: it isn't in one yet
 	float range = 0;
 	std::string why;
 	bool fighting = false; // the party is: not the time to scribe
@@ -131,6 +138,13 @@ public:
 	std::function<void(const std::string &what, const std::string &why)> note;
 
 	std::map<uint16_t, Job> Decide(const Picture &picture); // for each bot, by spawn
+	// Whether a buff would do somebody good (FitBuff). Without it there's no buffing.
+	std::function<BuffFit(const BrainMember &on, const BuffSpell &buff, const BrainMember &caster)> fit;
+	// A buff went off, or it didn't: if it doesn't show on them we stop trying after a while.
+	void BuffCast(uint16_t target, int spell, bool went_off, uint64_t now_ms);
+	// These cast all they can now, though there's time left on what we have.
+	void TopUp(uint16_t caster, uint64_t now_ms);
+
 	uint16_t MainTarget() const { return m_main; }
 	uint16_t Tank() const { return m_tank; }
 
@@ -139,6 +153,20 @@ private:
 	const BrainEnemy *PickMain(const Picture &p) const;
 	void Heal(const Picture &p, std::map<uint16_t, Job> &jobs) const;
 	void Control(const Picture &p, const BrainEnemy &main, std::map<uint16_t, Job> &jobs) const;
+	void SeeBuffsLand(const Picture &p);
+	void Buff(const Picture &p, std::map<uint16_t, Job> &jobs);
+
+	struct Attempt
+	{
+		uint64_t ms = 0;
+		bool pending = false;       // it went off: does it show?
+		int failures = 0;           // 1 for a cast lost, 2 for one that didn't take
+		uint64_t given_up_until = 0;
+	};
+	std::map<std::pair<uint16_t, int>, Attempt> m_attempts; // by whom it's on, and the spell
+	std::map<uint16_t, uint64_t> m_top_up;                  // until when, by caster
+	Place m_player_at;
+	uint64_t m_player_moved_ms = 0;
 
 	uint16_t m_main = 0, m_tank = 0;
 	std::set<uint16_t> m_low; // healers we've said are low on mana

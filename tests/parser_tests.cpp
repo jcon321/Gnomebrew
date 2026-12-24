@@ -2529,6 +2529,192 @@ TEST(BrainSharesOutTheHeals)
 }
 
 // The spells each class has in its gems, from the real spell file.
+// Who gets which buff from whom (Brain::Buff), with buffs that take when there's none of the kind.
+TEST(BrainBuffsTheParty)
+{
+	enum : uint16_t { You = 1, War, Clr, Enc, Wiz };
+	auto buff = [](int spell, BuffKind kind, int amount, int gem = -1, int mana = 50) {
+		BuffSpell b;
+		b.spell = spell, b.kind = kind, b.amount = amount, b.gem = gem, b.mana = mana;
+		b.ready = gem >= 0;
+		b.ticks = 100;
+		b.range = 100;
+		b.name = std::string(BuffKindName(kind)) + " spell";
+		return b;
+	};
+	enum { Valor = 10, Clarity, Haste, Groups };
+	uint64_t now = 100000;
+	Picture p;
+	p.members = {MemberOf(War, "War", 1), MemberOf(Clr, "Clr", 2, {GemOf(SpellUse::Heal, 400)}), MemberOf(Enc, "Enc", 14),
+		MemberOf(Wiz, "Wiz", 12), MemberOf(You, "You", 9, {}, false)};
+	for (BrainMember &m : p.members)
+		m.buffs_known = true;
+	p.members[1].buff_spells = {buff(Valor, BuffKind::Health, 200, 5)};
+	p.members[2].buff_spells = {buff(Clarity, BuffKind::Mana, 9), buff(Haste, BuffKind::Haste, 40, 6)};
+	Brain brain;
+	brain.fit = [](const BrainMember &on, const BuffSpell &b, const BrainMember &) {
+		BuffFit f;
+		f.lands = true;
+		for (const ZoneBuff &old : on.buffs)
+			if (old.type != 0 && (old.spell == b.spell || (b.spell == Groups && old.spell == Clarity)))
+				f.have = b.amount, f.left = old.duration, f.same = old.spell == b.spell;
+		return f;
+	};
+	auto give = [&](size_t who, int spell, int ticks) {
+		for (ZoneBuff &b : p.members[who].buffs)
+			if (b.type == 0 || b.spell == spell) {
+				b.type = 2, b.spell = static_cast<int16_t>(spell), b.duration = static_cast<int16_t>(ticks);
+				return;
+			}
+	};
+	auto decide = [&] { p.now_ms = now += 250; return brain.Decide(p); };
+
+	// Not until the player's stood a while.
+	CHECK(decide()[Clr].kind == Job::Kind::None);
+	now += 3000;
+	auto jobs = decide();
+	CHECK(jobs[Clr].use == SpellUse::Buff && jobs[Clr].spell == Valor && jobs[Clr].target == War); // the tank first
+	CHECK(jobs[Enc].spell == Haste && jobs[Enc].target == War); // it's in a gem
+	give(0, Valor, 100), give(0, Haste, 100);
+	jobs = decide();
+	CHECK(jobs[Clr].target == You && jobs[Enc].spell == Haste && jobs[Enc].target == You); // a rogue: haste too
+	give(4, Valor, 100), give(4, Haste, 100);
+	// Then the one that has to be memorized, for those with mana.
+	jobs = decide();
+	CHECK(jobs[Enc].spell == Clarity && jobs[Enc].gem == -1 && jobs[Enc].target == Clr);
+	for (size_t i = 0; i < 5; ++i)
+		give(i, Valor, 100), give(i, Clarity, 100);
+	CHECK(decide()[Clr].kind == Job::Kind::None && brain.Decide(p)[Enc].kind == Job::Kind::None);
+	// Wearing off, and when the player asks.
+	give(3, Valor, 5);
+	CHECK(decide()[Clr].target == Wiz);
+	give(3, Valor, 60);
+	CHECK(decide()[Clr].kind == Job::Kind::None);
+	brain.TopUp(Clr, now);
+	CHECK(decide()[Clr].target == Wiz);
+	give(3, Valor, 100);
+	CHECK(decide()[Clr].kind == Job::Kind::None);
+	// Not on what it keeps for a fight, nor in one; healing first; not when it's told to keep out of it all.
+	give(3, Valor, 5);
+	p.members[1].mana = p.members[1].max_mana * 41 / 100;
+	CHECK(decide()[Clr].kind == Job::Kind::None);
+	p.members[1].mana = p.members[1].max_mana;
+	p.members[1].stance = BotStance::Permissive;
+	CHECK(decide()[Clr].use == SpellUse::Buff);
+	p.members[1].stance = BotStance::Passive;
+	CHECK(decide()[Clr].kind == Job::Kind::None);
+	p.members[1].stance = BotStance::Active;
+	p.members[0].hp = p.members[0].max_hp / 5;
+	CHECK(decide()[Clr].use == SpellUse::Heal);
+	p.members[0].hp = p.members[0].max_hp;
+	p.enemies = {EnemyOf(50, War, now)};
+	CHECK(decide()[Clr].use != SpellUse::Buff);
+	p.enemies.clear();
+	now += 3000;
+	decide();
+	// It goes off and never shows, twice: given up on, for a while.
+	for (int i = 0; i < 2; ++i) {
+		CHECK(decide()[Clr].target == Wiz);
+		brain.BuffCast(Wiz, Valor, true, now);
+		CHECK(decide()[Clr].kind == Job::Kind::None);
+		p.members[3].buffs[0] = ZoneBuff();
+		now += 3000;
+	}
+	CHECK(decide()[Clr].kind == Job::Kind::None);
+	now += 301000;
+	CHECK(decide()[Clr].target == Wiz);
+	// The group's: for three or more of it, and not those outside.
+	for (BrainMember &m : p.members)
+		std::fill(std::begin(m.buffs), std::end(m.buffs), ZoneBuff());
+	p.members[1].buff_spells.clear();
+	p.members[2].buff_spells = {buff(Clarity, BuffKind::Mana, 9, 5), buff(Groups, BuffKind::Mana, 9, 6)};
+	p.members[2].buff_spells[1].group = true;
+	p.members[2].group = {"Enc", "Clr"};
+	CHECK(decide()[Enc].spell == Clarity);
+	p.members[2].group = {"Enc", "Clr", "Wiz", "You"};
+	jobs = decide();
+	CHECK(jobs[Enc].spell == Groups && jobs[Enc].target == Enc);
+}
+
+// The real spells: what each is, what stacks, and that casting for everyone comes to an end.
+TEST(BuffsFromTheSpellFile)
+{
+	const char *dir = std::getenv("MYCLIENT_EQDIR");
+	SpellFile spells;
+	if (!dir || !spells.Load(std::string(dir) + "/spells_en.txt"))
+		return;
+	auto kind = [&](int id) { return BuffKindOf(*spells.Find(id), 60); };
+	CHECK(kind(312) == BuffKind::Health && kind(488) == BuffKind::Symbol && kind(19) == BuffKind::Armor && kind(174) == BuffKind::Mana);
+	CHECK(kind(171) == BuffKind::Haste && kind(159) == BuffKind::Strength && kind(157) == BuffKind::Dexterity && kind(356) == BuffKind::DamageShield);
+	CHECK(kind(278) == BuffKind::Speed && kind(67) == BuffKind::SelfShield && kind(1447) == BuffKind::Health);
+	for (int id : {582, 42, 261, 86, 484, 210, 1598, 208, 47, 1576, 207, 224}) // illusions, runes, lulls, short ones, resists...
+		CHECK(kind(id) == BuffKind::None);
+	CHECK(spells.Find(488)->components[0] == 10028 && spells.Find(488)->component_counts[0] == 1 && spells.Find(278)->zone_type == 1);
+	auto known = [&](int cls, int level) {
+		std::vector<const SpellInfo *> k;
+		for (int id = 1; id < 4000; ++id)
+			if (const SpellInfo *spell = spells.Find(id); spell && spell->ClassLevel(cls) <= level && spell->mana > 0)
+				k.push_back(spell);
+		return k;
+	};
+	auto free = [](const SpellInfo &s) { return s.components[0] <= 0; };
+	const bool show = std::getenv("MYCLIENT_SHOW_GEMS") != nullptr;
+	for (int level : {5, 12, 20, 34, 50, 60})
+		for (bool carried : {false, true}) {
+			// Every class that buffs, casting on each other until there's nothing left to do.
+			std::vector<int> classes = {1, 2, 14, 10, 6, 13, 12};
+			Picture p;
+			p.now_ms = 100000;
+			for (size_t i = 0; i < classes.size(); ++i) {
+				BrainMember m = MemberOf(static_cast<uint16_t>(i + 1), ClassName(static_cast<uint8_t>(classes[i])), classes[i]);
+				m.level = level;
+				m.buffs_known = true;
+				m.buff_spells = ChooseBuffs(known(classes[i], level), classes[i], level, [&](const SpellInfo &s) { return carried || free(s); });
+				for (BuffSpell &b : m.buff_spells)
+					b.range = 200;
+				for (int c : classes)
+					m.group.insert(ClassName(static_cast<uint8_t>(c)));
+				m.mana = m.max_mana = 5000;
+				p.members.push_back(m);
+			}
+			Brain brain;
+			brain.fit = [&](const BrainMember &on, const BuffSpell &b, const BrainMember &by) { return FitBuff(spells, on.buffs, b, by.level, by.class_id); };
+			int casts = 0;
+			bool busy = true;
+			for (int round = 0; round < 200 && busy; ++round) {
+				p.now_ms += 3000;
+				busy = false;
+				auto jobs = brain.Decide(p);
+				for (BrainMember &by : p.members) {
+					const Job &job = jobs[by.id];
+					if (job.use != SpellUse::Buff)
+						continue;
+					busy = true;
+					++casts;
+					const SpellInfo &spell = *spells.Find(job.spell);
+					for (BrainMember &on : p.members)
+						if (on.id == job.target || spell.target_type == 3 || spell.target_type == 41)
+							if (int slot = Buffs::WouldTake(spells, on.buffs, job.spell, by.level, by.class_id); slot >= 0) {
+								on.buffs[slot] = ZoneBuff();
+								on.buffs[slot].type = 2;
+								on.buffs[slot].level = static_cast<uint8_t>(by.level);
+								on.buffs[slot].spell = static_cast<int16_t>(job.spell);
+								on.buffs[slot].duration = 1000;
+							}
+				}
+			}
+			CHECK(!busy && casts > 0 && casts < 90);
+			if (show)
+				for (const BrainMember &m : p.members) {
+					printf("%d%s %s (%d casts):", level, carried ? " with reagents" : "", m.name.c_str(), casts);
+					for (const ZoneBuff &b : m.buffs)
+						if (b.type != 0)
+							printf(" %s,", spells.Find(b.spell)->name.c_str());
+					printf("\n");
+				}
+		}
+}
+
 TEST(GemsForEachClass)
 {
 	const char *dir = std::getenv("MYCLIENT_EQDIR");

@@ -31,12 +31,14 @@ public:
 	// follow changes with it. "" or why not, with nothing done.
 	std::string Swap(const std::string &name, ZoneSession &zone, CharacterState &state, uint64_t now_ms);
 	Bot &AddBot(const BotAccount &account);
+	void TopUp(const Bot &bot, uint64_t now_ms); // buffs for everyone here, though there's time left on them
 	void Order(Bot &bot, const BotOrders &orders); // kept by its character
 
 	bool Start(uint64_t now_ms); // false: one of them wasn't for a local server
 	void Step(uint64_t now_ms);  // call it about every 50 ms
 	void Camp();                 // everyone out
 	void CancelCamp();
+	std::vector<std::pair<std::string, std::string>> BuffsOnUs() const; // by name, for a test
 	bool Finished() const;       // and they're all gone
 	void DropFinished();         // those who are gone, off the list
 
@@ -67,6 +69,7 @@ private:
 	bool m_have_you = false; // SetLeader's
 	BotHooks::You m_you;
 	std::vector<ZoneSession::Event> m_leader_events;
+	Buffs m_leader_buffs; // of a leader that's run here
 	bool m_leader_dead = false; // going home isn't a way to follow
 	std::map<uint32_t, Crossing> m_crossings;
 	std::map<std::string, BotOrders> m_orders;

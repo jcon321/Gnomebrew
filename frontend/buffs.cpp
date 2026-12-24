@@ -293,12 +293,27 @@ void Buffs::Erase(int slot)
 	++m_serial;
 }
 
+int Buffs::WouldTake(const SpellFile &spells, const ZoneBuff (&buffs)[Slots], int spell, int level, int class_id)
+{
+	const SpellInfo *info = spells.Find(spell);
+	if (!info || info->good_effect == 0) // a detrimental one makes room for itself: not asked
+		return -1;
+	Buffs trial; // no zone, so nobody's told
+	trial.m_spells = &spells;
+	std::copy(std::begin(buffs), std::end(buffs), trial.m_slots);
+	Caster caster;
+	caster.level = level;
+	caster.class_id = class_id;
+	caster.player = true;
+	return trial.FindAffectSlot(spell, *info, caster);
+}
+
 bool Buffs::StackBlocked(int id, const SpellInfo &spell) const
 {
 	// Effect 148 in a buff we have: the new spell's effect in the place it names (the formula, less
 	// 201 over 200) blocked when it's no more than the max, unless the new spell has the same 148
 	// with a greater max (the same line, overwriting).
-	if (BardCastBard(spell, m_zone->Profile().class_id))
+	if (m_zone && BardCastBard(spell, m_zone->Profile().class_id))
 		return false;
 	for (const ZoneBuff &b : m_slots) {
 		const SpellInfo *old = Spell(b.spell);

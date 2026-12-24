@@ -54,6 +54,8 @@ void FrontEnd::BotFrame()
 			you.hp = m_game_values.CurHp();
 			you.max_hp = m_zone.MaxHp();
 			you.level = me.level;
+			for (int i = 0; i < Buffs::Slots; ++i)
+				you.buffs[i] = m_buffs.Slot(i);
 		}
 	}
 	m_ui.bots.frame(you);
@@ -105,6 +107,13 @@ void FrontEnd::BotCommand(const std::string &args)
 		answer(m_ui.bots.come(one));
 	else if (what == "sync")
 		answer(m_ui.bots.sync(one));
+	else if (what == "buff") {
+		if (std::string why = m_ui.bots.buff(one); !why.empty())
+			answer(why);
+		else
+			ChatOut(one.empty() ? "Your bots cast the buffs they can, once there's no fight and you stand still."
+			                    : "They cast the buffs they can, once there's no fight and you stand still.", ChatType::Default);
+	}
 	else if (what == "stay" || what == "follow" || what == "active" || what == "permissive" || what == "passive") {
 		std::string why = what == "stay" || what == "follow" ? m_ui.bots.stay(one, what == "stay")
 			: m_ui.bots.stance(one, what == "active" ? BotStance::Active : what == "passive" ? BotStance::Passive : BotStance::Permissive);
@@ -114,7 +123,7 @@ void FrontEnd::BotCommand(const std::string &args)
 			answer(why);
 		else
 			ChatOut(who + ": " + (what == "stay" ? "staying put." : what == "follow" ? "following you."
-				: what == "active" ? "active, fighting and all." : what == "passive" ? "passive, no fighting and no spells." : "permissive, no fighting, but healing."),
+				: what == "active" ? "active, fighting and all." : what == "passive" ? "passive, no fighting and no spells." : "permissive, no fighting, but healing and buffs."),
 				ChatType::Default);
 	}
 	else if (what == "log") { // what the bots have been doing, and why: the last 10, or as many as asked
@@ -150,7 +159,7 @@ void FrontEnd::BotCommand(const std::string &args)
 	}
 	else
 		ChatOut("Usage: /bot (the window), /bot list, /bot add <name> [<class> [race]], /bot invite, come, sync or camp <name or all>, /bot switch or delete <name>, "
-			"/bot stay, follow, active, permissive or passive [name], "
+			"/bot buff [name], /bot stay, follow, active, permissive or passive [name], "
 			"/bot group save, recall or delete <group>, /bot group, /bot log [count]", ChatType::Default);
 }
 

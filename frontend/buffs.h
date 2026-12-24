@@ -81,6 +81,9 @@ public:
 		uint64_t tick_ms = 0;
 	};
 	State Save() const;
+	// Ours (bots): the slot a player's spell would take on someone with these buffs (FindAffectSlot's), or -1
+	// when it wouldn't land. Nothing changes.
+	static int WouldTake(const SpellFile &spells, const ZoneBuff (&buffs)[Slots], int spell, int level, int class_id);
 	void Restore(const State &state);
 	// A new zone: the buffs in the profile, the tick starting now.
 	void Reset(uint64_t now_ms);

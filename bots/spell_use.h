@@ -8,10 +8,10 @@
 
 struct SpellInfo;
 
-enum class SpellUse : uint8_t { None, Heal, Nuke, Mez, Root, Slow };
+enum class SpellUse : uint8_t { None, Heal, Nuke, Mez, Root, Slow, Buff };
 const char *SpellUseName(SpellUse use);
 
-// Single target only: anything that touches a whole area would wake what's mezzed.
+// Never Buff: those have kinds of their own (buffing.h). Single target only: anything that touches a whole area would wake what's mezzed.
 SpellUse UseOf(const SpellInfo &spell, int level);
 // How much of it at this level: hit points for a heal or a nuke, the highest level a mez works on, the
 // percent a slow takes off, a root's seconds.

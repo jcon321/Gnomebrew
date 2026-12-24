@@ -38,6 +38,7 @@ private:
 	std::string Add(const NewBot &bot, const BotHooks::Login &login);
 	std::string Come(const std::string &name); // /bot come
 	std::string Sync(const std::string &name); // /bot sync, "" everyone
+	std::string TopUp(const std::string &name); // /bot buff, "" everyone
 	// The orders of one bot, or of everyone (""), changed. For one that isn't in the game, why not.
 	std::string Order(const std::string &name, const std::function<void(BotOrders &)> &change);
 	static std::string Status(const Bot &bot); // "online, waiting, in North Qeynos"

@@ -5,9 +5,9 @@
 // item display (CItemDisplayWnd::SetItem), the spellbook, the spell gems and casting use: the name (1), a teleport's zone (3),
 // the casting texts (4..8), the range (9), the AE range (10), the cast time (13, ms), the recovery time (14, ms), the recast
 // time (15, ms), the buff's duration formula and most ticks (16, 17), AEDuration (18), the mana (19), the
-// effects' base values (20..31), their maximums (32..43) and their formulas (58..69), goodEffect (71),
+// effects' base values (20..31), their maximums (32..43), its reagents (46..49), how many (50..53) and those it only needs (54..57), and their formulas (58..69), goodEffect (71),
 // Activated (72), the effects' SPAs (74..85), the target
-// type (86), the skill (88), the level each class gets it at (92..106, WAR first; 255 they don't), the
+// type (86), the skill (88), where it can be cast (89), the level each class gets it at (92..106, WAR first; 255 they don't), the
 // caster's and the target's animations (107, 108), how its missile travels (109), the spells.eff
 // effect (110, SpellAffectIndex), the icon the book and the gems show (131, new_icon), the SpellsNew.eff effect (132), whether it can be
 // deleted from the book (136) and its recourse (137, RecourseLink). eqgame's IsValidSpellIndex
@@ -47,6 +47,10 @@ struct SpellInfo
 	uint8_t spas[12] = {};   // all of them
 	uint8_t target_type = 0; // the gem's color (CSpellBookWnd::UpdateSpellGems)
 	int skill = 0;
+	uint8_t zone_type = 0; // 1 only where the zone lets outdoor spells be cast, 2 only in a dungeon
+	int components[4] = {-1, -1, -1, -1}; // the items a cast uses up (EQMacEmu's HasReagent), -1 none
+	int component_counts[4] = {};
+	int focus_items[4] = {-1, -1, -1, -1}; // and those it needs but leaves (NoexpendReagent)
 	uint8_t class_levels[15] = {};
 	uint8_t casting_anim = 0;  // the caster's as it lands (EQPlayer::TriggerSpellEffect): 42..44, T04..T06
 	uint8_t target_anim = 0;   // the target's as it lands (CEverQuest_ReportSuccessfulHit); 0 none

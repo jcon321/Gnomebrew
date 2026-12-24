@@ -304,6 +304,27 @@ std::string BotRunner::Sync(const std::string &name)
 	return any ? "" : "None of your bots is in the game.";
 }
 
+std::string BotRunner::TopUp(const std::string &name)
+{
+	std::lock_guard<std::mutex> lock(m_mutex);
+	if (!name.empty()) {
+		Bot *bot = m_party.Find(name);
+		if (!bot)
+			return Absent(name);
+		if (!bot->Connection().InZone())
+			return bot->Name() + " can't do that just now: " + Status(*bot) + ".";
+		m_party.TopUp(*bot, NowMs());
+		return {};
+	}
+	bool any = false;
+	for (auto &bot : m_party.Bots())
+		if (bot->Connection().InZone()) {
+			m_party.TopUp(*bot, NowMs());
+			any = true;
+		}
+	return any ? "" : "None of your bots is in the game.";
+}
+
 std::string BotRunner::Order(const std::string &name, const std::function<void(BotOrders &)> &change)
 {
 	std::lock_guard<std::mutex> lock(m_mutex);
@@ -492,6 +513,7 @@ BotHooks BotRunner::Hooks()
 	hooks.add = [this](const NewBot &bot, const BotHooks::Login &login) { return Add(bot, login); };
 	hooks.come = [this](const std::string &name) { return Come(name); };
 	hooks.sync = [this](const std::string &name) { return Sync(name); };
+	hooks.buff = [this](const std::string &name) { return TopUp(name); };
 	hooks.dismiss = [this](const std::string &name) { return Dismiss(name); };
 	hooks.stance = [this](const std::string &name, BotStance stance) {
 		return Order(name, [&](BotOrders &orders) { orders.stance = stance; });

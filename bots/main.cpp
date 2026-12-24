@@ -49,6 +49,8 @@ namespace
 			"      healed P S        fail unless we're at P percent in S seconds\n"
 			"      died NAME S       fail unless the bot has died since the start, and is in a zone again, in S\n"
 			"      drill on|off      the bots cast their cheapest heal on us over and over\n"
+			"      come, sync, buff  as /bot come all, sync all and buff all\n"
+			"      buffs             print what's on everyone, with the minutes left\n"
 			"      measure NAME      from here to 'measure end': CPU, the loop, casts and traffic\n"
 			"  --seconds S           stop after S seconds (default: at the script's end, or Ctrl-C)\n"
 			"  --login HOST[:PORT]   the login server (127.0.0.1:6000; nowhere but this computer)\n"
@@ -148,6 +150,24 @@ namespace
 				const bool on = rest() == "on";
 				for (auto &bot : party.Bots())
 					bot->SetDrill(on);
+				return Done();
+			}
+			if (verb == "come" || verb == "sync" || verb == "buff") {
+				for (auto &bot : party.Bots()) {
+					if (!bot->Connection().InZone())
+						continue;
+					if (verb == "come")
+						bot->Come();
+					else if (verb == "sync")
+						bot->Sync(zone.Profile().level, leader.Account().character, now_ms);
+					else
+						party.TopUp(*bot, now_ms);
+				}
+				return Done();
+			}
+			if (verb == "buffs") {
+				for (const auto &[who, buffs] : party.BuffsOnUs())
+					printf("          %s has %s\n", who.c_str(), buffs.empty() ? "nothing" : buffs.c_str());
 				return Done();
 			}
 			if (verb == "measure") {

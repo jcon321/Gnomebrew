@@ -17,6 +17,12 @@ namespace
 	constexpr float TooFar = 250;            // from the player: left behind
 	constexpr int GiveUp = 3;                // resists in a row
 	constexpr int HealerMelee = 40;          // percent mana a healer keeps before it swings
+	constexpr int BuffReserve = 40;          // percent mana kept from buffs, for the next fight
+	constexpr int RenewTicks = 10;           // a buff's cast again with this left: a minute
+	constexpr uint64_t ShowsMs = 2500;       // a buff that went off shows by then
+	constexpr uint64_t GiveUpBuffMs = 300000;
+	constexpr uint64_t TopUpMs = 180000;
+	constexpr uint64_t StandsMs = 2000;      // the player's stopped, and not for a step
 	constexpr int LowMana = 20, FineMana = 50;
 
 	template <class T>
@@ -362,6 +368,190 @@ void Brain::Control(const Picture &p, const BrainEnemy &main, std::map<uint16_t,
 	}
 }
 
+void Brain::BuffCast(uint16_t target, int spell, bool went_off, uint64_t now_ms)
+{
+	Attempt &a = m_attempts[{target, spell}];
+	a.ms = now_ms;
+	a.pending = went_off;
+	if (!went_off)
+		++a.failures;
+}
+
+void Brain::TopUp(uint16_t caster, uint64_t now_ms)
+{
+	m_top_up[caster] = now_ms + TopUpMs;
+	for (auto &[key, attempt] : m_attempts) // the player's asked: all worth another try
+		attempt.given_up_until = 0;
+}
+
+void Brain::SeeBuffsLand(const Picture &p)
+{
+	for (auto it = m_attempts.begin(); it != m_attempts.end();) {
+		Attempt &a = it->second;
+		const BrainMember *on = Find(p.members, it->first.first);
+		if (!on) {
+			it = m_attempts.erase(it);
+			continue;
+		}
+		if (a.pending && p.now_ms - a.ms >= ShowsMs) {
+			a.pending = false;
+			if (std::any_of(std::begin(on->buffs), std::end(on->buffs), [&](const ZoneBuff &b) { return b.type != 0 && b.spell == it->first.second; })) {
+				it = m_attempts.erase(it);
+				continue;
+			}
+			a.failures += 2;
+		}
+		if (a.failures >= 4) {
+			a.failures = 0;
+			a.given_up_until = p.now_ms + GiveUpBuffMs;
+			std::string name = "a buff";
+			for (const BrainMember &m : p.members)
+				for (const BuffSpell &s : m.buff_spells)
+					if (s.spell == it->first.second)
+						name = s.name;
+			if (note)
+				note("no " + name + " for " + on->name, "it didn't take; trying again in 5 minutes");
+		}
+		++it;
+	}
+}
+
+void Brain::Buff(const Picture &p, std::map<uint16_t, Job> &jobs)
+{
+	struct Offer
+	{
+		const BuffSpell *spell;
+		const BrainMember *on;
+		std::string why;
+		int order; // whose turn it is
+	};
+	std::map<uint16_t, std::vector<Offer>> offers; // by caster
+
+	std::vector<const BrainMember *> targets, casters;
+	for (const BrainMember &m : p.members) {
+		if (m.up && m.buffs_known)
+			targets.push_back(&m);
+		if (m.Heals() && m.able) // the permissive too
+			casters.push_back(&m);
+	}
+	// The tank, the player, then the others.
+	std::stable_sort(targets.begin(), targets.end(), [&](const BrainMember *a, const BrainMember *b) {
+		auto rank = [&](const BrainMember *m) { return m->id == m_tank ? 0 : !m->ours ? 1 : 2; };
+		return rank(a) < rank(b);
+	});
+	auto attempt = [&](uint16_t on, int spell) -> const Attempt * {
+		auto it = m_attempts.find({on, spell});
+		return it != m_attempts.end() ? &it->second : nullptr;
+	};
+	// "" when they've no need of it from them, else why.
+	auto need = [&](const BrainMember &on, const BuffSpell &s, const BrainMember &caster) -> std::string {
+		if (!BuffFor(s.kind, on.class_id, on.id == m_tank) || on.level < s.least_level)
+			return {};
+		if (const Attempt *a = attempt(s.group ? caster.id : on.id, s.spell); a && (a->pending || a->given_up_until > p.now_ms))
+			return {};
+		const BuffFit f = fit(on, s, caster);
+		if (!f.lands)
+			return {};
+		if (f.have == 0)
+			return "no " + std::string(BuffKindName(s.kind));
+		if (s.amount * 5 > f.have * 6)
+			return "better than what's there";
+		if (f.left < 0)
+			return {};
+		if (f.left <= std::min(RenewTicks, s.ticks / 4))
+			return "it's wearing off";
+		return f.same && m_top_up.count(caster.id) != 0 && f.left * 4 < s.ticks * 3 ? "topping up" : "";
+	};
+	auto in_reach = [](const BrainMember &caster, const BrainMember &on, const BuffSpell &s) {
+		return caster.id == on.id || Distance(caster.at, on.at) <= s.range * 0.8f;
+	};
+	auto under_way = [&](const BrainMember &on, BuffKind kind) {
+		return std::any_of(p.members.begin(), p.members.end(), [&](const BrainMember &m) {
+			return m.casting && m.cast_buff == kind && (m.cast_target == on.id || (m.cast_group && (m.id == on.id || m.group.count(on.name) != 0)));
+		});
+	};
+
+	std::set<std::pair<uint16_t, BuffKind>> covered;
+	// One cast for the group, when three or more need it and it isn't much worse than one for each.
+	for (const BrainMember *caster : casters)
+		for (const BuffSpell &s : caster->buff_spells) {
+			if (!s.group)
+				continue;
+			std::vector<const BrainMember *> on;
+			int best_single = 0;
+			for (const BrainMember *t : targets) {
+				if ((t != caster && caster->group.count(t->name) == 0) || !in_reach(*caster, *t, s) || covered.count({t->id, s.kind}) != 0 ||
+					under_way(*t, s.kind) || need(*t, s, *caster).empty())
+					continue;
+				on.push_back(t);
+				for (const BrainMember *c : casters)
+					for (const BuffSpell &o : c->buff_spells)
+						if (o.kind == s.kind && !o.group && !o.self && t->level >= o.least_level)
+							best_single = std::max(best_single, o.amount);
+			}
+			if (on.size() < 3 || s.amount * 6 < best_single * 5)
+				continue;
+			for (const BrainMember *t : on)
+				covered.insert({t->id, s.kind});
+			offers[caster->id].push_back({&s, caster, std::to_string(on.size()) + " of us need it", 0});
+		}
+	// Then one by one, each from whoever does it best.
+	int order = 0;
+	for (const BrainMember *t : targets) {
+		++order;
+		for (BuffKind kind = BuffKind::SelfShield; kind <= BuffKind::Speed; kind = static_cast<BuffKind>(static_cast<int>(kind) + 1)) {
+			if (covered.count({t->id, kind}) != 0 || under_way(*t, kind))
+				continue;
+			const BrainMember *by = nullptr;
+			const BuffSpell *best = nullptr;
+			std::string why;
+			for (const BrainMember *c : casters)
+				for (const BuffSpell &s : c->buff_spells) {
+					if (s.kind != kind || s.group || (s.self && c != t) || !in_reach(*c, *t, s))
+						continue;
+					// Of two as good, whoever has less to do.
+					if (best && (s.amount < best->amount || (s.amount == best->amount && offers[c->id].size() >= offers[by->id].size())))
+						continue;
+					if (std::string reason = need(*t, s, *c); !reason.empty()) {
+						by = c;
+						best = &s;
+						why = reason;
+					}
+				}
+			if (by)
+				offers[by->id].push_back({best, t, why, order});
+		}
+	}
+
+	for (const BrainMember *caster : casters) {
+		if (caster->casting || jobs.count(caster->id) != 0)
+			continue;
+		const std::vector<Offer> &mine = offers[caster->id];
+		if (mine.empty()) {
+			m_top_up.erase(caster->id);
+			continue;
+		}
+		// What's in the gems first, for everyone, so that one is changed as seldom as can be.
+		auto rank = [](const Offer &o) { return std::make_tuple(o.spell->gem < 0 ? 2 : o.spell->ready ? 0 : 1, o.spell->kind, o.order); };
+		const Offer &next = *std::min_element(mine.begin(), mine.end(), [&](const Offer &a, const Offer &b) { return rank(a) < rank(b); });
+		// It rests until it has the mana, and some left for a fight; or all it can have.
+		const int keep = m_top_up.count(caster->id) != 0 ? 10 : BuffReserve;
+		if (caster->mana < next.spell->mana ||
+			((caster->mana - next.spell->mana) * 100 < caster->max_mana * keep && caster->ManaPercent() < 98))
+			continue;
+		Job job;
+		job.kind = Job::Kind::Cast;
+		job.use = SpellUse::Buff;
+		job.target = next.on->id;
+		job.target_name = next.on->name;
+		job.spell = next.spell->spell;
+		job.gem = next.spell->gem;
+		job.range = next.spell->range;
+		job.why = next.spell->name + ", " + next.why;
+		jobs[caster->id] = job;
+	}
+}
+
 std::map<uint16_t, Job> Brain::Decide(const Picture &all)
 {
 	std::map<uint16_t, Job> jobs;
@@ -486,6 +676,15 @@ std::map<uint16_t, Job> Brain::Decide(const Picture &all)
 			jobs[m.id] = job;
 		}
 	}
+	if (player && (m_player_moved_ms == 0 || Distance(player->at, m_player_at) > 1)) {
+		m_player_at = player->at;
+		m_player_moved_ms = p.now_ms;
+	}
+	for (auto it = m_top_up.begin(); it != m_top_up.end();)
+		it = it->second <= p.now_ms ? m_top_up.erase(it) : std::next(it);
+	SeeBuffsLand(p);
+	if (fit && !main && p.enemies.empty() && (!player || p.now_ms - m_player_moved_ms >= StandsMs))
+		Buff(p, jobs);
 	for (const BrainMember &m : p.members) {
 		if (!m.ours)
 			continue;
