@@ -2074,7 +2074,7 @@ rules of its own.
       the player event logs itself.
 
 48. **[PARTLY]** **Headless client bots** (`bots/`, `gnomebrew-bots`; the design and its phases are in
-    `HeadlessClientBots.md`).
+    `HeadlessClientBots.md`; its "Where it was left" has what's next, in order).
     - **Done:** phase 1a, one cleric: its login, world and zone connections with retries, the trail
       it follows, zone lines (from the leader's own session, or `/who` for a leader playing
       elsewhere), assisting, choosing, casting and stopping heals, scribing and memorizing them,
