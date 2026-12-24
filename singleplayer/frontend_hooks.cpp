@@ -73,6 +73,7 @@ SinglePlayerHooks sp::MakeHooks(Launcher &launcher)
 		login.user = settings.account;
 		login.password = settings.password;
 		login.server = launcher.GetPins().server_name;
+		login.maps = launcher.MapsDir();
 		return login;
 	};
 	return hooks;

@@ -12,6 +12,7 @@
 #include "healing.h"
 #include "trail.h"
 #include "walk.h"
+#include "zone_routes.h"
 #include "bitmap.h"
 #include "block_compress.h"
 #include "dds.h"
@@ -32,6 +33,7 @@
 #include "widgets.h"
 #include "wld.h"
 #include "xml.h"
+#include "zone_names.h"
 #include "zone_regions.h"
 #include "zone_session.h"
 #include "pet_window.h"
@@ -2811,6 +2813,196 @@ TEST(PartyFollowsThePlayer)
 	CHECK(zone.Profile().name == "Warrior" && state.user == "me");
 	party.DropFinished(); // never started: gone
 	CHECK(party.Bots().empty());
+}
+
+// A room 200 across with a wall over the middle of it, x 0, that has a gap at one end (y 80 to 100).
+static std::vector<Place> WalledRoom()
+{
+	std::vector<Place> corners;
+	auto quad = [&](Place a, Place b, Place c, Place d) {
+		for (const Place &p : {a, b, c, a, c, d})
+			corners.push_back(p);
+	};
+	quad({-100, -100, 0}, {100, -100, 0}, {100, 100, 0}, {-100, 100, 0});
+	quad({0, -100, 0}, {0, 80, 0}, {0, 80, 20}, {0, -100, 20});
+	return corners;
+}
+
+// A .map file of these triangles (version 1: nothing packed).
+static std::string MapFile(const std::vector<Place> &corners)
+{
+	std::string bytes;
+	auto put = [&](const auto &value) { bytes.append(reinterpret_cast<const char *>(&value), sizeof(value)); };
+	put(uint32_t(0x01000000));
+	put(static_cast<uint32_t>(corners.size() / 3));
+	put(uint16_t(0));
+	put(uint32_t(0));
+	for (size_t i = 0; i < corners.size(); ++i) {
+		put(corners[i].x), put(corners[i].y), put(corners[i].z);
+		if (i % 3 == 2)
+			for (int n = 0; n < 4; ++n)
+				put(0.0f);
+	}
+	return bytes;
+}
+
+// A .path file: places, and pairs of them that are next to each other.
+static std::string PathFile(const std::vector<Place> &places, const std::vector<std::pair<int, int>> &pairs)
+{
+	std::string bytes = "EQEMUPATH";
+	auto put = [&](const auto &value) { bytes.append(reinterpret_cast<const char *>(&value), sizeof(value)); };
+	put(uint32_t(2));
+	put(static_cast<uint32_t>(places.size()));
+	for (size_t i = 0; i < places.size(); ++i) {
+		put(static_cast<uint16_t>(i));
+		put(places[i].x), put(places[i].y), put(places[i].z), put(0.0f);
+		int used = 0;
+		auto next = [&](int to, float far) {
+			put(static_cast<int16_t>(to)), put(far), put(uint8_t(0)), put(int16_t(-1));
+			++used;
+		};
+		for (const auto &[a, b] : pairs)
+			if (a == static_cast<int>(i) || b == static_cast<int>(i))
+				next(a == static_cast<int>(i) ? b : a, 1);
+		while (used < 50)
+			next(-1, 0);
+	}
+	return bytes;
+}
+
+TEST(WallsAndFloors)
+{
+	ZoneWalls walls;
+	walls.Build(WalledRoom());
+	CHECK(walls.Triangles() == 4);
+	CHECK(!walls.Clear({-10, 0, 5}, {10, 0, 5}) && !walls.Clear({10, 0, 5}, {-10, 0, 5})); // from either side
+	CHECK(walls.Clear({-10, 90, 5}, {10, 90, 5}) && walls.Clear({-10, 0, 25}, {10, 0, 25})); // the gap, and over it
+	float z = 5;
+	CHECK(walls.Floor({50, 50, 4}, 1, 10, z) && std::fabs(z) < 0.01f);
+	CHECK(!walls.Floor({50, 50, 14}, 1, 10, z) && !walls.Floor({500, 50, 4}, 1, 10, z));
+	std::vector<Place> steps;
+	CHECK(walls.CanWalk({-50, 90, 0}, {50, 90, 0}, &steps) && steps.size() == 25 && std::fabs(steps.back().x - 50) < 0.01f);
+	CHECK(!walls.CanWalk({-50, 0, 0}, {50, 0, 0}));  // the wall
+	CHECK(!walls.CanWalk({50, 0, 0}, {150, 0, 0})); // off the edge
+	std::string error;
+	CHECK(!walls.Load((TempDir() / "nowhere.map").string(), error) && !error.empty());
+	error.clear();
+	CHECK(!walls.Load(WriteTemp("short.map", MapFile(WalledRoom()).substr(0, 60)), error) && !error.empty());
+}
+
+TEST(RoutesGoRoundWalls)
+{
+	const std::string dir = TempDir().string();
+	const float body = 3.75f;
+	WriteTemp("room.map", MapFile(WalledRoom()));
+	std::string error;
+	CHECK(!ZoneRoutes::Load(dir, "room", error) && !error.empty()); // no .path or .nav
+	WriteTemp("room.path", PathFile({{-50, 0, 3}, {-20, 90, 3}, {20, 90, 3}, {50, 0, 3}, {90, -90, 3}}, {{0, 1}, {1, 2}, {2, 3}, {3, 4}}));
+	auto routes = ZoneRoutes::Load(dir, "room", error);
+	CHECK(routes != nullptr);
+	if (!routes)
+		return;
+	auto through = [&](const RoutePlan &plan, Place from) {
+		for (const Place &p : plan.places) {
+			if (!routes->Sees(from, p))
+				return true;
+			from = p;
+		}
+		return false;
+	};
+	const Place left = {-60, -10, body}, right = {60, -10, body};
+	RoutePlan plan = routes->Find(left, {-20, 40, body}, body);
+	CHECK(plan.kind == RoutePlan::Kind::Straight && std::fabs(plan.places.back().y - 40) < 0.01f);
+	plan = routes->Find(left, right, body);
+	CHECK(plan.kind == RoutePlan::Kind::Round && !through(plan, left));
+	CHECK(plan.places.back().x == right.x && std::fabs(plan.places[plan.places.size() / 2].z - body) < 0.1f);
+	CHECK(routes->Find(left, {500, 0, body}, body).kind == RoutePlan::Kind::None);
+
+	// A file whose places on the two sides aren't joined: felt out over the floor.
+	WriteTemp("gap.map", MapFile(WalledRoom()));
+	WriteTemp("gap.path", PathFile({{-50, 0, 3}, {-20, 60, 3}, {20, 60, 3}, {50, 0, 3}}, {{0, 1}, {2, 3}}));
+	auto gap = ZoneRoutes::Load(dir, "gap", error);
+	CHECK(gap != nullptr);
+	if (gap) {
+		plan = gap->Find(left, right, body);
+		CHECK(plan.kind == RoutePlan::Kind::Round && !through(plan, left));
+	}
+
+	// Walked, after somebody who's walking too, and never through the wall.
+	RouteWalk walk;
+	Walker bot;
+	bot.at = left;
+	Place goal = right;
+	bool walled = false;
+	uint64_t ms = 1000;
+	for (; ms < 21000 && FlatDistance(bot.at, goal) > 8; ms += 50) {
+		if (goal.x > 20)
+			goal.y -= 0.3f, goal.x -= 0.2f;
+		const Place before = bot.at;
+		bot.Step(walk.Next(routes.get(), bot.at, goal, body, ms), 0.7f, 50);
+		walled |= !routes->Sees(before, bot.at);
+	}
+	CHECK(FlatDistance(bot.at, goal) <= 8 && !walled);
+	CHECK(walk.Next(nullptr, left, right, body, ms).x == right.x); // no maps: straight there
+
+	// Read on a thread of its own, by the zone's number.
+	WriteTemp("qeynos.map", MapFile(WalledRoom()));
+	WriteTemp("qeynos.path", PathFile({{-50, 0, 3}}, {}));
+	std::string said;
+	ZoneMaps maps([&](const std::string &line) { said += line + "\n"; });
+	const uint32_t qeynos = ZoneIdFromShortName("qeynos"), freeport = ZoneIdFromShortName("freportw");
+	maps.Use({qeynos}, 1000);
+	CHECK(!maps.Reading() && maps.In(qeynos) == nullptr); // no folder
+	maps.SetDir(dir);
+	uint64_t now = 1000;
+	do
+		maps.Use({qeynos, freeport}, now++);
+	while (maps.Reading());
+	CHECK(maps.In(qeynos) != nullptr && maps.In(freeport) == nullptr && said.find("no routes in freportw") != std::string::npos);
+	maps.Use({freeport}, now + 30000);
+	CHECK(maps.In(qeynos) != nullptr);
+	maps.Use({freeport}, now + 70000);
+	CHECK(maps.In(qeynos) == nullptr);
+}
+
+TEST(TrailKnowsHowFarOffWeAre)
+{
+	Trail trail;
+	CHECK(std::fabs(trail.Away({3, 0, 0}, {0, 0, 0}) - 3) < 0.01f);
+	trail.Add({0, 0, 0});
+	trail.Add({40, 0, 0});
+	CHECK(std::fabs(trail.Away({20, 5, 0}, {80, 0, 0}) - 5) < 0.01f); // between two places
+	CHECK(std::fabs(trail.Away({60, 0, 30}, {80, 0, 0}) - 30) < 0.01f);
+}
+
+// The server's own Maps folder, when MYCLIENT_MAPS names it: every zone's files.
+TEST(RealZonesHaveRoutes)
+{
+	const char *dir = std::getenv("MYCLIENT_MAPS");
+	if (!dir)
+		return;
+	int zones = 0;
+	for (uint32_t id = 1; id < 300; ++id) {
+		const std::string name = ShortZoneName(id);
+		std::error_code ec;
+		if (name.empty() || !std::filesystem::exists(std::filesystem::path(dir) / (name + ".map"), ec))
+			continue;
+		std::string error;
+		auto routes = ZoneRoutes::Load(dir, name, error);
+		CHECK(routes != nullptr);
+		if (!routes)
+			printf("  %s: %s\n", name.c_str(), error.c_str());
+		++zones;
+	}
+	CHECK(zones > 170);
+	// Lower Guk, from the live side's stairs round to a room next to them: a .path; and a mesh, over hills.
+	std::string error;
+	for (const char *zone : {"gukbottom", "qeynos"}) {
+		auto routes = ZoneRoutes::Load(dir, zone, error);
+		const bool guk = std::string(zone) == "gukbottom";
+		const Place from = guk ? Place{686, 1116, -108} : Place{-50, 200, 3}, to = guk ? Place{-216, 1198, -80} : Place{200, 100, 3};
+		CHECK(routes && routes->Find(from, to, 3.75f).kind != RoutePlan::Kind::None);
+	}
 }
 
 int main()

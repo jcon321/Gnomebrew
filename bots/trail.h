@@ -29,6 +29,8 @@ public:
 	// place nearest us, which forgets what's behind; straight to the goal when the trail's walked out.
 	Place Next(const Place &from, const Place &goal);
 
+	// How far `from` is from the way they walked to `goal`: near it, it can be walked with no map.
+	float Away(const Place &from, const Place &goal) const;
 	// How far it is that way, from the place nearest `from`.
 	float Length(const Place &from, const Place &goal) const;
 

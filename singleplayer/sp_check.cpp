@@ -151,7 +151,7 @@ int main(int argc, char **argv)
 
 	SinglePlayerHooks::Login login = hooks.login();
 	std::cout << "READY: login " << login.host << ":" << login.port << " user " << login.user << " password " << login.password
-	          << " server \"" << login.server << "\"\n"
+	          << " server \"" << login.server << "\" maps " << login.maps << "\n"
 	          << std::flush;
 	if (hold < 0) {
 		std::cout << "Enter stops it.\n";

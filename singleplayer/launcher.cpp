@@ -226,6 +226,11 @@ std::string sp::Launcher::ServerDir(const std::string &tag) const
 	return Join(Join(m_root, "server"), tag);
 }
 
+std::string sp::Launcher::MapsDir() const
+{
+	return Join(m_bundle, "Maps");
+}
+
 bool sp::Launcher::Unpacked(const std::string &tag) const
 {
 	std::error_code ec;

@@ -283,9 +283,16 @@ void Party::Step(uint64_t now_ms)
 		busy |= bot->Connection().LoggingIn();
 	}
 	Think(now_ms);
+	std::set<uint32_t> zones;
+	for (const auto &bot : m_bots)
+		if (bot->Connection().InZone())
+			zones.insert(bot->Connection().Zone().Profile().zone_id);
+	m_maps.Use(zones, now_ms);
 	PartyView view = View();
-	for (auto &bot : m_bots)
+	for (auto &bot : m_bots) {
+		bot->SetRoutes(bot->Connection().InZone() ? m_maps.In(bot->Connection().Zone().Profile().zone_id) : nullptr);
 		bot->Act(now_ms, view);
+	}
 }
 
 void Party::Camp()

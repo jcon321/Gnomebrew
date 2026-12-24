@@ -11,6 +11,7 @@
 #include "healing.h"
 #include "trail.h"
 #include "walk.h"
+#include "zone_routes.h"
 
 #include <cstdint>
 #include <deque>
@@ -66,6 +67,7 @@ public:
 
 	void Pump(uint64_t now_ms, bool may_login, const PartyView &party);
 	void Act(uint64_t now_ms, const PartyView &party);
+	void SetRoutes(const ZoneRoutes *routes) { m_routes = routes; } // our zone's, before each Act; null: none (yet)
 	// The zone's events of the last Pump, for the brain's watch.
 	const std::vector<ZoneSession::Event> &Events() const { return m_events; }
 	// Us, as the brain sees us; and what it wants of us, until it says otherwise.
@@ -178,8 +180,13 @@ private:
 	std::vector<int> WantedSpells() const; // the spells to have in the gems
 
 	Place Here() const;
-	// `speed`: 0 as fast as it runs. `ease`: it slows down as it gets there.
-	void Walk(const Place &to, uint64_t now_ms, float speed = 0, bool ease = false);
+	void Walk(const Place &to, uint64_t now_ms, float speed = 0); // `speed`: 0 as fast as it runs
+	float Easing(const Place &goal) const; // a speed that slows down as it gets there
+	// The next step on the way to a place, round the walls. `whose`: for the log, when there's no way known.
+	Place WayTo(const Place &goal, const std::string &whose, uint64_t now_ms);
+	// The same for one at the end of the leader's trail: along that, when we're on it.
+	Place AlongTrail(const Place &goal, const std::string &whose, uint64_t now_ms);
+	float BodyHeight() const; // the server's z over our feet
 	float MostSpeed() const;
 	void SendWalk();
 	Place Level(const ZoneSpawn &spawn) const; // where someone is, at our own height over the floor they're on
@@ -216,6 +223,9 @@ private:
 	bool m_moving = false;
 	Walker m_walk;
 	LeaderMotion m_leader;
+	const ZoneRoutes *m_routes = nullptr;
+	RouteWalk m_route;
+	uint64_t m_no_way_ms = 0; // when we last said so
 	uint64_t m_step_ms = 0;    // the last step
 	uint64_t m_stopped_ms = 0; // since when we've stood still
 	uint64_t m_helpless_until_ms = 0;

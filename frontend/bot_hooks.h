@@ -48,6 +48,7 @@ struct BotHooks
 		std::string host;
 		uint16_t port = 0, world_port = 0;
 		std::string password;
+		std::string maps; // its Maps folder, "" not known: the bots' ways round the walls
 	};
 
 	// Something the brain or a bot decided, and why.

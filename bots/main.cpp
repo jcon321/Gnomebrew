@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <thread>
 
@@ -32,6 +33,7 @@ namespace
 		fprintf(stderr,
 			"usage: %s --eqdir DIR (--leader USER:PASS:NAME | --follow NAME) --bot USER:PASS:NAME[:CLASS]...\n"
 			"  --eqdir DIR           the EQ install (spells_en.txt)\n"
+			"  --maps DIR            the server's Maps, for ways round the walls (none: straight lines)\n"
 			"  --bot U:P:NAME[:N]    a bot. With N it's made first when the account hasn't got it, a Human of\n"
 			"                        class N (2 cleric). A new account is made at its first login\n"
 			"  --follow NAME         the bots follow NAME, who plays with their own client\n"
@@ -50,6 +52,9 @@ namespace
 			"      died NAME S       fail unless the bot has died since the start, and is in a zone again, in S\n"
 			"      drill on|off      the bots cast their cheapest heal on us over and over\n"
 			"      come, sync, buff  as /bot come all, sync all and buff all\n"
+			"      stay, follow      as /bot stay and /bot follow\n"
+			"      walls [N]         with --maps: how often each bot has gone through a wall since the last one, and\n"
+			"                        fail over N\n"
 			"      buffs             print what's on everyone, with the minutes left\n"
 			"      measure NAME      from here to 'measure end': CPU, the loop, casts and traffic\n"
 			"  --seconds S           stop after S seconds (default: at the script's end, or Ctrl-C)\n"
@@ -75,6 +80,54 @@ namespace
 		return true;
 	}
 
+	// How the bots have walked: what they went through, by the zone's walls.
+	class Walked
+	{
+	public:
+		struct Count
+		{
+			Place at;
+			uint32_t zone = 0;
+			int steps = 0, walls = 0;
+			float far = 0;
+		};
+		void Look(Party &party)
+		{
+			for (auto &bot : party.Bots()) {
+				Count &c = m_bots[bot->Name()];
+				if (!bot->Connection().InZone()) {
+					c.zone = 0;
+					continue;
+				}
+				const ZoneProfile &me = bot->Connection().Zone().Profile();
+				const ZoneRoutes *routes = party.Maps().In(me.zone_id);
+				const Place at = {me.x, me.y, me.z};
+				const float moved = Distance(at, c.at);
+				if (routes && c.zone == me.zone_id && moved > 0.1f && moved < 20) { // further: the server moved it
+					++c.steps;
+					c.far += moved;
+					if (!routes->Sees({c.at.x, c.at.y, c.at.z + 1}, {at.x, at.y, at.z + 1})) {
+						++c.walls;
+						printf("          %s through a wall: %.1f %.1f %.1f to %.1f %.1f %.1f, %s\n", bot->Name().c_str(), c.at.x, c.at.y, c.at.z,
+							at.x, at.y, at.z, bot->Doing().c_str());
+					}
+				}
+				c.at = at;
+				c.zone = me.zone_id;
+			}
+		}
+		std::map<std::string, Count> Take()
+		{
+			auto counts = m_bots;
+			for (auto &[name, c] : m_bots)
+				c.steps = c.walls = 0, c.far = 0;
+			return counts;
+		}
+
+	private:
+		std::map<std::string, Count> m_bots;
+	};
+
 	// The leader's script: a step at a time, true from Step once they're all done or one failed.
 	class Script
 	{
@@ -94,7 +147,7 @@ namespace
 		}
 		bool Failed() const { return m_failed; }
 
-		bool Step(uint64_t now_ms, Party &party, LoadMeter &meter)
+		bool Step(uint64_t now_ms, Party &party, LoadMeter &meter, Walked &walked)
 		{
 			if (m_failed || m_next >= m_lines.size())
 				return true;
@@ -109,7 +162,9 @@ namespace
 					return Fail("the leader died");
 				if (event.type == Type::Died)
 					leader.Zone().BecomeCorpse(event.cast.target, static_cast<uint16_t>(event.value));
-				if (event.type == Type::Teleport && event.teleport.zone == leader.Zone().Profile().zone_id)
+				if (event.type == Type::Teleport && event.teleport.zone != leader.Zone().Profile().zone_id)
+					leader.Zone().RequestZoneChange(event.teleport.zone, static_cast<int32_t>(event.teleport.type)); // #zone
+				else if (event.type == Type::Teleport)
 					Move(leader.Zone(), {event.teleport.x, event.teleport.y, event.teleport.z}, 0);
 				if (event.type == Type::Message)
 					printf("          [%s] %s\n", leader.Account().character.c_str(), event.text.c_str());
@@ -164,6 +219,24 @@ namespace
 						party.TopUp(*bot, now_ms);
 				}
 				return Done();
+			}
+			if (verb == "stay" || verb == "follow") {
+				for (auto &bot : party.Bots()) {
+					BotOrders orders = bot->Orders();
+					orders.stay = verb == "stay";
+					party.Order(*bot, orders);
+				}
+				return Done();
+			}
+			if (verb == "walls") {
+				int most = 0;
+				const bool limit = static_cast<bool>(in >> most);
+				bool over = false;
+				for (const auto &[name, c] : walked.Take()) {
+					printf("          %s walked %.0f in %d steps, %d through a wall\n", name.c_str(), c.far, c.steps, c.walls);
+					over |= limit && c.walls > most;
+				}
+				return over ? Fail("through too many") : Done();
 			}
 			if (verb == "buffs") {
 				for (const auto &[who, buffs] : party.BuffsOnUs())
@@ -351,7 +424,7 @@ namespace
 
 int main(int argc, char **argv)
 {
-	std::string eq_dir, follow, script_path, record, host = "127.0.0.1";
+	std::string eq_dir, maps, follow, script_path, record, host = "127.0.0.1";
 	uint16_t port = 6000;
 	std::vector<BotAccount> bots;
 	BotAccount leader;
@@ -376,6 +449,8 @@ int main(int argc, char **argv)
 		};
 		if (arg == "--eqdir")
 			eq_dir = next();
+		else if (arg == "--maps")
+			maps = next();
 		else if (arg == "--bot")
 			bots.push_back(account());
 		else if (arg == "--leader")
@@ -426,6 +501,7 @@ int main(int argc, char **argv)
 		printf("%7.1f  %-12s %s\n", static_cast<double>(NowMs() - start) / 1000, who.c_str(), line.c_str());
 		fflush(stdout);
 	});
+	party.SetMapsDir(maps);
 	auto place = [&](BotAccount &a) {
 		a.host = host;
 		a.login_port = port;
@@ -454,6 +530,7 @@ int main(int argc, char **argv)
 	bool camping = false;
 	uint64_t camp_ms = 0;
 	LoadMeter meter;
+	Walked walked;
 	using Clock = std::chrono::steady_clock;
 	auto ms = [](Clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); };
 	Clock::time_point last_turn = Clock::now();
@@ -461,11 +538,12 @@ int main(int argc, char **argv)
 		uint64_t now = NowMs();
 		Clock::time_point turn = Clock::now();
 		party.Step(now);
+		walked.Look(party);
 		meter.Loop(ms(Clock::now() - turn), ms(turn - last_turn));
 		last_turn = turn;
 		bool over = g_stop || (seconds > 0 && static_cast<double>(now - start) > seconds * 1000);
 		if (!camping && !script_path.empty())
-			over |= script.Step(now, party, meter);
+			over |= script.Step(now, party, meter, walked);
 		if (over && !camping) {
 			camping = true;
 			camp_ms = now;

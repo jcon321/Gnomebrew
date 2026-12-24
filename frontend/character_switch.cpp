@@ -171,6 +171,8 @@ BotHooks::Login FrontEnd::BotLogin() const
 	login.port = single_player ? m_sp.login.port : m_config.login_port;
 	login.world_port = m_config.world_port;
 	login.password = m_account_password;
+	if (single_player)
+		login.maps = m_sp.login.maps;
 	return login;
 }
 

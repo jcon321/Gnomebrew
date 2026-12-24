@@ -7268,6 +7268,8 @@ int main(int argc, char **argv)
 		config.settings_ini = std::string(argv[2]) + "/Gnomebrew.ini"; // where the bots there are is kept
 	BotRunner bots(&spells, [](const std::string &line) { printf("[bots] %s\n", line.c_str()); });
 	bots.SetStringTable(ui.eqstr);
+	if (const char *maps = std::getenv("GB_MAPS")) // the server's Maps, for the bots' routes
+		bots.SetMapsDir(maps);
 	if (!replay) {
 		ui.bots = bots.Hooks();
 		ui.bots.any_login = true;

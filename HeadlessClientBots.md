@@ -1,27 +1,23 @@
 # Headless client bots
 
-Status: 2026-12-24, branch `headless-bots`. Built: phase 1 (a bot, and the switch, in a raid too), much of phase 2 (the
+Status: 2026-12-24, on `main`. Built: phase 1 (a bot, and the switch, in a raid too), much of phase 2 (the
 brain), and of phase 3 the window, saved groups, orders and delete. Where it was left, and what's next, is just below. The rest is
 design. "Checked" means read in the source, not run.
 
 ## Where it was left
 
-The last thing done is buffs (Phases, 2: Buffs, as built). Nothing is half done in the code. Next, in the order suggested:
+The last thing done is routes (Movement, 2). Nothing is half done in the code. Next, in the order suggested:
 
-1. **Routes** (Movement, 2): a way to a destination from the server's `../Maps`, inside the client. `.nav` (117 zones) with
-   Detour, `.path` (the other 61) with a small search of our own. For what's a straight line now, through walls if need be: to an
-   enemy, to whoever needs a heal, back to where a bot stays, and catching up when it's lost your trail. First to find out: where
-   the game finds `Maps` in SINGLE PLAYER's server folder, and what a zone's file costs to load and keep.
-2. **Walls and floors** from the `.map` files: the right height on a slope away from your trail, no walking off ledges, and casters
-   who move until they see their target.
-3. **Stuck:** no progress for a few seconds means a new route, then `#botcome` to you as a last resort, with a setting.
-4. **Swimming:** bots go at their running speed in water, and others see them jump. The `.wtr` files say where water is;
+1. **Stuck:** no progress for a few seconds means a new route, then `#botcome` to you as a last resort, with a setting. The same
+   where the map shows no way, instead of a straight line through walls.
+2. **Line of sight for casters:** they still go by failed casts to get closer. `ZoneRoutes::Sees` can tell them.
+3. **Swimming:** bots go at their running speed in water, and others see them jump. The `.wtr` files say where water is;
    the damping is in `frontend/spawn_actor.cpp`.
-5. **Fights:** melee round the enemy instead of all from one side, rogues behind it, casters at a distance.
-6. **Cures and resurrection.** For buffs: resists, runes, short ones in a fight, and a choice of which each bot casts.
-7. **The rest of the brain:** resist debuffs, snares, off-tanks, pets, abilities besides taunt; camp and crawl, mana breaks,
+4. **Fights:** melee round the enemy instead of all from one side, rogues behind it, casters at a distance.
+5. **Cures and resurrection.** For buffs: resists, runes, short ones in a fight, and a choice of which each bot casts.
+6. **The rest of the brain:** resist debuffs, snares, off-tanks, pets, abilities besides taunt; camp and crawl, mana breaks,
    recovering from a wipe.
-8. **The roster:** hiring that syncs by itself, a bench, and orders and stances kept from one game to the next.
+7. **The roster:** hiring that syncs by itself, a bench, and orders and stances kept from one game to the next.
 
 Looked at and left: Lua can't give a route (only line of sight and the floor's height), so it's for `#botcome` and the like. No
 server C++ is needed for any of this.
@@ -374,20 +370,37 @@ also need their name typed.
      so they stand in each other. Places of their own, in rows, were tried and taken out: a bot could go between its place and
      your trail for good, and never stand still. One that's resting lets you stray further before it gets up.
    - Heights go by the middle of the body, so they're put right for the difference between your size and the bot's.
-   - Not yet: the slope under a place off the trail, and swimming, which is slower than a bot thinks.
-2. **Navigation:** use the server's map files when a bot is off the trail or closing on a target.
-   `../Maps` has 178 `.map` files: 117 zones also have a `.nav`, and the other 61 have a `.path`. Every zone has one.
-   - `.nav` needs the Detour library, as in the server's `pathfinder_nav_mesh.cpp`.
-   - `.path` is a waypoint graph. The server's reader uses Boost; a small search of our own would do.
-   - `.map` gives line of sight and the floor height.
-3. **Stuck:** no progress for a few seconds means repath, then ask the player. Warping is a last resort and a setting.
+   - Not yet: swimming, which is slower than a bot thinks.
+2. **Routes** (built: `bots/zone_walls.*`, `bots/zone_routes.*`): round the walls, from the server's `Maps` folder, when a bot is
+   more than 8 units off your trail: to an enemy, to whoever it casts on, back to where it stays, to you, and to a zone line.
+   - The folder is the running server's: the launcher says where with the login (`BotHooks::Login::maps`), `gnomebrew-bots`
+     has `--maps`. Without it, or until a zone's been read, bots walk as before: straight.
+   - `ZoneWalls` reads the `.map` (178 zones) into a tree of triangles: `Clear` between two places, the `Floor` under one, and
+     `CanWalk`, straight along the floor with no wall or ledge. Checked against the server's own reader on random lines in
+     every zone: 99.8% the same, and the floors all but 11 of 712,000.
+   - `ZoneRoutes::Find`: straight if that can be walked within 200 units. Else over the `.path` (61 zones, most dungeons: places and
+     their neighbours, a search of our own) or the `.nav` (117: Detour, in `third_party/detour`). Else felt out over the floor in
+     steps of 7 (`OverFloor`), up to 500 units and a fixed amount of work, since the files leave gaps: Ak'Anon's covers part of
+     the city, East Cabilis's is in five pieces, South Karana's has holes.
+   - `ZoneMaps` reads each zone once, on a thread of its own, for all the bots there, and lets go a minute after the last has left.
+     `RouteWalk` keeps a bot to its route, and looks again at most twice a second when the goal moves.
+   - Melee doesn't stop at a wall any more because the enemy's within reach behind it.
+   - Portals and teleports in the files aren't used. No way known: straight there, as before, and `/bot log` says so.
+   - Between two places where monsters stand, up to 400 units apart, there's a way in 94% of 64,700 tries over all the zones. The worst
+     are Felwithe's guild halls (28%; most need a teleport pad), East Cabilis and Acrylia (42%), Ak'Anon (48%).
+   - Cost: a zone is 10 to 80 MB and up to about a second to read; a route is well under 1 ms as a rule, and 10 to 50 ms
+     at worst, when nothing's found.
+
+   Checked on 2026-12-24 on the local server with a warrior and a cleric, `gnomebrew-bots`' `walls` step counting every step that went
+   through one: Lower Guk (1,592 units each over four moves), Blackburrow with fights, a heal and a stay, Qeynos and Erudin (meshes). None
+   did. In the front end's own bot thread too. Not yet: on Windows, a full group, the way out of a zone off the trail.
+3. **Stuck:** no progress for a few seconds means a new route, then ask the player. Warping is a last resort and a setting. Not built.
 
 Bots move at their real run speed. The server's warp detector is off by default. The zone,
 gate and fast-memorize detectors are on, but they only log, so they won't block a bot.
 
 **Zoning:** the bots see which zone you're entering and where you crossed. Each one walks to that spot
-and asks to zone. If the zone refuses, the bot retries. The bundle's three dynamic zones are enough while the
-party stays together, but not for bots spread over many zones.
+and asks to zone. If the zone refuses, the bot retries. The bundle has 30 dynamic zones.
 
 ## Threads
 
@@ -509,7 +522,7 @@ both characters log out and back in with roles swapped.
 
 ## Plan
 
-All of this is built on its own git branch, not on the main one.
+Built on `main`; phases 1 to 3 so far came from a `headless-bots` branch, merged on 2026-12-24.
 
 The group comes first, and is worth having even if raids never work out. Raid work starts at phase 6. Each phase ends
 in something you can run.
@@ -605,8 +618,7 @@ How it works:
 ### 2. A good group
 First `#botsync` (built: `/bot sync`) and spell sets, run by hand, because testing a group needs leveled bots. No armor or weapons come
 with it.
-Then the shared picture and the leader (built, below), with warrior, cleric, enchanter and wizard tables. Still to build: `.nav` and
-`.path` movement, camp and crawl, mana breaks, and recovering from a wipe.
+Then the shared picture and the leader (built, below), with warrior, cleric, enchanter and wizard tables. Routes are built too (Movement). Still to build: camp and crawl, mana breaks, and recovering from a wipe.
 **Done when** you and five bots clear a dungeon and hold a camp on auto, with you as the tank, as the healer and as
 damage, and again with no enchanter. After a full wipe, the party gets back to its corpses, has its gear on
 and carries on, with no more than a few orders from you.
@@ -654,7 +666,7 @@ with a warrior and a cleric. Not yet: you as the tank or the healer in a full gr
   and they get none unless a group's spell catches them.
 
 Checked on 2026-12-24 on the local server: a level 59 cleric, druid and enchanter with a warrior leading ended with 5 to 7 buffs each,
-through two fights, with a GM giving mana. Not yet: from the game itself, reagents, a raid.
+through two fights, with a GM giving mana. Then played with from the game itself, and they work well there. Not yet: reagents, a raid.
 
 What's missing: panic orders, off-tanks, resist debuffs, cures, resurrection, snares, pets, and class abilities besides taunt.
 A fight with one that runs is over 10 s after the last blow, even if it comes back. Without gear a warrior bot can't hold an enemy
@@ -739,7 +751,7 @@ Healer and tank assignments, off-tanks, raid group orders, and saved boss plans.
 - "Go here" works from where you stand first, then by clicking the ground.
 - Bots also take orders through group or raid chat.
 - A sixth bot turns the group into a raid, and dropping to five turns it back.
-- The work happens on a separate git branch.
+- The work happens on `main`.
 
 ## To find out
 

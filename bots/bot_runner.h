@@ -31,6 +31,7 @@ public:
 	std::string Add(const BotAccount &account); // with an account of its own (tools); "" or why not
 	void SetStringTable(const EqStr *strings) { m_strings = strings; }
 	void SetRecordDir(const std::string &dir) { m_record_dir = dir; }
+	void SetMapsDir(const std::string &dir); // the server's Maps; a login may name it too
 
 private:
 	void Run();

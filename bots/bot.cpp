@@ -15,6 +15,7 @@ namespace
 	constexpr float RestSlack = 14; // more that the leader may stray before one that rests gets up
 	constexpr float RunSpeed = 0.7f;                   // a player's, each 50 ms
 	constexpr float MeleeReach = 10;
+	constexpr float OnTrail = 8; // this near the way the leader walked, we walk it too
 	constexpr uint64_t TauntMs = 6200;                 // its reuse
 	constexpr int TauntSkill = 73;
 	constexpr uint64_t HitWindowMs = 6000;             // damage per second is measured over this
@@ -108,6 +109,8 @@ void Bot::Settle(uint64_t now_ms)
 	};
 	m_trail.Clear();
 	m_leader.Clear();
+	m_routes = nullptr;
+	m_route.Clear();
 	m_walk = Walker();
 	m_hits.clear();
 	m_cast = Cast();
@@ -809,7 +812,8 @@ bool Bot::CastJob(uint64_t now_ms, const PartyView &party)
 		if (Distance(Here(), there) > reach) {
 			SetAttacking(false);
 			Do("going to cast on " + m_job.target_name, m_job.why);
-			Walk(m_job.target_name == party.leader ? m_trail.Next(Here(), there) : Level(it->second), now_ms);
+			Walk(m_job.target_name == party.leader ? AlongTrail(Level(it->second), m_job.target_name, now_ms)
+			                                       : WayTo(Level(it->second), m_job.target_name, now_ms), now_ms);
 			return true;
 		}
 		Face(there);
@@ -1101,7 +1105,7 @@ bool Bot::FollowOut(uint64_t now_ms, const PartyView &party)
 	Place spot = crossing.place;
 	if (FlatDistance(Here(), spot) > 3) {
 		Do("following " + party.leader + " to zone " + std::to_string(crossing.to));
-		Walk(m_trail.Next(Here(), spot), now_ms, 0, FlatDistance(Here(), spot) < 6);
+		Walk(AlongTrail(spot, "the way out", now_ms), now_ms, FlatDistance(Here(), spot) < 6 ? Easing(spot) : 0);
 		return true;
 	}
 	Stop(now_ms);
@@ -1138,8 +1142,11 @@ bool Bot::Fight(uint64_t now_ms)
 	if (!taunt)
 		m_attack_doing = what;
 	Place there = PlaceOf(it->second);
-	if (Distance(Here(), there) > MeleeReach)
-		Walk(Level(it->second), now_ms);
+	const Place level = Level(it->second);
+	// Near enough, but not through a wall, unless there's no more to go round.
+	const bool walled = m_routes && !m_routes->Sees(Here(), level) && !(m_route.Over() && Distance(Here(), there) < MeleeReach / 2);
+	if (Distance(Here(), there) > MeleeReach || walled)
+		Walk(WayTo(level, it->second.DisplayName(), now_ms), now_ms);
 	else {
 		Stop(now_ms);
 		Stand();
@@ -1166,7 +1173,7 @@ bool Bot::KeepPost(uint64_t now_ms)
 	// Back from a fight or a heal.
 	if (FlatDistance(Here(), m_post) > (m_moving ? 2.0f : 8.0f)) {
 		Do("going back to where I stay");
-		Walk(m_post, now_ms, 0, true);
+		Walk(WayTo(m_post, "where I stay", now_ms), now_ms, Easing(m_post));
 		return true;
 	}
 	Stop(now_ms);
@@ -1185,6 +1192,7 @@ bool Bot::Follow(uint64_t now_ms, const PartyView &party)
 		return false;
 	}
 	const bool resting = m_connection.Zone().Self().stance == Sitting;
+	const bool strayed = m_routes && m_trail.Away(Here(), m_leader.At()) > OnTrail;
 	FollowStep step = PlanFollow(Here(), m_leader, m_trail, MostSpeed(), m_following ? m_walk.speed : 0, resting ? RestSlack : 0);
 	if (!step.go) {
 		if (m_following && m_leader.HasDirection() && m_leader.Speed() < 0.15f) { // there: we look their way
@@ -1197,7 +1205,10 @@ bool Bot::Follow(uint64_t now_ms, const PartyView &party)
 	}
 	m_following = true;
 	Do("following " + party.leader);
-	Walk(step.towards, now_ms, step.speed);
+	if (strayed) // back from a fight, or they were moved: round the walls, and fast
+		Walk(WayTo(m_leader.At(), party.leader, now_ms), now_ms, std::max(step.speed, Easing(m_leader.At())));
+	else
+		Walk(step.towards, now_ms, step.speed);
 	return true;
 }
 
@@ -1296,7 +1307,38 @@ float Bot::MostSpeed() const
 	return WholeTenths(RunSpeed + m_buffs.SpeedModifier(RunSpeed, true));
 }
 
-void Bot::Walk(const Place &to, uint64_t now_ms, float speed, bool ease)
+float Bot::BodyHeight() const
+{
+	const float size = m_connection.Zone().Self().size;
+	return (size > 0 ? size : 6.0f) * 0.625f;
+}
+
+float Bot::Easing(const Place &goal) const
+{
+	return std::max(FlatDistance(Here(), goal) * 0.08f, 0.2f);
+}
+
+Place Bot::WayTo(const Place &goal, const std::string &whose, uint64_t now_ms)
+{
+	constexpr uint64_t SayMs = 15000;
+	Place next = m_route.Next(m_routes, Here(), goal, BodyHeight(), now_ms);
+	if (m_routes && m_route.Kind() == RoutePlan::Kind::None && now_ms - m_no_way_ms > SayMs) {
+		m_no_way_ms = now_ms;
+		m_log("no way to " + whose + " on the map: straight there");
+		if (on_doing)
+			on_doing("going straight to " + whose, "the map shows no way there");
+	}
+	return next;
+}
+
+Place Bot::AlongTrail(const Place &goal, const std::string &whose, uint64_t now_ms)
+{
+	if (m_routes && m_trail.Away(Here(), goal) > OnTrail)
+		return WayTo(goal, whose, now_ms);
+	return m_trail.Next(Here(), goal);
+}
+
+void Bot::Walk(const Place &to, uint64_t now_ms, float speed)
 {
 	Stand();
 	const float most = MostSpeed();
@@ -1305,8 +1347,6 @@ void Bot::Walk(const Place &to, uint64_t now_ms, float speed, bool ease)
 		return;
 	}
 	speed = speed > 0 ? std::min(speed, most) : most;
-	if (ease)
-		speed = std::min(speed, std::max(FlatDistance(Here(), to) * 0.08f, 0.2f));
 	const float before = m_walk.speed;
 	m_walk.at = Here();
 	m_walk.Step(to, speed, static_cast<float>(m_moving ? now_ms - m_step_ms : 50));

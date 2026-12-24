@@ -110,6 +110,7 @@ namespace sp
 		const Pins &GetPins() const { return m_pins; }
 		std::string Root() const { return m_root; }
 		std::string LogPath() const;
+		std::string MapsDir() const; // the running server's zone maps; once Ready
 
 		// GitHub's list again (in the background), and the selected release's bundle-info.ini.
 		void Refresh();

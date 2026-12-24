@@ -167,8 +167,16 @@ void BotRunner::TellNews()
 	m_news.insert(m_news.end(), news.begin(), news.end());
 }
 
+void BotRunner::SetMapsDir(const std::string &dir)
+{
+	std::lock_guard<std::mutex> lock(m_mutex);
+	m_party.SetMapsDir(dir);
+}
+
 std::string BotRunner::Add(const NewBot &bot, const BotHooks::Login &login)
 {
+	if (!login.maps.empty())
+		SetMapsDir(login.maps);
 	std::string name;
 	for (char c : bot.name) {
 		if (!std::isalpha(static_cast<unsigned char>(c)))

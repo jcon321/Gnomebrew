@@ -240,6 +240,17 @@ target_include_directories(eqfrontend PUBLIC frontend)
 target_link_libraries(eqfrontend PUBLIC eqcore eqrules eqrender eqaudio freetype)
 target_compile_options(eqfrontend PRIVATE ${MYCLIENT_WARNINGS})
 
+# Detour, for the bots' routes over the zones' .nav files (third_party/detour/README.my-client).
+add_library(detour STATIC
+    third_party/detour/Source/DetourAlloc.cpp
+    third_party/detour/Source/DetourAssert.cpp
+    third_party/detour/Source/DetourCommon.cpp
+    third_party/detour/Source/DetourNavMesh.cpp
+    third_party/detour/Source/DetourNavMeshQuery.cpp
+    third_party/detour/Source/DetourNode.cpp
+)
+target_include_directories(detour SYSTEM PUBLIC third_party/detour/Include)
+
 # bots: headless characters that play beside you (HeadlessClientBots.md). gnomebrew-bots runs them
 # from a console, for testing against a local server.
 add_library(eqbots STATIC
@@ -253,9 +264,11 @@ add_library(eqbots STATIC
     bots/spell_use.cpp
     bots/trail.cpp
     bots/walk.cpp
+    bots/zone_routes.cpp
+    bots/zone_walls.cpp
 )
 target_include_directories(eqbots PUBLIC bots)
-target_link_libraries(eqbots PUBLIC eqcore eqrules Threads::Threads)
+target_link_libraries(eqbots PUBLIC eqcore eqrules Threads::Threads PRIVATE detour)
 target_compile_options(eqbots PRIVATE ${MYCLIENT_WARNINGS})
 add_executable(gnomebrew-bots bots/main.cpp bots/load_meter.cpp)
 target_link_libraries(gnomebrew-bots PRIVATE eqbots)

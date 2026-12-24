@@ -1,0 +1,4 @@
+Detour, from Recast Navigation (https://github.com/recastnavigation/recastnavigation, zlib license, License.txt):
+finds ways over the zones' .nav files for the bots (bots/zone_routes.*). The copy EQMacEmu's server has in
+server/submodules/recastnavigation, unmodified, without the parts that build a mesh (DetourNavMeshBuilder),
+since the files are already built. The server's .nav files are read by this version's structures.

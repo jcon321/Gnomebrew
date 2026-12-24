@@ -32,6 +32,7 @@ tools/      frontend_preview, scene_preview and sound_preview (Linux), cross-che
 tests/      parser_tests
 release/    README.txt, the players' readme in the release zip
 third_party/rdplib/  vendored rdplib (MIT, by solar), unmodified
+third_party/detour/  vendored Detour (zlib license, recastnavigation), unmodified, the parts that find ways: the bots' routes
 third_party/minimp3/  vendored minimp3.h (CC0, lieff/minimp3 @ea99364), unmodified: the MP3 music
 third_party/tinysoundfont/  vendored tsf.h (MIT, schellingb/TinySoundFont @853a0a1), unmodified: the SoundFont synth
 third_party/freetype/  vendored FreeType 2.14.2 (FTL), trimmed to the TrueType driver, SFNT and the smooth
@@ -98,7 +99,8 @@ No dependencies beyond the Windows SDK.
 sudo apt install -y build-essential cmake ninja-build
 cmake -S . -B build -G Ninja
 cmake --build build
-ctest --test-dir build      # parser_tests; MYCLIENT_EQDIR=<EQ folder> adds checks on the real files
+ctest --test-dir build      # parser_tests; MYCLIENT_EQDIR=<EQ folder> adds checks on the real files,
+                            # MYCLIENT_MAPS=<the server's Maps> reads every zone's (half a minute)
 ```
 
 `parser_tests` (`tests/parser_tests.cpp`) checks the file and data parsers against inputs it makes
@@ -546,6 +548,7 @@ named in them ("see The ground", "see Keymap") are GameLogic.md's:
   slow or damage, around the part your own class plays. `/bot log [COUNT]` says what they've been doing and why, the last 10 without a count. `/bot switch NAME` makes
   you that character and leaves the one you were to the bots; `/bot camp NAME` sends one out; `/bot list` lists
   every bot you've made, online or offline (kept in `[SinglePlayer] Bots`). `/bot invite NAME` invites one that's in your zone.
+  Bots walk the way you walked, and round the walls by the server's own zone maps when they're off it (to a fight or a heal, or back to you).
   Come, sync, camp and invite take `all` too. Out of a fight, and while you stand still, bots keep each other and you buffed (health,
   armor, mana, haste, stats, a damage shield on the tank, run speed), with reagents only if they carry them; `/bot buff [NAME]`
   tops them up at once. `/bot stay [NAME]` keeps one, or all of them, where they are: they go no
@@ -1094,9 +1097,11 @@ build/gnomebrew-bots --eqdir ../TAKP-Client/TAKPv2-1 --follow YOURNAME --bot USE
 
 - **`--bot USER:PASS:NAME[:CLASS]`**: a bot, one account each. With a class it's made first when it isn't there (a Human;
   2 is a cleric). A new account is made by its first login.
+- **`--maps DIR`**: the server's Maps folder (`../Maps`), for ways round the walls. Without it they walk straight.
 - **`--follow NAME`**: whom they follow, someone playing with their own client. Bots accept a group invitation from them
   only. Or **`--leader USER:PASS:NAME`**, a character run here that does what **`--script FILE`** says (its steps are in
-  the usage). Its `drill` and `measure` steps are the load test: CPU, the loop's time, cast answers and traffic.
+  the usage). Its `drill` and `measure` steps are the load test: CPU, the loop's time, cast answers and traffic;
+  `walls` counts the steps that went through a wall.
 - **`--seconds S`**, **`--login HOST[:PORT]`**, **`--record DIR`** (a `.eqr` per zone session) and **`-v`**.
 
 Ctrl-C camps everyone out. With a script, it exits 0 only if every step worked.
@@ -1217,7 +1222,7 @@ does something else instead:
   Luclin models, for riding), runs `$GB_STEPS`, steps between `|`. Each wait prints the chat and
   every change of our stance, fatigue (ours and the last `OP_Stamina`'s), HP, hiding, horse, held
   hand, auto attack and old spell effects; at the end it sits and camps. The steps:
-  - `$GB_BOT` (`USER:PASS:NAME[:CLASS [RACE]]`) brings a bot in first. `inzone NAME` waits for a player to be here, `me` prints
+  - `$GB_BOT` (`USER:PASS:NAME[:CLASS [RACE]]`) brings a bot in first, with `$GB_MAPS` as the server's Maps folder. `inzone NAME` waits for a player to be here, `me` prints
     who we are with the cast, gems and buffs and their times left, `gem N` clicks a gem (0 to 7), `until TEXT` waits for a chat line, and `say /bot
     switch NAME` switches
   - `press WINDOW CONTROL` clicks a window's control, `tab WINDOW TABBOX N` a tab, `pick WINDOW LIST TEXT` the row starting so,
@@ -1494,4 +1499,4 @@ General Public License as published by the Free Software Foundation, either vers
 License, or (at your option) any later version (`LICENSE`). It comes with no warranty.
 
 The vendored libraries keep their own licenses: FreeType (the FreeType License, `third_party/freetype/FTL.TXT`;
-GPLv3-compatible), TinySoundFont and rdplib (MIT), minimp3 (CC0). Release zips carry them in `LICENSES/`.
+GPLv3-compatible), TinySoundFont and rdplib (MIT), Detour (zlib), minimp3 (CC0). Release zips carry them in `LICENSES/`.

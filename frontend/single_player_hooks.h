@@ -26,6 +26,7 @@ struct SinglePlayerHooks
 		uint16_t port = 0;
 		std::string user, password; // the local account (the login server makes it on the first try)
 		std::string server;         // the world's name in the server list
+		std::string maps;           // the server's Maps folder
 	};
 	// The question's list: the releases to pick from (the newest first), as lines to show.
 	struct Release

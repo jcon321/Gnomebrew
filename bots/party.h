@@ -6,6 +6,7 @@
 #include "bot.h"
 #include "bot_hooks.h"
 #include "brain.h"
+#include "zone_routes.h"
 
 #include <memory>
 #include <string>
@@ -15,13 +16,16 @@ class Party
 {
 public:
 	using Log = std::function<void(const std::string &who, const std::string &line)>;
-	Party(const SpellFile *spells, Log log) : m_spells(spells), m_log(std::move(log)) {}
+	Party(const SpellFile *spells, Log log) : m_spells(spells), m_log(std::move(log)), m_maps([this](const std::string &line) { m_log("the map", line); }) {}
 
 	// Whom the bots follow. With an account it's a character of ours, else someone else in the game.
 	void SetLeader(const std::string &name) { m_leader_name = name; }
 	BotConnection &AddLeader(const BotAccount &account);
 	// Or the player, whose session the game runs: how they are now (HeadlessClientBots.md, Switching).
 	void SetLeader(const BotHooks::You &you);
+	// The server's Maps folder, for ways round the walls (zone_routes.h); without it they walk straight.
+	void SetMapsDir(const std::string &dir) { m_maps.SetDir(dir); }
+	const ZoneMaps &Maps() const { return m_maps; }
 	// What the brain and the bots decide, as they do: who ("" the brain), what and why.
 	std::function<void(const std::string &who, const std::string &what, const std::string &why)> on_note;
 	void LeaderCrossed(const Crossing &crossing) { m_crossings[crossing.from] = crossing; }
@@ -64,6 +68,7 @@ private:
 
 	const SpellFile *m_spells;
 	Log m_log;
+	ZoneMaps m_maps;
 	std::string m_leader_name;
 	std::unique_ptr<BotConnection> m_leader;
 	bool m_have_you = false; // SetLeader's

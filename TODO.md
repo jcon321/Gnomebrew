@@ -2103,18 +2103,23 @@ rules of its own.
       `/bot stay`, `follow`, `active`, `permissive` and `passive`: orders the brain goes by (`BotOrders`).
       `/bot delete`, confirmed, takes the character off the server (`BotConnection::Delete`).
     - **Done:** walking by the physics clients draw them with, at the leader's pace, along their trail (`bots/walk.*`).
-    - **To do:** bots' walls and floors from the `.map` files (slopes, ledges, line of sight), their speed in water, and a stuck rule.
-    - **To do:** the rest of phase 2: `.nav`/`.path` movement, camp and crawl, mana breaks, recovering from a wipe.
+    - **Done:** routes round the walls (`bots/zone_walls.*`, `bots/zone_routes.*`), from the server's Maps: `.map`, `.path` and `.nav`
+      (Detour), and a search over the floor where those have gaps. For what's off the leader's trail: enemies, heals, where a bot
+      stays, catching up. Checked live in Lower Guk, Blackburrow, Qeynos and Erudin.
+    - **To do:** a stuck rule (now it walks straight where the map shows no way), casters who move until they see their target, and
+      bots' speed in water.
+    - **To do:** the rest of phase 2: camp and crawl, mana breaks, recovering from a wipe.
     - **Done:** buffs out of a fight (`bots/buffing.*`, `Brain::Buff`): health, armor, mana, haste, stats, damage shield, run speed, by what
       stacks, for the group at once when it pays; `/bot buff [NAME]` tops them up.
     - **To do:** buffs: resists, runes, short ones in a fight, and choosing which each bot casts.
-    - **Not checked:** buffs with the game's own player as the leader, with reagents, and in a raid.
+    - **Not checked:** buffs with reagents, and in a raid (with the game's own player as the leader they're checked).
     - **To do:** the brain's missing jobs: cures, resurrection, resist debuffs, snares, off-tanks, pets, abilities besides taunt.
     - **To do:** phase 3's hiring that syncs by itself, a bench, and orders kept from one game to the next.
     - **To do:** the later phases.
     - **To do:** the other zone's weather after a switch into it (the bot has had its `OP_Weather`).
     - **To do:** the chat server (UCS) stays logged in as the character first entered with.
     - **To do:** a chat window the other character's layout doesn't have loses its text in a switch.
+    - **Not checked:** routes on Windows, and to a zone line off the trail.
     - **Not checked:** the brain in a full group with the player as tank or healer, in a dungeon; a switch in a raid in a fight or with more than two in it, the bots' window on Windows, a recall by a raid's group leader, the launcher turning the server's bot
       commands on, and a switch with a pet,
       on a horse or while trading.

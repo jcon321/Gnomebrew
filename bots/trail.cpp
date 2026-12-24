@@ -40,6 +40,21 @@ size_t Trail::Nearest(const Place &from) const
 	return nearest;
 }
 
+float Trail::Away(const Place &from, const Place &goal) const
+{
+	float best = Distance(from, goal);
+	for (size_t i = 0; i < m_places.size(); ++i) {
+		const Place &a = m_places[i], &b = i + 1 < m_places.size() ? m_places[i + 1] : goal;
+		const float x = b.x - a.x, y = b.y - a.y, z = b.z - a.z, length = x * x + y * y + z * z;
+		float part = length > 0 ? ((from.x - a.x) * x + (from.y - a.y) * y + (from.z - a.z) * z) / length : 0;
+		part = part < 0 ? 0 : part > 1 ? 1 : part;
+		const float d = Distance(from, {a.x + x * part, a.y + y * part, a.z + z * part});
+		if (d < best)
+			best = d;
+	}
+	return best;
+}
+
 float Trail::Length(const Place &from, const Place &goal) const
 {
 	if (m_places.empty())

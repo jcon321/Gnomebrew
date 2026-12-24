@@ -36,6 +36,7 @@ cp "$exe" "$stage/Gnomebrew.exe"
 sed 's/$/\r/' LICENSE > "$stage/LICENSE.txt"
 sed "s/@VERSION@/$version/" release/README.txt | sed 's/$/\r/' > "$stage/README.txt"
 cp third_party/freetype/FTL.TXT "$stage/LICENSES/FreeType-FTL.txt"
+cp third_party/detour/License.txt "$stage/LICENSES/Detour-LICENSE.txt"
 cp third_party/minimp3/LICENSE "$stage/LICENSES/minimp3-LICENSE.txt"
 cp third_party/tinysoundfont/LICENSE "$stage/LICENSES/TinySoundFont-LICENSE.txt"
 cat > "$stage/LICENSES/rdplib-LICENSE.txt" <<'EOF'
@@ -63,6 +64,7 @@ cat > "$stage/LICENSES/README.txt" <<'EOF'
 Gnomebrew itself: GPL-3.0-or-later (LICENSE.txt, one folder up).
 
 Libraries built into Gnomebrew.exe:
+- Detour, from Recast Navigation (the bots' routes): the zlib license (Detour-LICENSE.txt).
 - FreeType 2.14.2 (text): the FreeType License (FreeType-FTL.txt). Portions of this software are
   copyright (c) The FreeType Project (www.freetype.org). All rights reserved.
 - minimp3 (MP3 sounds): CC0 (minimp3-LICENSE.txt)
