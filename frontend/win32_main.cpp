@@ -715,6 +715,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
 	int height = GetPrivateProfileIntW(L"Display", L"Height", 1080, ini.c_str());
 	std::wstring renderer = IniString(ini, L"Display", L"Renderer");
 	bool vsync = GetPrivateProfileIntW(L"Display", L"VSync", 1, ini.c_str()) != 0;
+	int anisotropy = GetPrivateProfileIntW(L"Display", L"Anisotropy", 16, ini.c_str());
+	int anti_aliasing = GetPrivateProfileIntW(L"Display", L"AntiAliasing", 4, ini.c_str());
 	g_app.stretch = GetPrivateProfileIntW(L"Display", L"FullScreenMode", 0, ini.c_str()) != 0;
 	int last_character = GetPrivateProfileIntW(L"Defaults", L"LastCharSel", 0, ini.c_str());
 	bool record_packets = GetPrivateProfileIntW(L"Debug", L"RecordPackets", 0, ini.c_str()) != 0;
@@ -805,13 +807,23 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
 	if (renderer != L"software") {
 		gpu = std::make_unique<D3d11Device>();
 		std::string gpu_error;
+		gpu->SetAnisotropy(anisotropy);
+		gpu->SetAntiAliasing(anti_aliasing);
 		if (gpu->Create(g_app.window, width, height, vsync, gpu_error)) {
 			Log("Direct3D 11 on " + gpu->AdapterName() +
 				(vsync ? ", vsync" : gpu->Tearing() ? ", no vsync" : ", no vsync (but tearing unsupported: refresh rate)"));
+			Log("anisotropic filtering " + (anisotropy > 1 ? std::to_string(anisotropy) + "x" : std::string("off")) +
+				", anti-aliasing " + (gpu->AntiAliasing() > 1 ? std::to_string(gpu->AntiAliasing()) + "x" : std::string("off")) +
+				(anti_aliasing > 1 && gpu->AntiAliasing() != anti_aliasing ? " (" + std::to_string(anti_aliasing) + "x asked for)" : "") +
+				(gpu->AntiAliasingError().empty() ? "" : "; anti-aliasing unavailable: " + gpu->AntiAliasingError()));
 			gpu->SetCanvas(g_app.surface.pixels, g_app.surface.width, g_app.surface.height, g_app.surface.width);
 			D3d11Device *device = gpu.get();
 			ui.make_renderer = [device] { return device->MakeRenderer(); };
 			ui.vsync = vsync;
+			ui.set_quality = [device](int filtering, int samples) {
+				device->SetAnisotropy(filtering);
+				device->SetAntiAliasing(samples);
+			};
 			ui.set_vsync = [device](bool on) { device->SetVSync(on); };
 			g_app.gpu = device;
 			render::SetGpuTextures(true); // textures that came as DXT stay so, for the GPU

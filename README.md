@@ -150,6 +150,8 @@ Height=1080
 FullScreenMode=0
 Renderer=d3d11
 VSync=1
+Anisotropy=16
+AntiAliasing=4
 
 [SinglePlayer]
 Folder=
@@ -311,7 +313,9 @@ What the keys mean, in the file's order. Sections named below ("see Keymap", "un
   (the CPU rasterizer, with GDI presenting, capped near 60 fps). If Direct3D 11 or
   `d3dcompiler_47.dll` isn't available, the GUI uses the software renderer and says why in
   `Gnomebrew.log`. `--renderer software` overrides it for one run. `VSync=1` waits for the
-  monitor's refresh with Direct3D; `0` runs as fast as it can (to measure).
+  monitor's refresh with Direct3D; `0` runs as fast as it can (to measure). `Anisotropy` (0, 2, 4, 8,
+  16) and `AntiAliasing` (0, 2, 4, 8) are Direct3D's too (see Custom changes); `Gnomebrew.log` says
+  what's in use as it starts.
 - **`[SinglePlayer]`**: SINGLE PLAYER's `Folder` (empty: `singleplayer-data` next to the exe;
   relative paths are from the exe's folder too, so the whole game stays in one folder), `Release`
   (the server release last started from SINGLE PLAYER's question, kept until another is picked
@@ -518,7 +522,7 @@ named in them ("see The ground", "see Keymap") are GameLogic.md's:
   window" heading, eqgame's keys it has no control for (slash commands, eqclient.ini keys, eqw's
   FullScreenMode; on Display also the Luclin models as a race by Male and Female grid with All
   Luclin and All classic). Then Gnomebrew (ours: the TAKP folder, login server, Single Player's
-  folder, renderer, VSync, extended nameplate distance, buff timers, the music synth and SoundFont, character select's Animations window,
+  folder, renderer, VSync, anisotropic filtering, anti-aliasing, extended nameplate distance, buff timers, the music synth and SoundFont, character select's Animations window,
   old skeletons) and Debug. Each key's control, page, label and heading come from the table, so a
   key added there shows up here (`parser_tests` checks every key is placed or hidden, and that
   each placed key's comment gives its `Default:`); the hidden ones are state Gnomebrew writes itself
@@ -593,6 +597,13 @@ named in them ("see The ground", "see Keymap") are GameLogic.md's:
 - **Renderer:** Direct3D 11 by default, or our software rasterizer (`Renderer=d3d11|software`, with a
   fallback when D3D11 isn't there), `VSync` on or off, and any `Width`x`Height`. The real client
   draws through eqgfx_dx8 (Direct3D 8).
+- **Anisotropic filtering** (`Anisotropy=16`, `frontend/win32_d3d11.cpp`): slanted surfaces, the ground
+  above all, keep their detail into the distance. The mip LOD bias is -0.5 with it, not eqgfx's -1,
+  which would make them shimmer. `0` is eqgfx's own filtering, which has none.
+- **Anti-aliasing** (`AntiAliasing=4`, `frontend/win32_d3d11.cpp`): the 3D views are drawn with 2, 4 or
+  8 samples a pixel (as many as the GPU does up to that) and resolved under the windows. Masked
+  textures (leaves, fences) use alpha to coverage, their edge still at half alpha. A GPU under
+  feature level 10.1 goes without. eqgfx has none.
 - **Movement keys on W, A, S and D:** the keymap's defaults move with W, S, D and A (the arrows their
   alternates), Autoattack is Q and Duck F. eqgame's `default_key_bindings` moves with the numpad
   (8, 2, 6, 4; the arrows the alternates), Autoattack on A and Duck on D. Everything else is

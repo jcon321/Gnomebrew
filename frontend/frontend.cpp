@@ -365,7 +365,7 @@ void FrontEnd::ApplyOptions(const std::vector<OptionsScreen::Change> &changes)
 	IniFile ini;
 	ini.Load(m_config.settings_ini); // keep the rest
 	std::vector<std::string> restart; // what waits for Gnomebrew to start again
-	bool login = false, vsync = false, resolution = false, models = false, eq_dir = false;
+	bool login = false, vsync = false, resolution = false, models = false, eq_dir = false, quality = false;
 	for (const OptionsScreen::Change &change : changes) {
 		const settings::Setting &setting = *change.setting;
 		ini.Set(setting.section, setting.key, change.value);
@@ -376,6 +376,7 @@ void FrontEnd::ApplyOptions(const std::vector<OptionsScreen::Change> &changes)
 		login |= section == "Login" && key == "Server";
 		eq_dir |= section == "Paths" && key == "EQDir";
 		vsync |= section == "Display" && key == "VSync";
+		quality |= section == "Display" && (key == "Anisotropy" || key == "AntiAliasing");
 		resolution |= section == "Display" && (key == "Width" || key == "Height");
 		models |= section == "Defaults" && (key == "VeliousTextures" || key.rfind("UseLuclin", 0) == 0 ||
 		                                    key == "AllLuclinPcModelsOff" || key == "LoadVeliousArmorsWithLuclin" ||
@@ -408,6 +409,8 @@ void FrontEnd::ApplyOptions(const std::vector<OptionsScreen::Change> &changes)
 		m_ui.set_vsync(on);
 		m_debug.SetVSync(on, m_ui.set_vsync);
 	}
+	if (quality && m_ui.set_quality)
+		m_ui.set_quality(ini.GetInt("Display", "Anisotropy", 16), ini.GetInt("Display", "AntiAliasing", 4));
 	if (resolution && m_ui.video_modes) {
 		VideoMode mode = CurrentVideoMode();
 		int width = ini.GetInt("Display", "Width", mode.width), height = ini.GetInt("Display", "Height", mode.height);

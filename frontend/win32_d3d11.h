@@ -32,6 +32,15 @@ public:
 	bool VSync() const;
 	void SetVSync(bool on); // from the next Present
 
+	// Ours, not eqgfx's. Anisotropic filtering, 2..16 samples along a slanted surface (0 or 1: off,
+	// eqgfx's own filtering), from the next Finish. Anti-aliasing (MSAA), 2, 4 or 8 samples a pixel
+	// (0 or 1: off), from the next BeginFrame; as many as the GPU does up to that. Either may be set
+	// before Create.
+	void SetAnisotropy(int samples);
+	void SetAntiAliasing(int samples);
+	int AntiAliasing() const; // the samples in use, 1 for none
+	const std::string &AntiAliasingError() const; // why it can't be used at all; empty when it can
+
 	// A new size for the swap chain, its depth buffer and the canvas's texture (a video mode
 	// change); SetCanvas again after it. The window is the host's to size. False, with why, and
 	// the device lost, when it fails.

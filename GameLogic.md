@@ -1464,7 +1464,8 @@ the rejection).
   linear and the mip LOD bias to -1 (`D3DTSS_MIPMAPLODBIAS`, 0xbf800000) on stages 0 to 2, and
   nothing changes the bias after: each texture is drawn from a mip a level sharper than its size on
   the screen asks for, so distant ground and walls keep their detail (and shimmer a little). No
-  anisotropic filtering. Ours is the Direct3D sampler's `MipLODBias` -1 (`frontend/win32_d3d11.cpp`);
+  anisotropic filtering. Ours is the Direct3D sampler's `MipLODBias` -1 (`frontend/win32_d3d11.cpp`)
+  with `Anisotropy=0`, -0.5 with anisotropic filtering (README's Custom changes);
   the software `Rasterizer`, which takes the nearest texel of one mip, rounds down to the sharper one.
 - **How textures are kept:** TAKP's DDS textures are DXT1 or DXT5 with no mips (eqgfx's D3DX makes
   them). Under Direct3D (`render::SetGpuTextures`) one that came as DXT is kept block compressed:

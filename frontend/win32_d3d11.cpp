@@ -128,6 +128,16 @@ float4 MaskedPS(PixelIn input) : SV_Target
 	return Shade(input, texel);
 }
 
+// Masked with anti-aliasing: the texel's alpha as how much of the pixel is covered (alpha to
+// coverage), its edge at one half as before and made a pixel wide whatever the texture's size.
+float4 MaskedCoveragePS(PixelIn input) : SV_Target
+{
+	float4 texel = image.Sample(linear_wrap, input.uv);
+	float coverage = saturate((texel.a - 0.5) / max(fwidth(texel.a), 0.0001) + 0.5);
+	clip(coverage - 0.01);
+	return float4(Shade(input, texel).rgb, coverage);
+}
+
 float4 FullscreenVS(uint id : SV_VertexID) : SV_Position
 {
 	float2 p = float2((id << 1) & 2, id & 2);
@@ -142,6 +152,17 @@ float4 ClearPS() : SV_Target
 float4 CompositePS(float4 position : SV_Position) : SV_Target
 {
 	return image.Load(int3(position.xy, 0));
+}
+)";
+
+	// The multisampled depth buffer's first sample, for Occluded's copy (shader model 4.1).
+	const char DepthShaderSource[] = R"(
+Texture2DMS<float> scene_depth : register(t0);
+
+float4 DepthPS(float4 position : SV_Position) : SV_Target
+{
+	float depth = scene_depth.Load(int2(position.xy), 0);
+	return float4(depth, 0, 0, 1);
 }
 )";
 
@@ -228,6 +249,25 @@ struct D3d11Device::State
 	ComPtr<ID3D11Texture2D> depth;
 	ComPtr<ID3D11DepthStencilView> depth_view;
 
+	// Anti-aliasing: the 3D views go to scene_color (and depth is multisampled too), which Present
+	// resolves into the back buffer under the canvas. With samples 1 there's none of it and the
+	// views go straight to the back buffer.
+	int samples_wanted = 1, samples_applied = 1; // asked for, and what the targets were last made for
+	int samples = 1;                             // what they have
+	int anisotropy = 1;
+	std::string anti_aliasing_error;
+	ComPtr<ID3D11Texture2D> scene_color;
+	ComPtr<ID3D11RenderTargetView> scene_view;
+	ComPtr<ID3D11ShaderResourceView> depth_samples; // the multisampled depth, to read
+	ComPtr<ID3D11Texture2D> depth_single;           // and its first samples, for CopyDepth
+	ComPtr<ID3D11RenderTargetView> depth_single_view;
+	ComPtr<ID3D11PixelShader> masked_coverage_ps, depth_ps;
+	ComPtr<ID3D11BlendState> blend_coverage;
+	ID3D11RenderTargetView *const *SceneTarget() const
+	{
+		return samples > 1 ? scene_view.GetAddressOf() : back_buffer.GetAddressOf();
+	}
+
 	ComPtr<ID3D11VertexShader> scene_vs, fullscreen_vs;
 	ComPtr<ID3D11PixelShader> scene_ps, masked_ps, clear_ps, composite_ps;
 	ComPtr<ID3D11InputLayout> layout;
@@ -252,6 +292,11 @@ struct D3d11Device::State
 
 	// What's the size of the window: the back buffer's view, the depth buffer and the canvas's texture.
 	bool MakeSizedTargets(std::string &error);
+	bool MakeSceneTargets(std::string &error); // the depth buffer, and the multisampled targets
+	bool MakeMultisampled(int count);
+	void DropSceneTargets();
+	bool MakeSampler();
+	bool MakeAntiAliasing(CompileFunction compile, D3D_FEATURE_LEVEL level); // its shaders and state
 	bool MakeCanvasTexture();
 
 	ID3D11ShaderResourceView *TextureView(const render::Texture *texture);
@@ -267,6 +312,71 @@ bool D3d11Device::State::MakeSizedTargets(std::string &error)
 		error = "couldn't get the swap chain's back buffer";
 		return false;
 	}
+	return MakeSceneTargets(error);
+}
+
+void D3d11Device::State::DropSceneTargets()
+{
+	scene_view.Reset();
+	scene_color.Reset();
+	depth_samples.Reset();
+	depth_single_view.Reset();
+	depth_single.Reset();
+	depth_view.Reset();
+	depth.Reset();
+	samples = 1;
+}
+
+bool D3d11Device::State::MakeMultisampled(int count)
+{
+	UINT color_levels = 0, depth_levels = 0;
+	if (FAILED(device->CheckMultisampleQualityLevels(DXGI_FORMAT_B8G8R8A8_UNORM, static_cast<UINT>(count), &color_levels)) ||
+	    FAILED(device->CheckMultisampleQualityLevels(DXGI_FORMAT_D32_FLOAT, static_cast<UINT>(count), &depth_levels)) ||
+	    color_levels == 0 || depth_levels == 0)
+		return false;
+	D3D11_TEXTURE2D_DESC desc{};
+	desc.Width = static_cast<UINT>(width);
+	desc.Height = static_cast<UINT>(height);
+	desc.MipLevels = desc.ArraySize = 1;
+	desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM; // the back buffer's, to resolve into it
+	desc.SampleDesc.Count = static_cast<UINT>(count);
+	desc.Usage = D3D11_USAGE_DEFAULT;
+	desc.BindFlags = D3D11_BIND_RENDER_TARGET;
+	D3D11_TEXTURE2D_DESC depth_desc = desc;
+	depth_desc.Format = DXGI_FORMAT_R32_TYPELESS;
+	depth_desc.BindFlags = D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE;
+	D3D11_TEXTURE2D_DESC single_desc = desc;
+	single_desc.Format = DXGI_FORMAT_R32_FLOAT;
+	single_desc.SampleDesc.Count = 1;
+	D3D11_DEPTH_STENCIL_VIEW_DESC view_desc{};
+	view_desc.Format = DXGI_FORMAT_D32_FLOAT;
+	view_desc.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2DMS;
+	D3D11_SHADER_RESOURCE_VIEW_DESC read_desc{};
+	read_desc.Format = DXGI_FORMAT_R32_FLOAT;
+	read_desc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DMS;
+	if (FAILED(device->CreateTexture2D(&desc, nullptr, &scene_color)) ||
+	    FAILED(device->CreateRenderTargetView(scene_color.Get(), nullptr, &scene_view)) ||
+	    FAILED(device->CreateTexture2D(&depth_desc, nullptr, &depth)) ||
+	    FAILED(device->CreateDepthStencilView(depth.Get(), &view_desc, &depth_view)) ||
+	    FAILED(device->CreateShaderResourceView(depth.Get(), &read_desc, &depth_samples)) ||
+	    FAILED(device->CreateTexture2D(&single_desc, nullptr, &depth_single)) ||
+	    FAILED(device->CreateRenderTargetView(depth_single.Get(), nullptr, &depth_single_view)))
+		return false;
+	samples = count;
+	return true;
+}
+
+bool D3d11Device::State::MakeSceneTargets(std::string &error)
+{
+	DropSceneTargets();
+	samples_applied = samples_wanted;
+	// As many samples as asked for, or the most under that the GPU does.
+	if (depth_ps && anti_aliasing_error.empty())
+		for (int count = samples_wanted >= 8 ? 8 : samples_wanted >= 4 ? 4 : samples_wanted; count > 1; count /= 2) {
+			if (MakeMultisampled(count))
+				return true;
+			DropSceneTargets();
+		}
 	D3D11_TEXTURE2D_DESC depth_desc{};
 	depth_desc.Width = static_cast<UINT>(width);
 	depth_desc.Height = static_cast<UINT>(height);
@@ -282,6 +392,62 @@ bool D3d11Device::State::MakeSizedTargets(std::string &error)
 	if (FAILED(device->CreateTexture2D(&depth_desc, nullptr, &depth)) ||
 	    FAILED(device->CreateDepthStencilView(depth.Get(), &view_desc, &depth_view))) {
 		error = "couldn't create the depth buffer";
+		return false;
+	}
+	return true;
+}
+
+bool D3d11Device::State::MakeSampler()
+{
+	// Bilinear with mipmaps, like eqgfx's D3DTEXF_LINEAR, repeating, each mip taken a level sharper
+	// than its size on the screen (initializeRenderDeviceState @1006f010's D3DTSS_MIPMAPLODBIAS -1).
+	// Anisotropic (ours), slanted surfaces keep their detail by themselves, and the whole level
+	// would make them shimmer: half of it.
+	D3D11_SAMPLER_DESC desc{};
+	desc.Filter = anisotropy > 1 ? D3D11_FILTER_ANISOTROPIC : D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+	desc.MaxAnisotropy = static_cast<UINT>(anisotropy);
+	desc.AddressU = desc.AddressV = desc.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
+	desc.MipLODBias = anisotropy > 1 ? -0.5f : -1.0f;
+	desc.ComparisonFunc = D3D11_COMPARISON_NEVER;
+	desc.MaxLOD = D3D11_FLOAT32_MAX;
+	ComPtr<ID3D11SamplerState> made;
+	if (FAILED(device->CreateSamplerState(&desc, &made)))
+		return false;
+	sampler = made;
+	return true;
+}
+
+bool D3d11Device::State::MakeAntiAliasing(CompileFunction compile, D3D_FEATURE_LEVEL level)
+{
+	// Reading a multisampled depth buffer needs feature level 10.1.
+	if (level < D3D_FEATURE_LEVEL_10_1) {
+		anti_aliasing_error = "the GPU's feature level is under 10.1";
+		return false;
+	}
+	auto build = [&](const char *source, size_t size, const char *entry, const char *target, ComPtr<ID3D11PixelShader> &out) {
+		ComPtr<ID3DBlob> code, messages;
+		HRESULT hr = compile(source, size, "my-client", nullptr, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0,
+			&code, &messages);
+		if (SUCCEEDED(hr))
+			hr = device->CreatePixelShader(code->GetBufferPointer(), code->GetBufferSize(), nullptr, &out);
+		if (SUCCEEDED(hr))
+			return true;
+		anti_aliasing_error = std::string("shader ") + entry + ": " +
+		                      (messages ? std::string(static_cast<const char *>(messages->GetBufferPointer()), messages->GetBufferSize())
+		                                : HresultText(hr));
+		return false;
+	};
+	if (!build(ShaderSource, sizeof(ShaderSource) - 1, "MaskedCoveragePS", "ps_4_0", masked_coverage_ps) ||
+	    !build(DepthShaderSource, sizeof(DepthShaderSource) - 1, "DepthPS", "ps_4_1", depth_ps))
+		return false;
+	D3D11_BLEND_DESC desc{};
+	desc.AlphaToCoverageEnable = TRUE;
+	desc.RenderTarget[0].SrcBlend = desc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
+	desc.RenderTarget[0].DestBlend = desc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ZERO;
+	desc.RenderTarget[0].BlendOp = desc.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+	desc.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+	if (FAILED(device->CreateBlendState(&desc, &blend_coverage))) {
+		anti_aliasing_error = "couldn't create the alpha to coverage state";
 		return false;
 	}
 	return true;
@@ -623,10 +789,15 @@ namespace
 	{
 		ID3D11DeviceContext *context = m.context.Get();
 		if (!m_state || m_state->blend != state.blend || m_state->background != state.background) {
-			context->PSSetShader(state.blend == render::Blend::Masked ? m.masked_ps.Get() : m.scene_ps.Get(), nullptr, 0);
+			const bool coverage = m.samples > 1 && state.blend == render::Blend::Masked;
+			context->PSSetShader(coverage                                ? m.masked_coverage_ps.Get()
+			                     : state.blend == render::Blend::Masked ? m.masked_ps.Get()
+			                                                            : m.scene_ps.Get(),
+				nullptr, 0);
 			ID3D11BlendState *blend = state.blend == render::Blend::Translucent || state.blend == render::Blend::Detail || state.blend == render::Blend::MaskedSoft
 			                              ? m.blend_alpha.Get()
 			                          : state.blend == render::Blend::Additive  ? m.blend_add.Get()
+			                          : coverage                                ? m.blend_coverage.Get()
 			                                                                    : m.blend_opaque.Get();
 			context->OMSetBlendState(blend, nullptr, 0xffffffff);
 			ID3D11DepthStencilState *depth = state.background || state.blend == render::Blend::Detail ? m.depth_background.Get()
@@ -727,7 +898,7 @@ namespace
 			context->Unmap(m.background_pass.Get(), 0);
 		}
 
-		context->OMSetRenderTargets(1, m.back_buffer.GetAddressOf(), m.depth_view.Get());
+		context->OMSetRenderTargets(1, m.SceneTarget(), m.depth_view.Get());
 		D3D11_VIEWPORT viewport{static_cast<float>(view_x), static_cast<float>(view_y), static_cast<float>(m_width),
 			static_cast<float>(m_height), 0, 1};
 		context->RSSetViewports(1, &viewport);
@@ -847,7 +1018,29 @@ namespace
 			copy.texture_width = m.width;
 			copy.texture_height = m.height;
 		}
-		m.context->CopyResource(copy.texture.Get(), m.depth.Get());
+		if (m.samples > 1) {
+			// A multisampled buffer can't be copied to one the CPU reads: its first samples, drawn
+			// into a plain one. The next Finish or Present sets everything it needs again.
+			ID3D11DeviceContext *context = m.context.Get();
+			context->OMSetRenderTargets(1, m.depth_single_view.GetAddressOf(), nullptr);
+			D3D11_VIEWPORT whole{0, 0, static_cast<float>(m.width), static_cast<float>(m.height), 0, 1};
+			context->RSSetViewports(1, &whole);
+			context->IASetInputLayout(nullptr);
+			context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+			context->VSSetShader(m.fullscreen_vs.Get(), nullptr, 0);
+			context->PSSetShader(m.depth_ps.Get(), nullptr, 0);
+			context->PSSetShaderResources(0, 1, m.depth_samples.GetAddressOf());
+			context->OMSetBlendState(m.blend_opaque.Get(), nullptr, 0xffffffff);
+			context->OMSetDepthStencilState(nullptr, 0);
+			context->RSSetState(m.cull_none.Get());
+			context->Draw(3, 0);
+			ID3D11ShaderResourceView *none = nullptr;
+			context->PSSetShaderResources(0, 1, &none); // or it couldn't be the depth buffer again
+			context->OMSetRenderTargets(0, nullptr, nullptr);
+			context->CopyResource(copy.texture.Get(), m.depth_single.Get());
+		}
+		else
+			m.context->CopyResource(copy.texture.Get(), m.depth.Get());
 		copy.frame = m_frame;
 		copy.view_x = view_x;
 		copy.view_y = view_y;
@@ -987,6 +1180,32 @@ void D3d11Device::SetVSync(bool on)
 	m->vsync = on;
 }
 
+void D3d11Device::SetAnisotropy(int samples)
+{
+	samples = std::clamp(samples, 1, 16);
+	if (samples == m->anisotropy)
+		return;
+	int was = m->anisotropy;
+	m->anisotropy = samples;
+	if (m->sampler && !m->MakeSampler())
+		m->anisotropy = was;
+}
+
+void D3d11Device::SetAntiAliasing(int samples)
+{
+	m->samples_wanted = std::clamp(samples, 1, 8);
+}
+
+int D3d11Device::AntiAliasing() const
+{
+	return m->samples;
+}
+
+const std::string &D3d11Device::AntiAliasingError() const
+{
+	return m->anti_aliasing_error;
+}
+
 bool D3d11Device::Create(HWND window, int width, int height, bool vsync, std::string &error)
 {
 	m->window = window;
@@ -1089,6 +1308,7 @@ bool D3d11Device::Create(HWND window, int width, int height, bool vsync, std::st
 		return false;
 	}
 
+	m->MakeAntiAliasing(compile, level); // without it (anti_aliasing_error), just none
 	if (!m->MakeSizedTargets(error)) {
 		FreeLibrary(compiler);
 		return false;
@@ -1157,15 +1377,7 @@ bool D3d11Device::Create(HWND window, int width, int height, bool vsync, std::st
 	       SUCCEEDED(device->CreateBuffer(&pass, nullptr, &m->background_pass)) &&
 	       SUCCEEDED(device->CreateBuffer(&batch, nullptr, &m->batch_constants));
 
-	// Bilinear with mipmaps, like eqgfx's D3DTEXF_LINEAR, repeating, each mip taken a level sharper
-	// than its size on the screen (initializeRenderDeviceState @1006f010's D3DTSS_MIPMAPLODBIAS -1).
-	D3D11_SAMPLER_DESC sampler{};
-	sampler.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
-	sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
-	sampler.MipLODBias = -1.0f;
-	sampler.ComparisonFunc = D3D11_COMPARISON_NEVER;
-	sampler.MaxLOD = D3D11_FLOAT32_MAX;
-	made = made && SUCCEEDED(device->CreateSamplerState(&sampler, &m->sampler));
+	made = made && m->MakeSampler();
 
 	auto blend_state = [&](bool enable, D3D11_BLEND source, D3D11_BLEND dest, UINT8 write_mask, ComPtr<ID3D11BlendState> &out) {
 		D3D11_BLEND_DESC desc{};
@@ -1207,6 +1419,7 @@ bool D3d11Device::Create(HWND window, int width, int height, bool vsync, std::st
 		desc.CullMode = cull;
 		desc.FrontCounterClockwise = FALSE;
 		desc.DepthClipEnable = TRUE;
+		desc.MultisampleEnable = TRUE; // no difference without anti-aliasing
 		return SUCCEEDED(device->CreateRasterizerState(&desc, &out));
 	};
 	made = made && rasterizer_state(D3D11_CULL_BACK, m->cull_back) && rasterizer_state(D3D11_CULL_NONE, m->cull_none);
@@ -1247,8 +1460,7 @@ bool D3d11Device::Resize(int width, int height, std::string &error)
 	ID3D11ShaderResourceView *none = nullptr;
 	m->context->PSSetShaderResources(0, 1, &none);
 	m->back_buffer.Reset();
-	m->depth_view.Reset();
-	m->depth.Reset();
+	m->DropSceneTargets();
 	m->canvas_view.Reset();
 	m->canvas_texture.Reset();
 	m->context->Flush();
@@ -1294,8 +1506,18 @@ void D3d11Device::BeginFrame()
 {
 	if (m->lost)
 		return;
+	if (m->samples_wanted != m->samples_applied) { // SetAntiAliasing since the last frame
+		m->context->OMSetRenderTargets(0, nullptr, nullptr);
+		ID3D11ShaderResourceView *none = nullptr;
+		m->context->PSSetShaderResources(0, 1, &none);
+		std::string error;
+		if (!m->MakeSceneTargets(error)) {
+			m->lost = true;
+			return;
+		}
+	}
 	const float black[4] = {0, 0, 0, 1};
-	m->context->ClearRenderTargetView(m->back_buffer.Get(), black);
+	m->context->ClearRenderTargetView(*m->SceneTarget(), black);
 	m->context->ClearDepthStencilView(m->depth_view.Get(), D3D11_CLEAR_DEPTH, 0.0f, 0);
 }
 
@@ -1322,6 +1544,13 @@ bool D3d11Device::Present(const std::function<void(const uint32_t *pixels, int w
 	}
 	m->upload_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - upload_start).count();
 
+	if (m->samples > 1) {
+		// The 3D views' samples averaged into the back buffer.
+		context->OMSetRenderTargets(0, nullptr, nullptr);
+		ComPtr<ID3D11Resource> back;
+		m->back_buffer->GetResource(&back);
+		context->ResolveSubresource(back.Get(), 0, m->scene_color.Get(), 0, DXGI_FORMAT_B8G8R8A8_UNORM);
+	}
 	context->OMSetRenderTargets(1, m->back_buffer.GetAddressOf(), nullptr);
 	D3D11_VIEWPORT viewport{0, 0, static_cast<float>(m->width), static_cast<float>(m->height), 0, 1};
 	context->RSSetViewports(1, &viewport);

@@ -55,6 +55,8 @@ namespace
 	}
 
 	constexpr Choice Renderers[] = {{"d3d11", "Direct3D 11 (GPU)"}, {"software", "Software (CPU)"}};
+	constexpr Choice Filterings[] = {{"0", "Off (as eqgame)"}, {"2", "2x"}, {"4", "4x"}, {"8", "8x"}, {"16", "16x"}};
+	constexpr Choice AntiAliasings[] = {{"0", "Off (as eqgame)"}, {"2", "2x"}, {"4", "4x"}, {"8", "8x"}};
 	constexpr Choice MusicOuts[] = {{"midi", "Windows MIDI synth"}, {"sf2", "SoundFont (our mix)"}};
 	constexpr Choice NameLevels[] = {{"0", "Off"}, {"1", "First names"}, {"2", "With surnames"}, {"3", "With guilds"},
 		{"4", "Everything"}, {"5", "Title and first name"}, {"6", "Title, first and last"}, {"7", "First name and guild"}};
@@ -442,6 +444,15 @@ namespace
 			"1 = frames wait for the monitor's refresh, no tearing (d3d11 only); 0 = as many frames as the\n"
 			"machine can draw. The debug menu (/debug) flips it too. Default: 1",
 			Check(Page::Gnomebrew, "VSync")},
+		{"Display", "Anisotropy", "16",
+			"Anisotropic filtering: the ground, roads and walls stay sharp into the distance. 2, 4, 8 or\n"
+			"16 = how far it goes; 0 = off, as eqgame. d3d11 only. Default: 16",
+			Pick(Page::Gnomebrew, "Anisotropic filtering", Filterings)},
+		{"Display", "AntiAliasing", "4",
+			"Anti-aliasing (MSAA): smooth edges on models, buildings, leaves and fences. 2, 4 or 8 =\n"
+			"samples a pixel, more being smoother and slower (Gnomebrew uses fewer if the graphics card\n"
+			"can't); 0 = off, as eqgame. d3d11 only. Default: 4",
+			Pick(Page::Gnomebrew, "Anti-aliasing", AntiAliasings)},
 		{"Defaults", "EnableExtendedNameplateDistance", "1",
 			"1 = names over heads show as far out as the zone is drawn (as TAKP's eqgame.dll and Zeal\n"
 			"do); 0 = only within eqgame's own 70 units. Default: 1",

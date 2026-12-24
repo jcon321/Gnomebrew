@@ -1610,8 +1610,11 @@ rules of its own.
       far mesh's progressive edge collapses (the 0x36 fragment's ops), coarser for 2001's
       hardware; ours draws meshes whole (README's Left out).
     - **Left out:** Gamma only does something full screen in eqgame (eqw's `EnableGammaRamp` hack
-      aside): nothing. Anisotropic filtering and MSAA aren't eqgame's (its eqgfx_dx8 has neither):
-      out unless asked.
+      aside): nothing.
+    - **Done:** anisotropic filtering and anti-aliasing (`Anisotropy`, `AntiAliasing`; ours, README's
+      Custom changes).
+    - **Not checked:** both on Windows: the shaders compiling, leaves and fences, name tags still hidden
+      behind walls, changing them on OPTIONS, a video mode change.
 15. **[UNCHECKED]** **Screenshots** (`frontend/screenshot.*`, `FrontEnd::SaveScreenshot`,
     `D3d11Device::Present`'s capture).
     - **Done:** ExecuteCmd 78 says eqstr 12374 and `CaptureScreenshot` (@004aa6d1) writes the frame

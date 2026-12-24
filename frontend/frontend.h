@@ -149,6 +149,9 @@ struct GameData
 	// The host's vsync, for the debug menu: whether it's on, and how to change it; unset without one.
 	bool vsync = false;
 	std::function<void(bool)> set_vsync;
+	// The GPU host's texture filtering and anti-aliasing, as [Display]'s Anisotropy and AntiAliasing
+	// change (0: off); unset without one.
+	std::function<void(int anisotropy, int anti_aliasing)> set_quality;
 	// The host's video modes (eqgfx's mode list, for the Video Modes window) and the one it's in;
 	// unset without a host that can change them.
 	std::function<std::vector<VideoMode>()> video_modes;
