@@ -179,7 +179,7 @@ namespace
 				Place here = {zone.Profile().x, zone.Profile().y, zone.Profile().z};
 				to.z = here.z;
 				in >> to.x >> to.y >> to.z;
-				Place next = StepTowards(here, to, 0.7f * static_cast<float>(std::min<uint64_t>(now_ms - m_step_ms, 250)) / 50);
+				Place next = StepTowards(here, to, TickDistance(0.7f) * static_cast<float>(std::min<uint64_t>(now_ms - m_step_ms, 250)) / 50);
 				m_step_ms = now_ms;
 				bool there = FlatDistance(next, to) < 0.5f;
 				Move(zone, next, there ? 0 : 0.7f, FlatDistance(here, to) > 1 ? HeadingTo(here, to) : zone.Profile().heading);
@@ -218,7 +218,7 @@ namespace
 				Place there = {it->second.x, it->second.y, it->second.z};
 				bool close = Distance(here, there) <= 8;
 				Place next = close ? here
-				                   : StepTowards(here, there, 0.7f * static_cast<float>(std::min<uint64_t>(now_ms - m_step_ms, 250)) / 50);
+				                   : StepTowards(here, there, TickDistance(0.7f) * static_cast<float>(std::min<uint64_t>(now_ms - m_step_ms, 250)) / 50);
 				m_step_ms = now_ms;
 				Move(zone, next, close ? 0 : 0.7f, HeadingTo(here, there));
 				return late(180) && Fail("it's still alive");
@@ -282,6 +282,11 @@ namespace
 			m.z = to.z;
 			m.heading = heading;
 			m.speed = speed;
+			if (speed > 0) {
+				float angle = heading * 2 * 3.14159265f / 512;
+				m.dx = std::sin(angle) * TickDistance(speed);
+				m.dy = std::cos(angle) * TickDistance(speed);
+			}
 			zone.SetMovement(m);
 		}
 		static bool Called(const std::string &spawn, const std::string &names)

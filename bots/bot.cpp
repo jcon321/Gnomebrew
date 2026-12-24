@@ -12,7 +12,7 @@
 
 namespace
 {
-	constexpr float FollowStart = 25, FollowStop = 12; // how far behind before we go, and how close we come
+	constexpr float RestSlack = 14; // more that the leader may stray before one that rests gets up
 	constexpr float RunSpeed = 0.7f;                   // a player's, each 50 ms
 	constexpr float MeleeReach = 10;
 	constexpr uint64_t TauntMs = 6200;                 // its reuse
@@ -107,6 +107,8 @@ void Bot::Settle(uint64_t now_ms)
 			slots[i] = m_buffs.Slot(i);
 	};
 	m_trail.Clear();
+	m_leader.Clear();
+	m_walk = Walker();
 	m_hits.clear();
 	m_cast = Cast();
 	std::fill(std::begin(m_gem_ready_ms), std::end(m_gem_ready_ms), uint64_t(0));
@@ -470,8 +472,22 @@ void Bot::Act(uint64_t now_ms, const PartyView &party)
 	ZoneSession &zone = m_connection.Zone();
 	m_buffs.Frame(now_ms);
 	if (const ZoneSpawn *leader = Leader(party)) {
-		m_leader_seen = PlaceOf(*leader);
+		// The zone tells of someone walking straight on once a second: from our own program we know better, and
+		// else they've gone on as they were.
+		ZoneSpawn at = *leader;
+		if (party.leader_zone == zone.Profile().zone_id) {
+			at.x = party.leader_at.x;
+			at.y = party.leader_at.y;
+			at.z = party.leader_at.z;
+		}
+		else if (at.speed != 0) {
+			float ticks = static_cast<float>(std::min<uint64_t>(now_ms - std::min(at.updated_ms, now_ms), 1000)) / 50;
+			at.x += at.dx * ticks;
+			at.y += at.dy * ticks;
+		}
+		m_leader_seen = Level(at);
 		m_leader_seen_ms = now_ms;
+		m_leader.Add(m_leader_seen, now_ms);
 		m_trail.Add(m_leader_seen);
 		m_asked = Crossing();
 		m_home = false;
@@ -752,7 +768,7 @@ bool Bot::CastJob(uint64_t now_ms, const PartyView &party)
 		if (Distance(Here(), there) > reach) {
 			SetAttacking(false);
 			Do("going to cast on " + m_job.target_name, m_job.why);
-			Walk(m_job.target_name == party.leader ? m_trail.Next(Here(), there) : there, now_ms);
+			Walk(m_job.target_name == party.leader ? m_trail.Next(Here(), there) : Level(it->second), now_ms);
 			return true;
 		}
 		Face(there);
@@ -951,7 +967,7 @@ bool Bot::FollowOut(uint64_t now_ms, const PartyView &party)
 	Place spot = crossing.place;
 	if (FlatDistance(Here(), spot) > 3) {
 		Do("following " + party.leader + " to zone " + std::to_string(crossing.to));
-		Walk(m_trail.Next(Here(), spot), now_ms);
+		Walk(m_trail.Next(Here(), spot), now_ms, 0, FlatDistance(Here(), spot) < 6);
 		return true;
 	}
 	Stop(now_ms);
@@ -989,7 +1005,7 @@ bool Bot::Fight(uint64_t now_ms)
 		m_attack_doing = what;
 	Place there = PlaceOf(it->second);
 	if (Distance(Here(), there) > MeleeReach)
-		Walk(there, now_ms);
+		Walk(Level(it->second), now_ms);
 	else {
 		Stop(now_ms);
 		Stand();
@@ -1016,7 +1032,7 @@ bool Bot::KeepPost(uint64_t now_ms)
 	// Back from a fight or a heal.
 	if (FlatDistance(Here(), m_post) > (m_moving ? 2.0f : 8.0f)) {
 		Do("going back to where I stay");
-		Walk(m_post, now_ms);
+		Walk(m_post, now_ms, 0, true);
 		return true;
 	}
 	Stop(now_ms);
@@ -1034,15 +1050,23 @@ bool Bot::Follow(uint64_t now_ms, const PartyView &party)
 		Stop(now_ms);
 		return false;
 	}
-	float d = Distance(Here(), m_leader_seen);
-	if (m_following ? d <= FollowStop : d <= FollowStart) {
+	// Beside each other outdoors, in a line indoors: we don't know where the walls are.
+	const uint8_t time = m_connection.Zone().Info().time_type;
+	const bool outdoors = time == 1 || time == 2 || time == 5;
+	const bool resting = m_connection.Zone().Self().stance == Sitting;
+	FollowStep step = PlanFollow(Here(), m_leader, m_trail, m_slot, outdoors, MostSpeed(), m_following ? m_walk.speed : 0, resting ? RestSlack : 0);
+	if (!step.go) {
+		if (m_following && m_leader.HasDirection() && m_leader.Speed() < 0.15f) { // there: we look their way
+			Place here = Here();
+			Face({here.x + m_leader.DirectionX() * 10, here.y + m_leader.DirectionY() * 10, here.z});
+		}
 		m_following = false;
 		Stop(now_ms);
 		return false;
 	}
 	m_following = true;
 	Do("following " + party.leader);
-	Walk(m_trail.Next(Here(), m_leader_seen), now_ms);
+	Walk(step.towards, now_ms, step.speed);
 	return true;
 }
 
@@ -1129,41 +1153,66 @@ Place Bot::Here() const
 	return {me.x, me.y, me.z};
 }
 
-void Bot::Walk(const Place &to, uint64_t now_ms)
+Place Bot::Level(const ZoneSpawn &spawn) const
 {
-	ZoneSession &zone = m_connection.Zone();
+	// The server's z is the middle of the body (ModelHeightOffset): 5/8 of its height over the feet.
+	auto height = [](const ZoneSpawn &s) { return s.size > 0 ? s.size : 6.0f; };
+	return {spawn.x, spawn.y, spawn.z + (height(m_connection.Zone().Self()) - height(spawn)) * 0.625f};
+}
+
+float Bot::MostSpeed() const
+{
+	return WholeTenths(RunSpeed + m_buffs.SpeedModifier(RunSpeed, true));
+}
+
+void Bot::Walk(const Place &to, uint64_t now_ms, float speed, bool ease)
+{
 	Stand();
-	// By the time that's passed, but no leap after a pause.
-	uint64_t passed = m_moving ? std::min<uint64_t>(now_ms - m_step_ms, 250) : 50;
-	m_step_ms = now_ms;
-	float speed = RunSpeed + m_buffs.SpeedModifier(RunSpeed, true);
-	if (speed <= 0.05f) { // rooted
+	const float most = MostSpeed();
+	if (most < 0.1f) { // rooted
 		Stop(now_ms);
 		return;
 	}
-	Place here = Here();
-	Place next = StepTowards(here, to, speed * static_cast<float>(passed) / 50.0f);
-	ZoneMovement m;
-	m.x = next.x;
-	m.y = next.y;
-	m.z = next.z;
-	m.heading = FlatDistance(here, to) > 0.1f ? HeadingTo(here, to) : zone.Profile().heading;
-	m.speed = speed;
-	zone.SetMovement(m);
+	speed = speed > 0 ? std::min(speed, most) : most;
+	if (ease)
+		speed = std::min(speed, std::max(FlatDistance(Here(), to) * 0.08f, 0.2f));
+	const float before = m_walk.speed;
+	m_walk.at = Here();
+	m_walk.Step(to, speed, static_cast<float>(m_moving ? now_ms - m_step_ms : 50));
+	m_step_ms = now_ms;
 	m_moving = true;
+	SendWalk();
+	if (m_walk.speed != before) // a tenth is less than SetMovement tells of by itself
+		m_connection.Zone().FlagMovement();
 }
 
 void Bot::Stop(uint64_t now_ms)
 {
-	if (m_moving)
-		m_stopped_ms = now_ms;
-	m_moving = false;
-	const ZoneProfile &me = m_connection.Zone().Profile();
+	// Slowing down as everyone sees it, a step or two.
+	m_walk.at = Here();
+	m_walk.heading = m_connection.Zone().Profile().heading;
+	m_walk.Coast(static_cast<float>(now_ms - m_step_ms));
+	m_step_ms = now_ms;
+	SendWalk();
+	if (!m_moving)
+		return;
+	m_stopped_ms = now_ms;
+	if (m_walk.Still()) {
+		m_moving = false;
+		m_connection.Zone().FlagMovement();
+	}
+}
+
+void Bot::SendWalk()
+{
 	ZoneMovement m;
-	m.x = me.x;
-	m.y = me.y;
-	m.z = me.z;
-	m.heading = me.heading;
+	m.x = m_walk.at.x;
+	m.y = m_walk.at.y;
+	m.z = m_walk.at.z;
+	m.heading = m_walk.heading;
+	m.speed = m_walk.speed > 0 ? m_walk.speed + 0.01f : 0; // sent in tenths, cut
+	m.dx = m_walk.vx;
+	m.dy = m_walk.vy;
 	m_connection.Zone().SetMovement(m);
 }
 
@@ -1177,6 +1226,8 @@ void Bot::Face(const Place &at)
 	m.y = me.y;
 	m.z = me.z;
 	m.heading = HeadingTo(Here(), at);
+	m.dx = m_walk.vx;
+	m.dy = m_walk.vy;
 	m_connection.Zone().SetMovement(m);
 }
 

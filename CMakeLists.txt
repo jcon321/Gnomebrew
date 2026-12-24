@@ -251,6 +251,7 @@ add_library(eqbots STATIC
     bots/party.cpp
     bots/spell_use.cpp
     bots/trail.cpp
+    bots/walk.cpp
 )
 target_include_directories(eqbots PUBLIC bots)
 target_link_libraries(eqbots PUBLIC eqcore eqrules Threads::Threads)

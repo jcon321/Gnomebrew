@@ -26,11 +26,8 @@ void Trail::Add(const Place &place)
 		m_places.pop_front();
 }
 
-Place Trail::Next(const Place &from, const Place &goal)
+size_t Trail::Nearest(const Place &from) const
 {
-	if (m_places.empty())
-		return goal;
-	// The nearest place, the latest of equal ones: a loop they walked is cut short where it crosses.
 	size_t nearest = 0;
 	float best = 0;
 	for (size_t i = 0; i < m_places.size(); ++i) {
@@ -40,6 +37,29 @@ Place Trail::Next(const Place &from, const Place &goal)
 			nearest = i;
 		}
 	}
+	return nearest;
+}
+
+float Trail::Length(const Place &from, const Place &goal) const
+{
+	if (m_places.empty())
+		return FlatDistance(from, goal);
+	size_t i = Nearest(from);
+	// The nearest may be behind us already.
+	if (i + 1 < m_places.size() && FlatDistance(from, m_places[i + 1]) <= FlatDistance(m_places[i], m_places[i + 1]))
+		++i;
+	float length = FlatDistance(from, m_places[i]);
+	for (; i + 1 < m_places.size(); ++i)
+		length += FlatDistance(m_places[i], m_places[i + 1]);
+	return length + FlatDistance(m_places.back(), goal);
+}
+
+Place Trail::Next(const Place &from, const Place &goal)
+{
+	if (m_places.empty())
+		return goal;
+	// A loop they walked is cut short where it crosses.
+	size_t nearest = Nearest(from);
 	m_places.erase(m_places.begin(), m_places.begin() + static_cast<std::ptrdiff_t>(nearest));
 	// There already: on to the one after it.
 	while (!m_places.empty() && FlatDistance(from, m_places.front()) < Spacing / 2)

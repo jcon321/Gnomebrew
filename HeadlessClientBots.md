@@ -1,7 +1,35 @@
 # Headless client bots
 
-Status: 2026-12-22. Phases 1a and 1b are done (`bots/`, `gnomebrew-bots`), 1c works against the local server on Linux and
-switches in the Windows game, with more testing there to do. The rest is design. "Checked" means read in the source, not run.
+Status: 2026-12-24, branch `headless-bots`. Built: phase 1 (a bot, and the switch, in a raid too), much of phase 2 (the
+brain), and of phase 3 the window, saved groups, orders and delete. Where it was left, and what's next, is just below. The rest is
+design. "Checked" means read in the source, not run.
+
+## Where it was left
+
+The last thing done is walking (Movement, 1): bots keep your pace, in formation, and are where others see them. Nothing is half
+done in the code. Next, in the order suggested:
+
+1. **Routes** (Movement, 2): a way to a destination from the server's `../Maps`, inside the client. `.nav` (117 zones) with
+   Detour, `.path` (the other 61) with a small search of our own. For what's a straight line now, through walls if need be: to an
+   enemy, to whoever needs a heal, back to where a bot stays, and catching up when it's lost your trail. First to find out: where
+   the game finds `Maps` in SINGLE PLAYER's server folder, and what a zone's file costs to load and keep.
+2. **Walls and floors** from the `.map` files: a place in the formation that's inside a wall is given up for the line, the right
+   height on a slope beside you, no walking off ledges, and casters who move until they see their target. With it, bots could
+   spread out indoors where there's room.
+3. **Stuck:** no progress for a few seconds means a new route, then `#botcome` to you as a last resort, with a setting.
+4. **Swimming:** bots go at their running speed in water, and others see them jump. The `.wtr` files say where water is;
+   the damping is in `frontend/spawn_actor.cpp`.
+5. **Fights:** melee round the enemy instead of all from one side, rogues behind it, casters at a distance.
+6. **Buffs**, then cures and resurrection. Until bots buff, the permissive stance only heals.
+7. **The rest of the brain:** resist debuffs, snares, off-tanks, pets, abilities besides taunt; camp and crawl, mana breaks,
+   recovering from a wipe.
+8. **The roster:** hiring that syncs by itself, a bench, and orders and stances kept from one game to the next.
+
+Looked at and left: Lua can't give a route (only line of sight and the floor's height), so it's for `#botcome` and the like. No
+server C++ is needed for any of this.
+
+Not tried yet: anything of the new walking on Windows; the line indoors (only simulated); a real dungeon with a full group; you as
+its tank or healer; a bot that stays with an enemy coming to it; recalling a group of five, or in a raid.
 
 ## Goal
 
@@ -339,7 +367,16 @@ also need their name typed.
 
 ## Movement
 
-1. **Trail:** the bots know where you are, since your session is in the same program. Bots walk where you walked. This needs no map and covers most play.
+1. **Walking and the trail** (built: `bots/walk.*`, `bots/trail.*`): the bots know where you are each frame, since your session is
+   in the same program. This needs no map and covers most play.
+   - A bot moves by the physics every client draws it with between its updates (`frontend/spawn_actor.*`), and sends its
+     velocity, so it's where others see it. The first version covered half the ground that its speed told of, and every update
+     pulled it back 15 units; now it's under 1 as a rule, 2.2 at worst (three bots, 24 s of running and stopping).
+   - It matches your pace, and has a place of its own (`SpotOf`): rows of two and three behind you. Indoors, round corners and on
+     steep ground it's a line, the way you walked. One that's resting lets you stray further before it gets up.
+   - Heights go by the middle of the body, so they're put right for the difference between your size and the bot's.
+   - Not yet: walls beside the trail (outdoors a place in the formation can be inside one), the slope under a place off the trail,
+     and swimming, which is slower than a bot thinks.
 2. **Navigation:** use the server's map files when a bot is off the trail or closing on a target.
    `../Maps` has 178 `.map` files: 117 zones also have a `.nav`, and the other 61 have a `.path`. Every zone has one.
    - `.nav` needs the Detour library, as in the server's `pathfinder_nav_mesh.cpp`.

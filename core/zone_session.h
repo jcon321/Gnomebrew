@@ -833,6 +833,7 @@ public:
 	// (DoPassageOfTime), at most every 150 ms, and not more than 6 identical updates in a row.
 	// And (ours) when a turn we've told of is over, or the others would see us turn on for up to a second.
 	void SetMovement(const ZoneMovement &movement);
+	void FlagMovement() { m_movement_dirty = true; } // an update is due: ours, for the bots
 	void Jump(); // OP_Jump
 	// A spawn we steer (pinstCharSpawn not us: a boat at its helm), every frame while we do: DoMainLoop
 	// sends its OP_ClientUpdate with its id, flagged as ProcessControls flags ours (the heading moved

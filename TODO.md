@@ -2095,6 +2095,8 @@ rules of its own.
       that goes see-through by itself. Groups saved by name and recalled into the player's group (`frontend/bot_groups.*`).
       `/bot stay`, `follow`, `active`, `permissive` and `passive`: orders the brain goes by (`BotOrders`).
       `/bot delete`, confirmed, takes the character off the server (`BotConnection::Delete`).
+    - **Done:** walking by the physics clients draw them with, at the leader's pace, in formation or in a line (`bots/walk.*`).
+    - **To do:** bots' walls and floors from the `.map` files (formation places, slopes), their speed in water, and a stuck rule.
     - **To do:** the rest of phase 2: `.nav`/`.path` movement, camp and crawl, mana breaks, recovering from a wipe.
     - **To do:** the brain's missing jobs: buffs, cures, resurrection, resist debuffs, snares, off-tanks, pets, abilities besides taunt.
     - **To do:** phase 3's hiring that syncs by itself, a bench, and orders kept from one game to the next.

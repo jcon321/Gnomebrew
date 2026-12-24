@@ -536,7 +536,7 @@ named in them ("see The ground", "see Keymap") are GameLogic.md's:
   brings one to you from any zone (the server's `#botcome`: its `quests/lua_modules/gnomebrew-bots`, which SINGLE PLAYER
   turns on; an older server hasn't got it). `/bot sync [NAME]` brings one, or all of them, up to your level with the skills
   to match, and gives them your keys and zone flags if you're in the same zone (`#botsync`, the same scripts). Bots with
-  you follow you through zone lines. Invite them to your group or raid. In a fight one brain gives each a job: tank, heal, mez,
+  you follow you, in rows behind you outdoors and in a line indoors, and through zone lines. Invite them to your group or raid. In a fight one brain gives each a job: tank, heal, mez,
   slow or damage, around the part your own class plays. `/bot log [COUNT]` says what they've been doing and why, the last 10 without a count. `/bot switch NAME` makes
   you that character and leaves the one you were to the bots; `/bot camp NAME` sends one out; `/bot list` lists
   every bot you've made, online or offline (kept in `[SinglePlayer] Bots`). `/bot invite NAME` invites one that's in your zone.

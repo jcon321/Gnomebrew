@@ -10,6 +10,7 @@
 #include "brain.h"
 #include "healing.h"
 #include "trail.h"
+#include "walk.h"
 
 #include <cstdint>
 #include <deque>
@@ -104,6 +105,7 @@ public:
 	// The player's orders. Staying is where it is when it's told, or where it comes into the zone.
 	void SetOrders(const BotOrders &orders);
 	const BotOrders &Orders() const { return m_orders; }
+	void SetSlot(int slot) { m_slot = slot; } // its place in the formation
 	void ComeIfMade() { m_come_if_made = true; } // the same, once we're in, if this makes our character
 	std::string TakeNews() { return std::exchange(m_news, {}); } // for the player
 	// Why the player can't switch with us now, or "".
@@ -164,7 +166,11 @@ private:
 	std::vector<int> WantedSpells() const; // the spells to have in the gems
 
 	Place Here() const;
-	void Walk(const Place &to, uint64_t now_ms);
+	// `speed`: 0 as fast as it runs. `ease`: it slows down as it gets there.
+	void Walk(const Place &to, uint64_t now_ms, float speed = 0, bool ease = false);
+	float MostSpeed() const;
+	void SendWalk();
+	Place Level(const ZoneSpawn &spawn) const; // where someone is, at our own height over the floor they're on
 	void Stop(uint64_t now_ms);
 	void Face(const Place &at);
 	void Stand();
@@ -196,6 +202,9 @@ private:
 	Trail m_trail;
 	bool m_following = false;
 	bool m_moving = false;
+	Walker m_walk;
+	LeaderMotion m_leader;
+	int m_slot = 0;
 	uint64_t m_step_ms = 0;    // the last step
 	uint64_t m_stopped_ms = 0; // since when we've stood still
 	uint64_t m_helpless_until_ms = 0;

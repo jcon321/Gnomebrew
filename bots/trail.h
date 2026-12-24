@@ -29,7 +29,11 @@ public:
 	// place nearest us, which forgets what's behind; straight to the goal when the trail's walked out.
 	Place Next(const Place &from, const Place &goal);
 
+	// How far it is that way, from the place nearest `from`.
+	float Length(const Place &from, const Place &goal) const;
+
 private:
+	size_t Nearest(const Place &from) const; // the latest of equal ones
 	std::deque<Place> m_places; // oldest first
 };
 
