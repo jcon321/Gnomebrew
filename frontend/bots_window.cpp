@@ -94,7 +94,7 @@ namespace
 		x += Button("BOTW_Login", "Log in", "Brings the bot into the game, where it was left", {2, 89, 58, 20});
 		x += Button("BOTW_Invite", "Invite", "Into your group: it has to be in your zone", {62, 89, 58, 20});
 		x += Button("BOTW_Come", "Come", "Brings the bot to you, from any zone", {122, 89, 58, 20});
-		x += Button("BOTW_Sync", "Sync", "Up to your level, with the skills to match", {182, 89, 58, 20});
+		x += Button("BOTW_Sync", "Sync", "Up to your level, with your keys and zone flags", {182, 89, 58, 20});
 		x += Button("BOTW_Switch", "Switch", "You become that bot, and it plays the one you were", {242, 89, 58, 20});
 		x += Button("BOTW_Camp", "Camp", "Sends the bot out of the game", {302, 89, 58, 20});
 		x += Button("BOTW_DeleteBot", "Delete", "Deletes the bot's character for good; asks first", {362, 89, 58, 20});

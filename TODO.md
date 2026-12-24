@@ -2088,7 +2088,9 @@ rules of its own.
     - **Done:** a switch in a raid (`frontend/raid_state.*`), and bots taking a raid invitation.
     - **Done:** spells in the book by themselves, at login and at each level, for bots and the player's own characters
       (the server's `autoscribe.lua`).
-    - **Done:** `/bot sync [NAME]`, up to the player's level with its skills, keys and zone flags (the server's `#botsync`).
+    - **Done:** `/bot sync [NAME]`, up to the player's level with its keys and zone flags (the server's `#botsync`).
+    - **Done:** skills at the most for the level by themselves, from level 1, for bots and the player's own characters (the server's
+      `autoskill.lua`).
     - **Done:** the shared brain (`bots/brain.*`, `bots/spell_use.*`): one picture of each zone's party and enemies, and a job for each
       bot: tanking and taunts, shared healing, mez, root, slow, nukes. Gems by class. `/bot log` shows what was decided and why.
     - **Done:** the bots' window (`/bot`, `frontend/bots_window.*`): every `/bot` command, the live log, and a background

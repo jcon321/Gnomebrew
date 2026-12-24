@@ -414,15 +414,23 @@ in too) and as it gains a level, and puts every spell of its class up to its lev
 one too. When the 256 pages run out (a druid's or an enchanter's near 65), the lowest spells that aren't memorized make
 room for higher ones. It can't use `EVENT_CONNECT`: nothing in this server sets `firstlogon` back to 1, so it never comes.
 
+## Server: skills by themselves
+
+Built, in the same directory and behind the same bucket: `autoskill.lua` runs where `autoscribe.lua` does, and raises every
+skill of the class to the most its level allows, with specializations to 50. Every character, your main one too, from level 1. Not
+fishing, trade skills, alcohol tolerance or begging, which `MaxSkills()` would raise too. It raises them silently and says so in
+one line; a server built before `SetSkill` took `silent` in Lua has "You have become better at..." for each.
+
+Checked on 2026-12-24 on the local server against `skill_caps`: a new cleric at level 1, and a warrior from 1 to 59. Not the silent
+way, which needs the server rebuilt.
+
 ## Server: `#botsync <level> [name]`
 
 Built, in the same directory and behind the same bucket: `botsync.lua`. In the game, `/bot sync NAME` sends it for one bot
 and `/bot sync` for all of them, with your level and your name. It:
 
 1. Raises the level to the one asked for, up to the server's cap (`Character:MaxLevel`). Never lowers it.
-2. Raises skills to what that level allows, with specializations to 50. Not fishing, trade skills, alcohol tolerance or
-   begging, which `MaxSkills()` would raise too.
-3. Copies the keys and zone flags of the character named, if they're in the same zone. Not a GM's: the server says a GM has
+2. Copies the keys and zone flags of the character named, if they're in the same zone. Not a GM's: the server says a GM has
    them all.
 
 Checked on 2026-12-23 on the local server: a cleric from 19 to 24 and to 59, which then memorized its new heals, and a key and a
@@ -431,8 +439,8 @@ flag copied between two characters who aren't GMs.
 It gives no armor or weapons: bots start with what the server gives a new character.
 
 **It's for every character in the party, your main one too.** You can switch into any of them, and the one you leave
-becomes a bot, so there's no "bot account" to check for. A character that isn't behind gets no level from it,
-only the skills it lacks. Spells need nothing from it: the level gained puts them in the book (above).
+becomes a bot, so there's no "bot account" to check for. A character that isn't behind gets no level from it.
+Spells and skills need nothing from it: the level gained brings them (above).
 
 **It needs no GM.** The command is Lua, works for ordinary accounts and never touches the GM flag. It and
 `#botcome` are the only `#` commands the bots use, and only for what a client can't do. Everything else goes through what a player's client sends:
@@ -517,7 +525,7 @@ Built. Found on the way:
   hits off its own hit points and reports a death below -10, as eqgame does. A GM's `#kill` tells the victim nothing, so
   it can't be used to test this.
 - A new caster starts with its first spells as unscribed scrolls (`autoscribe.lua` has them in the book already).
-- Raising a level without its skills makes most casts fizzle, so `#botsync` has to do both.
+- Raising a level without its skills makes most casts fizzle (`autoskill.lua` raises them with it).
 - In the test fights against a much higher monster, it turned on the healer every time. Bots don't manage aggro yet.
 
 **1b. Early load check.** 6, 12 and 24 simple bots that follow and cast, with `gnomebrew-bots`. It's a warning, not the

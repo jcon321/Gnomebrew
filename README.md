@@ -534,8 +534,8 @@ named in them ("see The ground", "see Keymap") are GameLogic.md's:
   race picked at random if none's given; `/bot add NAME` brings back one that's made. A new one comes to where
   you are; one brought back stays where it logged out, and so does the character you leave by a switch. `/bot come NAME`
   brings one to you from any zone (the server's `#botcome`: its `quests/lua_modules/gnomebrew-bots`, which SINGLE PLAYER
-  turns on; an older server hasn't got it). `/bot sync [NAME]` brings one, or all of them, up to your level with the skills
-  to match, and gives them your keys and zone flags if you're in the same zone (`#botsync`, the same scripts). Bots with
+  turns on; an older server hasn't got it). `/bot sync [NAME]` brings one, or all of them, up to your level,
+  and gives them your keys and zone flags if you're in the same zone (`#botsync`, the same scripts). Bots with
   you follow you the way you walked, all to the same place behind you, and through zone lines. Invite them to your group or raid. In a fight one brain gives each a job: tank, heal, mez,
   slow or damage, around the part your own class plays. `/bot log [COUNT]` says what they've been doing and why, the last 10 without a count. `/bot switch NAME` makes
   you that character and leaves the one you were to the bots; `/bot camp NAME` sends one out; `/bot list` lists
@@ -556,7 +556,8 @@ named in them ("see The ground", "see Keymap") are GameLogic.md's:
   `/bot group recall NAME` logs them in, brings them to you from wherever they are and invites each (you have to be able to
   invite: the group's leader, or in none); `/bot group delete NAME` forgets it, and `/bot group` lists them. The same server scripts put every
   spell of a character's class up to its level in its book as it comes into a zone and as it levels, your own
-  character's too (`autoscribe.lua`). A spell the zone puts in the book by itself goes in quietly here
+  character's too (`autoscribe.lua`), and raise its skills to the most for its level, but for trade skills, fishing, begging and
+  alcohol tolerance (`autoskill.lua`). A spell the zone puts in the book by itself goes in quietly here
   (`ZoneSession::Event::asked`), where eqgame says "You have finished scribing" for each and clears the cursor.
 - **SINGLE PLAYER** (`singleplayer/`, its README): a private server on this PC. Clicked, it asks,
   every time: a list of the server releases (Gnomebrew-SinglePlayer-Server's GitHub releases, the
