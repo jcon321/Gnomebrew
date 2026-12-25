@@ -1,6 +1,8 @@
 #include "strikes.h"
 
+#include "inventory.h"
 #include "skills.h"
+#include "zone_session.h"
 
 #include <algorithm>
 
@@ -39,6 +41,23 @@ namespace Strikes
 	int ShownAs(int skill)
 	{
 		return skill == FlyingKick || skill == RoundKick ? Kick : skill == TigerClaw ? EagleStrike : skill;
+	}
+
+	Striker StrikerOf(const ZoneProfile &me, const std::map<int16_t, ZoneItem> &items, int race)
+	{
+		Striker who;
+		who.class_id = me.class_id;
+		who.level = me.level;
+		who.big = race == 2 || race == 9 || race == 10;
+		who.bashes = Skills::CanBash(me, items);
+		if (auto it = items.find(Inventory::Secondary); it != items.end() && it->second.item_class == 0 && it->second.item_type == 8)
+			who.shield_ac = it->second.ac;
+		if (auto it = items.find(Inventory::Primary); it != items.end()) {
+			who.pierces = it->second.item_type == 2;
+			who.weapon_damage = it->second.damage;
+		}
+		who.skill = [&me](int skill) { return Skills::HasSkill(me, skill); };
+		return who;
 	}
 
 	Strike Best(const Striker &who)

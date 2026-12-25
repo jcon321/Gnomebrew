@@ -96,7 +96,9 @@ public:
 	void SetValues(SidlValues *values);
 
 	// A layout from a UI_*.ini, for every window added so far; Store writes them back.
-	void Load(const IniFile &ini);
+	// Ours: a window it has no place for at this resolution goes where it was at from_width by from_height (0: nowhere),
+	// scaled, and its size with it.
+	void Load(const IniFile &ini, int from_width = 0, int from_height = 0);
 	void Load(const IniFile &ini, const std::string &screen); // one window's (EnableIniStorage)
 	void Store(IniFile &ini) const;
 	// The layout changed (moved, resized, shown, hidden) since the last call.

@@ -229,6 +229,7 @@ private:
 	bool m_following = false;
 	bool m_moving = false;
 	Walker m_walk;
+	void KeepAboveGround();
 	LeaderMotion m_leader;
 	const ZoneRoutes *m_routes = nullptr;
 	RouteWalk m_route;

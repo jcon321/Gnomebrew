@@ -27,6 +27,7 @@
 #include <ctime>
 #include <cctype>
 #include <filesystem>
+#include <fstream>
 #include <limits>
 
 namespace
@@ -292,6 +293,7 @@ void FrontEnd::ReadConfigSettings(const IniFile &ini, FrontEndConfig &config)
 	config.luclin_models = ReadLuclinModels(ini);
 	config.char_select_anim_window = ini.GetInt("Defaults", "CharSelectAnimWindow", 1) != 0;
 	config.char_select_emotes = ini.GetInt("Defaults", "CharSelectEmotes", 0) != 0;
+	config.auto_abilities = ini.GetInt("SinglePlayer", "AutoAbilities", 1) != 0;
 	config.attack_on_assist = ini.GetInt("Defaults", "AttackOnAssist", 0) != 0;
 	config.combat_music = ini.GetInt("Defaults", "CombatMusic", 1) != 0;
 	// CEverQuest::CEverQuest: Log starts /log on with T, t or 1.
@@ -1589,6 +1591,7 @@ void FrontEnd::Update(uint64_t now_ms)
 		m_spell_book.Frame(now_ms);
 		m_spell_cast.Frame(now_ms);
 		m_abilities.Frame(now_ms);
+		AutoAbilities();
 		if (m_buffs.Frame(now_ms)) {
 			m_mounts.Tick(); // ProcessAffects' SPA 113
 			EyeOfZommTick();  // and SPA 67
@@ -3118,6 +3121,7 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 	m_ui_layout_path.clear();
 	if (!m_config.ui_dir.empty() && !name.empty())
 		m_ui_layout_path = UiLayoutPath(name);
+	const bool new_layout = StartUiLayout();
 	// ProcessGameLoop's CDisplay::ReloadUI(1) as the main loop begins: InitNewUI with the
 	// character's skin, the UI ini's (ReloadUI's own load is done by its caller).
 	// A switch (ours) reads the skin again only when it's another.
@@ -3174,7 +3178,10 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 			// Their own LoadIniInfo (@0042f05a, @0041f435): Petbars, then CSidlScreenWnd's.
 			m_game_values.player_pets = ini.GetBool("PlayerWindow", "Petbars", m_game_values.player_pets);
 			m_group.show_pets = ini.GetBool("GroupWindow", "Petbars", m_group.show_pets);
-			m_windows.Load(ini);
+			int width = 0, height = 0;
+			if (const char *at = new_layout ? std::strstr(m_config.default_ui, "XPos") : nullptr)
+				std::sscanf(at, "XPos%dx%d", &width, &height); // the resolution it was made at
+			m_windows.Load(ini, width, height);
 		}
 		m_chats.ShowAll();
 		m_windows.Show("QuantityWnd", false); // only ever up for a stack
@@ -3182,6 +3189,8 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 		m_windows.Show("ConfirmationDialogBox", false);
 		m_windows.Show("CastingWindow", false); // up only while we cast
 		m_windows.Show(ColorPicker::Screen, false); // only while it's asked
+		if (new_layout)
+			SaveUiLayout(); // its places at this resolution
 		Log("UI: " + std::to_string(m_windows.Count()) + " windows, layout " + m_ui_layout_path);
 		// CEverQuest::CreateIniFilenames: the character's own ini is the layout's name without UI_.
 		m_hot_buttons_path = m_config.ui_dir + "/" + suffix;
@@ -3653,6 +3662,28 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 		m_time_left.Make(m_config.session_seconds, m_now_ms);
 	KeyMapUpdated();
 	m_windows.TakeChanged();
+}
+
+bool FrontEnd::StartUiLayout()
+{
+	if (m_ui_layout_path.empty() || !m_config.default_ui)
+		return false;
+	IniFile ini;
+	if (ini.Load(m_ui_layout_path))
+		return false;
+	{
+		std::ofstream file(m_ui_layout_path, std::ios::trunc);
+		file << m_config.default_ui;
+	}
+	if (!ini.Load(m_ui_layout_path)) {
+		Log("UI: couldn't write " + m_ui_layout_path);
+		return false;
+	}
+	// Whoever it came from may have had no spells. BuildZoneWindows hides the gems of those who don't.
+	ini.Set("CastSpellWnd", "Show", "1");
+	ini.Save(m_ui_layout_path);
+	Log("UI: a new layout, " + m_ui_layout_path);
+	return true;
 }
 
 void FrontEnd::SaveUiLayout()
@@ -7157,26 +7188,30 @@ float FrontEnd::GroundDistance(uint16_t id) const
 	return std::hypot(it->second.x - me.x, it->second.y - me.y);
 }
 
-bool FrontEnd::CanIHitTarget(uint16_t id, float extra)
+bool FrontEnd::CanIHitTarget(uint16_t id, float extra, bool quiet)
 {
+	auto say = [&](uint32_t id, const char *text, int type) {
+		if (!quiet)
+			ChatOut(EqString(id, text), type);
+	};
 	if (m_buffs.Total(40, true) >= 1) { // divine aura
-		ChatOut(EqString(12695, "You can't attack while invulnerable!"), ChatType::Default);
+		say(12695, "You can't attack while invulnerable!", ChatType::Default);
 		return false;
 	}
 	if (id != 0 && id == m_zone.MySpawnId()) {
-		ChatOut(EqString(12696, "Try attacking someone other than yourself, it's more productive."), ChatType::Red);
+		say(12696, "Try attacking someone other than yourself, it's more productive.", ChatType::Red);
 		return false;
 	}
 	auto it = m_zone.Spawns().find(id);
 	if (id == 0 || it == m_zone.Spawns().end()) {
-		ChatOut(EqString(12697, "You must first click on the being you wish to attack!"), ChatType::Red);
+		say(12697, "You must first click on the being you wish to attack!", ChatType::Red);
 		return false;
 	}
 	const ZoneSpawn &target = it->second;
 	if (!AllowedToAttack(target) || !m_zone_view)
 		return false;
 	if (!CanSee(id)) {
-		ChatOut(EqString(123, "You can't hit them from here."), ChatType::Red);
+		say(123, "You can't hit them from here.", ChatType::Red);
 		return false;
 	}
 	// get_range_squared: from foot to foot.
@@ -7186,7 +7221,7 @@ bool FrontEnd::CanIHitTarget(uint16_t id, float extra)
 	float dz = (target.z - m_zone_view->CenterHeight(id)) - (me.z - m_zone_view->CenterHeight(my_id));
 	float range = MeleeRange(id) + extra;
 	if (dx * dx + dy * dy + dz * dz > range * range) {
-		ChatOut(EqString(124, "Your target is too far away, get closer!"), 0x12f);
+		say(124, "Your target is too far away, get closer!", 0x12f);
 		return false;
 	}
 	// get_bearing to it against our heading: within 80 of 512 (256 between players), its wrap at
@@ -7208,7 +7243,7 @@ bool FrontEnd::CanIHitTarget(uint16_t id, float extra)
 			bearing = heading;
 	}
 	if (std::fabs(bearing - heading) > limit) {
-		ChatOut(EqString(108, "You cannot see your target."), ChatType::Red);
+		say(108, "You cannot see your target.", ChatType::Red);
 		return false;
 	}
 	return true;
@@ -7881,6 +7916,11 @@ void FrontEnd::HandleZoneEvents(const std::vector<ZoneSession::Event> &events)
 		case Type::Damaged: {
 			if (event.type == Type::Damaged && event.cast.type != 231) {
 				// Melee and the environment (msg_successful_hit).
+				if (event.cast.caster != 0 && event.cast.caster == Target()) {
+					m_foe = event.cast.caster;
+					m_foe_on = event.cast.target;
+					m_foe_ms = m_now_ms;
+				}
 				ApplyCombat(m_combat.Damaged(event.cast, m_zone, m_game_values.target, m_game_values.CurHp()));
 				break;
 			}

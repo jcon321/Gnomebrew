@@ -155,15 +155,35 @@ Rect WindowManager::Clamped(const Rect &rect) const
 	return r;
 }
 
-void WindowManager::Load(const IniFile &ini)
+void WindowManager::Load(const IniFile &ini, int from_width, int from_height)
 {
 	m_globals = Globals{};
 	m_globals.alpha = ini.GetInt("Main", "GlobalAlpha", m_globals.alpha) & 0xff;
 	m_globals.fade_to = ini.GetInt("Main", "GlobalFadeToAlpha", m_globals.fade_to) & 0xff;
 	m_globals.delay = ini.GetInt("Main", "GlobalFadeDelay", m_globals.delay);
 	m_globals.duration = ini.GetInt("Main", "GlobalFadeDuration", m_globals.duration);
-	for (auto &wp : m_windows)
-		LoadWindow(ini, *wp);
+	for (auto &wp : m_windows) {
+		Window &w = *wp;
+		const Rect made = w.rect;
+		LoadWindow(ini, w);
+		const std::string x = ResolutionKey("XPos", from_width, from_height), y = ResolutionKey("YPos", from_width, from_height);
+		if (from_width <= 0 || from_height <= 0 || !ini.Has(w.screen, x) || !ini.Has(w.screen, y) ||
+			ini.Has(w.screen, ResolutionKey("XPos", m_width, m_height)))
+			continue;
+		// At an edge there, at that edge here. Not made smaller than its skin has it.
+		const bool sizable = w.wnd.Def().sizable;
+		auto scale = [&](const std::string &pos, const char *size, int before, int now, int least, int &at, int &length) {
+			const int was = sizable ? std::min(ini.GetInt(w.screen, size, least), before) : length;
+			if (sizable)
+				length = std::min(std::max(was * now / before, std::min(was, least)), now);
+			const int room = before - was;
+			at = room > 0 ? std::clamp(ini.GetInt(w.screen, pos, 0), 0, room) * (now - length) / room : 0;
+		};
+		Rect r = w.rect;
+		scale(x, "Width", from_width, m_width, made.w, r.x, r.w);
+		scale(y, "Height", from_height, m_height, made.h, r.y, r.h);
+		Place(w, r);
+	}
 }
 
 void WindowManager::Load(const IniFile &ini, const std::string &screen)

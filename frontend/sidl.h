@@ -546,6 +546,8 @@ public:
 	void UpdateListScroll(Control &control) const;
 	// Where a list box's row is drawn (scrolled), as a press on it finds it (for tools).
 	Rect ListRowRect(const Control &control, int row) const;
+	// CListWnd::GetSeparatorRect (@0057c7d0): column `n`'s right edge in the header, 3 each side.
+	Rect SeparatorRect(const Control &control, int n) const;
 	bool Shown(const Control &control) const; // it and every parent visible
 	const Rect &Bounds() const { return m_controls.front().rect; }
 	const SidlPiece &Def() const { return *m_controls.front().def; }
@@ -655,8 +657,6 @@ private:
 	void DrawStmlBlock(const Control &control, const Stml::Block &block, int x, int y, const Rect &area, Canvas &canvas,
 		TextRenderer &text) const;
 	int ListHeaderHeight(const Control &control) const;
-	// CListWnd::GetSeparatorRect (@0057c7d0): column `n`'s right edge in the header, 3 each side.
-	Rect SeparatorRect(const Control &control, int n) const;
 	int ListRowHeight(const Control &control) const;
 	void DrawCell(Canvas &canvas, SidlTextures &textures, const std::string &name, int cell, const Rect &dest) const;
 

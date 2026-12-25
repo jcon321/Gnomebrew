@@ -162,6 +162,7 @@ Account=
 Password=
 DbPassword=
 GM=0
+AutoAbilities=1
 BundleFile=
 BundleDir=
 
@@ -323,7 +324,8 @@ What the keys mean, in the file's order. Sections named below ("see Keymap", "un
   (the server release last started from SINGLE PLAYER's question, kept until another is picked
   there: Gnomebrew writes it, nobody has to), the local `Account`, `Password` and `DbPassword` it
   makes the first time, `GM` (1 makes that account a GM, status 255, for the server's # commands; it
-  also gets into zones that need a flag and prints `[GM Debug]` kill reports), and `BundleFile` / `BundleDir` (a server bundle on disk instead of a
+  also gets into zones that need a flag and prints `[GM Debug]` kill reports), `AutoAbilities` (the character you play uses its combat abilities by itself; under Bots in
+  Custom changes), and `BundleFile` / `BundleDir` (a server bundle on disk instead of a
   release, for testing).
 - **`[Sound]`**: `SoundRealism` is the options' General page's third slider, the reverb's share of
   the positional sounds (see Reverb under Sound). `MusicVolume` and `SoundVolume` are its music and
@@ -483,6 +485,10 @@ What Gnomebrew does differently on purpose is below, in Custom changes and Left 
 additions of ours, or ones taken from TAKP's eqgame.dll or Zeal rather than stock eqgame. Sections
 named in them ("see The ground", "see Keymap") are GameLogic.md's:
 
+- **The window layout new characters start with** (`frontend/default_ui.ini`, `FrontEnd::StartUiLayout`): eqgame puts
+  the windows where the skin has them. Ours writes that file, built into the exe, as the `UI_<character>_<server>.ini` of a
+  character who has none, on any server; from then on it's the character's own, and those who have one keep it. Its places are scaled to the
+  player's resolution. To change it, put another character's whole UI ini in its place and build.
 - **Turning, as others see it** (`MouseTurnSpeed`, `ZoneSession::SetMovement`): eqgame sends the
   mouse's turn of the one frame an update goes out on, up to 10 times the sensitivity a tick, and says a
   turn is over with the next second's update, the others turning us on till then. Ours sends the speed
@@ -560,9 +566,14 @@ named in them ("see The ground", "see Keymap") are GameLogic.md's:
   following, resting and eating. Orders last until the game's closed. `/bot delete NAME` asks first, then deletes the bot's character from the
   server, as character select's Delete does, and takes it off the list and out of the saved groups; one in the game camps out first.
   Your own characters and the one you're playing can't be deleted so.
+  The character you're playing, your own or a bot you've switched to, uses its combat abilities by itself while auto attack is on
+  (`frontend/auto_abilities.cpp`), chosen as the bots' are: the best of kick, bash, slam, backstab and the monk strikes, which share one
+  timer, and Taunt as a warrior, paladin or shadow knight when your target is on somebody else. Not Mend. The buttons still work.
+  `[SinglePlayer] AutoAbilities=0` (OPTIONS, Automatic combat abilities) turns it off.
   `/bot` by itself opens and closes the bots' window (`frontend/bots_window.*`), one like eqgame's own: it moves, sizes,
   minimizes, fades and keeps its place with the character's layout. Its pages are the bots there are (health, mana,
-  what they're doing, where; a button for each command), saved groups, making a new bot, and the live log, of everyone or of one.
+  what they're doing, where; a button for each command; Show offline lists those that aren't in the game too, and a click on
+  a column's heading sorts by it, a second the other way round), saved groups, making a new bot, and the live log, of everyone or of one.
   The log page's Background slider makes only the window's background see-through, not its text (the window menu's
   Alpha fades both). `/bot group save NAME` keeps the bots in your group under a name (`[SinglePlayer] BotGroups`);
   `/bot group recall NAME` logs them in, brings them to you from wherever they are and invites each (you have to be able to
@@ -1104,7 +1115,7 @@ build/gnomebrew-bots --eqdir ../TAKP-Client/TAKPv2-1 --follow YOURNAME --bot USE
 - **`--follow NAME`**: whom they follow, someone playing with their own client. Bots accept a group invitation from them
   only. Or **`--leader USER:PASS:NAME`**, a character run here that does what **`--script FILE`** says (its steps are in
   the usage). Its `drill` and `measure` steps are the load test: CPU, the loop's time, cast answers and traffic;
-  `walls` counts the steps that went through a wall, and `blows` the swings from in front of an enemy, its side and behind, and the kicks, bashes and the like among them.
+  `walls` counts the steps that went through a wall or under the ground, and `blows` the swings from in front of an enemy, its side and behind, and the kicks, bashes and the like among them.
 - **`--seconds S`**, **`--login HOST[:PORT]`**, **`--record DIR`** (a `.eqr` per zone session) and **`-v`**.
 
 Ctrl-C camps everyone out. With a script, it exits 0 only if every step worked.
@@ -1222,7 +1233,7 @@ does something else instead:
   onto the tenth hot button, presses that with no target (its timer and the button's state after),
   right-clicks it, and Done.
 - **`verify`**, as `$GB_CHAR` (Replaytest by default; `$GB_LUCLIN` set turns on the human and horse
-  Luclin models, for riding), runs `$GB_STEPS`, steps between `|`. Each wait prints the chat and
+  Luclin models, for riding, and `$GB_DEFAULT_UI` the window layout new characters start with), runs `$GB_STEPS`, steps between `|`. Each wait prints the chat and
   every change of our stance, fatigue (ours and the last `OP_Stamina`'s), HP, hiding, horse, held
   hand, auto attack and old spell effects; at the end it sits and camps. The steps:
   - `$GB_BOT` (`USER:PASS:NAME[:CLASS [RACE]]`) brings a bot in first, with `$GB_MAPS` as the server's Maps folder. `inzone NAME` waits for a player to be here, `me` prints
@@ -1230,7 +1241,7 @@ does something else instead:
     switch NAME` switches
   - `press WINDOW CONTROL` clicks a window's control, `tab WINDOW TABBOX N` a tab, `pick WINDOW LIST TEXT` the row starting so,
     `mouse X Y` a point of the screen; `fill WINDOW BOX TEXT` types into a box, `rows WINDOW CONTROL` prints a list or a text,
-    `size WINDOW W H` sizes the window
+    `size WINDOW W H` sizes the window, `heading WINDOW LIST N` clicks a column's heading
   - `raid`: what the raid module has, and the raid window's rows
   - `say TEXT`: the chat line (`quick TEXT` goes on after 50 ms) (a slash command, or a GM's `#level 30`, `#set skill_all_max`,
     `#summonitem 8009`, `#summon`, `#zone qeynos2`); `wait MS`; `state`; `snap NAME`

@@ -370,6 +370,9 @@ also need their name typed.
    - It matches your pace and walks the way you walked, to 7 units behind you (`PlanFollow`). All of them have that same place,
      so they stand in each other. Places of their own, in rows, were tried and taken out: a bot could go between its place and
      your trail for good, and never stand still. One that's resting lets you stray further before it gets up.
+   - Between two places a bot's height goes evenly, and where a hill bulges between them that's through the ground, where others see it
+     black or not at all. So after each step feet that are under the ground go up onto it (`Bot::KeepAboveGround`), by the `.map`; never
+     down to it, since they may be swimming. Checked on 2026-12-25 in Steamfont: 0 steps under the ground, following, catching up and fighting.
    - Heights go by the middle of the body, so they're put right for the difference between your size and the bot's.
    - Not yet: swimming, which is slower than a bot thinks.
 2. **Routes** (built: `bots/zone_walls.*`, `bots/zone_routes.*`): round the walls, from the server's `Maps` folder, when a bot is
@@ -674,7 +677,7 @@ and carries on, with no more than a few orders from you.
 - **Damage** waits until the enemy has been on the tank for 2 s, or is down to 90%, whoever has it, or 8 s into the fight. Once begun
   on an enemy it goes on: it used to stop for 2 s each time the enemy looked away from the tank and back. Only a caster who's
   just had it taunted off them still waits. Bots that wait have the enemy targeted: the zone tells only them its health. Casters keep mana back (wizard 15%, enchanter 50%, healers 75%).
-- **Abilities** (`bots/strikes.*`, `Bot::UseStrike`): the server has kick, bash, slam, backstab and every strike of a monk's on one timer
+- **Abilities** (`frontend/strikes.*`, `Bot::UseStrike`; the player's own, `FrontEnd::AutoAbilities`): the server has kick, bash, slam, backstab and every strike of a monk's on one timer
   (`Client::OPCombatAbility`, `pTimerCombatAbility`), so a bot uses the one that's worth most for its time, as soon as the timer's out:
   its damage over its reuse, haste and all. Taunt has a timer of its own.
   - Monk: the best it knows. Kick, round kick (level 5), eagle strike (20), dragon punch or tail rake (25), flying kick (30). Tiger claw
@@ -725,7 +728,7 @@ Hire (which runs `#botsync` for you), bench, catch-up, dismiss and saved groups,
 
 Built: the window (`frontend/bots_window.*`), and saved groups (`frontend/bot_groups.*`). It's one of EQ's own kind, not like our
 OPTIONS screen: those already move, size, minimize, fade and keep their place, and its background can be made see-through by
-itself. Recalling a group logs its bots in, sends each `/bot come`, and invites them one at a time once they're in
+itself. The Bots page can leave out those that aren't in the game, and sorts by any column. Recalling a group logs its bots in, sends each `/bot come`, and invites them one at a time once they're in
 your zone, asking three times; one that isn't there in 2 minutes is given up on, and said so.
 
 `/bot delete NAME`, and the window's Delete, ask in EQ's confirmation dialog, then the bot camps if it's in the game, logs in as far

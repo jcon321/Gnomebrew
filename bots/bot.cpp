@@ -1262,20 +1262,8 @@ void Bot::UseStrike(const Place &enemy, float heading, uint64_t now_ms)
 	}
 	if (m_strike != 0 || now_ms < m_strike_ready_ms)
 		return;
-	Striker who;
-	who.class_id = me.class_id;
-	who.level = me.level;
 	const int race = zone.Self().race; // an illusion's too, as the zone goes by
-	who.big = race == 2 || race == 9 || race == 10;
-	who.bashes = Skills::CanBash(me, zone.Items());
-	if (auto it = zone.Items().find(Inventory::Secondary); it != zone.Items().end() && it->second.item_class == 0 && it->second.item_type == 8)
-		who.shield_ac = it->second.ac;
-	if (auto it = zone.Items().find(Inventory::Primary); it != zone.Items().end()) {
-		who.pierces = it->second.item_type == 2;
-		who.weapon_damage = it->second.damage;
-	}
-	who.skill = [&](int skill) { return Skills::HasSkill(me, skill); };
-	const Strike best = Strikes::Best(who);
+	const Strike best = Strikes::Best(Strikes::StrikerOf(me, zone.Items(), race));
 	if (best.skill == 0)
 		return;
 	const bool behind = OffFront(enemy, heading, Here()) > 90;
@@ -1507,6 +1495,7 @@ void Bot::Walk(const Place &to, uint64_t now_ms, float speed)
 	const float before = m_walk.speed;
 	m_walk.at = Here();
 	m_walk.Step(to, speed, static_cast<float>(m_moving ? now_ms - m_step_ms : 50));
+	KeepAboveGround();
 	m_step_ms = now_ms;
 	m_moving = true;
 	SendWalk();
@@ -1520,6 +1509,8 @@ void Bot::Stop(uint64_t now_ms)
 	m_walk.at = Here();
 	m_walk.heading = m_connection.Zone().Profile().heading;
 	m_walk.Coast(static_cast<float>(now_ms - m_step_ms));
+	if (m_moving)
+		KeepAboveGround();
 	m_step_ms = now_ms;
 	SendWalk();
 	if (!m_moving)
@@ -1529,6 +1520,19 @@ void Bot::Stop(uint64_t now_ms)
 		m_moving = false;
 		m_connection.Zone().FlagMovement();
 	}
+}
+
+// Its height goes evenly to where it's going, and between here and there the ground may be higher: a hill's. Under it
+// others see the bot black, or not at all.
+void Bot::KeepAboveGround()
+{
+	if (!m_routes)
+		return;
+	constexpr float Climb = 4;
+	const float body = BodyHeight();
+	Place feet = {m_walk.at.x, m_walk.at.y, m_walk.at.z - body};
+	m_routes->Walls().Raise(feet, std::max(Climb, FlatDistance(Here(), m_walk.at) * 1.2f));
+	m_walk.at.z = feet.z + body;
 }
 
 void Bot::SendWalk()

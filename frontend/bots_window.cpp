@@ -6,9 +6,11 @@
 #include "world_client.h"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstdlib>
 #include <ctime>
+#include <utility>
 
 namespace
 {
@@ -54,6 +56,13 @@ namespace
 			"<Flyby>A_SmallBtnFlyby</Flyby><Disabled>A_SmallBtnDisabled</Disabled><PressedFlyby>A_SmallBtnPressedFlyby</PressedFlyby>"
 			"</ButtonDrawTemplate></Button>\n";
 	}
+	// Its box is a decal of its own for each state (BotsWindow::ShowOffline): the renderer has the one.
+	std::string Checkbox(const std::string &id, const char *text, const char *tip, const Spot &spot)
+	{
+		return Head("Button", id) + Anchors(spot) + "<TooltipReference>" + tip + "</TooltipReference><Style_Checkbox>true</Style_Checkbox><Text>" +
+			text + "</Text>" + WhiteText + "<ButtonDrawTemplate><NormalDecal>A_CheckBoxNormal</NormalDecal></ButtonDrawTemplate>"
+			"<DecalOffset><X>0</X><Y>4</Y></DecalOffset><DecalSize><CX>12</CX><CY>12</CY></DecalSize></Button>\n";
+	}
 	std::string Label(const std::string &id, const char *text, const Spot &spot)
 	{
 		return Head("Label", id) + Anchors(spot) + "<Text>" + text + "</Text>" + WhiteText + "<NoWrap>true</NoWrap></Label>\n";
@@ -98,6 +107,7 @@ namespace
 		x += Button("BOTW_Switch", "Switch", "You become that bot, and it plays the one you were", {242, 89, 58, 20});
 		x += Button("BOTW_Camp", "Camp", "Sends the bot out of the game", {302, 89, 58, 20});
 		x += Button("BOTW_DeleteBot", "Delete", "Deletes the bot's character for good; asks first", {362, 89, 58, 20});
+		x += Checkbox("BOTW_Offline", "Show offline", "Lists the bots that aren't in the game too", {428, 89, 108, 20});
 		auto orders = [&](const std::string &all, int y) {
 			x += Button("BOTW_Stay" + all, "Stay", "Stays where it is, and fights only what comes near", {62, y, 58, 20});
 			x += Button("BOTW_Follow" + all, "Follow", "Follows you again", {122, y, 58, 20});
@@ -114,7 +124,7 @@ namespace
 		x += Button("BOTW_BuffAll", "Buff", "All the buffs they can cast, now", {242, 45, 58, 20});
 		x += Button("BOTW_CampAll", "Camp", "Sends every bot out of the game", {302, 45, 58, 20});
 		orders("All", 23);
-		x += Page("BOTW_BotsPage", "Bots", {BotList, "BOTW_Login", "BOTW_Invite", "BOTW_Come", "BOTW_Sync", "BOTW_Switch", "BOTW_Camp", "BOTW_DeleteBot",
+		x += Page("BOTW_BotsPage", "Bots", {BotList, "BOTW_Login", "BOTW_Invite", "BOTW_Come", "BOTW_Sync", "BOTW_Switch", "BOTW_Camp", "BOTW_DeleteBot", "BOTW_Offline",
 			"BOTW_OrderLabel", "BOTW_Stay", "BOTW_Follow", "BOTW_Active", "BOTW_Permissive", "BOTW_Passive",
 			"BOTW_AllLabel", "BOTW_InviteAll", "BOTW_ComeAll", "BOTW_SyncAll", "BOTW_BuffAll", "BOTW_CampAll",
 			"BOTW_StayAll", "BOTW_FollowAll", "BOTW_ActiveAll", "BOTW_PermissiveAll", "BOTW_PassiveAll"});
@@ -185,6 +195,24 @@ namespace
 	}
 }
 
+void SortBotRows(std::vector<BotRow> &rows, int column, bool down)
+{
+	const bool number = column == 1 || column == 3 || column == 4;
+	auto text = [](const BotRow &row, int c) {
+		std::string out = c >= 0 && c < static_cast<int>(row.cells.size()) ? row.cells[c] : "";
+		for (char &ch : out)
+			ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+		return out;
+	};
+	std::stable_sort(rows.begin(), rows.end(), [&](const BotRow &a, const BotRow &b) {
+		const std::string x = text(a, column), y = text(b, column);
+		if (x.empty() != y.empty())
+			return y.empty();
+		const int order = number ? std::atoi(x.c_str()) - std::atoi(y.c_str()) : x.compare(y);
+		return order != 0 ? (down ? order > 0 : order < 0) : text(a, 0) < text(b, 0);
+	});
+}
+
 void BotsWindow::AddDefinitions(SidlDefinitions &defs)
 {
 	if (defs.WindowTemplate("WDT_Rounded") && !defs.Piece(Screen))
@@ -212,8 +240,15 @@ void BotsWindow::Attach(WindowManager &windows, const BotGroups &groups, const C
 			list->select_color = 0x304070; // offline bots are gray
 			list->column_sizing = true;
 		}
-	if (SidlWindow::Control *list = wnd->Find(BotList))
+	auto kept_as = [&](const char *key) { return m_host.load ? m_host.load(key) : std::string(); };
+	if (SidlWindow::Control *list = wnd->Find(BotList)) {
 		list->justification = {0, 1, 0, 1, 1, 0, 0, 0};
+		list->column_clicks = true;
+		const std::string sort = kept_as("Sort");
+		m_sort = sort.empty() ? -1 : std::clamp(std::atoi(sort.c_str()), -1, static_cast<int>(list->columns.size()) - 1);
+		m_sort_down = kept_as("SortDown") == "1";
+	}
+	ShowOffline(kept_as("Offline") != "0");
 	if (SidlWindow::Control *box = wnd->Find("BOTW_GroupName"))
 		box->max_chars = BotGroups::MaxName;
 	if (SidlWindow::Control *box = wnd->Find("BOTW_NewName")) {
@@ -228,7 +263,7 @@ void BotsWindow::Attach(WindowManager &windows, const BotGroups &groups, const C
 	}
 	if (SidlWindow::Control *combo = wnd->Find("BOTW_Who"))
 		combo->choices = {"Everyone", "The brain"};
-	const std::string kept = m_host.load ? m_host.load("Background") : "";
+	const std::string kept = kept_as("Background");
 	m_background = m_saved_background = kept.empty() ? 100 : std::clamp(std::atoi(kept.c_str()), 0, 100);
 	if (SidlWindow::Control *slider = wnd->Find("BOTW_Background")) {
 		slider->slider_ticks = 101;
@@ -267,6 +302,11 @@ std::string BotsWindow::Selected(const char *id) const
 void BotsWindow::SetBots(const std::vector<BotHooks::Info> &bots)
 {
 	m_bots = bots;
+	ShowBots();
+}
+
+void BotsWindow::ShowBots()
+{
 	SidlWindow *wnd = m_windows ? m_windows->Find(Screen) : nullptr;
 	SidlWindow::Control *list = wnd ? wnd->Find(BotList) : nullptr;
 	if (!list)
@@ -275,20 +315,29 @@ void BotsWindow::SetBots(const std::vector<BotHooks::Info> &bots)
 	list->rows.clear();
 	list->row_colors.clear();
 	list->selected_row = -1;
-	for (const BotHooks::Info &bot : bots) {
+	std::vector<BotRow> rows;
+	for (const BotHooks::Info &bot : m_bots) {
+		if (!bot.online && !m_offline)
+			continue;
 		const bool here = bot.online && bot.zone != 0;
 		auto percent = [&](int value) { return here && value >= 0 ? std::to_string(value) + "%" : std::string(); };
-		if (bot.name == selected)
+		rows.push_back({{bot.name, bot.level > 0 ? std::to_string(bot.level) : "", bot.class_id > 0 ? ClassName(static_cast<uint8_t>(bot.class_id)) : "",
+			percent(bot.hp), percent(bot.mana), bot.online && !bot.you ? OrdersText(bot.orders) : "", bot.you ? "played by you" : bot.doing, bot.place},
+			!bot.online ? Gray : bot.you || m_host.member(bot.name) ? Green : bot.zone == 0 ? Yellow : White});
+	}
+	if (m_sort >= 0)
+		SortBotRows(rows, m_sort, m_sort_down);
+	for (BotRow &row : rows) {
+		if (row.cells[0] == selected)
 			list->selected_row = static_cast<int>(list->rows.size());
-		list->rows.push_back({bot.name, bot.level > 0 ? std::to_string(bot.level) : "", bot.class_id > 0 ? ClassName(static_cast<uint8_t>(bot.class_id)) : "",
-			percent(bot.hp), percent(bot.mana), bot.online && !bot.you ? OrdersText(bot.orders) : "", bot.you ? "played by you" : bot.doing, bot.place});
-		list->row_colors.push_back(!bot.online ? Gray : bot.you || m_host.member(bot.name) ? Green : bot.zone == 0 ? Yellow : White);
+		list->rows.push_back(std::move(row.cells));
+		list->row_colors.push_back(row.color);
 	}
 	wnd->UpdateListScroll(*list);
 	// Whose doings: the bots in the game, whatever was picked still so.
 	if (SidlWindow::Control *who = wnd->Find("BOTW_Who"); who && !who->list_open) {
 		std::vector<std::string> names = {"Everyone", "The brain"};
-		for (const BotHooks::Info &bot : bots)
+		for (const BotHooks::Info &bot : m_bots)
 			if (bot.online)
 				names.push_back(bot.name);
 		std::string now = who->choice >= 0 && who->choice < static_cast<int>(who->choices.size()) ? who->choices[who->choice] : names[0];
@@ -299,6 +348,31 @@ void BotsWindow::SetBots(const std::vector<BotHooks::Info> &bots)
 		who->choices = names;
 	}
 	EnableButtons();
+}
+
+void BotsWindow::Keep(const char *key, const std::string &value)
+{
+	if (m_host.save)
+		m_host.save(key, value);
+}
+
+void BotsWindow::SortBy(int column)
+{
+	m_sort_down = column == m_sort && !m_sort_down;
+	m_sort = column;
+	Keep("Sort", std::to_string(m_sort));
+	Keep("SortDown", m_sort_down ? "1" : "0");
+	ShowBots();
+}
+
+void BotsWindow::ShowOffline(bool show)
+{
+	m_offline = show;
+	SidlWindow *wnd = m_windows->Find(Screen);
+	if (SidlWindow::Control *box = wnd ? wnd->Find("BOTW_Offline") : nullptr) {
+		box->checked = show;
+		box->decal = show ? "A_CheckBoxPressed" : "A_CheckBoxNormal";
+	}
 }
 
 void BotsWindow::EnableButtons()
@@ -435,8 +509,7 @@ void BotsWindow::Frame(uint64_t now_ms)
 	}
 	if (m_background != m_saved_background && now_ms - m_background_ms > 1000) {
 		m_saved_background = m_background;
-		if (m_host.save)
-			m_host.save("Background", std::to_string(m_background));
+		Keep("Background", std::to_string(m_background));
 	}
 }
 
@@ -482,6 +555,10 @@ bool BotsWindow::Click(const std::string &window, const std::string &control)
 	if (window != Screen || !m_windows)
 		return false;
 	SidlWindow *wnd = m_windows->Find(Screen);
+	if (SidlWindow::Control *list = control == BotList && wnd ? wnd->Find(BotList) : nullptr; list && list->header_clicked >= 0) {
+		SortBy(std::exchange(list->header_clicked, -1));
+		return true;
+	}
 	const std::string bot = Selected(BotList), group = Selected(GroupList);
 	struct Command
 	{
@@ -501,6 +578,11 @@ bool BotsWindow::Click(const std::string &window, const std::string &control)
 		m_host.command("group recall " + group);
 	else if (control == "BOTW_Delete" && !group.empty())
 		m_host.command("group delete " + group);
+	else if (control == "BOTW_Offline") {
+		ShowOffline(!m_offline);
+		Keep("Offline", m_offline ? "1" : "0");
+		ShowBots();
+	}
 	else if (control == "BOTW_Save")
 		SaveGroup();
 	else if (control == "BOTW_Make")

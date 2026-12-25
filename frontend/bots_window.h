@@ -6,7 +6,8 @@
 // new one, and the brain's log. Each button is a /bot command.
 //
 // Its background can be made see-through by itself, its text left as it is (the window menu's Alpha takes the
-// text along): the log page's slider, kept as [BotsWindow] Background in the character's layout.
+// text along): the log page's slider, kept as [BotsWindow] Background in the character's layout. So are the Bots
+// page's Show offline (Offline) and the column it's sorted by (Sort, and SortDown).
 
 #include "bot_groups.h"
 #include "bot_hooks.h"
@@ -20,6 +21,15 @@
 class CreationRules;
 class SidlDefinitions;
 class WindowManager;
+
+// The Bots page's list, a row each.
+struct BotRow
+{
+	std::vector<std::string> cells;
+	uint32_t color = 0xffffff;
+};
+// By a column: levels and percents as numbers, blanks last either way round, and by name where they're the same.
+void SortBotRows(std::vector<BotRow> &rows, int column, bool down);
 
 class BotsWindow
 {
@@ -47,6 +57,10 @@ public:
 
 private:
 	std::string Selected(const char *list) const; // the row's first column
+	void ShowBots();
+	void SortBy(int column); // the other way round if it's by that already
+	void ShowOffline(bool show);
+	void Keep(const char *key, const std::string &value);
 	void ShowRaces();
 	void ShowLog(bool again);
 	void EnableButtons();
@@ -58,6 +72,9 @@ private:
 	const CreationRules *m_rules = nullptr;
 	Host m_host;
 	std::vector<BotHooks::Info> m_bots;
+	bool m_offline = true; // those that aren't in the game are listed too
+	int m_sort = -1;       // the column; -1 as they were made
+	bool m_sort_down = false;
 	std::deque<BotHooks::Note> m_notes;
 	uint64_t m_note = 0; // the last one's serial
 	uint64_t m_log_ms = 0;

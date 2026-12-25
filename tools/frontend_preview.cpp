@@ -27,6 +27,7 @@
 // with Shift+click, sends it, clicks the link in the chat (OP_ItemLinkResponse) and links the item
 // display's item from its icon.
 
+#include "default_ui.h"
 #include "animations.h"
 #include "ini_file.h"
 #include "load_stats.h"
@@ -1067,9 +1068,9 @@ namespace
 				frontend.OnEvent({InputEvent::Type::MouseUp, x, y});
 				run(300);
 			}
-			else if (verb == "press" || verb == "tab" || verb == "pick" || verb == "fill" || verb == "rows" || verb == "size") {
+			else if (verb == "press" || verb == "tab" || verb == "pick" || verb == "fill" || verb == "rows" || verb == "size" || verb == "heading") {
 				// "press WINDOW CONTROL"; "tab WINDOW TABBOX N"; "pick WINDOW LIST TEXT" clicks the row starting so;
-				// "fill WINDOW BOX TEXT"; "rows WINDOW LIST" prints it; "size WINDOW W H".
+				// "fill WINDOW BOX TEXT"; "rows WINDOW LIST" prints it; "size WINDOW W H"; "heading WINDOW LIST N" clicks a column's.
 				std::istringstream in(arg);
 				std::string window, id, rest;
 				in >> window >> id;
@@ -1109,6 +1110,10 @@ namespace
 						continue;
 					}
 					at = wnd->ListRowRect(*c, row);
+				}
+				if (verb == "heading") {
+					Rect edge = wnd->SeparatorRect(*c, std::atoi(rest.c_str())); // its right one
+					at = {edge.x - 6, edge.y, 2, edge.h};
 				}
 				Rect area = frontend.ScreenArea();
 				int x = area.x + at.x + std::min(at.w / 2, 40), y = area.y + at.y + at.h / 2;
@@ -7062,6 +7067,8 @@ int main(int argc, char **argv)
 
 	FrontEndConfig config;
 	config.ui_dir = argv[2];
+	if (std::getenv("GB_DEFAULT_UI")) // as Gnomebrew.exe has it; else the windows are where the skin puts them
+		config.default_ui = DefaultUiLayout();
 	// "settings": the plain replay, reading OUTDIR/Gnomebrew.ini (its [Filters] and the rest).
 	if (replay && argc >= 7 && (std::string(argv[6]) == "options" || std::string(argv[6]) == "settings" || std::string(argv[6]) == "mouse" || std::string(argv[6]) == "alarm" || std::string(argv[6]) == "keys"))
 		config.settings_ini = std::string(argv[2]) + "/Gnomebrew.ini"; // the keymap's saves

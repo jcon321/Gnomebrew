@@ -105,6 +105,7 @@ add_library(eqrules STATIC
     frontend/pvp_rules.cpp
     frontend/raid_state.cpp
     frontend/skills.cpp
+    frontend/strikes.cpp
 )
 target_include_directories(eqrules PUBLIC frontend)
 target_link_libraries(eqrules PUBLIC eqcore)
@@ -136,6 +137,17 @@ add_library(eqrender STATIC
 target_include_directories(eqrender PUBLIC render)
 target_link_libraries(eqrender PUBLIC eqcore Threads::Threads)
 target_compile_options(eqrender PRIVATE ${MYCLIENT_WARNINGS})
+
+# frontend/default_ui.ini, built in: the window layout new characters start with. A line a literal, since MSVC
+# takes no long ones.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/frontend/default_ui.ini)
+file(READ ${CMAKE_CURRENT_SOURCE_DIR}/frontend/default_ui.ini DEFAULT_UI_TEXT)
+string(REPLACE "\r" "" DEFAULT_UI_TEXT "${DEFAULT_UI_TEXT}")
+string(REPLACE "\\" "\\\\" DEFAULT_UI_TEXT "${DEFAULT_UI_TEXT}")
+string(REPLACE "\"" "\\\"" DEFAULT_UI_TEXT "${DEFAULT_UI_TEXT}")
+string(REPLACE "\n" "\\n\"\n\t\t\"" DEFAULT_UI_TEXT "${DEFAULT_UI_TEXT}")
+set(DEFAULT_UI_TEXT "\"${DEFAULT_UI_TEXT}\"")
+configure_file(frontend/default_ui.cpp.in ${CMAKE_CURRENT_BINARY_DIR}/default_ui.cpp @ONLY)
 
 # frontend: the login/server-select screens. The logic and drawing are portable (text too:
 # FreeType); only the window and input glue (win32_main.cpp) are Windows-specific.
@@ -188,6 +200,8 @@ add_library(eqfrontend STATIC
     frontend/guild.cpp
     frontend/ranged_attack.cpp
     frontend/melee_attack.cpp
+    frontend/auto_abilities.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/default_ui.cpp
     frontend/death.cpp
     frontend/friends.cpp
     frontend/inspect_window.cpp
@@ -262,7 +276,6 @@ add_library(eqbots STATIC
     bots/healing.cpp
     bots/party.cpp
     bots/spell_use.cpp
-    bots/strikes.cpp
     bots/trail.cpp
     bots/walk.cpp
     bots/flank.cpp

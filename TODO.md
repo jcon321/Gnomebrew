@@ -2120,13 +2120,14 @@ rules of its own.
     - **Not checked:** buffs with reagents, and in a raid (with the game's own player as the leader they're checked).
     - **To do:** the brain's missing jobs: damage over time, a shadow knight's spells, cures, resurrection, resist debuffs, snares, off-tanks, pets, Lay on Hands, Harm Touch,
       Feign Death, disciplines, bows and throwing. Choosing who tanks: the player does only as a warrior, paladin or shadow knight.
-    - **Done:** combat abilities (`bots/strikes.*`): of those on the one timer (kick, bash, slam, backstab, the monk's), the one worth
-      most for its time. A monk's Mend.
+    - **Done:** combat abilities (`frontend/strikes.*`): of those on the one timer (kick, bash, slam, backstab, the monk's), the one worth
+      most for its time. A monk's Mend. The player's own character does the same while auto attack's on, Mend aside, with Taunt as a tank
+      (`frontend/auto_abilities.cpp`, `[SinglePlayer] AutoAbilities`).
     - **Done:** a bot added with `/bot add` is invited into the player's group once it's in their zone, if there's room
       (`BotGather::Added`).
-    - **To do:** the bots' window, Bots page (`frontend/bots_window.*`): a checkbox that hides the offline ones, kept with the
-      character's layout as the page's other settings are.
-    - **To do:** the same list sorted by a click on a column's header, and the other way round by a second.
+    - **Done:** the bots' window, Bots page: Show offline, and sorted by a click on a column's heading (the other way round by a second);
+      both kept with the character's layout.
+    - **Done:** walking bots stay on top of the ground where it bulges between them and where they're going (`Bot::KeepAboveGround`).
     - **To do:** phase 3's hiring that syncs by itself, a bench, and orders kept from one game to the next.
     - **To do:** the later phases.
     - **To do:** the other zone's weather after a switch into it (the bot has had its `OP_Weather`).

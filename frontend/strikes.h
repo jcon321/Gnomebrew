@@ -1,11 +1,15 @@
 #pragma once
 
-// Which of its combat abilities a character should use (HeadlessClientBots.md, Abilities). The server
+// Which of its combat abilities a character should use, a bot or our own (HeadlessClientBots.md, Abilities). The server
 // (Client::OPCombatAbility) has kick, bash, slam, backstab and all the monk's strikes on one timer, so using one
 // is not using the others: it's the best for its time. No sessions, so it's tested on its own.
 
 #include <cstdint>
 #include <functional>
+#include <map>
+
+struct ZoneItem;
+struct ZoneProfile;
 
 struct Striker
 {
@@ -34,4 +38,6 @@ namespace Strikes
 	const char *Name(int skill, int race); // "round kick"; 21 is an iksar's tail rake
 	int ShownAs(int skill); // the kind of blow the zone tells everyone of (SkillDamageTypes)
 	Strike Best(const Striker &who);
+	// `me` and what they wear; keeps a reference to `me`.
+	Striker StrikerOf(const ZoneProfile &me, const std::map<int16_t, ZoneItem> &items, int race);
 }

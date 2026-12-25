@@ -417,6 +417,12 @@ namespace
 			"gets you into zones that need a flag (most Planes of Power) and prints [GM Debug] kill reports.\n"
 			"0 = an ordinary player. Read as Gnomebrew starts, for the next time the server does. Default: 0",
 			Check(Page::Gnomebrew, "Single Player GM", true)},
+		{"SinglePlayer", "AutoAbilities", "1",
+			"1 = while auto attack is on, the character you play uses its combat abilities by itself, as its\n"
+			"bots do: the best of kick, bash, slam, backstab and the monk strikes, and Taunt as a warrior,\n"
+			"paladin or shadow knight when your target is on somebody else. 0 = only when you click them.\n"
+			"SINGLE PLAYER only. Default: 1",
+			Check(Page::Gnomebrew, "Automatic combat abilities")},
 		{"SinglePlayer", "Release", "",
 			"The server release SINGLE PLAYER runs: the one you last picked from its question, kept until\n"
 			"you pick another (Gnomebrew writes it). Default: empty",

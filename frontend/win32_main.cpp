@@ -13,6 +13,7 @@
 //   Gnomebrew.exe --eqdir C:\TAKP --login 192.168.0.18:6000 --size 1920x1080
 //   Gnomebrew.exe --replay replays\Name-20261022-124815.eqr   (straight into the recorded zone, no server)
 
+#include "default_ui.h"
 #include "held_cursor.h"
 #include "eqstr.h"
 #include "spell_file.h"
@@ -766,6 +767,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
 	}
 	if (record_packets)
 		config.record_dir = Narrow(exe_dir) + "\\replays";
+	config.default_ui = DefaultUiLayout();
 	config.ui_dir = Narrow(exe_dir); // UI_<character>_<server>.ini, as eqgame keeps them in its folder
 	config.settings_ini = Narrow(ini);
 	if (!login.empty()) {

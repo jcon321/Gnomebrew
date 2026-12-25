@@ -22,6 +22,8 @@ public:
 	bool Clear(const Place &from, const Place &to) const;
 	// The highest floor from `up` over a place to `down` under it.
 	bool Floor(const Place &at, float up, float down, float &z) const;
+	// Feet that are under a floor, by no more than `up`, onto it. Never down to one: they may be swimming.
+	void Raise(Place &feet, float up) const;
 	// Whether somebody can walk straight from one place to another, both on the floor: no wall, no ledge.
 	// With `steps`, the places on the way, each on the floor.
 	bool CanWalk(const Place &from, const Place &to, std::vector<Place> *steps = nullptr) const;

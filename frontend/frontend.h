@@ -105,6 +105,7 @@ struct FrontEndConfig
 	int last_character = 0; // character select slot to start on (LastCharSel)
 	uint16_t world_port = 9000;
 	std::string record_dir; // each zone session's packets go to a packet log (.eqr) here; empty: none
+	const char *default_ui = nullptr; // the layout a character without one starts with (default_ui.h); none: the skin's own places
 	std::string ui_dir;     // where the UI_<character>_<server>.ini window layouts go; empty: not kept
 	// What eqmain hands eqgame at the block's +0x9b4 (DAT_00807dcc): a session's seconds, for the
 	// time left window. TAKP's eqmain never sets it, nor do we: 0 (the preview's test sets one).
@@ -118,6 +119,7 @@ struct FrontEndConfig
 	render::LuclinModels luclin_models; // the player races drawn with their Luclin models (UseLuclin*), none by default
 	bool char_select_anim_window = true; // our Animations window at character select (CharSelectAnimWindow)
 	bool char_select_emotes = false;     // character select's random animations include socials' (CharSelectEmotes)
+	bool auto_abilities = true;          // [SinglePlayer] AutoAbilities: our combat abilities by themselves (AutoAbilities)
 	bool attack_on_assist = false;       // /assist on|off (AttackOnAssist): the assist's answer turns auto attack on
 	bool combat_music = true;            // /combatmusic on|off (CombatMusic): auto attack plays the combat music
 	int loot_no_drop = 0;                // /lootnodrop (LootNoDrop): 0 always ask, 1 for what we can't use, 2 never
@@ -733,6 +735,7 @@ private:
 	// the fatigue of a swing or shot, and DoPassageOfTime's readying of the secondary hand (by the
 	// primary's delay, `primary_delay`, when it holds no weapon).
 	void MeleeControls();
+	void AutoAbilities(); // ours: auto_abilities.cpp
 	void MeleeAttack(int16_t hand, uint16_t target);
 	void AttackBegins();
 	void AttackFatigue(const ZoneItem *weapon);
@@ -938,8 +941,8 @@ private:
 	void FiltersChanged();
 	// EQPlayer::CanIHitTarget (@00509e09) from us: not invulnerable, a target that isn't us,
 	// AllowedToAttack, in sight (CastRay), within get_melee_range plus `extra` and in front of us;
-	// says why not.
-	bool CanIHitTarget(uint16_t id, float extra = 0);
+	// says why not, unless `quiet`.
+	bool CanIHitTarget(uint16_t id, float extra = 0, bool quiet = false);
 	bool AllowedToAttack(const ZoneSpawn &target) const; // EQPlayer::AllowedToAttack (@0050996a), melee
 	float MeleeRange(uint16_t id) const;  // get_melee_range (@004f3898) between us and a spawn
 	float GroundDistance(uint16_t id) const; // CDisplay::PlayerDistance(us, spawn, 0): across the ground
@@ -1219,6 +1222,9 @@ private:
 	uint64_t m_secondary_timer_ms = 0; // ActorInfo +0xd0: the secondary hand's swing
 	bool m_secondary_ready = false;    // DAT_007cd845
 	uint32_t m_random = 0x5eed1234u;
+	uint64_t m_strike_ready_ms = 0; // AutoAbilities: since when the combat timer's been out
+	uint16_t m_foe = 0, m_foe_on = 0; // our target, and whom it swung at last
+	uint64_t m_foe_ms = 0;
 	int m_last_attack = 0;          // ActorInfo's LastAttack: 11 shooting, 13 the primary's swing
 	bool m_ranged_look = false;     // the held items changed for shooting or back: our model again
 	int16_t m_held_slot = 0;        // a hand (13, 14) whose own item UpdateItemSlot put back since; 0 none
@@ -1403,6 +1409,7 @@ private:
 	CharacterState SaveCharacter();
 	void RestoreCharacter(const CharacterState &state);
 	std::string UiLayoutPath(const std::string &character) const;
+	bool StartUiLayout(); // default_ui in a file that isn't there yet; whether it was written
 	// CEverQuest_EnterZone's StartWorldDisplay: the zone's view made, us in it.
 	void StartZoneView();
 	void ShowOurLook(); // our model, as we look and what we hold

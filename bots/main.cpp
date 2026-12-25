@@ -45,7 +45,7 @@ namespace
 			"      say TEXT          (a GM's #commands too)\n"
 			"      target NAME|self  the nearest spawn whose name starts so\n"
 			"      invite NAME       into the group\n"
-			"      walk X Y [Z]      straight there, at a run\n"
+			"      walk X Y [Z]      straight there, at a run (over the ground, with --maps)\n"
 			"      zone ID           ask to zone, where they stand\n"
 			"      attack NAME|NAME  target the nearest NPC whose name starts so (or so) and fight it to the end,\n"
 			"        [S]             or with S for that many seconds\n"
@@ -55,8 +55,8 @@ namespace
 			"      drill on|off      the bots cast their cheapest heal on us over and over\n"
 			"      come, sync, buff  as /bot come all, sync all and buff all\n"
 			"      stay, follow      as /bot stay and /bot follow\n"
-			"      walls [N]         with --maps: how often each bot has gone through a wall since the last one, and\n"
-			"                        fail over N\n"
+			"      walls [N]         with --maps: how often each bot has gone through a wall since the last one (over N:\n"
+			"                        fail), and how often it was under the ground\n"
 			"      blows [P]         from where each bot has swung since the last one, and fail under P percent from\n"
 			"                        behind\n"
 			"      buffs             print what's on everyone, with the minutes left\n"
@@ -136,8 +136,8 @@ namespace
 		{
 			Place at;
 			uint32_t zone = 0;
-			int steps = 0, walls = 0;
-			float far = 0;
+			int steps = 0, walls = 0, under = 0;
+			float far = 0, deepest = 0;
 		};
 		void Look(Party &party)
 		{
@@ -160,6 +160,14 @@ namespace
 							at.x, at.y, at.z, bot->Doing().c_str());
 					}
 				}
+				if (routes && c.zone == me.zone_id && moved > 0.1f && moved < 20) {
+					const float size = bot->Connection().Zone().Self().size;
+					const float feet = at.z - (size > 0 ? size : 6) * 0.625f;
+					if (float z = 0; routes->Walls().Floor({at.x, at.y, feet}, 8, 0, z) && z - feet > 0.5f) {
+						++c.under;
+						c.deepest = std::max(c.deepest, z - feet);
+					}
+				}
 				c.at = at;
 				c.zone = me.zone_id;
 			}
@@ -168,7 +176,7 @@ namespace
 		{
 			auto counts = m_bots;
 			for (auto &[name, c] : m_bots)
-				c.steps = c.walls = 0, c.far = 0;
+				c.steps = c.walls = c.under = 0, c.far = c.deepest = 0;
 			return counts;
 		}
 
@@ -294,7 +302,8 @@ namespace
 				const bool limit = static_cast<bool>(in >> most);
 				bool over = false;
 				for (const auto &[name, c] : walked.Take()) {
-					printf("          %s walked %.0f in %d steps, %d through a wall\n", name.c_str(), c.far, c.steps, c.walls);
+					printf("          %s walked %.0f in %d steps, %d through a wall, %d under the ground (%.1f at most)\n", name.c_str(), c.far, c.steps,
+						c.walls, c.under, c.deepest);
 					over |= limit && c.walls > most;
 				}
 				return over ? Fail("through too many") : Done();
@@ -336,6 +345,11 @@ namespace
 				Place next = StepTowards(here, to, TickDistance(0.7f) * static_cast<float>(std::min<uint64_t>(now_ms - m_step_ms, 250)) / 50);
 				m_step_ms = now_ms;
 				bool there = FlatDistance(next, to) < 0.5f;
+				if (const ZoneRoutes *routes = party.Maps().In(zone.Profile().zone_id)) { // on the ground, as a player's
+					const float body = (zone.Self().size > 0 ? zone.Self().size : 6) * 0.625f;
+					if (float z = 0; routes->Walls().Floor({next.x, next.y, here.z - body}, 5, 12, z))
+						next.z = z + body;
+				}
 				Move(zone, next, there ? 0 : 0.7f, FlatDistance(here, to) > 1 ? HeadingTo(here, to) : zone.Profile().heading);
 				return there && Done();
 			}

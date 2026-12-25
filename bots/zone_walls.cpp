@@ -321,6 +321,11 @@ bool ZoneWalls::Floor(const Place &at, float up, float down, float &z) const
 	return true;
 }
 
+void ZoneWalls::Raise(Place &feet, float up) const
+{
+	Floor(feet, up, 0, feet.z);
+}
+
 bool ZoneWalls::CanWalk(const Place &from, const Place &to, std::vector<Place> *steps) const
 {
 	constexpr float Stride = 4;

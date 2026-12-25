@@ -5,6 +5,7 @@
 #include "bot_connection.h"
 #include "party.h"
 #include "bot_groups.h"
+#include "bots_window.h"
 #include "bot_runner.h"
 #include "brain.h"
 #include "new_bot.h"
@@ -2359,6 +2360,22 @@ TEST(BotGroupsKeepAndGather)
 	CHECK(next({info("Oak", true, 2)}, 100000).empty() && !gather.Busy());
 }
 
+TEST(BotRowsSort)
+{
+	auto order = [](int column, bool down) {
+		std::vector<BotRow> rows = {{{"Oak", "9", "Warrior", "100%"}}, {{"elm", "10", "Cleric", ""}}, {{"Fern", "10", "Druid", "85%"}}};
+		SortBotRows(rows, column, down);
+		std::string all;
+		for (const BotRow &row : rows)
+			all += row.cells[0] + " ";
+		return all;
+	};
+	CHECK(order(0, false) == "elm Fern Oak " && order(0, true) == "Oak Fern elm ");
+	CHECK(order(1, false) == "Oak elm Fern " && order(1, true) == "elm Fern Oak "); // 9 under 10; the same by name
+	CHECK(order(3, false) == "Fern Oak elm " && order(3, true) == "Oak Fern elm "); // no telling: last
+	CHECK(order(2, false) == "elm Fern Oak " && order(7, true) == "elm Fern Oak "); // no such column: by name
+}
+
 // The bots' brain (bots/brain.h): who does what in a fight.
 namespace
 {
@@ -2948,6 +2965,37 @@ TEST(WallsAndFloors)
 	CHECK(!walls.Load((TempDir() / "nowhere.map").string(), error) && !error.empty());
 	error.clear();
 	CHECK(!walls.Load(WriteTemp("short.map", MapFile(WalledRoom()).substr(0, 60)), error) && !error.empty());
+}
+
+TEST(BotsWalkOverHills)
+{
+	// A ridge 10 high across the way, 20 to each side of x 0.
+	ZoneWalls hill;
+	auto side = [](float x0, float z0, float x1, float z1) {
+		return std::vector<Place>{{x0, -50, z0}, {x1, -50, z1}, {x1, 50, z1}, {x0, -50, z0}, {x1, 50, z1}, {x0, 50, z0}};
+	};
+	std::vector<Place> corners = side(-60, 0, -20, 0);
+	for (const auto &more : {side(-20, 0, 0, 10), side(0, 10, 20, 0), side(20, 0, 60, 0)})
+		corners.insert(corners.end(), more.begin(), more.end());
+	hill.Build(corners);
+	auto deepest = [&](bool raised) {
+		Walker bot;
+		bot.at = {-40, 0, 0};
+		float under = 0;
+		for (int i = 0; i < 200 && FlatDistance(bot.at, {40, 0, 0}) > 2; ++i) {
+			bot.Step({40, 0, 0}, 0.7f, 50);
+			if (raised)
+				hill.Raise(bot.at, 4);
+			if (float z = 0; hill.Floor(bot.at, 20, 0, z))
+				under = std::max(under, z - bot.at.z);
+		}
+		return under;
+	};
+	CHECK(deepest(false) > 8 && deepest(true) < 0.01f);
+	Place swimmer = {0, 0, 30}, below = {0, 0, 2};
+	hill.Raise(swimmer, 4);
+	hill.Raise(below, 4);
+	CHECK(swimmer.z == 30 && below.z == 2); // neither down to it, nor up from far under
 }
 
 TEST(RoutesGoRoundWalls)
