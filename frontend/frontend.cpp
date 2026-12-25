@@ -3021,8 +3021,11 @@ void FrontEnd::EnterZoneScreen(bool zoning)
 		m_hired = false;
 		m_chats.Detach();
 		m_chats.Main().Clear();
-		m_game_values.target = 0;
 	}
+	// CDisplay::StopWorldDisplay and CEverQuest_EnterZone. Home again in the zone we died in, whoever we had
+	// targeted would still be there, by the same id.
+	m_game_values.target = 0;
+	m_debug.SelectTarget(0);
 	m_time_of_day.clear();
 	m_spell_book.Deactivate(); // a new zone starts standing, the book closed
 	m_spell_cast.Reset();

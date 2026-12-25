@@ -3510,7 +3510,9 @@ eqgame's `OP_MoveItem`.
   (the options saved, `EQ_PC::PrepareForRepop`: the bind point as the zone entry, buffs, stats and
   memorized spells cleared, coins from level 10) and `MoveToZone(ZoneBoundId,
   "repop_to_home_at_death", 1, 10)`: `OP_ZoneChange` to the profile's `bind_point_zone[0]` (@3784)
-  with reason 10, then zoning as through a zone line. EQMacEmu's `Client::GoToDeath` has the bind
+  with reason 10, then zoning as through a zone line, bound in this very zone or not (only a teleport,
+  `CDisplay::DoTeleportB`, stays in the zone). The target goes as at any zoning (`StopWorldDisplay`,
+  `CEverQuest_EnterZone`). EQMacEmu's `Client::GoToDeath` has the bind
   transfer waiting for that request (and drops a dead client that never sends it). The next zone's
   profile gives back what `PrepareForRepop` cleared, so we don't clear it ourselves. Checked with
   the sewer rat recording below through `frontend_preview`: the message 2 s after the death, then
