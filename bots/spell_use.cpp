@@ -10,7 +10,7 @@
 namespace
 {
 	constexpr int SpaHp = 0, SpaAttackSpeed = 11, SpaCharm = 22, SpaMez = 31, SpaRoot = 99;
-	constexpr int SingleTarget = 5;
+	constexpr int SingleTarget = 5, Tap = 13; // target types
 
 	struct Want
 	{
@@ -57,11 +57,16 @@ const char *SpellUseName(SpellUse use)
 	}
 }
 
+bool Taps(const SpellInfo &spell)
+{
+	return spell.target_type == Tap;
+}
+
 SpellUse UseOf(const SpellInfo &spell, int level)
 {
 	if (HealAmount(spell, level) > 0)
 		return SpellUse::Heal;
-	if (spell.good_effect || spell.target_type != SingleTarget || spell.HasSpa(SpaCharm))
+	if (spell.good_effect || (spell.target_type != SingleTarget && !Taps(spell)) || spell.HasSpa(SpaCharm))
 		return SpellUse::None;
 	if (spell.duration_formula == 0)
 		return EffectValue(spell, level, SpaHp) < 0 ? SpellUse::Nuke : SpellUse::None;

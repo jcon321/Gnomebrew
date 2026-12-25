@@ -4,7 +4,9 @@
 // own table, extracted by running the decompiled function.
 
 #include <cstdint>
+#include <map>
 
+struct ZoneItem;
 struct ZoneProfile;
 
 namespace Skills
@@ -35,6 +37,10 @@ namespace Skills
 	// own level for one we haven't (254 and 255 are "can't"), or 0. A level under the highest we've
 	// reached counts as up to two more, to it.
 	int HasSkill(const ZoneProfile &me, int skill);
+	// UseSkill's check for a bash: a shield (not a bag) in the secondary hand, or one of the three primaries that
+	// bash (11050, 10099, 14383), or with 2 Hand Bash (AA 0x4f) a two-handed slashing, blunt or piercing weapon
+	// (item types 1, 4, 35) in the primary.
+	bool CanBash(const ZoneProfile &me, const std::map<int16_t, ZoneItem> &items);
 
 	// The cap each class (1..15) reaches with an expansion on (__SkillDict +0x98..): where
 	// InitializeSkillData sets none, the same as Info::cap.

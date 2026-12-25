@@ -540,7 +540,8 @@ named in them ("see The ground", "see Keymap") are GameLogic.md's:
 - **Bots** (`/bot`, only after SINGLE PLAYER's login; anywhere else it isn't a command): headless characters
   that play beside you (`bots/`, HeadlessClientBots.md). `/bot add NAME CLASS [RACE]` makes one, on an account of its own, of a
   race picked at random if none's given; `/bot add NAME` brings back one that's made. A new one comes to where
-  you are; one brought back stays where it logged out, and so does the character you leave by a switch. `/bot come NAME`
+  you are; one brought back stays where it logged out, and so does the character you leave by a switch. One
+  you add is invited into your group once it's in your zone, if there's room. `/bot come NAME`
   summons one to you at once, from any zone or from round the corner if it's stuck (the server's `#botcome`: its `quests/lua_modules/gnomebrew-bots`, which SINGLE PLAYER
   turns on; an older server hasn't got it). `/bot sync [NAME]` brings one, or all of them, up to your level,
   and gives them your keys and zone flags if you're in the same zone (`#botsync`, the same scripts). Bots with
@@ -1103,7 +1104,7 @@ build/gnomebrew-bots --eqdir ../TAKP-Client/TAKPv2-1 --follow YOURNAME --bot USE
 - **`--follow NAME`**: whom they follow, someone playing with their own client. Bots accept a group invitation from them
   only. Or **`--leader USER:PASS:NAME`**, a character run here that does what **`--script FILE`** says (its steps are in
   the usage). Its `drill` and `measure` steps are the load test: CPU, the loop's time, cast answers and traffic;
-  `walls` counts the steps that went through a wall, and `blows` the swings from in front of an enemy, its side and behind.
+  `walls` counts the steps that went through a wall, and `blows` the swings from in front of an enemy, its side and behind, and the kicks, bashes and the like among them.
 - **`--seconds S`**, **`--login HOST[:PORT]`**, **`--record DIR`** (a `.eqr` per zone session) and **`-v`**.
 
 Ctrl-C camps everyone out. With a script, it exits 0 only if every step worked.

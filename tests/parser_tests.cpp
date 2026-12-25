@@ -13,6 +13,7 @@
 #include "trail.h"
 #include "walk.h"
 #include "flank.h"
+#include "strikes.h"
 #include "zone_routes.h"
 #include "bitmap.h"
 #include "block_compress.h"
@@ -2344,6 +2345,18 @@ TEST(BotGroupsKeepAndGather)
 	gather.Start({"Ash"}, false, 20000);
 	cant = "full";
 	CHECK(next({info("Elm", true, 2), info("Ash", true, 2)}, 20000) == "say full" && !gather.Busy());
+	// Just added: invited as it gets here, and not a word when it doesn't, or there's no room.
+	gather.Added("ash", 30000);
+	CHECK(next({}, 30000).empty() && next({info("Ash", false, 0)}, 31000).empty() && next({info("Ash", true, 9)}, 32000).empty());
+	cant.clear();
+	CHECK(next({info("Ash", true, 2)}, 40000) == "invite Ash");
+	members.insert("Ash");
+	CHECK(next({info("Ash", true, 2)}, 40250).empty() && !gather.Busy());
+	gather.Added("Oak", 50000);
+	CHECK(next({info("Oak", true, 9)}, 50000).empty() && next({info("Oak", true, 9)}, 91000).empty() && !gather.Busy());
+	gather.Added("Oak", 100000);
+	cant = "full";
+	CHECK(next({info("Oak", true, 2)}, 100000).empty() && !gather.Busy());
 }
 
 // The bots' brain (bots/brain.h): who does what in a fight.
@@ -2420,6 +2433,29 @@ TEST(BrainRunsAGroup)
 	CHECK(jobs[Enc].use == SpellUse::Slow && jobs[Wiz].use == SpellUse::Nuke && jobs[Clr].kind == Kind::None && jobs[Clr].fighting);
 	CHECK(jobs.count(You) == 0);
 	CHECK(!jobs[War].behind); // it would turn with the tank
+	{
+		// It's on somebody who isn't the tank: the rest wait, but not once it's well begun.
+		Brain early;
+		Picture q = party(now);
+		q.enemies = {EnemyOf(A, You, now)};
+		CHECK(early.Decide(q)[Wiz].kind == Kind::None && early.Tank() == War && early.Decide(q)[Wiz].watch == A);
+		q.enemies[0].hp = 90;
+		CHECK(early.Decide(q)[Wiz].use == SpellUse::Nuke);
+		q.enemies[0] = EnemyOf(A, War, now); // it's only just turned to the tank: they don't leave off for that
+		q.enemies[0].hitting_since = now;
+		CHECK(early.Decide(q)[Wiz].use == SpellUse::Nuke && Brain().Decide(q)[Wiz].kind == Kind::None);
+	}
+	{
+		// A lifetap costs more for its damage: only for one that's hurt.
+		Picture q = party(now);
+		q.members[3] = MemberOf(Wiz, "Nec", 11, {GemOf(SpellUse::Nuke, 100, 50), GemOf(SpellUse::Nuke, 90, 60)});
+		q.members[3].spells[1].taps = true;
+		q.enemies = {EnemyOf(A, War, now)};
+		q.enemies[0].hitting_since = now - 9000;
+		CHECK(Brain().Decide(q)[Wiz].spell == q.members[3].spells[0].spell);
+		q.members[3].hp = 500;
+		CHECK(Brain().Decide(q)[Wiz].spell == q.members[3].spells[1].spell);
+	}
 	{
 		Brain melee;
 		Picture q = party(now);
@@ -2504,6 +2540,7 @@ TEST(BrainRunsAGroup)
 
 	// Just taunted off the wizard: not yet. A stunned tank's still the tank.
 	p.enemies[0].hitting = War;
+	p.enemies[0].before = Wiz;
 	p.enemies[0].hitting_since = now - 500;
 	p.members[0].able = false;
 	CHECK(early.Decide(p)[Wiz].kind == Kind::None && early.Tank() == War);
@@ -2754,14 +2791,15 @@ TEST(GemsForEachClass)
 	SpellFile spells;
 	if (!dir || !spells.Load(std::string(dir) + "/spells_en.txt"))
 		return;
-	for (int cls : {2, 14, 12, 10, 6})
-		for (int level : {4, 12, 20, 34, 50, 60}) {
+	CHECK(UseOf(*spells.Find(341), 1) == SpellUse::Nuke && PowerOf(*spells.Find(341), 1) > 0 && Taps(*spells.Find(341))); // Lifetap
+	for (int cls : {2, 14, 12, 10, 6, 11})
+		for (int level : {1, 4, 12, 20, 34, 50, 60}) {
 			std::vector<const SpellInfo *> known;
 			for (int id = 1; id < 4000; ++id)
 				if (const SpellInfo *spell = spells.Find(id); spell && spell->ClassLevel(cls) <= level)
 					known.push_back(spell);
 			std::vector<int> gems = ChooseGems(known, cls, level);
-			CHECK(!gems.empty() && gems.size() <= 8);
+			CHECK((!gems.empty() || (cls == 14 && level == 1)) && gems.size() <= 8); // an enchanter starts with none of these
 			if (std::getenv("MYCLIENT_SHOW_GEMS")) {
 				printf("%s %d:", ClassName(static_cast<uint8_t>(cls)), level);
 				for (int id : gems)
@@ -3077,6 +3115,55 @@ TEST(MeleeGoesRoundBehind)
 		}
 	}
 	CHECK(still >= 60);
+}
+
+TEST(StrikesAreTheBestForTheirTime)
+{
+	using namespace Strikes;
+	std::map<int, int> known;
+	auto best = [&](int class_id, int level, auto &&change) {
+		Striker who;
+		who.class_id = class_id;
+		who.level = level;
+		who.skill = [&](int skill) { auto it = known.find(skill); return it != known.end() ? it->second : 0; };
+		change(who);
+		return Best(who).skill;
+	};
+	auto as_is = [](Striker &) {};
+	auto shield = [](Striker &who) { who.bashes = true, who.shield_ac = 15; };
+	auto big = [](Striker &who) { who.big = true; };
+
+	// A monk's, as it learns them: they're all on the one timer.
+	known = {{Kick, 10}};
+	CHECK(best(7, 1, as_is) == Kick);
+	known = {{Kick, 30}, {RoundKick, 30}};
+	CHECK(best(7, 5, as_is) == RoundKick);
+	known[TigerClaw] = known[EagleStrike] = known[Kick] = known[RoundKick] = 105;
+	CHECK(best(7, 20, as_is) == EagleStrike);
+	known[DragonPunch] = 130;
+	CHECK(best(7, 25, as_is) == DragonPunch);
+	known[FlyingKick] = 1;
+	CHECK(best(7, 30, as_is) == FlyingKick);
+	known.clear();
+	CHECK(best(7, 60, as_is) == 0);
+
+	// A warrior: with a shield it bashes. Without, it kicks, or slams when it's big, for the stun; from 55 a kick stuns too.
+	known = {{Kick, 149}, {Bash, 180}};
+	CHECK(best(1, 40, shield) == Bash && best(1, 60, shield) == Bash);
+	CHECK(best(1, 40, as_is) == Kick && best(1, 40, big) == Bash);
+	known[Kick] = known[Bash] = 200;
+	CHECK(best(1, 60, big) == Kick);
+	known = {{Bash, 180}};
+	CHECK(best(3, 40, as_is) == 0 && best(3, 40, shield) == Bash); // a paladin has no kick
+	known = {{Kick, 100}};
+	CHECK(best(4, 40, shield) == Kick);
+	known.clear();
+	CHECK(best(10, 40, big) == Bash && best(10, 40, shield) == 0); // a shaman: its race's, or none
+
+	// A rogue needs something to stab with.
+	known = {{Backstab, 100}};
+	CHECK(best(9, 20, as_is) == 0);
+	CHECK(best(9, 20, [](Striker &who) { who.pierces = true, who.weapon_damage = 6, who.big = true; }) == Backstab);
 }
 
 TEST(SightIsRoundTheCorner)

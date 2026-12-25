@@ -6,11 +6,12 @@ design. "Checked" means read in the source, not run.
 
 ## Where it was left
 
-The last thing done is melee from behind (Movement, 5). Nothing is half done in the code. Next, in the order suggested:
+The last thing done is combat abilities (The brain, as built: Abilities). Nothing is half done in the code. Next, in the order suggested:
 
-1. **Abilities besides taunt:** Backstab first, since rogues stand behind their enemy now but only swing; then Kick, Bash and the rest.
+1. **Damage over time**, which is most of what a necromancer does: only on an enemy that will live long enough, and not twice.
 2. **Cures and resurrection.** For buffs: resists, runes, short ones in a fight, and a choice of which each bot casts.
-3. **The rest of the brain:** resist debuffs, snares, off-tanks, pets; camp and crawl, mana breaks, recovering from a wipe.
+3. **The rest of the brain:** resist debuffs, snares, off-tanks, pets; camp and crawl, mana breaks, recovering from a wipe. With those:
+   Lay on Hands, Harm Touch, Feign Death, disciplines, bows and throwing.
 4. **The roster:** hiring that syncs by itself, a bench, and orders and stances kept from one game to the next.
 5. **Swimming:** bots go at their running speed in water, and others see them jump. It's looks for the most part: they still get
    there. The `.wtr` files say where water is; the damping is in `frontend/spawn_actor.cpp`.
@@ -661,7 +662,8 @@ and carries on, with no more than a few orders from you.
   tests give it made-up fights. `Party::Think` builds the picture and runs it every 250 ms, and at once after a death or a finished
   cast. Bots in another zone from you get a brain of their own.
 - `bots/spell_use.*`: what a spell is for in a fight (heal, nuke, mez, root, slow), told from its effects, and how many of each kind a class
-  keeps in its gems. Only single-target spells: one that hits an area would wake what's mezzed.
+  keeps in its gems. Only single-target spells: one that hits an area would wake what's mezzed. Lifetaps are nukes: the one that does most
+  for its mana is cast, and a tap counts double for a caster under 75% health. Damage over time isn't used yet, nor a shadow knight's taps.
 - **Tank:** your class if you're a warrior, paladin or shadow knight, else the best bot, else anyone who fights hand to hand. A bot tank
   taunts whatever is on somebody else, whoever is worst off first.
 - **Target:** yours, else the one it's on, else one that's awake. The mezzed come last, the first to wake first.
@@ -669,8 +671,22 @@ and carries on, with no more than a few orders from you.
   only below 50%.
 - **Adds:** mezzed again 6 s before they wake. Rooted if nobody can mez, while still on their way to someone. Given up on after
   three resists.
-- **Damage** waits until the enemy has been on the tank for 2 s, or 8 s into the fight if the tank can't get it. Casters keep
-  mana back (wizard 15%, enchanter 50%, healers 75%).
+- **Damage** waits until the enemy has been on the tank for 2 s, or is down to 90%, whoever has it, or 8 s into the fight. Once begun
+  on an enemy it goes on: it used to stop for 2 s each time the enemy looked away from the tank and back. Only a caster who's
+  just had it taunted off them still waits. Bots that wait have the enemy targeted: the zone tells only them its health. Casters keep mana back (wizard 15%, enchanter 50%, healers 75%).
+- **Abilities** (`bots/strikes.*`, `Bot::UseStrike`): the server has kick, bash, slam, backstab and every strike of a monk's on one timer
+  (`Client::OPCombatAbility`, `pTimerCombatAbility`), so a bot uses the one that's worth most for its time, as soon as the timer's out:
+  its damage over its reuse, haste and all. Taunt has a timer of its own.
+  - Monk: the best it knows. Kick, round kick (level 5), eagle strike (20), dragon punch or tail rake (25), flying kick (30). Tiger claw
+    loses to eagle strike by the time it's learned well.
+  - Warrior: bash with a shield (it adds the shield's armor, up to a fifth of the level and 2, and can stun), else kick. An ogre, troll or
+    barbarian without a shield slams for the stun, until 55, when a kick stuns too.
+  - Paladin, shadow knight and cleric: bash, with a shield. Ranger and beastlord: kick. The big races: slam, whatever their class.
+  - Rogue: backstab, with a piercing weapon in the main hand. It waits up to 5 s for the enemy's back; from in front it's one more swing.
+  - If the blow doesn't show within a second it's tried again, twice.
+  - A monk mends itself under half its health (`Bot::Mend`), once the skill's over 50 and can't do harm.
+  - Checked on 2026-12-25 on the local server: a monk's flying kick every 8.5 s, a rogue's backstab every 10 s with 22 of 22 swings from behind,
+    a warrior's bash with a shield every 8 s. Not checked: slam, Mend.
 - **The log:** each decision is a `BotHooks::Note` (a number, the time, who, what, why), the last 500 kept, for the window to
   ask what's new, and `/bot log [COUNT]` shows the latest in chat.
 
@@ -699,7 +715,7 @@ with a warrior and a cleric. Not yet: you as the tank or the healer in a full gr
 Checked on 2026-12-24 on the local server: a level 59 cleric, druid and enchanter with a warrior leading ended with 5 to 7 buffs each,
 through two fights, with a GM giving mana. Then played with from the game itself, and they work well there. Not yet: reagents, a raid.
 
-What's missing: panic orders, off-tanks, resist debuffs, cures, resurrection, snares, pets, and class abilities besides taunt.
+What's missing: damage over time (most of what a necromancer does), a shadow knight's spells, panic orders, off-tanks, resist debuffs, cures, resurrection, snares, pets, Lay on Hands, Harm Touch, Feign Death and disciplines.
 A fight with one that runs is over 10 s after the last blow, even if it comes back. Without gear a warrior bot can't hold an enemy
 for long against a wizard's nukes.
 

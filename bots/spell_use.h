@@ -16,6 +16,8 @@ SpellUse UseOf(const SpellInfo &spell, int level);
 // How much of it at this level: hit points for a heal or a nuke, the highest level a mez works on, the
 // percent a slow takes off, a root's seconds.
 int PowerOf(const SpellInfo &spell, int level);
+// A nuke whose damage heals the caster (Lifetap and its line).
+bool Taps(const SpellInfo &spell);
 
 // Of the spells a character knows, the ones to have in the gems, the most needed first.
 std::vector<int> ChooseGems(const std::vector<const SpellInfo *> &known, int class_id, int level);

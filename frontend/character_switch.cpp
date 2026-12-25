@@ -99,7 +99,10 @@ void FrontEnd::BotCommand(const std::string &args)
 			answer(why);
 			return;
 		}
-		answer(m_ui.bots.add(bot, BotLogin()));
+		const std::string why = m_ui.bots.add(bot, BotLogin());
+		answer(why);
+		if (why.empty())
+			m_bot_gather.Added(bot.name, m_now_ms);
 	}
 	else if (what == "switch" && !name.empty())
 		m_switch_to = name; // between frames: a window may be what asked

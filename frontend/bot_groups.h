@@ -48,6 +48,9 @@ public:
 	void SetHost(Host host) { m_host = std::move(host); }
 	// `bring`: log in those who aren't, and fetch them. Else only whoever's in the zone is invited.
 	void Start(const std::vector<std::string> &bots, bool bring, uint64_t now_ms);
+	// One that's just been added: invited once it's in our zone, if there's room and we may. Nothing's said when not:
+	// nobody asked for it in so many words.
+	void Added(const std::string &bot, uint64_t now_ms);
 	void Clear() { m_waiting.clear(); }
 	void Forget(const std::string &bot);
 	bool Busy() const { return !m_waiting.empty(); }
@@ -57,7 +60,7 @@ private:
 	struct Waiting
 	{
 		std::string name;
-		bool bring = false, added = false;
+		bool bring = false, added = false, quiet = false;
 		uint64_t since_ms = 0, come_ms = 0, invited_ms = 0;
 		int invited = 0;
 	};

@@ -394,26 +394,7 @@ int Abilities::Rand()
 
 bool Abilities::CanBash() const
 {
-	// A shield (not a bag) in the secondary hand, or one of the three primaries that bash
-	// (11050, 10099, 14383), or with 2 Hand Bash (AA 0x4f) a two-handed slashing, blunt or piercing
-	// weapon (item types 1, 4, 35) in the primary.
-	const auto &items = m_zone->Items();
-	if (auto two_handed = items.find(Inventory::Primary);
-	    two_handed != items.end() && m_zone->Profile().aa_ranks[0x4f] != 0) {
-		int type = two_handed->second.item_type;
-		if (type == 1 || type == 4 || type == 35)
-			return true;
-	}
-	auto secondary = items.find(Inventory::Secondary);
-	if (secondary != items.end() && secondary->second.item_class == 0 && secondary->second.item_type == 8)
-		return true;
-	auto primary = items.find(Inventory::Primary);
-	if (primary != items.end()) {
-		uint16_t id = primary->second.id;
-		if (id == 11050 || id == 10099 || id == 14383)
-			return true;
-	}
-	return false;
+	return Skills::CanBash(m_zone->Profile(), m_zone->Items());
 }
 
 void Abilities::Use(int skill, uint64_t now_ms)

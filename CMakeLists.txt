@@ -262,6 +262,7 @@ add_library(eqbots STATIC
     bots/healing.cpp
     bots/party.cpp
     bots/spell_use.cpp
+    bots/strikes.cpp
     bots/trail.cpp
     bots/walk.cpp
     bots/flank.cpp

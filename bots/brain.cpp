@@ -13,6 +13,8 @@ namespace
 	constexpr uint64_t PlayersMs = 6000;     // the player's still on whom they hit this long ago
 	constexpr uint64_t SettledMs = 2000;     // it's the tank's once it's gone for them this long
 	constexpr uint64_t PickUpMs = 8000;      // the tank has had its chance by then
+	constexpr int WellBegun = 90;            // percent of its health left: whoever's on it has its eye by now
+	constexpr int Hurt = 75;                 // percent of a caster's own health: a lifetap's worth more to it
 	constexpr uint64_t RenewMs = 6000;       // a mez is cast again this long before it ends
 	constexpr float TooFar = 250;            // from the player: left behind
 	constexpr int GiveUp = 3;                // resists in a row
@@ -95,8 +97,10 @@ void ZoneWatch::Event(const ZoneSession::Event &event, const ZoneSession &zone, 
 	case Type::Damaged:
 		if (members.count(cast.target) != 0 && enemy(cast.caster)) {
 			BrainEnemy &e = At(cast.caster, now_ms);
-			if (e.hitting != cast.target)
+			if (e.hitting != cast.target) {
 				e.hitting_since = now_ms;
+				e.before = e.hitting;
+			}
 			e.hitting = cast.target;
 			e.hitting_ms = now_ms;
 			if (cast.type != 231) // it's swinging: awake
@@ -588,6 +592,8 @@ std::map<uint16_t, Job> Brain::Decide(const Picture &all)
 			say(m.name + " has mana again", std::to_string(m.ManaPercent()) + "%");
 	}
 
+	for (auto it = m_begun.begin(); it != m_begun.end();)
+		it = Find(p.enemies, *it) ? std::next(it) : m_begun.erase(it);
 	const BrainEnemy *main = PickMain(p);
 	if (uint16_t id = main ? main->id : 0; id != m_main) {
 		m_main = id;
@@ -623,8 +629,10 @@ std::map<uint16_t, Job> Brain::Decide(const Picture &all)
 		Control(p, *main, jobs);
 
 		// Damage waits for the tank, but not for ever.
-		const bool main_held = !tank || (main->hitting == tank->id && p.now_ms - main->hitting_since >= SettledMs) ||
-			(main->hitting != tank->id && p.now_ms - main->first_ms > PickUpMs);
+		const bool main_held = m_begun.count(main->id) != 0 || !tank || (main->hitting == tank->id && p.now_ms - main->hitting_since >= SettledMs) ||
+			(main->hitting != tank->id && p.now_ms - main->first_ms > PickUpMs) || main->hp <= WellBegun;
+		if (main_held)
+			m_begun.insert(main->id);
 		for (const BrainMember &m : p.members) {
 			if (!m.ours || !m.Fights() || !m.able || m.casting || jobs.count(m.id))
 				continue;
@@ -647,15 +655,18 @@ std::map<uint16_t, Job> Brain::Decide(const Picture &all)
 			}
 			const bool held = alone || main_held;
 			// Nukes: the most damage for the mana. Not from whoever it's on, nor for its last breath.
-			if (held && role != Role::Tank && foe->id != m.blind && foe->hp > 8 && (foe->hitting != m.id || !tank || alone)) {
+			const bool just_lost = foe->before == m.id && p.now_ms - foe->hitting_since < SettledMs; // taunted off us: let it settle
+			if (held && !just_lost && role != Role::Tank && foe->id != m.blind && foe->hp > 8 && (foe->hitting != m.id || !tank || alone)) {
 				const BrainSpell *best = nullptr;
+				// A tap heals too, which is worth as much again to one that's hurt.
+				auto worth = [&](const BrainSpell &s) { return s.taps && m.hp * 100 < m.max_hp * Hurt ? s.power * 2 : s.power; };
 				int most = 0; // little ones, when that's all it has mana for, only keep it from resting
 				for (const BrainSpell &s : m.spells)
 					if (s.use == SpellUse::Nuke)
 						most = std::max(most, s.power);
 				for (const BrainSpell &s : m.spells)
 					if (s.use == SpellUse::Nuke && s.ready && s.power * 3 >= most && (m.mana - s.mana) * 100 >= m.max_mana * NukeReserve(m.class_id) &&
-						(!best || s.power * std::max(best->mana, 1) > best->power * std::max(s.mana, 1)))
+						(!best || worth(s) * std::max(best->mana, 1) > worth(*best) * std::max(s.mana, 1)))
 						best = &s;
 				if (best) {
 					jobs[m.id] = CastJob(*best, foe->id, foe->name, "it's at " + std::to_string(foe->hp) + "%, my mana " +
@@ -692,6 +703,8 @@ std::map<uint16_t, Job> Brain::Decide(const Picture &all)
 			continue;
 		Job &job = jobs[m.id];
 		job.fighting = main != nullptr;
+		if (main && m.Fights() && job.kind == Job::Kind::None)
+			job.watch = main->id;
 		for (const BrainEnemy &e : p.enemies)
 			job.hunted |= e.hitting == m.id && e.mezzed_until <= p.now_ms && p.now_ms - e.hitting_ms < 4000;
 	}

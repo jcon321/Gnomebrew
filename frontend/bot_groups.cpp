@@ -118,6 +118,12 @@ void BotGather::Start(const std::vector<std::string> &bots, bool bring, uint64_t
 	}
 }
 
+void BotGather::Added(const std::string &bot, uint64_t now_ms)
+{
+	Start({bot}, false, now_ms);
+	m_waiting.back().quiet = true;
+}
+
 void BotGather::Frame(const std::vector<BotHooks::Info> &bots, uint32_t our_zone, uint64_t now_ms)
 {
 	if (our_zone == 0)
@@ -127,11 +133,13 @@ void BotGather::Frame(const std::vector<BotHooks::Info> &bots, uint32_t our_zone
 		m_waiting.end());
 	for (auto w = m_waiting.begin(); w != m_waiting.end();) {
 		auto drop = [&](const std::string &why) {
-			if (!why.empty())
+			if (!why.empty() && !w->quiet)
 				m_host.say(why);
 			w = m_waiting.erase(w);
 		};
 		auto info = std::find_if(bots.begin(), bots.end(), [&](const BotHooks::Info &i) { return Same(i.name, w->name); });
+		if (info != bots.end())
+			w->name = info->name; // not as it was typed
 		if (info != bots.end() && info->you) {
 			drop("");
 			continue;
@@ -141,7 +149,9 @@ void BotGather::Frame(const std::vector<BotHooks::Info> &bots, uint32_t our_zone
 			continue;
 		}
 		if (info == bots.end() || !info->online) {
-			if (!w->bring)
+			if (w->quiet)
+				++w; // logging in
+			else if (!w->bring)
 				drop(w->name + " isn't in the game.");
 			else if (!w->added) {
 				w->added = true;
@@ -158,6 +168,8 @@ void BotGather::Frame(const std::vector<BotHooks::Info> &bots, uint32_t our_zone
 			++w;
 			continue;
 		}
+		if (w->quiet && w->come_ms == 0)
+			w->come_ms = now_ms; // a new one comes by itself
 		if (w->bring && w->come_ms == 0) {
 			w->come_ms = now_ms;
 			if (std::string why = m_host.come(w->name); !why.empty())
@@ -167,7 +179,7 @@ void BotGather::Frame(const std::vector<BotHooks::Info> &bots, uint32_t our_zone
 			continue;
 		}
 		if (info->zone != our_zone) {
-			if (!w->bring)
+			if (!w->bring && !w->quiet)
 				drop(w->name + " isn't in your zone.  /bot come " + w->name + " brings them.");
 			else if (now_ms - w->come_ms > ComeMs)
 				drop(w->name + " couldn't come to you.");
@@ -188,6 +200,10 @@ void BotGather::Frame(const std::vector<BotHooks::Info> &bots, uint32_t our_zone
 			continue;
 		}
 		if (std::string why = m_host.cant_invite(); !why.empty()) {
+			if (w->quiet) {
+				drop("");
+				continue;
+			}
 			m_host.say(why);
 			m_waiting.clear();
 			return;

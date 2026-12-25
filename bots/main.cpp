@@ -3,6 +3,8 @@
 
 #include "load_meter.h"
 #include "party.h"
+#include "skills.h"
+#include "strikes.h"
 
 #include "eqstr.h"
 #include "spell_file.h"
@@ -89,6 +91,7 @@ namespace
 		struct Count
 		{
 			int front = 0, side = 0, back = 0; // Mob::InFrontMob's 56 degrees, BehindMob's 90
+			std::map<int, int> strikes; // by skill, those on the combat timer
 			int dodged = 0, parried = 0, blocked = 0, riposted = 0;
 			int All() const { return front + side + back; }
 		};
@@ -107,6 +110,8 @@ namespace
 					Count &c = m_bots[bot->Name()];
 					const float off = OffFront({it->second.x, it->second.y, it->second.z}, it->second.heading, {me.x, me.y, me.z});
 					++(off < 56 ? c.front : off > 90 ? c.back : c.side);
+					if (Skills::Get(event.cast.type).type == Skills::Combat)
+						++c.strikes[event.cast.type];
 					switch (event.cast.damage) {
 					case -1: ++c.blocked; break;
 					case -2: ++c.parried; break;
@@ -278,6 +283,8 @@ namespace
 				for (const auto &[name, c] : blows.Take()) {
 					printf("          %s swung %d times from in front, %d from the side, %d from behind; dodged %d, parried %d, blocked %d, riposted %d\n",
 						name.c_str(), c.front, c.side, c.back, c.dodged, c.parried, c.blocked, c.riposted);
+					for (const auto &[skill, count] : c.strikes)
+						printf("          %s: %d of them %s\n", name.c_str(), count, Strikes::Name(skill, 0));
 					under |= c.back * 100 < c.All() * least;
 				}
 				return under ? Fail("too few from behind") : Done();

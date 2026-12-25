@@ -1,5 +1,6 @@
 #include "skills.h"
 
+#include "inventory.h"
 #include "zone_session.h"
 
 #include <algorithm>
@@ -259,6 +260,20 @@ namespace Skills
 		if (info.level[cls - 1] <= level)
 			return value < 1 ? 1 : value;
 		return value > 0 ? racial : 0;
+	}
+
+	bool CanBash(const ZoneProfile &me, const std::map<int16_t, ZoneItem> &items)
+	{
+		const auto primary = items.find(Inventory::Primary), secondary = items.find(Inventory::Secondary);
+		if (primary != items.end()) {
+			const int type = primary->second.item_type;
+			if (me.aa_ranks[0x4f] != 0 && (type == 1 || type == 4 || type == 35))
+				return true;
+			const uint16_t id = primary->second.id;
+			if (id == 11050 || id == 10099 || id == 14383)
+				return true;
+		}
+		return secondary != items.end() && secondary->second.item_class == 0 && secondary->second.item_type == 8;
 	}
 
 	int ExpansionCap(int skill, int cls)

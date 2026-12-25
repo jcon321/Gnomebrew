@@ -5,6 +5,7 @@
 #include "opcodes.h"
 #include "skills.h"
 #include "spell_file.h"
+#include "strikes.h"
 
 #include <algorithm>
 #include <cmath>
@@ -134,6 +135,8 @@ void Bot::Settle(uint64_t now_ms)
 	m_sight = Sighting();
 	m_blind = 0;
 	m_flank.Clear();
+	m_strike = m_strikes_lost = 0;
+	m_strike_ms = m_mend_ms = 0;
 	m_scribing = m_scribe_tries = 0;
 	m_asked = Crossing();
 	m_accept_ms = m_raid_accept_ms = 0;
@@ -181,6 +184,13 @@ CharacterState Bot::Save(uint64_t now_ms) const
 				state.cast.recast_ms[m_cast.gem] = state.cast.fizzle_ms;
 		}
 	}
+	state.abilities.combat_last_ms = m_strike_ms;
+	state.abilities.combat_reuse_ms = m_strike_reuse_ms;
+	state.abilities.mend_ready_ms = m_mend_ready_ms;
+	if (now_ms < m_mend_ready_ms) {
+		state.abilities.available[Strikes::Mend] = false;
+		state.abilities.last_use[Strikes::Mend] = m_mend_ready_ms - Skills::Get(Strikes::Mend).reuse_ms;
+	}
 	state.attack = state.attack_sent = m_attacking;
 	// Ours, or else whom the player had when they left.
 	state.target = m_enemy != 0 ? m_enemy : m_cast.target != 0 ? m_cast.target : m_kept.target;
@@ -219,6 +229,10 @@ void Bot::TakeOver(CharacterState state, uint64_t now_ms)
 		m_cast.ends_ms = std::max(cast.timeout, now_ms);
 	}
 	m_eat_ms = m_kept.hunger_ms;
+	m_strike_ms = m_kept.abilities.combat_last_ms;
+	m_strike_reuse_ms = m_kept.abilities.combat_reuse_ms;
+	m_strike_ready_ms = m_strike_ms + Hastened(m_strike_reuse_ms);
+	m_mend_ready_ms = m_kept.abilities.mend_ready_ms;
 	m_frozen = m_kept.frozen;
 	m_helpless_until_ms = m_kept.stunned ? m_kept.stun_until_ms : 0;
 	zone.SetUpdateMode(m_frozen ? ZoneSession::UpdateMode::Frozen : ZoneSession::UpdateMode::Normal);
@@ -333,6 +347,8 @@ void Bot::Handle(const ZoneSession::Event &event, uint64_t now_ms, const PartyVi
 		const ZoneCast &hit = event.cast;
 		if (hit.damage > 0)
 			m_hits[hit.target].push_back({now_ms, hit.damage});
+		if (m_strike != 0 && hit.caster == me && hit.type == Strikes::ShownAs(m_strike))
+			m_strike = m_strikes_lost = 0; // it was made, whatever came of it
 		break;
 	}
 	case Type::Died:
@@ -468,6 +484,8 @@ void Bot::Handle(const ZoneSession::Event &event, uint64_t now_ms, const PartyVi
 			m_news = Name() + ": " + event.text.substr(Synced.size()) + ".";
 			m_log(event.text);
 		}
+		if (m_mend_ms != 0 && now_ms - m_mend_ms < 2000 && event.text == "Ability recovery time not yet met.")
+			m_mend_ready_ms = now_ms + 30000; // from before we came into the zone
 		// Why a cast or a blow didn't work: worth having in the log while we're at it.
 		if (m_cast.spell != 0)
 			m_log("(" + event.text + ")");
@@ -536,6 +554,9 @@ void Bot::Act(uint64_t now_ms, const PartyView &party)
 	if (ComeToLeader(now_ms, party))
 		return;
 	Eat(now_ms);
+	Mend(now_ms);
+	if (m_job.kind == Job::Kind::None && m_job.watch != 0 && m_connection.Zone().Spawns().count(m_job.watch) != 0)
+		Target(m_job.watch);
 	if (KeepCasting(now_ms, party) || CastJob(now_ms, party) || FollowOut(now_ms, party) || Fight(now_ms) ||
 		Follow(now_ms, party) || Drill(now_ms, party) || Scribe(now_ms) || Memorize(now_ms) || Buff(now_ms))
 		return;
@@ -700,6 +721,7 @@ BrainMember Bot::Describe(uint64_t now_ms) const
 		s.mana = spell->mana;
 		s.range = spell->range;
 		s.ready = now_ms >= m_gem_ready_ms[gem];
+		s.taps = Taps(*spell);
 		s.name = spell->name;
 		m.spells.push_back(s);
 	}
@@ -1220,9 +1242,76 @@ bool Bot::Fight(uint64_t now_ms)
 			m_taunt_ms = now_ms;
 			zone.SendSkill(ZoneOp::Taunt, &m_enemy, sizeof(m_enemy)); // Abilities' Taunt
 		}
+		UseStrike(level, it->second.heading, now_ms);
 	}
 	SetAttacking(true);
 	return true;
+}
+
+void Bot::UseStrike(const Place &enemy, float heading, uint64_t now_ms)
+{
+	constexpr uint64_t AnswerMs = 1000;
+	constexpr uint64_t StabWaitMs = 5000; // for its back to turn to us
+	ZoneSession &zone = m_connection.Zone();
+	const ZoneProfile &me = zone.Profile();
+	if (m_strike != 0 && now_ms - m_strike_ms > AnswerMs) {
+		// The zone's timer wasn't out, or it was out of reach: once more, but not for ever.
+		m_strike = 0;
+		if (++m_strikes_lost < 3)
+			m_strike_ready_ms = now_ms;
+	}
+	if (m_strike != 0 || now_ms < m_strike_ready_ms)
+		return;
+	Striker who;
+	who.class_id = me.class_id;
+	who.level = me.level;
+	const int race = zone.Self().race; // an illusion's too, as the zone goes by
+	who.big = race == 2 || race == 9 || race == 10;
+	who.bashes = Skills::CanBash(me, zone.Items());
+	if (auto it = zone.Items().find(Inventory::Secondary); it != zone.Items().end() && it->second.item_class == 0 && it->second.item_type == 8)
+		who.shield_ac = it->second.ac;
+	if (auto it = zone.Items().find(Inventory::Primary); it != zone.Items().end()) {
+		who.pierces = it->second.item_type == 2;
+		who.weapon_damage = it->second.damage;
+	}
+	who.skill = [&](int skill) { return Skills::HasSkill(me, skill); };
+	const Strike best = Strikes::Best(who);
+	if (best.skill == 0)
+		return;
+	const bool behind = OffFront(enemy, heading, Here()) > 90;
+	if (best.skill == Strikes::Backstab) {
+		// The zone has to have heard where we are. From in front it's only one more swing.
+		if (now_ms - m_stopped_ms < 400 || (!behind && now_ms - m_strike_ready_ms < StabWaitMs))
+			return;
+	}
+	const uint32_t target = m_enemy; // Abilities::UseCombatSkill's CombatAbility_Struct
+	const uint32_t body[3] = {target, 100, static_cast<uint32_t>(best.skill)};
+	zone.SendSkill(ZoneOp::CombatAbility, body, sizeof(body));
+	m_strike = best.skill == Strikes::Backstab && !behind ? 0 : best.skill; // that swing doesn't say what it was
+	m_strike_ms = now_ms;
+	m_strike_reuse_ms = best.reuse_ms;
+	m_strike_ready_ms = now_ms + Hastened(best.reuse_ms);
+	m_log(Strikes::Name(best.skill, race));
+}
+
+uint64_t Bot::Hastened(uint32_t reuse_ms) const
+{
+	const int speed = m_buffs.AttackSpeed(); // percent; 0 nothing changes it
+	return speed > 0 ? static_cast<uint64_t>(reuse_ms) * 100 / static_cast<uint64_t>(speed) : reuse_ms;
+}
+
+void Bot::Mend(uint64_t now_ms)
+{
+	constexpr int Hurt = 50;  // percent of our hit points left; it gives a quarter
+	constexpr int Knows = 50; // under this it can do harm
+	ZoneSession &zone = m_connection.Zone();
+	if (zone.Profile().class_id != 7 || now_ms < m_mend_ready_ms || Skills::HasSkill(zone.Profile(), Strikes::Mend) <= Knows ||
+		zone.MaxHp() <= 0 || BotConnection::CurrentHp(zone) * 100 >= zone.MaxHp() * Hurt)
+		return;
+	m_log("mending: hp " + std::to_string(BotConnection::CurrentHp(zone)) + "/" + std::to_string(zone.MaxHp()));
+	zone.SendSkill(ZoneOp::Mend);
+	m_mend_ms = now_ms;
+	m_mend_ready_ms = now_ms + Skills::Get(Strikes::Mend).reuse_ms;
 }
 
 void Bot::Target(uint16_t id)

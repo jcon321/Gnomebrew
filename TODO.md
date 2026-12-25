@@ -2118,15 +2118,23 @@ rules of its own.
       stacks, for the group at once when it pays; `/bot buff [NAME]` tops them up.
     - **To do:** buffs: resists, runes, short ones in a fight, and choosing which each bot casts.
     - **Not checked:** buffs with reagents, and in a raid (with the game's own player as the leader they're checked).
-    - **To do:** the brain's missing jobs: cures, resurrection, resist debuffs, snares, off-tanks, pets, abilities besides taunt
-      (rogues don't use Backstab yet).
+    - **To do:** the brain's missing jobs: damage over time, a shadow knight's spells, cures, resurrection, resist debuffs, snares, off-tanks, pets, Lay on Hands, Harm Touch,
+      Feign Death, disciplines, bows and throwing. Choosing who tanks: the player does only as a warrior, paladin or shadow knight.
+    - **Done:** combat abilities (`bots/strikes.*`): of those on the one timer (kick, bash, slam, backstab, the monk's), the one worth
+      most for its time. A monk's Mend.
+    - **Done:** a bot added with `/bot add` is invited into the player's group once it's in their zone, if there's room
+      (`BotGather::Added`).
+    - **To do:** the bots' window, Bots page (`frontend/bots_window.*`): a checkbox that hides the offline ones, kept with the
+      character's layout as the page's other settings are.
+    - **To do:** the same list sorted by a click on a column's header, and the other way round by a second.
     - **To do:** phase 3's hiring that syncs by itself, a bench, and orders kept from one game to the next.
     - **To do:** the later phases.
     - **To do:** the other zone's weather after a switch into it (the bot has had its `OP_Weather`).
     - **To do:** the chat server (UCS) stays logged in as the character first entered with.
     - **To do:** a chat window the other character's layout doesn't have loses its text in a switch.
     - **Not checked:** routes on Windows, and to a zone line off the trail. Casters' sight in a pull, for a mez, and on a mesh. Hitting from behind with several
-      in melee, with a bot as the tank, and with a rogue.
+      in melee, or with a bot as the tank.
+      A bash with the 2 Hand Bash alternate ability, a slam, Mend, a necromancer bot's lifetaps, and an added bot's invitation in the game.
     - **Not checked:** the brain in a full group with the player as tank or healer, in a dungeon; a switch in a raid in a fight or with more than two in it, the bots' window on Windows, a recall by a raid's group leader, the launcher turning the server's bot
       commands on, and a switch with a pet,
       on a horse or while trading.

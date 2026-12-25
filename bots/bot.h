@@ -170,6 +170,9 @@ private:
 	bool Memorize(uint64_t now_ms);
 	bool FollowOut(uint64_t now_ms, const PartyView &party);
 	bool Fight(uint64_t now_ms);
+	void UseStrike(const Place &enemy, float heading, uint64_t now_ms); // the ability on the combat timer, beside them
+	uint64_t Hastened(uint32_t reuse_ms) const; // the combat timer, at our attack speed
+	void Mend(uint64_t now_ms); // a monk's own
 	bool Follow(uint64_t now_ms, const PartyView &party);
 	void Rest(uint64_t now_ms);
 	bool KeepPost(uint64_t now_ms); // on its way back to where it stays
@@ -259,6 +262,12 @@ private:
 	Flank m_flank;           // the way round behind them
 	uint16_t m_targeted = 0; // as the zone has it
 	uint64_t m_taunt_ms = 0; // the last
+	int m_strike = 0;            // asked for, and nothing seen of it yet
+	int m_strikes_lost = 0;      // in a row, that nothing came of
+	uint64_t m_strike_ms = 0;    // when
+	uint64_t m_strike_ready_ms = 0;
+	uint32_t m_strike_reuse_ms = 0; // the last one's, for the player to have back
+	uint64_t m_mend_ms = 0, m_mend_ready_ms = 0;
 	std::string m_attack_doing; // what Doing said of the last attack
 	bool m_attacking = false;
 

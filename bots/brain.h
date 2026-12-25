@@ -27,6 +27,7 @@ struct BrainSpell
 	int cast_ms = 0, mana = 0;
 	float range = 0;
 	bool ready = false;
+	bool taps = false; // it heals its caster by its damage
 	std::string name;
 };
 
@@ -82,6 +83,7 @@ struct BrainEnemy
 	uint16_t hitting = 0; // whom it last went for
 	uint64_t hitting_ms = 0, by_player_ms = 0; // when it, and when the player last went for it; 0 never
 	uint64_t hitting_since = 0;                // the same one
+	uint16_t before = 0;                       // whom until then
 	uint64_t first_ms = 0, last_ms = 0;        // of the fight with it
 	uint64_t mezzed_until = 0, rooted_until = 0, slowed_until = 0;
 	std::map<SpellUse, uint64_t> landed;       // when one last did
@@ -113,6 +115,7 @@ struct Job
 	bool behind = false;   // an attack from behind it: it's busy with somebody else
 	bool fighting = false; // the party is: not the time to scribe
 	bool hunted = false;   // something's on us: not the time to sit
+	uint16_t watch = 0;    // the enemy to have targeted meanwhile: the zone tells only them how it does
 };
 
 // What the zone tells of the enemies, from every bot's session in it.
@@ -179,5 +182,6 @@ private:
 	uint64_t m_player_moved_ms = 0;
 
 	uint16_t m_main = 0, m_tank = 0;
+	std::set<uint16_t> m_begun; // enemies we've all set about: no more waiting for the tank
 	std::set<uint16_t> m_low; // healers we've said are low on mana
 };
