@@ -672,6 +672,8 @@ std::map<uint16_t, Job> Brain::Decide(const Picture &all)
 			job.kind = Job::Kind::Attack;
 			job.target = foe->id;
 			job.target_name = foe->name;
+			// Not the tank, nor whoever it's on: it would only turn with them.
+			job.behind = tank != &m && foe->hitting != m.id;
 			job.why = alone ? "it's come to where I stay" : tank == &m ? "I'm the tank" : tank ? tank->name + " has it" : "nobody tanks";
 			jobs[m.id] = job;
 		}

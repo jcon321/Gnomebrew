@@ -39,6 +39,8 @@ public:
 	RoutePlan Find(const Place &from, const Place &to, float body) const;
 	// No wall between two bodies.
 	bool Sees(const Place &a, const Place &b) const { return m_walls.Clear(a, b); }
+	// Straight over the floor from one body to another: no wall, no ledge.
+	bool CanWalk(const Place &a, const Place &b, float body) const { return m_walls.CanWalk(OnFloor(a, body), OnFloor(b, body)); }
 	const ZoneWalls &Walls() const { return m_walls; }
 	std::string Describe() const; // "38211 triangles, a mesh of 19 tiles"
 

@@ -2108,6 +2108,9 @@ rules of its own.
       stays, catching up. Checked live in Lower Guk, Blackburrow, Qeynos and Erudin.
     - **Done:** `/bot come` summons a bot however near it is, so one that's stuck needs no rule of its own.
     - **Done:** casters walk to where they see an enemy before a spell that harms (`Mob::CastSpell`'s check), if that's near.
+    - **Done:** melee bots hit from behind (`bots/flank.*`), where an enemy can't dodge, parry, block or riposte: all but the tank and
+      whoever it's on.
+    - **To do:** melee has no limit on how far round it runs to an enemy, on another floor say; casters have one (150 units).
     - **To do:** bots' speed in water. The leader's trail runs straight through walls after a teleport of under 250 units
       (`Trail::Jump`).
     - **To do:** the rest of phase 2: camp and crawl, mana breaks, recovering from a wipe.
@@ -2115,13 +2118,15 @@ rules of its own.
       stacks, for the group at once when it pays; `/bot buff [NAME]` tops them up.
     - **To do:** buffs: resists, runes, short ones in a fight, and choosing which each bot casts.
     - **Not checked:** buffs with reagents, and in a raid (with the game's own player as the leader they're checked).
-    - **To do:** the brain's missing jobs: cures, resurrection, resist debuffs, snares, off-tanks, pets, abilities besides taunt.
+    - **To do:** the brain's missing jobs: cures, resurrection, resist debuffs, snares, off-tanks, pets, abilities besides taunt
+      (rogues don't use Backstab yet).
     - **To do:** phase 3's hiring that syncs by itself, a bench, and orders kept from one game to the next.
     - **To do:** the later phases.
     - **To do:** the other zone's weather after a switch into it (the bot has had its `OP_Weather`).
     - **To do:** the chat server (UCS) stays logged in as the character first entered with.
     - **To do:** a chat window the other character's layout doesn't have loses its text in a switch.
-    - **Not checked:** routes on Windows, and to a zone line off the trail. Casters' sight in a pull, for a mez, and on a mesh.
+    - **Not checked:** routes on Windows, and to a zone line off the trail. Casters' sight in a pull, for a mez, and on a mesh. Hitting from behind with several
+      in melee, with a bot as the tank, and with a rogue.
     - **Not checked:** the brain in a full group with the player as tank or healer, in a dungeon; a switch in a raid in a fight or with more than two in it, the bots' window on Windows, a recall by a raid's group leader, the launcher turning the server's bot
       commands on, and a switch with a pet,
       on a horse or while trading.

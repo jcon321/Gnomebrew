@@ -55,6 +55,8 @@ namespace
 			"      stay, follow      as /bot stay and /bot follow\n"
 			"      walls [N]         with --maps: how often each bot has gone through a wall since the last one, and\n"
 			"                        fail over N\n"
+			"      blows [P]         from where each bot has swung since the last one, and fail under P percent from\n"
+			"                        behind\n"
 			"      buffs             print what's on everyone, with the minutes left\n"
 			"      measure NAME      from here to 'measure end': CPU, the loop, casts and traffic\n"
 			"  --seconds S           stop after S seconds (default: at the script's end, or Ctrl-C)\n"
@@ -79,6 +81,47 @@ namespace
 		account.create_class = parts.size() == 4 ? static_cast<uint8_t>(atoi(parts[3].c_str())) : 0;
 		return true;
 	}
+
+	// From where the bots have swung at their enemies, and what those did about it.
+	class Blows
+	{
+	public:
+		struct Count
+		{
+			int front = 0, side = 0, back = 0; // Mob::InFrontMob's 56 degrees, BehindMob's 90
+			int dodged = 0, parried = 0, blocked = 0, riposted = 0;
+			int All() const { return front + side + back; }
+		};
+		void Look(Party &party)
+		{
+			for (auto &bot : party.Bots()) {
+				if (!bot->Connection().InZone())
+					continue;
+				const ZoneSession &zone = bot->Connection().Zone();
+				const ZoneProfile &me = zone.Profile();
+				for (const ZoneSession::Event &event : bot->Events()) {
+					auto it = zone.Spawns().find(event.cast.target);
+					if (event.type != ZoneSession::Event::Type::Damaged || event.cast.caster != zone.MySpawnId() || event.cast.type == 231 ||
+						it == zone.Spawns().end() || it->second.npc != 1)
+						continue;
+					Count &c = m_bots[bot->Name()];
+					const float off = OffFront({it->second.x, it->second.y, it->second.z}, it->second.heading, {me.x, me.y, me.z});
+					++(off < 56 ? c.front : off > 90 ? c.back : c.side);
+					switch (event.cast.damage) {
+					case -1: ++c.blocked; break;
+					case -2: ++c.parried; break;
+					case -3: ++c.riposted; break;
+					case -4: ++c.dodged; break;
+					default: break;
+					}
+				}
+			}
+		}
+		std::map<std::string, Count> Take() { return std::exchange(m_bots, {}); }
+
+	private:
+		std::map<std::string, Count> m_bots;
+	};
 
 	// How the bots have walked: what they went through, by the zone's walls.
 	class Walked
@@ -147,7 +190,7 @@ namespace
 		}
 		bool Failed() const { return m_failed; }
 
-		bool Step(uint64_t now_ms, Party &party, LoadMeter &meter, Walked &walked)
+		bool Step(uint64_t now_ms, Party &party, LoadMeter &meter, Walked &walked, Blows &blows)
 		{
 			if (m_failed || m_next >= m_lines.size())
 				return true;
@@ -227,6 +270,17 @@ namespace
 					party.Order(*bot, orders);
 				}
 				return Done();
+			}
+			if (verb == "blows") {
+				int least = 0;
+				in >> least;
+				bool under = false;
+				for (const auto &[name, c] : blows.Take()) {
+					printf("          %s swung %d times from in front, %d from the side, %d from behind; dodged %d, parried %d, blocked %d, riposted %d\n",
+						name.c_str(), c.front, c.side, c.back, c.dodged, c.parried, c.blocked, c.riposted);
+					under |= c.back * 100 < c.All() * least;
+				}
+				return under ? Fail("too few from behind") : Done();
 			}
 			if (verb == "walls") {
 				int most = 0;
@@ -531,6 +585,7 @@ int main(int argc, char **argv)
 	uint64_t camp_ms = 0;
 	LoadMeter meter;
 	Walked walked;
+	Blows blows;
 	using Clock = std::chrono::steady_clock;
 	auto ms = [](Clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); };
 	Clock::time_point last_turn = Clock::now();
@@ -539,11 +594,12 @@ int main(int argc, char **argv)
 		Clock::time_point turn = Clock::now();
 		party.Step(now);
 		walked.Look(party);
+		blows.Look(party);
 		meter.Loop(ms(Clock::now() - turn), ms(turn - last_turn));
 		last_turn = turn;
 		bool over = g_stop || (seconds > 0 && static_cast<double>(now - start) > seconds * 1000);
 		if (!camping && !script_path.empty())
-			over |= script.Step(now, party, meter, walked);
+			over |= script.Step(now, party, meter, walked, blows);
 		if (over && !camping) {
 			camping = true;
 			camp_ms = now;

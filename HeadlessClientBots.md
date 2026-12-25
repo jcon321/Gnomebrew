@@ -6,15 +6,16 @@ design. "Checked" means read in the source, not run.
 
 ## Where it was left
 
-The last thing done is line of sight for casters (Movement, 4). Nothing is half done in the code. Next, in the order suggested:
+The last thing done is melee from behind (Movement, 5). Nothing is half done in the code. Next, in the order suggested:
 
-1. **Swimming:** bots go at their running speed in water, and others see them jump. The `.wtr` files say where water is;
-   the damping is in `frontend/spawn_actor.cpp`.
-2. **Fights:** melee round the enemy instead of all from one side, rogues behind it, casters at a distance.
-3. **Cures and resurrection.** For buffs: resists, runes, short ones in a fight, and a choice of which each bot casts.
-4. **The rest of the brain:** resist debuffs, snares, off-tanks, pets, abilities besides taunt; camp and crawl, mana breaks,
-   recovering from a wipe.
-5. **The roster:** hiring that syncs by itself, a bench, and orders and stances kept from one game to the next.
+1. **Abilities besides taunt:** Backstab first, since rogues stand behind their enemy now but only swing; then Kick, Bash and the rest.
+2. **Cures and resurrection.** For buffs: resists, runes, short ones in a fight, and a choice of which each bot casts.
+3. **The rest of the brain:** resist debuffs, snares, off-tanks, pets; camp and crawl, mana breaks, recovering from a wipe.
+4. **The roster:** hiring that syncs by itself, a bench, and orders and stances kept from one game to the next.
+5. **Swimming:** bots go at their running speed in water, and others see them jump. It's looks for the most part: they still get
+   there. The `.wtr` files say where water is; the damping is in `frontend/spawn_actor.cpp`.
+
+Left out on purpose: spreading melee out round an enemy. All of them behind it is what counts (Movement, 5).
 
 Left out on purpose: a rule for a bot that's stuck. Routes needn't be perfect, since `/bot come` summons it (Movement, 3).
 
@@ -411,6 +412,20 @@ also need their name typed.
      off, and an enemy a floor up too. Not yet: a pull, a mez on an add, a mesh zone, a full group, Windows.
    - Found on the way: bots learn of a fight from its blows, which the zone sends 75 units (`Range:DamageMessages`). One that stays further
      off than that knows nothing of it.
+
+5. **Melee from behind** (built: `bots/flank.*`, `Bot::Fight`): an enemy dodges, parries, blocks and ripostes only what comes from within 56
+   degrees of the way it faces (`Mob::AvoidDamage`), an enraged one too, and a backstab needs more than 90 (`Mob::BehindMob`).
+   - Every bot in melee goes to the enemy's back, 7 units from it, and round it, not through it. They share the one place.
+   - Not the tank, nor the bot it's hitting (`Job::behind`): it would only turn with them. They fight from where they are.
+   - A bot past 95 degrees stays there. If the enemy turns, it goes round again after half a second, since it may only have looked round.
+   - No room behind (a wall, a ledge): 150, 120 or 100 degrees round, either way; then its sides, at 75; else from where it is.
+   - An enemy on the move is run after, as before. One that turns as fast as the bot goes round it is hit from the front after 4 s, for 3 s.
+   - A bot's height beside a monster is by the floor under it. The sum from its size was 9 units out for a raptor of size 35, and the bot
+     sank into the ground.
+   - Checked on 2026-12-25 on the local server, one warrior bot and the player's warrior in Blackburrow, with `gnomebrew-bots`' `blows` step: a
+     froglok knight in the open (14 of 14 swings from behind), a giant raptor (7 of 7), and two enemies backed against a wall (15 of 16 from
+     behind or the side, 1 on the way round). It went round again when the player took the enemy back. No steps through a wall.
+     Not yet: several in melee, a bot as the tank for others, an enemy that runs, a rogue, a mesh zone, Windows.
 
 Bots move at their real run speed. The server's warp detector is off by default. The zone,
 gate and fast-memorize detectors are on, but they only log, so they won't block a bot.

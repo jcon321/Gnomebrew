@@ -133,6 +133,7 @@ void Bot::Settle(uint64_t now_ms)
 	m_failed_casts = 0;
 	m_sight = Sighting();
 	m_blind = 0;
+	m_flank.Clear();
 	m_scribing = m_scribe_tries = 0;
 	m_asked = Crossing();
 	m_accept_ms = m_raid_accept_ms = 0;
@@ -1193,16 +1194,28 @@ bool Bot::Fight(uint64_t now_ms)
 		Do(what, m_job.why);
 	if (!taunt)
 		m_attack_doing = what;
-	Place there = PlaceOf(it->second);
-	const Place level = Level(it->second);
+	const Place level = Level(it->second); // the zone allows for the difference in height, and so do we
 	// Near enough, but not through a wall, unless there's no more to go round.
-	const bool walled = m_routes && !m_routes->Sees(Here(), level) && !(m_route.Over() && Distance(Here(), there) < MeleeReach / 2);
-	if (Distance(Here(), there) > MeleeReach || walled)
+	const bool walled = m_routes && !m_routes->Sees(Here(), level) && !(m_route.Over() && Distance(Here(), level) < MeleeReach / 2);
+	const bool going = m_flank.Going();
+	std::optional<Flank::Step> round;
+	auto can_walk = [&](const Place &from, const Place &to) { return !m_routes || m_routes->CanWalk(from, to, BodyHeight()); };
+	if (m_job.behind && !taunt)
+		round = m_flank.Next({m_enemy, level, it->second.heading, it->second.speed != 0}, Here(), can_walk, now_ms);
+	else
+		m_flank.Clear();
+	if (round) {
+		if (!going)
+			m_log("going behind " + it->second.DisplayName());
+		const bool straight = FlatDistance(Here(), round->to) < 20 && can_walk(Here(), round->to);
+		Walk(straight ? round->to : WayTo(round->to, it->second.DisplayName(), now_ms), now_ms, round->last ? Easing(round->to) : 0);
+	}
+	else if (Distance(Here(), level) > MeleeReach || walled)
 		Walk(WayTo(level, it->second.DisplayName(), now_ms), now_ms);
 	else {
 		Stop(now_ms);
 		Stand();
-		Face(there);
+		Face(level);
 		if (taunt && now_ms - m_taunt_ms > TauntMs) {
 			m_taunt_ms = now_ms;
 			zone.SendSkill(ZoneOp::Taunt, &m_enemy, sizeof(m_enemy)); // Abilities' Taunt
@@ -1351,6 +1364,9 @@ Place Bot::Level(const ZoneSpawn &spawn) const
 {
 	// The server's z is the middle of the body (ModelHeightOffset): 5/8 of its height over the feet.
 	auto height = [](const ZoneSpawn &s) { return s.size > 0 ? s.size : 6.0f; };
+	// Not of all of them (Mob::GetZOffset has its exceptions), and for a giant that's much: by the floor it's on.
+	if (float z = 0; spawn.npc == 1 && m_routes && m_routes->Walls().Floor(PlaceOf(spawn), 1, height(spawn) + 2, z))
+		return {spawn.x, spawn.y, z + BodyHeight()};
 	return {spawn.x, spawn.y, spawn.z + (height(m_connection.Zone().Self()) - height(spawn)) * 0.625f};
 }
 

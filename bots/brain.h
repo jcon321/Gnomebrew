@@ -110,6 +110,7 @@ struct Job
 	int spell = 0, gem = 0; // a buff's gem can be -1: it isn't in one yet
 	float range = 0;
 	std::string why;
+	bool behind = false;   // an attack from behind it: it's busy with somebody else
 	bool fighting = false; // the party is: not the time to scribe
 	bool hunted = false;   // something's on us: not the time to sit
 };

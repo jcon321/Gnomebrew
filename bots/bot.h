@@ -8,6 +8,7 @@
 #include "buffs.h"
 #include "bot_connection.h"
 #include "brain.h"
+#include "flank.h"
 #include "healing.h"
 #include "trail.h"
 #include "walk.h"
@@ -255,6 +256,7 @@ private:
 	std::optional<BuffDone> m_buff_done;
 	uint64_t m_gem_used_ms[ZoneProfile::Gems] = {}; // the last cast from each, for which buff makes room
 	uint16_t m_enemy = 0;    // whom we swing at
+	Flank m_flank;           // the way round behind them
 	uint16_t m_targeted = 0; // as the zone has it
 	uint64_t m_taunt_ms = 0; // the last
 	std::string m_attack_doing; // what Doing said of the last attack

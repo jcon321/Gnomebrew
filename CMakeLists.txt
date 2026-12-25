@@ -264,6 +264,7 @@ add_library(eqbots STATIC
     bots/spell_use.cpp
     bots/trail.cpp
     bots/walk.cpp
+    bots/flank.cpp
     bots/zone_routes.cpp
     bots/zone_walls.cpp
 )

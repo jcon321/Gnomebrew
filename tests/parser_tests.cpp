@@ -12,6 +12,7 @@
 #include "healing.h"
 #include "trail.h"
 #include "walk.h"
+#include "flank.h"
 #include "zone_routes.h"
 #include "bitmap.h"
 #include "block_compress.h"
@@ -2418,6 +2419,20 @@ TEST(BrainRunsAGroup)
 	CHECK(brain.MainTarget() == A && jobs[War].kind == Kind::Attack && jobs[War].target == A);
 	CHECK(jobs[Enc].use == SpellUse::Slow && jobs[Wiz].use == SpellUse::Nuke && jobs[Clr].kind == Kind::None && jobs[Clr].fighting);
 	CHECK(jobs.count(You) == 0);
+	CHECK(!jobs[War].behind); // it would turn with the tank
+	{
+		Brain melee;
+		Picture q = party(now);
+		q.members[3] = MemberOf(Wiz, "Rog", 9);
+		q.enemies = {EnemyOf(A, War, now)};
+		q.enemies[0].hitting_since = now - 9000;
+		jobs = melee.Decide(q);
+		CHECK(jobs[Wiz].kind == Kind::Attack && jobs[Wiz].behind && !jobs[War].behind);
+		q.enemies[0].hitting = Wiz; // it's on them: no use going round
+		q.enemies[0].first_ms = now - 60000;
+		jobs = melee.Decide(q);
+		CHECK(jobs[Wiz].kind == Kind::Attack && !jobs[Wiz].behind);
+	}
 
 	// A second, on the wizard: the enchanter mezzes it, the warrior takes it off them, and the first is still the target.
 	p.enemies.push_back(EnemyOf(B, Wiz, now));
@@ -2991,6 +3006,77 @@ TEST(TrailKnowsHowFarOffWeAre)
 	trail.Add({40, 0, 0});
 	CHECK(std::fabs(trail.Away({20, 5, 0}, {80, 0, 0}) - 5) < 0.01f); // between two places
 	CHECK(std::fabs(trail.Away({60, 0, 30}, {80, 0, 0}) - 30) < 0.01f);
+}
+
+TEST(MeleeGoesRoundBehind)
+{
+	CHECK(OffFront({0, 0, 0}, 0, {0, 10, 0}) < 0.1f && std::fabs(OffFront({0, 0, 0}, 0, {0, -10, 0}) - 180) < 0.1f);
+	CHECK(std::fabs(OffFront({0, 0, 0}, 500, {10, 0, 0}) - OffFront({0, 0, 0}, 500 - 512, {10, 0, 0})) < 0.1f);
+
+	auto anywhere = [](const Place &, const Place &) { return true; };
+	Flank::Enemy enemy{1, {0, 0, 0}, 0, false}; // it faces +y
+	uint64_t ms = 1000;
+	float nearest = 100;
+	auto walk = [&](Flank &flank, Walker &bot, const Flank::CanWalk &can_walk, uint64_t for_ms) {
+		nearest = 100;
+		for (uint64_t until = ms + for_ms; ms < until; ms += 50) {
+			if (auto step = flank.Next(enemy, bot.at, can_walk, ms))
+				bot.Step(step->to, step->last ? std::clamp(FlatDistance(bot.at, step->to) * 0.08f, 0.2f, 0.7f) : 0.7f, 50);
+			else
+				bot.Coast(50);
+			nearest = std::min(nearest, FlatDistance(bot.at, enemy.at));
+		}
+	};
+	auto off = [&](const Walker &bot) { return OffFront(enemy.at, enemy.heading, bot.at); };
+
+	// From far in front: round it, not through it, and there it stays.
+	Flank flank;
+	Walker bot;
+	bot.at = {0, 60, 0};
+	walk(flank, bot, anywhere, 5000);
+	CHECK(off(bot) > 150 && nearest > 3 && FlatDistance(bot.at, enemy.at) < 10 && !flank.Going());
+	const Place there = bot.at;
+	enemy.heading = 40; // it turns a little: we don't
+	walk(flank, bot, anywhere, 3000);
+	CHECK(FlatDistance(bot.at, there) < 0.1f);
+	enemy.heading = 256; // right round, for a moment
+	CHECK(!flank.Next(enemy, bot.at, anywhere, ms) && !flank.Next(enemy, bot.at, anywhere, ms + 400));
+	enemy.heading = 0;
+	CHECK(!flank.Next(enemy, bot.at, anywhere, ms + 450));
+	enemy.heading = 256; // for good
+	walk(flank, bot, anywhere, 4000);
+	CHECK(off(bot) > 150 && nearest > 3);
+	enemy.moving = true; // we go after it
+	enemy.heading = 0;
+	CHECK(!flank.Next(enemy, bot.at, anywhere, ms));
+
+	// Its back to a wall: to its side, no further, and no going to and fro.
+	enemy = {2, {0, 0, 0}, 0, false};
+	auto walled = [](const Place &from, const Place &to) { return from.y > -3 && to.y > -3; };
+	bot.at = {3, 9, 0};
+	walk(flank, bot, walled, 4000);
+	CHECK(off(bot) > 60 && off(bot) < 115 && bot.at.y > -4 && !flank.Going());
+	const Place side = bot.at;
+	walk(flank, bot, walled, 5000);
+	CHECK(FlatDistance(bot.at, side) < 0.1f);
+	// No room at all: from where we are.
+	enemy.id = 3;
+	bot.at = {0, 8, 0};
+	CHECK(!flank.Next(enemy, bot.at, [](const Place &, const Place &) { return false; }, ms));
+
+	// It turns with us: we leave off, for a while.
+	enemy.id = 4;
+	int still = 0;
+	for (int i = 0; i < 200; ++i, ms += 50) {
+		enemy.heading = HeadingTo(enemy.at, bot.at);
+		if (auto step = flank.Next(enemy, bot.at, anywhere, ms))
+			bot.Step(step->to, 0.7f, 50);
+		else {
+			bot.Coast(50);
+			++still;
+		}
+	}
+	CHECK(still >= 60);
 }
 
 TEST(SightIsRoundTheCorner)
