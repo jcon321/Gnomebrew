@@ -558,6 +558,9 @@ named in them ("see The ground", "see Keymap") are GameLogic.md's:
   Bots walk the way you walked, and round the walls by the server's own zone maps when they're off it (to a fight or a heal, or back to you).
   Casters walk to where they see an enemy, if that's near; heals and buffs need no clear line. Bots in melee
   go round to an enemy's back, where it can't dodge, parry, block or riposte, but for the tank and whoever it's hitting.
+  Bots who can have a pet (necromancers, shadow knights, magicians, shamans, druids, beastlords) summon their best out of a fight, if they
+  carry what it takes (bone chips, malachite), and send it at whom you're all fighting; not enchanters. Give a bot things by a
+  trade, as with any player: it accepts when you press Trade, if it has room.
   Come, sync, camp and invite take `all` too. Out of a fight, and while you stand still, bots keep each other and you buffed (health,
   armor, mana, haste, stats, a damage shield on the tank, run speed), with reagents only if they carry them; `/bot buff [NAME]`
   tops them up at once. `/bot stay [NAME]` keeps one, or all of them, where they are: they go no
@@ -1251,7 +1254,7 @@ does something else instead:
     Range button)
   - `target npc|self|merchant|banker|PREFIX` (the nearest, not a corpse, the zone told too), `goto D
     [n|s|e|w]` (that far from the target, facing it), `chase MS` (kept beside the target), `fwd MS`
-    (W held), `rclick` (the right button on the target), `close` (Escape), `group` (the members and
+    (W held), `lclick` (the left button on the target: what's in hand is offered), `rclick` (the right button on it), `close` (Escape), `group` (the members and
     their gauges), `zoneto ID` (`MoveToZone`)
   - `shore R` (the nearest spot within R a cast lands in water from), `hook` (FishingHook 16..32
     ahead)

@@ -32,6 +32,27 @@ namespace
 		return false;
 	}
 
+	// A pet that stays and does as it's told. Not enchanters' animations, which only guard their owner and would wake
+	// what's mezzed, nor what's gone in a minute (hammers, swords, a decoy, Rage of Zomm), nor familiars (108).
+	bool Summons(const SpellInfo &spell)
+	{
+		if (spell.target_type != 6 || (!spell.HasSpa(33) && !spell.HasSpa(71) && !spell.HasSpa(106)))
+			return false;
+		for (const char *no : {"Animation", "SumHammer", "SumSword", "SumDecoy", "Burnout"})
+			if (spell.teleport_zone.rfind(no, 0) == 0)
+				return false;
+		return true;
+	}
+
+	// The later the better; of the magicians' four of a level, water: it does the most damage and roots nothing.
+	int PetRank(const SpellInfo &spell)
+	{
+		int level = 255;
+		for (int c = 1; c <= 15; ++c)
+			level = std::min(level, spell.ClassLevel(c));
+		return level * 10000 + spell.mana * 2 + (spell.teleport_zone.find("Water") != std::string::npos ? 1 : 0);
+	}
+
 	// To compare any two: which of them someone would rather have.
 	int Worth(const SpellInfo &spell, int level)
 	{
@@ -51,6 +72,7 @@ namespace
 const char *BuffKindName(BuffKind kind)
 {
 	switch (kind) {
+	case BuffKind::Pet: return "pet";
 	case BuffKind::SelfShield: return "shield";
 	case BuffKind::Health: return "health";
 	case BuffKind::Symbol: return "more health";
@@ -65,8 +87,19 @@ const char *BuffKindName(BuffKind kind)
 	}
 }
 
+bool OnlyHelpsAPet(int item)
+{
+	// Mob::HasSpellReagent's petfocusItems.
+	for (int focus : {20508, 28144, 11571, 11569, 11567, 11566, 11568, 6360, 6361, 6362, 6363})
+		if (item == focus)
+			return true;
+	return false;
+}
+
 BuffKind BuffKindOf(const SpellInfo &spell, int level)
 {
+	if (Summons(spell))
+		return BuffKind::Pet;
 	const int target = spell.target_type; // 3 and 41 a group, 5 one, 6 ourselves
 	if (!spell.good_effect || (target != 3 && target != 5 && target != 6 && target != 41) || Odd(spell))
 		return BuffKind::None;
@@ -98,6 +131,7 @@ BuffKind BuffKindOf(const SpellInfo &spell, int level)
 int BuffAmount(const SpellInfo &spell, int level, BuffKind kind)
 {
 	switch (kind) {
+	case BuffKind::Pet: return PetRank(spell);
 	case BuffKind::SelfShield:
 	case BuffKind::Health:
 	case BuffKind::Symbol:

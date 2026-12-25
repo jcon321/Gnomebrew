@@ -17,6 +17,7 @@ namespace
 	constexpr int Hurt = 75;                 // percent of a caster's own health: a lifetap's worth more to it
 	constexpr uint64_t RenewMs = 6000;       // a mez is cast again this long before it ends
 	constexpr float TooFar = 250;            // from the player: left behind
+	constexpr float PetRange = 100;          // one that stays sends its pet this far past its leash
 	constexpr int GiveUp = 3;                // resists in a row
 	constexpr int HealerMelee = 40;          // percent mana a healer keeps before it swings
 	constexpr int BuffReserve = 40;          // percent mana kept from buffs, for the next fight
@@ -89,13 +90,20 @@ void ZoneWatch::Event(const ZoneSession::Event &event, const ZoneSession &zone, 
 {
 	using Type = ZoneSession::Event::Type;
 	const ZoneCast &cast = event.cast;
+	// Whose blow it is: a pet's is its owner's. 0 none of ours.
+	auto ours = [&](uint16_t id) -> uint16_t {
+		if (members.count(id) != 0)
+			return id;
+		auto it = zone.Spawns().find(id);
+		return it != zone.Spawns().end() && it->second.npc == 1 && members.count(it->second.pet_owner) != 0 ? it->second.pet_owner : uint16_t(0);
+	};
 	auto enemy = [&](uint16_t id) {
 		auto it = zone.Spawns().find(id);
 		return it != zone.Spawns().end() && it->second.npc == 1 && it->second.pet_owner == 0 && members.count(id) == 0;
 	};
 	switch (event.type) {
 	case Type::Damaged:
-		if (members.count(cast.target) != 0 && enemy(cast.caster)) {
+		if (ours(cast.target) != 0 && enemy(cast.caster)) {
 			BrainEnemy &e = At(cast.caster, now_ms);
 			if (e.hitting != cast.target) {
 				e.hitting_since = now_ms;
@@ -106,9 +114,9 @@ void ZoneWatch::Event(const ZoneSession::Event &event, const ZoneSession &zone, 
 			if (cast.type != 231) // it's swinging: awake
 				e.mezzed_until = 0;
 		}
-		else if (members.count(cast.caster) != 0 && enemy(cast.target)) {
+		else if (uint16_t by = ours(cast.caster); by != 0 && enemy(cast.target)) {
 			BrainEnemy &e = At(cast.target, now_ms);
-			if (cast.caster == player)
+			if (by == player)
 				e.by_player_ms = now_ms;
 			if (cast.damage > 0)
 				e.mezzed_until = 0;
@@ -399,7 +407,10 @@ void Brain::SeeBuffsLand(const Picture &p)
 		}
 		if (a.pending && p.now_ms - a.ms >= ShowsMs) {
 			a.pending = false;
-			if (std::any_of(std::begin(on->buffs), std::end(on->buffs), [&](const ZoneBuff &b) { return b.type != 0 && b.spell == it->first.second; })) {
+			const bool pet = on->pet != 0 && std::any_of(on->buff_spells.begin(), on->buff_spells.end(), [&](const BuffSpell &s) {
+				return s.kind == BuffKind::Pet && s.spell == it->first.second;
+			});
+			if (pet || std::any_of(std::begin(on->buffs), std::end(on->buffs), [&](const ZoneBuff &b) { return b.type != 0 && b.spell == it->first.second; })) {
 				it = m_attempts.erase(it);
 				continue;
 			}
@@ -453,6 +464,8 @@ void Brain::Buff(const Picture &p, std::map<uint16_t, Job> &jobs)
 			return {};
 		if (const Attempt *a = attempt(s.group ? caster.id : on.id, s.spell); a && (a->pending || a->given_up_until > p.now_ms))
 			return {};
+		if (s.kind == BuffKind::Pet)
+			return on.pet == 0 ? "I have none" : "";
 		const BuffFit f = fit(on, s, caster);
 		if (!f.lands)
 			return {};
@@ -503,7 +516,7 @@ void Brain::Buff(const Picture &p, std::map<uint16_t, Job> &jobs)
 	int order = 0;
 	for (const BrainMember *t : targets) {
 		++order;
-		for (BuffKind kind = BuffKind::SelfShield; kind <= BuffKind::Speed; kind = static_cast<BuffKind>(static_cast<int>(kind) + 1)) {
+		for (BuffKind kind = BuffKind::Pet; kind <= BuffKind::Speed; kind = static_cast<BuffKind>(static_cast<int>(kind) + 1)) {
 			if (covered.count({t->id, kind}) != 0 || under_way(*t, kind))
 				continue;
 			const BrainMember *by = nullptr;
@@ -594,6 +607,7 @@ std::map<uint16_t, Job> Brain::Decide(const Picture &all)
 
 	for (auto it = m_begun.begin(); it != m_begun.end();)
 		it = Find(p.enemies, *it) ? std::next(it) : m_begun.erase(it);
+	std::map<uint16_t, uint16_t> pets; // whose is to fight whom
 	const BrainEnemy *main = PickMain(p);
 	if (uint16_t id = main ? main->id : 0; id != m_main) {
 		m_main = id;
@@ -633,11 +647,25 @@ std::map<uint16_t, Job> Brain::Decide(const Picture &all)
 			(main->hitting != tank->id && p.now_ms - main->first_ms > PickUpMs) || main->hp <= WellBegun;
 		if (main_held)
 			m_begun.insert(main->id);
+		// One that stays where it is, away from the fight, sees to what comes to it.
+		auto come_to = [&](const BrainMember &m) {
+			const BrainEnemy *foe = nullptr;
+			for (const BrainEnemy &e : p.enemies)
+				if (e.mezzed_until <= p.now_ms && m.Reaches(e.at) && (!foe || (e.hitting == m.id && foe->hitting != m.id)))
+					foe = &e;
+			return foe;
+		};
+		for (const BrainMember &m : p.members) {
+			if (!m.ours || m.pet == 0 || !m.up || !m.Fights())
+				continue;
+			const BrainEnemy *foe = m.Reaches(main->at, PetRange) ? (main_held ? main : nullptr) : come_to(m);
+			if (foe && foe->mezzed_until <= p.now_ms)
+				pets[m.id] = foe->id;
+		}
 		for (const BrainMember &m : p.members) {
 			if (!m.ours || !m.Fights() || !m.able || m.casting || jobs.count(m.id))
 				continue;
 			const Role role = RoleOf(m.class_id);
-			// One that stays where it is, away from the fight, sees to what comes to it.
 			const BrainEnemy *foe = main;
 			bool alone = false;
 			float range = 0;
@@ -645,10 +673,7 @@ std::map<uint16_t, Job> Brain::Decide(const Picture &all)
 				if (s.use == SpellUse::Nuke && role != Role::Tank)
 					range = std::max(range, s.range);
 			if (!m.Reaches(main->at, main->id == m.blind ? 0 : range)) {
-				foe = nullptr;
-				for (const BrainEnemy &e : p.enemies)
-					if (e.mezzed_until <= p.now_ms && m.Reaches(e.at) && (!foe || (e.hitting == m.id && foe->hitting != m.id)))
-						foe = &e;
+				foe = come_to(m);
 				if (!foe)
 					continue;
 				alone = true;
@@ -703,6 +728,8 @@ std::map<uint16_t, Job> Brain::Decide(const Picture &all)
 			continue;
 		Job &job = jobs[m.id];
 		job.fighting = main != nullptr;
+		job.pet_on = pets.count(m.id) != 0 ? pets[m.id] : uint16_t(0);
+		job.pet_taunts = !tank || RoleOf(tank->class_id) != Role::Tank; // nobody's made for it: better the pet than us
 		if (main && m.Fights() && job.kind == Job::Kind::None)
 			job.watch = main->id;
 		for (const BrainEnemy &e : p.enemies)

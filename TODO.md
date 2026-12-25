@@ -2117,8 +2117,15 @@ rules of its own.
     - **Done:** buffs out of a fight (`bots/buffing.*`, `Brain::Buff`): health, armor, mana, haste, stats, damage shield, run speed, by what
       stacks, for the group at once when it pays; `/bot buff [NAME]` tops them up.
     - **To do:** buffs: resists, runes, short ones in a fight, and choosing which each bot casts.
-    - **Not checked:** buffs with reagents, and in a raid (with the game's own player as the leader they're checked).
-    - **To do:** the brain's missing jobs: damage over time, a shadow knight's spells, cures, resurrection, resist debuffs, snares, off-tanks, pets, Lay on Hands, Harm Touch,
+    - **Done:** pets (`BuffKind::Pet`, `Bot::LeadPet`): necromancers, shadow knights, magicians, shamans, druids and beastlords summon their
+      best when they carry its reagents, and send it at whom the party fights.
+    - **Done:** a bot takes a trade from the player and accepts it by itself, if it has the room.
+    - **To do:** pets: enchanters' animations, short-lived ones, healing and buffing them.
+    - **To do:** a bot gives nothing in a trade: only by switching to it.
+    - **Not checked:** pets other than a necromancer's first, one told to taunt or called off a living enemy, and the player's own pet
+      bringing the bots into a fight. A trade of a bag, of coins, or of several items.
+    - **Not checked:** buffs in a raid (with the game's own player as the leader they're checked).
+    - **To do:** the brain's missing jobs: damage over time, a shadow knight's spells, cures, resurrection, resist debuffs, snares, off-tanks, Lay on Hands, Harm Touch,
       Feign Death, disciplines, bows and throwing. Choosing who tanks: the player does only as a warrior, paladin or shadow knight.
     - **Done:** combat abilities (`frontend/strikes.*`): of those on the one timer (kick, bash, slam, backstab, the monk's), the one worth
       most for its time. A monk's Mend. The player's own character does the same while auto attack's on, Mend aside, with Taunt as a tank
@@ -2137,8 +2144,8 @@ rules of its own.
       in melee, or with a bot as the tank.
       A bash with the 2 Hand Bash alternate ability, a slam, Mend, a necromancer bot's lifetaps, and an added bot's invitation in the game.
     - **Not checked:** the brain in a full group with the player as tank or healer, in a dungeon; a switch in a raid in a fight or with more than two in it, the bots' window on Windows, a recall by a raid's group leader, the launcher turning the server's bot
-      commands on, and a switch with a pet,
-      on a horse or while trading.
+      commands on, and a switch with a pet or
+      on a horse.
     - **Left out:** a switch on a boat.
     - **Not checked:** accepting a resurrection, being charmed or stunned, giving up on an unanswered camp, and `gnomebrew-bots.exe` on
       Windows.

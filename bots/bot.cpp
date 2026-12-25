@@ -27,6 +27,27 @@ namespace
 
 	Place PlaceOf(const ZoneSpawn &spawn) { return {spawn.x, spawn.y, spawn.z}; }
 
+	// Where an item would go in the bags as they are, or -1.
+	int16_t PlaceFor(const std::map<int16_t, ZoneItem> &items, const ZoneItem &item)
+	{
+		if (Inventory::Stacks(item))
+			for (const auto &[slot, there] : items)
+				if (((slot >= Inventory::FirstGeneral && slot <= Inventory::LastGeneral) || (slot >= 250 && slot <= 329)) && there.id == item.id &&
+					there.charges + item.charges <= Inventory::MaxStack)
+					return slot;
+		std::vector<int16_t> free;
+		for (int16_t slot = Inventory::FirstGeneral; slot <= Inventory::LastGeneral; ++slot) {
+			auto it = items.find(slot);
+			if (it == items.end())
+				free.push_back(slot);
+			else if (it->second.item_class == 1 && Inventory::BagRefusal(item, it->second) == 0)
+				for (int n = 0; n < it->second.bag_slots; ++n)
+					if (!items.count(Inventory::BagSlot(slot, n)))
+						free.insert(free.begin(), Inventory::BagSlot(slot, n)); // a bag's before one a bag could go in
+		}
+		return free.empty() ? int16_t(-1) : free.front();
+	}
+
 	bool WisdomCaster(int class_id)
 	{
 		return class_id == 2 || class_id == 3 || class_id == 4 || class_id == 6 || class_id == 10 || class_id == 15;
@@ -140,6 +161,9 @@ void Bot::Settle(uint64_t now_ms)
 	m_scribing = m_scribe_tries = 0;
 	m_asked = Crossing();
 	m_accept_ms = m_raid_accept_ms = 0;
+	m_trade_with = m_pet = m_pet_on = 0;
+	m_pet_told_ms = 0;
+	m_pet_taunts.reset();
 	m_doing.clear();
 	// The zone hears where we are from the start.
 	Stop(now_ms);
@@ -233,6 +257,7 @@ void Bot::TakeOver(CharacterState state, uint64_t now_ms)
 	m_strike_reuse_ms = m_kept.abilities.combat_reuse_ms;
 	m_strike_ready_ms = m_strike_ms + Hastened(m_strike_reuse_ms);
 	m_mend_ready_ms = m_kept.abilities.mend_ready_ms;
+	m_pet = OurPet(); // it may have been told anything
 	m_frozen = m_kept.frozen;
 	m_helpless_until_ms = m_kept.stunned ? m_kept.stun_until_ms : 0;
 	zone.SetUpdateMode(m_frozen ? ZoneSession::UpdateMode::Frozen : ZoneSession::UpdateMode::Normal);
@@ -263,6 +288,10 @@ void Bot::TakeOver(CharacterState state, uint64_t now_ms)
 
 void Bot::SwapCharacter(ZoneSession &zone, CharacterState &state, uint64_t now_ms)
 {
+	if (m_trade_with != 0) {
+		m_connection.Zone().CancelTrade(m_trade_with);
+		EndTrade();
+	}
 	if (m_accept_ms != 0) // an invitation we were about to take
 		m_connection.Zone().GroupFollow(m_inviter);
 	if (m_raid_accept_ms != 0)
@@ -373,7 +402,47 @@ void Bot::Handle(const ZoneSession::Event &event, uint64_t now_ms, const PartyVi
 			m_enemy = 0;
 			SetAttacking(false);
 		}
+		if (event.id == m_trade_with && m_trade_with != 0)
+			EndTrade();
 		break;
+	case Type::TradeRequested: {
+		// The player's giving us something: yes, and once they've pressed Trade so do we. Nobody else.
+		auto who = zone.Spawns().find(event.id);
+		if (who == zone.Spawns().end())
+			break;
+		if (who->second.name != party.leader || m_dead || m_come) {
+			zone.TradeRefuse(event.id, who->second.name == party.leader ? 1 : 'b'); // TradeWindow's: busy, or with no one
+			break;
+		}
+		EndTrade();
+		m_trade_with = event.id;
+		zone.TradeRequestAck(event.id);
+		break;
+	}
+	case Type::TradeReady:
+		if (m_trade_with == 0 || event.value == 0)
+			break;
+		if (TradeFits()) {
+			zone.TradeAccept(m_trade_with);
+			break;
+		}
+		m_news = Name() + " has no room for that.";
+		zone.CancelTrade(m_trade_with);
+		EndTrade();
+		break;
+	case Type::TradeCancelled:
+		EndTrade();
+		break;
+	case Type::TradeFinished: {
+		std::string got;
+		for (int16_t slot = Inventory::FirstHisTrade; slot <= Inventory::LastHisTrade; ++slot)
+			if (auto it = zone.Items().find(slot); it != zone.Items().end())
+				got += (got.empty() ? "" : ", ") + it->second.name + (Inventory::Stacks(it->second) ? " x" + std::to_string(it->second.charges) : "");
+		m_log("the trade's done" + (got.empty() ? "" : ": I have " + got));
+		m_scribe_tries = 0; // it may be a scroll
+		EndTrade();
+		break;
+	}
 	case Type::Stunned:
 		m_helpless_until_ms = event.value > 0 ? now_ms + static_cast<uint64_t>(event.value) : 0;
 		break;
@@ -555,12 +624,100 @@ void Bot::Act(uint64_t now_ms, const PartyView &party)
 		return;
 	Eat(now_ms);
 	Mend(now_ms);
+	LeadPet(now_ms);
+	StowCursor();
 	if (m_job.kind == Job::Kind::None && m_job.watch != 0 && m_connection.Zone().Spawns().count(m_job.watch) != 0)
 		Target(m_job.watch);
 	if (KeepCasting(now_ms, party) || CastJob(now_ms, party) || FollowOut(now_ms, party) || Fight(now_ms) ||
 		Follow(now_ms, party) || Drill(now_ms, party) || Scribe(now_ms) || Memorize(now_ms) || Buff(now_ms))
 		return;
 	Rest(now_ms);
+}
+
+void Bot::EndTrade()
+{
+	m_trade_with = 0;
+	m_connection.Zone().ClearTrade();
+}
+
+bool Bot::TradeFits() const
+{
+	std::map<int16_t, ZoneItem> items = m_connection.Zone().Items();
+	for (int16_t offered = Inventory::FirstHisTrade; offered <= Inventory::LastHisTrade; ++offered) {
+		auto it = items.find(offered);
+		if (it == items.end())
+			continue;
+		const ZoneItem item = it->second;
+		const int16_t slot = PlaceFor(items, item);
+		if (slot < 0)
+			return false;
+		const int stacked = items.count(slot) != 0 ? items[slot].charges : 0;
+		items[slot] = item;
+		items[slot].charges = static_cast<int8_t>(item.charges + stacked);
+	}
+	return true;
+}
+
+void Bot::StowCursor()
+{
+	// What the zone gave us with no other place for it, or somebody left there.
+	ZoneSession &zone = m_connection.Zone();
+	auto held = zone.Items().find(Inventory::Cursor);
+	if (held == zone.Items().end() || m_scribing != 0)
+		return;
+	uint32_t message = 0;
+	if (int16_t slot = PlaceFor(zone.Items(), held->second); slot >= 0)
+		Inventory::Move(zone, Inventory::Cursor, slot, message);
+}
+
+uint16_t Bot::OurPet() const
+{
+	const ZoneSession &zone = m_connection.Zone();
+	const uint16_t me = zone.MySpawnId();
+	for (const auto &[id, spawn] : zone.Spawns())
+		if (me != 0 && spawn.pet_owner == me && spawn.npc == 1 && !spawn.temporary_pet)
+			return id;
+	return 0;
+}
+
+void Bot::LeadPet(uint64_t now_ms)
+{
+	enum : uint32_t { BackOff = 1, Attack = 7, Taunt = 11, NoTaunt = 14 }; // the zone's pets.h; Taunt turns it on or off
+	constexpr uint64_t AgainMs = 8000; // it was too far away, or turned to somebody else
+	ZoneSession &zone = m_connection.Zone();
+	if (const uint16_t pet = OurPet(); pet != m_pet) {
+		m_pet = pet;
+		m_pet_on = 0;
+		m_pet_taunts = true; // as they come
+		if (pet != 0)
+			m_log("my pet is " + zone.Spawns().at(pet).DisplayName());
+	}
+	if (m_pet == 0)
+		return;
+	if (m_pet_taunts != m_job.pet_taunts) {
+		if (!m_job.pet_taunts || !m_pet_taunts)
+			zone.PetCommand(NoTaunt, m_pet);
+		if (m_job.pet_taunts)
+			zone.PetCommand(Taunt, m_pet);
+		m_pet_taunts = m_job.pet_taunts;
+	}
+	auto living = [&](uint16_t id) {
+		auto it = zone.Spawns().find(id);
+		return it != zone.Spawns().end() && it->second.npc == 1;
+	};
+	const uint16_t on = living(m_job.pet_on) ? m_job.pet_on : uint16_t(0);
+	if (on != m_pet_on) {
+		if (living(m_pet_on))
+			zone.PetCommand(BackOff, m_pet);
+		m_pet_on = on;
+		m_pet_told_ms = 0;
+		if (on != 0)
+			m_log("sending my pet at " + zone.Spawns().at(on).DisplayName());
+	}
+	if (on != 0 && now_ms - m_pet_told_ms >= AgainMs) {
+		m_pet_told_ms = now_ms;
+		zone.PetCommand(Attack, on);
+	}
 }
 
 void Bot::JoinRaid()
@@ -726,6 +883,7 @@ BrainMember Bot::Describe(uint64_t now_ms) const
 		m.spells.push_back(s);
 	}
 	m.buffs_known = true;
+	m.pet = OurPet();
 	for (int i = 0; i < Buffs::Slots; ++i)
 		m.buffs[i] = m_buffs.Slot(i);
 	for (const std::string &name : me.group_members)
@@ -744,7 +902,7 @@ BrainMember Bot::Describe(uint64_t now_ms) const
 	const uint8_t time = zone.Info().time_type;
 	const bool outdoors = time == 1 || time == 2 || time == 5;
 	m.buff_spells = ChooseBuffs(known, me.class_id, me.level, [&](const SpellInfo &spell) {
-		return (spell.zone_type != 1 || outdoors) && (spell.zone_type != 2 || !outdoors) && HasReagents(spell);
+		return (spell.zone_type != 1 || outdoors) && (spell.zone_type != 2 || !outdoors) && spell.mana <= m.max_mana && HasReagents(spell);
 	});
 	for (BuffSpell &b : m.buff_spells)
 		for (int gem = 0; gem < ZoneProfile::Gems; ++gem)
@@ -941,7 +1099,7 @@ bool Bot::HasReagents(const SpellInfo &spell) const
 	};
 	for (int i = 0; i < 4; ++i)
 		if ((spell.components[i] > 0 && have(spell.components[i]) < std::max(spell.component_counts[i], 1)) ||
-			(spell.focus_items[i] > 0 && have(spell.focus_items[i]) < 1))
+			(spell.focus_items[i] > 0 && !OnlyHelpsAPet(spell.focus_items[i]) && have(spell.focus_items[i]) < 1))
 			return false;
 	return true;
 }
@@ -957,6 +1115,7 @@ bool Bot::Buff(uint64_t now_ms)
 		m_job.kind = Job::Kind::None;
 		return false;
 	}
+	const bool pet = BuffKindOf(*spell, me.level) == BuffKind::Pet;
 	auto in_gem = std::find(std::begin(me.mem_spells), std::end(me.mem_spells), m_job.spell);
 	if (in_gem == std::end(me.mem_spells)) {
 		if (!m_kept.hired)
@@ -978,7 +1137,7 @@ bool Bot::Buff(uint64_t now_ms)
 		if (gem < 0)
 			return false;
 		m_doing.clear();
-		Do("memorizing " + spell->name, "to buff " + m_job.target_name);
+		Do("memorizing " + spell->name, pet ? "for a pet" : "to buff " + m_job.target_name);
 		if (me.mem_spells[gem] != -1)
 			zone.MemorizeSpell(gem, me.mem_spells[gem], 2);
 		zone.MemorizeSpell(gem, m_job.spell, 1);
@@ -1006,7 +1165,7 @@ bool Bot::Buff(uint64_t now_ms)
 	if (now_ms < m_next_cast_ms || now_ms - m_stopped_ms < 400)
 		return true;
 	m_doing.clear();
-	Do("buffing " + m_job.target_name, m_job.why);
+	Do(pet ? "summoning a pet" : "buffing " + m_job.target_name, m_job.why);
 	m_gem_used_ms[m_job.gem] = now_ms;
 	BeginCast(now_ms);
 	return true;

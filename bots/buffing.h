@@ -13,13 +13,17 @@
 class SpellFile;
 struct SpellInfo;
 
-// In the order they're cast. Health has armor with it (Courage), Symbol hasn't (the Symbols, shamans' talismans),
+// In the order they're cast. Pet is a summoned one, which goes the same way: kept up between fights, from the book,
+// with its reagents. Health has armor with it (Courage), Symbol hasn't (the Symbols, shamans' talismans),
 // and Armor is nothing else: the three go together.
-enum class BuffKind : uint8_t { None, SelfShield, Health, Symbol, Armor, Mana, Haste, Strength, Dexterity, DamageShield, Speed };
+enum class BuffKind : uint8_t { None, Pet, SelfShield, Health, Symbol, Armor, Mana, Haste, Strength, Dexterity, DamageShield, Speed };
 const char *BuffKindName(BuffKind kind);
 
+// The items the zone never asks for, though a spell says it needs them: they only make a pet stronger.
+bool OnlyHelpsAPet(int item);
+
 BuffKind BuffKindOf(const SpellInfo &spell, int level);
-// How much of its kind it gives: hit points and armor, mana a tick, percent of haste, points.
+// How much of its kind it gives: a pet's rank, hit points and armor, mana a tick, percent of haste, points.
 int BuffAmount(const SpellInfo &spell, int level, BuffKind kind);
 // Whether it's for someone of this class. The damage shield is the tank's, whoever that is.
 bool BuffFor(BuffKind kind, int class_id, bool tank);

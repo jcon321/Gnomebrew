@@ -55,6 +55,7 @@ struct BrainMember
 	bool taunt_ready = false;
 	bool buffs_known = false; // somebody else's client: we can't tell
 	ZoneBuff buffs[BuffSlots];
+	uint16_t pet = 0; // a bot's own, 0 none
 	std::set<std::string> group;        // the names in its group
 	std::vector<BuffSpell> buff_spells; // what it can cast on us, from the book too
 	std::vector<BrainSpell> spells; // in the gems, ready or not
@@ -115,6 +116,8 @@ struct Job
 	bool behind = false;   // an attack from behind it: it's busy with somebody else
 	bool fighting = false; // the party is: not the time to scribe
 	bool hunted = false;   // something's on us: not the time to sit
+	uint16_t pet_on = 0;     // whom our pet is to fight, whatever we do ourselves; 0 nobody
+	bool pet_taunts = false; // and whether it's to have them on itself
 	uint16_t watch = 0;    // the enemy to have targeted meanwhile: the zone tells only them how it does
 };
 
@@ -122,7 +125,7 @@ struct Job
 class ZoneWatch
 {
 public:
-	// `members`: the party's spawns; `player`: the player's, 0 not here. An event several bots see counts once.
+	// `members`: the party's spawns, whose pets count as theirs; `player`: the player's, 0 not here. An event several bots see counts once.
 	void Event(const ZoneSession::Event &event, const ZoneSession &zone, const std::set<uint16_t> &members, uint16_t player,
 		const SpellFile &spells, uint64_t now_ms);
 	// The player was on it when they switched, whether or not a blow's been seen.

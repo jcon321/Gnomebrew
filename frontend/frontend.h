@@ -306,6 +306,7 @@ public:
 	void SetAirForTests(int air) { m_air = air; }
 	// RightClickedOnPlayer, as the right button on a spawn in the world does.
 	void RightClickForTests(uint16_t spawn) { RightClickedOnPlayer(spawn); }
+	void LeftClickForTests(uint16_t spawn) { LeftClickedOnPlayer(spawn); }
 	bool OkToTransactForTests() const { return IsOkToTransact(); }
 	const LoadingScreen &Loading() const { return m_loading; }
 	bool ZoneLoadingShown() const { return ZoneLoading(); } // the zone's loading screen is up

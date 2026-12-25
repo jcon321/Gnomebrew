@@ -170,6 +170,11 @@ private:
 	bool Memorize(uint64_t now_ms);
 	bool FollowOut(uint64_t now_ms, const PartyView &party);
 	bool Fight(uint64_t now_ms);
+	uint16_t OurPet() const; // 0 none
+	void LeadPet(uint64_t now_ms); // at whom the brain says
+	void EndTrade();
+	bool TradeFits() const; // what's offered, in our bags
+	void StowCursor();
 	void UseStrike(const Place &enemy, float heading, uint64_t now_ms); // the ability on the combat timer, beside them
 	uint64_t Hastened(uint32_t reuse_ms) const; // the combat timer, at our attack speed
 	void Mend(uint64_t now_ms); // a monk's own
@@ -288,6 +293,10 @@ private:
 	uint64_t m_next_zone_ms = 0;
 	int m_zone_refusals = 0;
 	Crossing m_asked;             // the zone /who found the leader in, when nothing else says
+	uint16_t m_trade_with = 0; // the leader, giving us something
+	uint16_t m_pet = 0, m_pet_on = 0;  // and whom we last sent it at
+	uint64_t m_pet_told_ms = 0;
+	std::optional<bool> m_pet_taunts;  // as it was last told; not known of one the player had
 	std::string m_inviter;
 	uint64_t m_accept_ms = 0;
 	void JoinRaid();

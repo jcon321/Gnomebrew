@@ -6,11 +6,11 @@ design. "Checked" means read in the source, not run.
 
 ## Where it was left
 
-The last thing done is combat abilities (The brain, as built: Abilities). Nothing is half done in the code. Next, in the order suggested:
+The last thing done is pets and taking what the player gives them (The brain, as built: Pets, Trades). Nothing is half done in the code. Next, in the order suggested:
 
 1. **Damage over time**, which is most of what a necromancer does: only on an enemy that will live long enough, and not twice.
 2. **Cures and resurrection.** For buffs: resists, runes, short ones in a fight, and a choice of which each bot casts.
-3. **The rest of the brain:** resist debuffs, snares, off-tanks, pets; camp and crawl, mana breaks, recovering from a wipe. With those:
+3. **The rest of the brain:** resist debuffs, snares, off-tanks, enchanters' animations, healing pets; camp and crawl, mana breaks, recovering from a wipe. With those:
    Lay on Hands, Harm Touch, Feign Death, disciplines, bows and throwing.
 4. **The roster:** hiring that syncs by itself, a bench, and orders and stances kept from one game to the next.
 5. **Swimming:** bots go at their running speed in water, and others see them jump. It's looks for the most part: they still get
@@ -715,10 +715,25 @@ with a warrior and a cleric. Not yet: you as the tank or the healer in a full gr
 - Your buffs come from the game each frame (`BotHooks::You`). With somebody else's client leading (`--follow`), theirs aren't known,
   and they get none unless a group's spell catches them.
 
-Checked on 2026-12-24 on the local server: a level 59 cleric, druid and enchanter with a warrior leading ended with 5 to 7 buffs each,
-through two fights, with a GM giving mana. Then played with from the game itself, and they work well there. Not yet: reagents, a raid.
+**Pets, as built:** the best one a necromancer, shadow knight, magician, shaman, druid or beastlord knows is a buff of its own kind
+(`BuffKind::Pet`): summoned out of a fight, from the book, when there's none and it carries the reagents (bone chips, malachite). The
+focus items the spells name aren't needed: the zone doesn't ask for them. Of a magician's four of a level, water. A pet goes when its
+owner zones or dies, so that's another reagent. `Brain::Decide` sends it (`Job::pet_on`, `Bot::LeadPet`) at whom the party fights, when
+the damage dealers may start; never at what's mezzed; it's called off when the fight changes or its owner is told to keep out of it. It
+taunts only when no warrior, paladin or shadow knight tanks. A pet's blows count as its owner's, the player's pet's too: the bots join
+in. Not yet: enchanters' animations (they take no orders, and would wake what's mezzed), short-lived pets, and healing or buffing a pet.
 
-What's missing: damage over time (most of what a necromancer does), a shadow knight's spells, panic orders, off-tanks, resist debuffs, cures, resurrection, snares, pets, Lay on Hands, Harm Touch, Feign Death and disciplines.
+**Trades, as built** (`Bot::Handle`): a bot says yes to its leader's trade, and accepts when they press Trade. With no room for it all it
+calls the trade off and says so. It turns down anyone else. It gives nothing back yet: switch to it for that. Until it answered, the zone
+kept whoever asked as asking, which made them busy to anyone else who then tried to trade with them.
+
+Checked on 2026-12-25 with a level 1 necromancer: given bone chips it memorized and cast Cavorting Bones, sent the pet at what the player
+hit, and summoned another after dying; trades to and from it over a switch, a switch in the middle of one, and one it had no room for.
+
+Checked on 2026-12-24 on the local server: a level 59 cleric, druid and enchanter with a warrior leading ended with 5 to 7 buffs each,
+through two fights, with a GM giving mana. Then played with from the game itself, and they work well there. Not yet: a raid.
+
+What's missing: damage over time (most of what a necromancer does), a shadow knight's spells, panic orders, off-tanks, resist debuffs, cures, resurrection, snares, Lay on Hands, Harm Touch, Feign Death and disciplines.
 A fight with one that runs is over 10 s after the last blow, even if it comes back. Without gear a warrior bot can't hold an enemy
 for long against a wizard's nukes.
 

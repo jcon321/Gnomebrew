@@ -953,6 +953,7 @@ namespace
 	//   goto           to just south of our target, facing north
 	//   fwd MS         W held that long
 	//   attack         auto attack toggled
+	//   lclick         the left button on our target (LeftClickedOnPlayer): what's in hand is offered
 	//   rclick         the right button on our target (RightClickedOnPlayer)
 	//   close          Escape
 	//   casts          a spell from a gem, an ability and an item: whether CastSpell lets each go
@@ -1298,6 +1299,10 @@ namespace
 				key.type = InputEvent::Type::KeyUp;
 				frontend.OnEvent(key);
 				run(300);
+			}
+			else if (verb == "lclick") {
+				frontend.LeftClickForTests(frontend.Target());
+				run(2000);
 			}
 			else if (verb == "rclick") {
 				frontend.RightClickForTests(frontend.Target());

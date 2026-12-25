@@ -2723,6 +2723,55 @@ TEST(BrainBuffsTheParty)
 	CHECK(jobs[Enc].spell == Groups && jobs[Enc].target == Enc);
 }
 
+// A pet's summoned as a buff is cast, and sent at whom we fight.
+TEST(BrainLeadsPets)
+{
+	enum : uint16_t { You = 1, War, Nec, Pet = 30, A = 50, B };
+	uint64_t now = 100000;
+	Picture p;
+	p.members = {MemberOf(War, "War", 1), MemberOf(Nec, "Nec", 11), MemberOf(You, "You", 9, {}, false)};
+	BuffSpell bones;
+	bones.spell = 338, bones.kind = BuffKind::Pet, bones.mana = 15, bones.self = true, bones.name = "Cavorting Bones";
+	p.members[1].buff_spells = {bones};
+	for (BrainMember &m : p.members)
+		m.buffs_known = true;
+	Brain brain;
+	brain.fit = [](const BrainMember &, const BuffSpell &, const BrainMember &) { return BuffFit(); };
+	auto decide = [&] { p.now_ms = now += 250; return brain.Decide(p); };
+	decide();
+	now += 3000;
+	auto jobs = decide();
+	CHECK(jobs[Nec].use == SpellUse::Buff && jobs[Nec].spell == 338 && jobs[Nec].target == Nec && jobs[War].kind == Job::Kind::None);
+	// It went off, and there it is: once is enough, and it isn't taken for one that didn't take.
+	brain.BuffCast(Nec, 338, true, now);
+	p.members[1].pet = Pet;
+	now += 3000;
+	jobs = decide();
+	CHECK(jobs[Nec].kind == Job::Kind::None && jobs[Nec].pet_on == 0 && !jobs[Nec].pet_taunts);
+	// In a fight: with the rest, when the tank has it; never at what's mezzed; nor when we're to keep out of it.
+	p.enemies = {EnemyOf(A, You, now)};
+	CHECK(decide()[Nec].pet_on == 0);
+	p.enemies[0] = EnemyOf(A, War, now);
+	CHECK(decide()[Nec].pet_on == A && brain.Decide(p)[War].pet_on == 0);
+	p.members[1].casting = true;
+	CHECK(decide()[Nec].pet_on == A);
+	p.members[1].stance = BotStance::Permissive;
+	CHECK(decide()[Nec].pet_on == 0);
+	p.members[1].stance = BotStance::Active;
+	p.enemies[0].mezzed_until = now + 60000;
+	CHECK(decide()[Nec].pet_on == 0);
+	p.enemies[0].mezzed_until = 0;
+	// Staying far from it: at what comes to us.
+	p.members[1].stays = true;
+	p.enemies[0].at = {400, 0, 0};
+	CHECK(decide()[Nec].pet_on == 0);
+	p.enemies.push_back(EnemyOf(B, Nec, now));
+	CHECK(decide()[Nec].pet_on == B);
+	// No warrior: the pet's to have them on itself.
+	p.members.erase(p.members.begin());
+	CHECK(decide()[Nec].pet_taunts);
+}
+
 // The real spells: what each is, what stacks, and that casting for everyone comes to an end.
 TEST(BuffsFromTheSpellFile)
 {
@@ -2736,6 +2785,23 @@ TEST(BuffsFromTheSpellFile)
 	CHECK(kind(278) == BuffKind::Speed && kind(67) == BuffKind::SelfShield && kind(1447) == BuffKind::Health);
 	for (int id : {582, 42, 261, 86, 484, 210, 1598, 208, 47, 1576, 207, 224}) // illusions, runes, lulls, short ones, resists...
 		CHECK(kind(id) == BuffKind::None);
+	for (int id : {338, 443, 316, 1404, 1678, 164, 1475, 2612, 2632})
+		CHECK(kind(id) == BuffKind::Pet);
+	for (int id : {285, 3034, 1721, 1722, 1679, 1770, 2560}) // animations, what doesn't stay, familiars
+		CHECK(kind(id) == BuffKind::None);
+	auto pet = [&](int cls, int level) {
+		std::vector<const SpellInfo *> k;
+		for (int id = 1; id < 4000; ++id)
+			if (const SpellInfo *spell = spells.Find(id))
+				k.push_back(spell);
+		for (const BuffSpell &b : ChooseBuffs(k, cls, level, [](const SpellInfo &) { return true; }))
+			if (b.kind == BuffKind::Pet)
+				return b.spell;
+		return 0;
+	};
+	CHECK(pet(11, 1) == 338 && pet(11, 20) == 440 && pet(11, 60) == 1623 && pet(5, 9) == 491 && pet(5, 8) == 0);
+	CHECK(pet(13, 4) == 315 && pet(13, 57) == 1675 && pet(15, 9) == 2612 && pet(14, 60) == 0 && pet(2, 60) == 0);
+	CHECK(OnlyHelpsAPet(6361) && !OnlyHelpsAPet(13073));
 	CHECK(spells.Find(488)->components[0] == 10028 && spells.Find(488)->component_counts[0] == 1 && spells.Find(278)->zone_type == 1);
 	auto known = [&](int cls, int level) {
 		std::vector<const SpellInfo *> k;
@@ -2779,6 +2845,10 @@ TEST(BuffsFromTheSpellFile)
 					busy = true;
 					++casts;
 					const SpellInfo &spell = *spells.Find(job.spell);
+					if (BuffKindOf(spell, by.level) == BuffKind::Pet) {
+						by.pet = 100;
+						continue;
+					}
 					for (BrainMember &on : p.members)
 						if (on.id == job.target || spell.target_type == 3 || spell.target_type == 41)
 							if (int slot = Buffs::WouldTake(spells, on.buffs, job.spell, by.level, by.class_id); slot >= 0) {
