@@ -88,6 +88,21 @@ private:
 	std::map<uint32_t, Entry> m_zones;
 };
 
+// Whether a caster has its target in sight, from one look to the next.
+class Sighting
+{
+public:
+	// `sees`: the line's clear now. Once it's been lost it has to stay clear for a moment, so that whoever
+	// walks for it comes round the corner and not just to its edge.
+	bool Look(uint16_t target, bool sees, uint64_t now_ms);
+	uint64_t LostFor(uint64_t now_ms) const { return m_lost_ms != 0 ? now_ms - m_lost_ms : 0; }
+	bool going = false; // on our way to where we see it; until we do
+
+private:
+	uint16_t m_target = 0;
+	uint64_t m_lost_ms = 0, m_clear_ms = 0; // since when; 0 it isn't
+};
+
 // Somebody's way to a goal that may move, a step at a time.
 class RouteWalk
 {
@@ -98,6 +113,9 @@ public:
 	// It's at the end of its way, or there was none: nothing more to go round.
 	bool Over() const { return m_next >= m_plan.places.size(); }
 	RoutePlan::Kind Kind() const { return m_plan.kind; }
+	// The first of the places left where `good` holds, within a walk of `most` and all of it `allowed`.
+	bool Leads(const Place &here, float most, const std::function<bool(const Place &)> &allowed,
+		const std::function<bool(const Place &)> &good) const;
 
 private:
 	RoutePlan m_plan;

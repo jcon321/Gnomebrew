@@ -2107,7 +2107,9 @@ rules of its own.
       (Detour), and a search over the floor where those have gaps. For what's off the leader's trail: enemies, heals, where a bot
       stays, catching up. Checked live in Lower Guk, Blackburrow, Qeynos and Erudin.
     - **Done:** `/bot come` summons a bot however near it is, so one that's stuck needs no rule of its own.
-    - **To do:** casters who move until they see their target, and bots' speed in water.
+    - **Done:** casters walk to where they see an enemy before a spell that harms (`Mob::CastSpell`'s check), if that's near.
+    - **To do:** bots' speed in water. The leader's trail runs straight through walls after a teleport of under 250 units
+      (`Trail::Jump`).
     - **To do:** the rest of phase 2: camp and crawl, mana breaks, recovering from a wipe.
     - **Done:** buffs out of a fight (`bots/buffing.*`, `Brain::Buff`): health, armor, mana, haste, stats, damage shield, run speed, by what
       stacks, for the group at once when it pays; `/bot buff [NAME]` tops them up.
@@ -2119,7 +2121,7 @@ rules of its own.
     - **To do:** the other zone's weather after a switch into it (the bot has had its `OP_Weather`).
     - **To do:** the chat server (UCS) stays logged in as the character first entered with.
     - **To do:** a chat window the other character's layout doesn't have loses its text in a switch.
-    - **Not checked:** routes on Windows, and to a zone line off the trail.
+    - **Not checked:** routes on Windows, and to a zone line off the trail. Casters' sight in a pull, for a mez, and on a mesh.
     - **Not checked:** the brain in a full group with the player as tank or healer, in a dungeon; a switch in a raid in a fight or with more than two in it, the bots' window on Windows, a recall by a raid's group leader, the launcher turning the server's bot
       commands on, and a switch with a pet,
       on a horse or while trading.

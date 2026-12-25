@@ -18,6 +18,9 @@ namespace
 	constexpr float OnTrail = 8; // this near the way the leader walked, we walk it too
 	constexpr uint64_t TauntMs = 6200;                 // its reuse
 	constexpr int TauntSkill = 73;
+	constexpr uint64_t ComingMs = 4000; // one on the move may come into sight by itself
+	constexpr uint64_t BlindMs = 15000; // before another try at one we couldn't get to see
+	constexpr float LookWalk = 150;     // the most we walk to see one
 	constexpr uint64_t HitWindowMs = 6000;             // damage per second is measured over this
 	constexpr uint8_t Standing = 100, Sitting = 110;
 
@@ -128,6 +131,8 @@ void Bot::Settle(uint64_t now_ms)
 	m_next_zone_ms = 0;
 	m_zone_refusals = 0;
 	m_failed_casts = 0;
+	m_sight = Sighting();
+	m_blind = 0;
 	m_scribing = m_scribe_tries = 0;
 	m_asked = Crossing();
 	m_accept_ms = m_raid_accept_ms = 0;
@@ -667,6 +672,8 @@ BrainMember Bot::Describe(uint64_t now_ms) const
 	m.stance = m_orders.stance;
 	m.stays = m_orders.stay;
 	m.post = m_post;
+	if (auto it = zone.Spawns().find(m_blind); now_ms < m_blind_until_ms && it != zone.Spawns().end() && !Sees(Here(), PlaceOf(it->second)))
+		m.blind = m_blind;
 	m.able = m.up && !m_frozen && now_ms >= m_helpless_until_ms;
 	m.casting = m_cast.spell != 0 && !m_cast.stopped;
 	m.cast_use = m_cast.use;
@@ -806,13 +813,42 @@ bool Bot::CastJob(uint64_t now_ms, const PartyView &party)
 			return false;
 		}
 		Place there = PlaceOf(it->second);
-		// Well inside its range, and closer after a cast that never began (no line of sight).
+		// Well inside its range, and closer after a cast that never began.
 		float reach = std::max(8.0f, m_job.range * 0.8f - 25.0f * static_cast<float>(m_failed_casts));
-		if (Distance(Here(), there) > reach) {
+		const bool far = Distance(Here(), there) > reach;
+		// The zone wants a clear line for what harms, as the cast begins; a heal goes through walls.
+		const bool unseen = !heal && !InSight(it->second, now_ms);
+		if (!far && unseen && !m_sight.going && it->second.speed != 0 && m_sight.LostFor(now_ms) < ComingMs) {
 			SetAttacking(false);
-			Do("going to cast on " + m_job.target_name, m_job.why);
-			Walk(m_job.target_name == party.leader ? AlongTrail(Level(it->second), m_job.target_name, now_ms)
-			                                       : WayTo(Level(it->second), m_job.target_name, now_ms), now_ms);
+			Do("waiting to see " + m_job.target_name, "it's on the move");
+			Stop(now_ms);
+			return true;
+		}
+		if (far || unseen) {
+			SetAttacking(false);
+			const Place next = m_job.target_name == party.leader ? AlongTrail(Level(it->second), m_job.target_name, now_ms)
+			                                                     : WayTo(Level(it->second), m_job.target_name, now_ms);
+			if (!heal && !Sees(Here(), there)) {
+				// Not the long way round for a spell, nor away from where we stay: it may come to us.
+				auto allowed = [&](const Place &at) { return !m_orders.stay || Distance(m_post, at) <= BrainMember::Leash; };
+				auto good = [&](const Place &at) { return Sees(at, there); };
+				if (m_route.Kind() == RoutePlan::Kind::None ? !allowed(there) : !m_route.Over() && !m_route.Leads(Here(), LookWalk, allowed, good)) {
+					const std::string leaving = "leaving out " + m_job.target_name, why = "I can't get to see it from near here";
+					m_log(leaving + ": " + why);
+					if (on_doing)
+						on_doing(leaving, why);
+					m_blind = m_job.target;
+					m_blind_until_ms = now_ms + BlindMs;
+					m_job.kind = Job::Kind::None;
+					return false;
+				}
+			}
+			if (far)
+				Do("going to cast on " + m_job.target_name, m_job.why);
+			else
+				Do("going to where I see " + m_job.target_name, m_job.why);
+			m_sight.going = unseen;
+			Walk(next, now_ms);
 			return true;
 		}
 		Face(there);
@@ -834,6 +870,23 @@ bool Bot::CastJob(uint64_t now_ms, const PartyView &party)
 	if (heal)
 		++m_record.asked;
 	return true;
+}
+
+bool Bot::InSight(const ZoneSpawn &target, uint64_t now_ms)
+{
+	if (!m_routes || Distance(Here(), PlaceOf(target)) <= 8) // no nearer than that
+		return true;
+	return m_sight.Look(target.id, Sees(Here(), PlaceOf(target)), now_ms);
+}
+
+bool Bot::Sees(const Place &from, const Place &target) const
+{
+	// Mob::CheckLosFN's line, from body to body.
+	Place eyes = from;
+	const int race = m_connection.Zone().Profile().race;
+	if (race == 8 || race == 11 || race == 12) // dwarves, halflings and gnomes
+		eyes.z += 1;
+	return !m_routes || m_routes->Sees(eyes, target);
 }
 
 void Bot::BeginCast(uint64_t now_ms)

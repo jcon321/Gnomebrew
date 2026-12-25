@@ -2466,6 +2466,13 @@ TEST(BrainRunsAGroup)
 		p.members[2].able = false; // nobody to mez it
 		jobs = Brain().Decide(p);
 		CHECK((jobs[War].kind == Kind::Attack || jobs[War].kind == Kind::Taunt) && jobs[War].target == B);
+		// One it can't get to see from where it stays: no spells on that.
+		p = party(now);
+		p.enemies = {EnemyOf(A, War, now)};
+		p.enemies[0].hitting_since = now - 9000;
+		CHECK(Brain().Decide(p)[Wiz].use == SpellUse::Nuke);
+		p.members[3].blind = A;
+		CHECK(p.members[3].id == Wiz && Brain().Decide(p)[Wiz].kind == Kind::None);
 	}
 
 	// It isn't on the tank yet: damage waits, and not for ever.
@@ -2928,6 +2935,17 @@ TEST(RoutesGoRoundWalls)
 		CHECK(plan.kind == RoutePlan::Kind::Round && !through(plan, left));
 	}
 
+	// Where the way comes into sight, and whether that's near enough.
+	{
+		RouteWalk way;
+		way.Next(routes.get(), left, right, body, 1000);
+		auto anywhere = [](const Place &) { return true; };
+		auto sees = [&](const Place &at) { return routes->Sees(at, right); };
+		CHECK(!routes->Sees(left, right) && way.Leads(left, 500, anywhere, sees));
+		CHECK(!way.Leads(left, 5, anywhere, sees));
+		CHECK(!way.Leads(left, 500, [&](const Place &at) { return Distance(at, left) < 5; }, sees));
+	}
+
 	// Walked, after somebody who's walking too, and never through the wall.
 	RouteWalk walk;
 	Walker bot;
@@ -2973,6 +2991,17 @@ TEST(TrailKnowsHowFarOffWeAre)
 	trail.Add({40, 0, 0});
 	CHECK(std::fabs(trail.Away({20, 5, 0}, {80, 0, 0}) - 5) < 0.01f); // between two places
 	CHECK(std::fabs(trail.Away({60, 0, 30}, {80, 0, 0}) - 30) < 0.01f);
+}
+
+TEST(SightIsRoundTheCorner)
+{
+	Sighting sight;
+	CHECK(sight.Look(1, true, 1000) && sight.LostFor(1000) == 0); // in sight from the start
+	CHECK(!sight.Look(1, false, 1100) && sight.LostFor(1600) == 500);
+	CHECK(!sight.Look(1, true, 2000)); // only its edge
+	CHECK(!sight.Look(1, false, 2100) && !sight.Look(1, true, 2200) && !sight.Look(1, true, 2400));
+	CHECK(sight.Look(1, true, 2500) && sight.LostFor(2500) == 0);
+	CHECK(!sight.Look(1, false, 2600) && sight.Look(2, true, 2700)); // somebody else
 }
 
 // The server's own Maps folder, when MYCLIENT_MAPS names it: every zone's files.

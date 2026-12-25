@@ -342,7 +342,7 @@ void Brain::Control(const Picture &p, const BrainEnemy &main, std::map<uint16_t,
 		std::string left = add->mezzed_until > p.now_ms ? "it wakes in " + std::to_string((add->mezzed_until - p.now_ms) / 1000) + " s"
 		                                               : "we're on " + main.name;
 		if (Resisted(*add, SpellUse::Mez) < GiveUp && !under_way(add->id, SpellUse::Mez)) {
-			auto [who, spell] = free_with(SpellUse::Mez, [&](const BrainMember &m, const BrainSpell &s) { return s.power >= add->level && m.Reaches(add->at, s.range); });
+			auto [who, spell] = free_with(SpellUse::Mez, [&](const BrainMember &m, const BrainSpell &s) { return s.power >= add->level && m.CastsOn(*add, s.range); });
 			if (who) {
 				jobs[who->id] = CastJob(*spell, add->id, add->name, left);
 				continue;
@@ -355,14 +355,14 @@ void Brain::Control(const Picture &p, const BrainEnemy &main, std::map<uint16_t,
 		if (add->rooted_until > p.now_ms || !victim || victim->id == m_tank || Distance(add->at, victim->at) < 25 || Resisted(*add, SpellUse::Root) >= GiveUp ||
 			under_way(add->id, SpellUse::Root))
 			continue;
-		auto [who, spell] = free_with(SpellUse::Root, [&](const BrainMember &m, const BrainSpell &s) { return m.Reaches(add->at, s.range); });
+		auto [who, spell] = free_with(SpellUse::Root, [&](const BrainMember &m, const BrainSpell &s) { return m.CastsOn(*add, s.range); });
 		if (who)
 			jobs[who->id] = CastJob(*spell, add->id, add->name, "nobody can mez it");
 	}
 
 	// One slow on whom we fight.
 	if (main.slowed_until <= p.now_ms && main.hp > 30 && Resisted(main, SpellUse::Slow) < GiveUp && !under_way(main.id, SpellUse::Slow)) {
-		auto [who, spell] = free_with(SpellUse::Slow, [&](const BrainMember &m, const BrainSpell &s) { return m.Reaches(main.at, s.range); });
+		auto [who, spell] = free_with(SpellUse::Slow, [&](const BrainMember &m, const BrainSpell &s) { return m.CastsOn(main, s.range); });
 		if (who)
 			jobs[who->id] = CastJob(*spell, main.id, main.name, "it isn't slowed");
 	}
@@ -636,7 +636,7 @@ std::map<uint16_t, Job> Brain::Decide(const Picture &all)
 			for (const BrainSpell &s : m.spells)
 				if (s.use == SpellUse::Nuke && role != Role::Tank)
 					range = std::max(range, s.range);
-			if (!m.Reaches(main->at, range)) {
+			if (!m.Reaches(main->at, main->id == m.blind ? 0 : range)) {
 				foe = nullptr;
 				for (const BrainEnemy &e : p.enemies)
 					if (e.mezzed_until <= p.now_ms && m.Reaches(e.at) && (!foe || (e.hitting == m.id && foe->hitting != m.id)))
@@ -647,7 +647,7 @@ std::map<uint16_t, Job> Brain::Decide(const Picture &all)
 			}
 			const bool held = alone || main_held;
 			// Nukes: the most damage for the mana. Not from whoever it's on, nor for its last breath.
-			if (held && role != Role::Tank && foe->hp > 8 && (foe->hitting != m.id || !tank || alone)) {
+			if (held && role != Role::Tank && foe->id != m.blind && foe->hp > 8 && (foe->hitting != m.id || !tank || alone)) {
 				const BrainSpell *best = nullptr;
 				int most = 0; // little ones, when that's all it has mana for, only keep it from resting
 				for (const BrainSpell &s : m.spells)

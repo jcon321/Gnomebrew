@@ -30,6 +30,8 @@ struct BrainSpell
 	std::string name;
 };
 
+struct BrainEnemy;
+
 struct BrainMember
 {
 	uint16_t id = 0;
@@ -60,11 +62,13 @@ struct BrainMember
 	BotStance stance = BotStance::Active;
 	bool stays = false; // at `post`: it goes no further from there than Leash
 	Place post;
+	uint16_t blind = 0; // an enemy it can't get to see from near where it is: no spells on it
 
 	static constexpr float Leash = 75;
 	bool Fights() const { return !ours || stance == BotStance::Active; }
 	bool Heals() const { return ours && stance != BotStance::Passive; }
 	bool Reaches(const Place &there, float range = 0) const { return !stays || Distance(post, there) <= Leash + range * 0.8f; }
+	bool CastsOn(const BrainEnemy &e, float range) const;
 	int ManaPercent() const { return max_mana > 0 ? mana * 100 / max_mana : 100; }
 };
 
@@ -83,6 +87,11 @@ struct BrainEnemy
 	std::map<SpellUse, uint64_t> landed;       // when one last did
 	std::map<SpellUse, int> resisted;          // in a row
 };
+
+inline bool BrainMember::CastsOn(const BrainEnemy &e, float range) const
+{
+	return e.id != blind && Reaches(e.at, range);
+}
 
 struct Picture
 {

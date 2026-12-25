@@ -549,6 +549,7 @@ named in them ("see The ground", "see Keymap") are GameLogic.md's:
   you that character and leaves the one you were to the bots; `/bot camp NAME` sends one out; `/bot list` lists
   every bot you've made, online or offline (kept in `[SinglePlayer] Bots`). `/bot invite NAME` invites one that's in your zone.
   Bots walk the way you walked, and round the walls by the server's own zone maps when they're off it (to a fight or a heal, or back to you).
+  Casters walk to where they see an enemy, if that's near; heals and buffs need no clear line.
   Come, sync, camp and invite take `all` too. Out of a fight, and while you stand still, bots keep each other and you buffed (health,
   armor, mana, haste, stats, a damage shield on the tank, run speed), with reagents only if they carry them; `/bot buff [NAME]`
   tops them up at once. `/bot stay [NAME]` keeps one, or all of them, where they are: they go no

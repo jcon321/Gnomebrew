@@ -6,16 +6,15 @@ design. "Checked" means read in the source, not run.
 
 ## Where it was left
 
-The last thing done is routes (Movement, 2). Nothing is half done in the code. Next, in the order suggested:
+The last thing done is line of sight for casters (Movement, 4). Nothing is half done in the code. Next, in the order suggested:
 
-1. **Line of sight for casters:** they still go by failed casts to get closer. `ZoneRoutes::Sees` can tell them.
-2. **Swimming:** bots go at their running speed in water, and others see them jump. The `.wtr` files say where water is;
+1. **Swimming:** bots go at their running speed in water, and others see them jump. The `.wtr` files say where water is;
    the damping is in `frontend/spawn_actor.cpp`.
-3. **Fights:** melee round the enemy instead of all from one side, rogues behind it, casters at a distance.
-4. **Cures and resurrection.** For buffs: resists, runes, short ones in a fight, and a choice of which each bot casts.
-5. **The rest of the brain:** resist debuffs, snares, off-tanks, pets, abilities besides taunt; camp and crawl, mana breaks,
+2. **Fights:** melee round the enemy instead of all from one side, rogues behind it, casters at a distance.
+3. **Cures and resurrection.** For buffs: resists, runes, short ones in a fight, and a choice of which each bot casts.
+4. **The rest of the brain:** resist debuffs, snares, off-tanks, pets, abilities besides taunt; camp and crawl, mana breaks,
    recovering from a wipe.
-6. **The roster:** hiring that syncs by itself, a bench, and orders and stances kept from one game to the next.
+5. **The roster:** hiring that syncs by itself, a bench, and orders and stances kept from one game to the next.
 
 Left out on purpose: a rule for a bot that's stuck. Routes needn't be perfect, since `/bot come` summons it (Movement, 3).
 
@@ -397,6 +396,21 @@ also need their name typed.
 3. **Stuck:** the player's call. Following is on foot; `/bot come` summons, always, however near the bot is (`#botcome`). Within 200
    units it used to be left to walk, which was no help to one behind a wall. Checked on 2026-12-24 on the local server: six
    summons from 40 units off, each there in 0.1 s. It doesn't break off a fight: a bot with an enemy goes back to it.
+4. **Sight for casters** (built: `Bot::CastJob`, `Sighting` and `RouteWalk::Leads` in `bots/zone_routes.*`): the zone looks for a clear
+   line once, as a cast begins, from body to body, and only for what harms (`Mob::CastSpell`). Heals and buffs go through walls, so
+   nobody moves for those.
+   - Before a nuke, mez, slow or root a bot looks along the same line. If a wall's in it, it walks its route until it sees the
+     enemy, and 0.3 s more, so as not to stand at the very edge of a corner.
+   - If the enemy's on the move it waits up to 4 s first: a pull comes to it.
+   - Only if the way comes into sight within 150 units, and for one that stays, within its 75. Else the enemy may be a floor up, and
+     thousands of units away on foot. Then it leaves that one out for 15 s, or until it sees it, and the brain gives it something else;
+     `/bot log` says so. Where the map shows no way it goes straight, as for the rest.
+   - Without the maps it's as before: 25 closer after each cast that never began.
+   - Checked on 2026-12-24 on the local server, an enchanter and a druid round a corner in Blackburrow, the same fight before and after: 17
+     casts lost to "You cannot see your target", now none, and the first slow begun after 1.5 s, not 5.3. Following, staying too far
+     off, and an enemy a floor up too. Not yet: a pull, a mez on an add, a mesh zone, a full group, Windows.
+   - Found on the way: bots learn of a fight from its blows, which the zone sends 75 units (`Range:DamageMessages`). One that stays further
+     off than that knows nothing of it.
 
 Bots move at their real run speed. The server's warp detector is off by default. The zone,
 gate and fast-memorize detectors are on, but they only log, so they won't block a bot.

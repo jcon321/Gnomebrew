@@ -515,6 +515,32 @@ bool ZoneMaps::Reading() const
 	return std::any_of(m_zones.begin(), m_zones.end(), [](const auto &zone) { return zone.second.coming.valid(); });
 }
 
+// ---- One's sight
+
+bool Sighting::Look(uint16_t target, bool sees, uint64_t now_ms)
+{
+	constexpr uint64_t RoundMs = 300; // four units, running
+	if (target != m_target) {
+		*this = Sighting();
+		m_target = target;
+	}
+	if (!sees) {
+		m_clear_ms = 0;
+		if (m_lost_ms == 0)
+			m_lost_ms = now_ms;
+		return false;
+	}
+	if (m_lost_ms == 0)
+		return true;
+	if (m_clear_ms == 0)
+		m_clear_ms = now_ms;
+	if (now_ms - m_clear_ms < RoundMs)
+		return false;
+	m_lost_ms = m_clear_ms = 0;
+	going = false;
+	return true;
+}
+
 // ---- One's way
 
 Place RouteWalk::Next(const ZoneRoutes *routes, const Place &here, const Place &goal, float body, uint64_t now_ms)
@@ -545,4 +571,21 @@ Place RouteWalk::Next(const ZoneRoutes *routes, const Place &here, const Place &
 						  (m_next + 1 < places.size() && FlatDistance(here, places[m_next + 1]) < FlatDistance(places[m_next], places[m_next + 1]))))
 		++m_next;
 	return Over() ? goal : places[m_next];
+}
+
+bool RouteWalk::Leads(const Place &here, float most, const std::function<bool(const Place &)> &allowed,
+	const std::function<bool(const Place &)> &good) const
+{
+	float walked = 0;
+	Place last = here;
+	for (size_t i = m_next; i < m_plan.places.size(); ++i) {
+		const Place &place = m_plan.places[i];
+		walked += Distance(last, place);
+		if (walked > most || !allowed(place))
+			return false;
+		if (good(place))
+			return true;
+		last = place;
+	}
+	return false;
 }

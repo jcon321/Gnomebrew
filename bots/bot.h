@@ -195,6 +195,8 @@ private:
 	void Stand();
 	void Sit();
 	void SetAttacking(bool on);
+	bool InSight(const ZoneSpawn &target, uint64_t now_ms);
+	bool Sees(const Place &from, const Place &target) const; // as the zone looks before a spell that harms
 	void Target(uint16_t id);
 
 	BotConnection m_connection;
@@ -236,6 +238,9 @@ private:
 	uint64_t m_next_cast_ms = 0;
 	uint64_t m_gem_ready_ms[ZoneProfile::Gems] = {};
 	int m_failed_casts = 0; // in a row: closer to the target each time
+	Sighting m_sight;       // of whom we're to cast on
+	uint16_t m_blind = 0;   // whom we can't cast on from anywhere near
+	uint64_t m_blind_until_ms = 0;
 	uint64_t m_next_memorize_ms = 0;
 	int m_scribing = 0;        // the spell of the scroll on our cursor
 	int m_scribe_tries = 0;    // for that scroll
