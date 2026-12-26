@@ -28,7 +28,8 @@ frontend/   the front end (portable): canvas, widgets, eqmain's screens, the SID
             + win32_main.cpp / win32_strings.cpp / win32_d3d11.cpp / win32_audio.cpp / win32_crash.cpp (Windows host,
             Direct3D 11 renderer, waveOut and MIDI out, crash dumps); font_text.cpp draws text with FreeType on both
 singleplayer/  the SINGLE PLAYER launcher: downloads, sets up and runs the single player server (its own README.md)
-tools/      frontend_preview, scene_preview and sound_preview (Linux), cross-check-windows.sh, package-release.sh
+tools/      frontend_preview, scene_preview and sound_preview (Linux), cross-check-windows.sh, package-release.sh,
+            generate-spell-texts.py (writes frontend/spell_texts.cpp from the server's database dump)
 tests/      parser_tests
 release/    README.txt, the players' readme in the release zip
 third_party/rdplib/  vendored rdplib (MIT, by solar), unmodified
@@ -247,6 +248,7 @@ MouseSensitivity=4
 MousePointerSpeedMod=0
 EnableExtendedNameplateDistance=1
 BuffTimers=1
+EnhancedItemInfo=1
 CharSelectAnimWindow=1
 CharSelectEmotes=0
 LastCharSel=0
@@ -393,7 +395,9 @@ What the keys mean, in the file's order. Sections named below ("see Keymap", "un
     the mouse moves it).
   - **Ours:** `EnableExtendedNameplateDistance=1` shows names as far out as the zone is drawn, as
     TAKP's eqgame.dll and Zeal do; `0` keeps eqgame's own 70 units. `BuffTimers=1` shows
-    the time left on each icon in the buff window; `0` the icons alone. `CharSelectAnimWindow=1` shows
+    the time left on each icon in the buff window; `0` the icons alone. `EnhancedItemInfo=1` adds an
+    item's value, a weapon's ratio and what spells and effects do to the item display; `0` keeps
+    eqgame's text (see Custom changes). `CharSelectAnimWindow=1` shows
     our own Animations window at character select: every animation the model has, by name, played
     by double clicking one. `CharSelectEmotes` picks what the character plays now and then: `0`
     eqgame's own picks for its class (combat moves, casting, the fidget), `1` half of them a social's
@@ -530,7 +534,7 @@ named in them ("see The ground", "see Keymap") are GameLogic.md's:
   window" heading, eqgame's keys it has no control for (slash commands, eqclient.ini keys, eqw's
   FullScreenMode; on Display also the Luclin models as a race by Male and Female grid with All
   Luclin and All classic). Then Gnomebrew (ours: the TAKP folder, login server, Single Player's
-  folder, renderer, VSync, anisotropic filtering, anti-aliasing, extended nameplate distance, buff timers, the music synth and SoundFont, character select's Animations window,
+  folder, renderer, VSync, anisotropic filtering, anti-aliasing, extended nameplate distance, buff timers, enhanced item and spell info, the music synth and SoundFont, character select's Animations window,
   old skeletons) and Debug. Each key's control, page, label and heading come from the table, so a
   key added there shows up here (`parser_tests` checks every key is placed or hidden, and that
   each placed key's comment gives its `Default:`); the hidden ones are state Gnomebrew writes itself
@@ -675,6 +679,27 @@ named in them ("see The ground", "see Keymap") are GameLogic.md's:
   count down in the last minute), none for a buff that lasts for ever. The time is to our own tick
   that takes the buff off (`Buffs::SecondsLeft`); the zone keeps a tick of its own and can end it up
   to 6 s sooner. eqgame shows only the name (the tooltip) and blinks the icon in its last ticks.
+- **Enhanced item and spell info** (`EnhancedItemInfo=1`, `frontend/item_info.*`), after Zeal's: the item
+  display says more than eqgame's text. `0` puts eqgame's back.
+  - An item: its value ("Value: 1p 2g 3s 4c", none for a no drop one; a merchant's is its price), a
+    weapon's ratio (damage / delay, at full damage and without the bonus; with its bane damage on
+    that line), an instrument's percent, a food's or drink's duration, "Class", "Race" and "Deity"
+    in green when we can use it and red when not, and each class's level for a scroll.
+  - Its effect: a proc is "Combat Effect:" with the level it needs, an equipped click says its
+    level, a worn haste its percent. Under it all, what a scroll's spell, the effect and the focus
+    effect do.
+  - A spell in the book or a gem: under eqgame's lines, its recast time, target, duration, resist,
+    range, where it can be cast, its classes with their levels, and each effect. The buff window,
+    where eqgame says nothing, shows the caster's level and the effects.
+  - All the spell text is `frontend/spell_texts.cpp`, finished, and the client only looks it up by the
+    spell's id. `tools/generate-spell-texts.py` writes it from the server's data alone: the spells
+    table the zone casts from, its formulas, and the names of the items, pets, mounts, races and zones
+    a spell mentions. Its comments explain each step. The database has no words for the effects, so
+    the script has those (`WORDS`). Run it again when the server's dump changes.
+  - So the text is the same for everyone: "5 (L1) to 10 (L6)" from the lowest level a class gets
+    the spell to where it stops growing, with no instrument, a pet's level with no focus item. AC is
+    what's added to ours (a quarter of the spell's, a third for the cloth casters), before the
+    inventory window's 1000/847. A server with other data can do something else than is said.
 - **Auto attack's lasso by the clock:** the red box in the player window is on for 125 ms and off for
   125 ms. eqgame turns it on and off every frame (`CPlayerWnd::UpdatePlayerWindowState`), which at
   today's frame rates looks like a solid, dimmer line.
@@ -1336,7 +1361,9 @@ read and write `OUTDIR/Gnomebrew.ini`.
   - **`itemdisplay`**: puts an item in a loot, trade, merchant and world container slot and a bag with
     an item in it in a general slot, Alt+clicks each slot (the bag shut and open) and prints the item
     display's title and text, then tries Shift+Page Up and Down before a press, after one on the
-    description and after one on its title bar.
+    description and after one on its title bar. Between them it shows and snapshots the enhanced text of
+    made-up items (a sword with a proc, one past our level, a scroll, a worn haste with a focus, an
+    instrument) and prints four spells' as the book and as the buff window show them.
   - **`tracking`**: opens the tracking window, tries /tracksort as a non-ranger, then as a ranger runs
     each sort, filter and /trackplayers choice and a filter button (printing the rows and their
     colors), tracks the first row for 6 s and presses Done.

@@ -371,7 +371,7 @@ rules of its own.
        `PlayerMovement` in a zone, not live.
      - **Notes:** Alcohol Tolerance's skill-up is the zone's (`EQ_PC_CheckSkillImprove` is empty in
        eqgame).
-   - **[DONE]** **Item display** (`frontend/item_display.*`, eqgame's SetItem text with
+   - **[UNCHECKED]** **Item display** (`frontend/item_display.*`, eqgame's SetItem text with
      spells_en.txt's spell names).
      - **Done:** alt+click or the right button held on an inventory slot shows its item; letting the
        right button go closes it. A link clicked in the chat shows its item (the zone's
@@ -385,6 +385,10 @@ rules of its own.
        the description, which takes them itself), Shift with neither Ctrl nor Alt and Page Up or
        Page Down scroll ItemDescription 40 pixels (checked on replay, `frontend_preview ...
        itemdisplay`); the note window's (`CNoteWnd`'s @00429691) scroll its Note 98.
+       With `EnhancedItemInfo` (ours, after Zeal's, `frontend/item_info.*`,
+       `frontend/spell_texts.*`): value, ratio, a scroll's class levels and what spells and
+       effects do (README's Custom changes).
+     - **Not checked:** the enhanced text on Windows, and against real items from a zone.
      - **Notes:** WndNotification links only an item whose +0xdc (EQMacEmu's `avatar_level`) is 0;
        the server's `MacItem` zeroes the struct and never sets it, so it always links.
    - **[UNCHECKED]** **Skills window**.

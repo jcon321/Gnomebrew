@@ -467,6 +467,11 @@ namespace
 			"1 = the time left on each icon in the buff window (2h, 14m, 35s), as Zeal shows; 0 = icons\n"
 			"alone, as eqgame. Default: 1",
 			Check(Page::Gnomebrew, "Buff timers")},
+		{"Defaults", "EnhancedItemInfo", "1",
+			"1 = the item display also says an item's value, a weapon's ratio (damage / delay), the level\n"
+			"each class gets a scroll at, and what a spell or an item's effect does, as Zeal shows; 0 =\n"
+			"eqgame's own text alone. Default: 1",
+			Check(Page::Gnomebrew, "Enhanced item and spell info")},
 		{"Sound", "Music", "midi",
 			"What plays the older zones' music (the XMI tunes before Luclin). midi = Windows' own MIDI\n"
 			"synth, as the real client; sf2 = our own mix through the SoundFont below. The MP3 music\n"

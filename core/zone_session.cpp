@@ -266,6 +266,7 @@ namespace
 		item.deity = Read<int32_t>(d, o + 348);
 		item.req_level = Read<int16_t>(d, o + 352);
 		item.bard_type = Read<int16_t>(d, o + 354);
+		item.bard_value = Read<int16_t>(d, o + 356);
 		item.focus_effect = Read<int16_t>(d, o + 358);
 		return item;
 	}

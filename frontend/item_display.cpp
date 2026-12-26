@@ -3,6 +3,7 @@
 #include "game_values.h"
 #include "game_windows.h"
 #include "inventory.h"
+#include "item_info.h"
 #include "spell_file.h"
 #include "spell_focus.h"
 #include "world_client.h"
@@ -283,6 +284,25 @@ namespace
 		return s;
 	}
 
+	// Ours (EnhancedItemInfo), as Zeal's ApplySpellInfo: the "Effect:" line with the level a proc or an
+	// equipped click needs, and a worn haste's percent.
+	std::string EnhancedEffect(const GameValues &values, const ZoneItem &item, const std::string &effect,
+		const std::string &how)
+	{
+		const std::string name = SpellName(values, item.effect2);
+		const int needs = ItemInfo::EffectLevel(item);
+		if (item.effect_type == 0)
+			return "Combat Effect: " + name + (needs > 1 ? " (Level " + Number(needs) + ")" : "");
+		if (item.effect_type == 2 && name == "Haste")
+			return "Effect: Haste: +" + Number(item.properties[1] + 1) + "%";
+		if ((item.effect_type != 4 && item.effect_type != 5) || how.empty() || how[0] != '(')
+			return effect;
+		std::string more = needs > 1 ? "Level: " + Number(needs) + ". " : "";
+		if (item.effect_type == 5)
+			more += "Can Equip. ";
+		return Text(values, 3036, "Effect: %1 %2", {name, "(" + more + how.substr(1)});
+	}
+
 	void CommonItem(const GameValues &values, const ZoneItem &item, std::string &out)
 	{
 		const ZoneProfile &me = values.zone->Profile();
@@ -358,6 +378,8 @@ namespace
 			for (const auto &desc : InstrumentDescs)
 				if (desc.type == item.bard_type)
 					out += Text(values, desc.id, desc.english);
+			if (values.enhanced_item_info && item.bard_value > 10)
+				out += ": +" + Number((item.bard_value - 10) * 10) + "%";
 			out += Br;
 			++lines;
 		}
@@ -374,6 +396,9 @@ namespace
 		else {
 			int bonus = DamageBonus(me, item);
 			std::string bonus_text = bonus > 0 ? Text(values, 3010, "Dmg Bonus: %1", {Number(bonus)}) : "";
+			if (values.enhanced_item_info) // the ratio of its full damage, before the bonus
+				if (std::string ratio = ItemInfo::Ratio(item.damage, item.delay); !ratio.empty())
+					bonus_text = "Ratio: " + ratio + (bonus_text.empty() ? "" : "  " + bonus_text);
 			int damage = values.AntiTwinkAdj(item, item.damage);
 			bool reduced = damage < item.damage;
 			if (item.ac == 0)
@@ -395,6 +420,9 @@ namespace
 		}
 		if ((item.bane_body != 0 || item.bane_race != 0) && item.bane_amount != 0) {
 			std::string amount = Number(item.bane_amount);
+			if (values.enhanced_item_info && item.damage > 0)
+				if (std::string ratio = ItemInfo::Ratio(item.damage + item.bane_amount, item.delay); !ratio.empty())
+					amount += "  Ratio: " + ratio;
 			if (item.bane_body == 0)
 				line(Text(values, 3022, "Bane DMG: %1 %2", {RaceDesc(values, item.bane_race), amount}));
 			else if (item.bane_race == 0)
@@ -486,7 +514,10 @@ namespace
 					break;
 				default: how = Text(values, 3035, "(Unknown Activation)"); break;
 				}
-				line(Text(values, 3036, "Effect: %1 %2", {SpellName(values, item.effect2), how}));
+				std::string effect = Text(values, 3036, "Effect: %1 %2", {SpellName(values, item.effect2), how});
+				if (values.enhanced_item_info)
+					effect = EnhancedEffect(values, item, effect, how);
+				line(effect);
 			}
 			if (item.focus_effect != 0)
 				line(Text(values, 5530, "Focus Effect: %1", {SpellName(values, item.focus_effect)}));
@@ -503,7 +534,10 @@ namespace
 				"This is a refreshing drink.", "This is a lasting drink.", "This is a flowing drink!",
 				"This is an enduring drink!", "This is a miraculous drink!"};
 			bool is_food = item.item_type == 14;
-			line(Text(values, (is_food ? 3080 : 3087) + step, is_food ? food[step] : drink[step]));
+			std::string size = Text(values, (is_food ? 3080 : 3087) + step, is_food ? food[step] : drink[step]);
+			if (values.enhanced_item_info)
+				size += " (" + Number(t) + ")";
+			line(size);
 		}
 
 		if (item.range == 0)
@@ -511,12 +545,23 @@ namespace
 		else
 			line(Text(values, 3037, "WT: %1    Range: %2    Size: %3",
 				{WeightText(item), Number(item.range), SizeText(values, item.size)}));
-		line(CodeList(values, 3064, "Class: ", item.classes, ClassCodes, ClassEnglish, 15));
-		line(CodeList(values, 3049, "Race: ", item.races, RaceCodes, RaceEnglish, 14));
+		std::string classes = CodeList(values, 3064, "Class: ", item.classes, ClassCodes, ClassEnglish, 15);
+		std::string races = CodeList(values, 3049, "Race: ", item.races, RaceCodes, RaceEnglish, 14);
+		if (values.enhanced_item_info) {
+			if (std::string levels = ItemInfo::ScrollClasses(item); !levels.empty())
+				classes = levels;
+			int race = me.race == 128 ? 13 : me.race == 130 ? 14 : me.race; // as Inventory::CanUse
+			classes = ItemInfo::Highlight(classes, me.class_id >= 1 && me.class_id <= 15 && (item.classes & (1 << (me.class_id - 1))));
+			races = ItemInfo::Highlight(races, race >= 1 && race <= 14 && (item.races & (1 << (race - 1))));
+		}
+		line(classes);
+		line(races);
 
 		if (item.deity != 0) {
 			// Five to a line, from bit 1 (201).
-			out += Text(values, 3039, "Deity:");
+			std::string deity = Text(values, 3039, "Deity:");
+			bool ours = me.deity >= 201 && me.deity <= 216 && (item.deity & (1 << (me.deity - 200)));
+			out += values.enhanced_item_info ? ItemInfo::Highlight(deity, ours) : deity;
 			int on_line = 0;
 			for (int bit = 1; bit < 17; ++bit) {
 				if (item.deity & (1 << bit)) {
@@ -531,6 +576,25 @@ namespace
 			if (on_line != 0)
 				out += Br;
 		}
+	}
+
+	// GetAACastingTimeModifier (AltAdv::CastingTimeModifier) and GetFocusCastingTimeModifier
+	// (SpellFocus): with either, "Normal Cast Time: %1    Your Cast Time: %2" (3106), the second the
+	// cast time with both, no less than half of it; "" with neither.
+	std::string YourCastTime(const GameValues &values, const SpellInfo &spell)
+	{
+		int aa = AltAdv::CastingTimeModifier(values.AltAdvCharacter(), spell), focus = 0;
+		if (values.zone && values.spells)
+			focus = SpellFocus::CastingTimeModifier(*values.zone, values.buffs, *values.spells, spell);
+		if (aa == 0 && focus == 0)
+			return "";
+		int yours = spell.cast_ms + aa + focus;
+		if (yours < spell.cast_ms / 2)
+			yours = static_cast<int>(static_cast<uint32_t>(spell.cast_ms) >> 1);
+		char seconds[32], your_seconds[32];
+		snprintf(seconds, sizeof(seconds), "%4.1f", spell.cast_ms * 0.001);
+		snprintf(your_seconds, sizeof(your_seconds), "%4.1f", static_cast<float>(yours) * 0.001);
+		return Text(values, 3106, "Normal Cast Time: %1    Your Cast Time: %2", {seconds, your_seconds});
 	}
 }
 
@@ -573,6 +637,11 @@ std::string ItemDisplayText(const GameValues &values, const ZoneItem &item)
 	default:
 		break;
 	}
+	if (values.enhanced_item_info) {
+		if (item.no_drop != 0) // one that can't be sold has none to say
+			out += "Value: " + ItemInfo::Coins(item.price) + Br;
+		out += ItemInfo::EffectText(values, item) + ItemInfo::FocusText(values, item);
+	}
 	return out;
 }
 
@@ -583,12 +652,16 @@ std::string SpellDisplayTitle(const GameValues &values, const SpellInfo &spell)
 
 std::string SpellDisplayText(const GameValues &values, const SpellInfo &spell, bool details)
 {
-	if (!details || !values.zone)
+	if (!values.zone)
 		return "";
+	if (!details)
+		return values.enhanced_item_info ? ItemInfo::BuffText(values, spell.id) : "";
 	const ZoneProfile &me = values.zone->Profile();
 	const int level = spell.ClassLevel(me.class_id);
+	// Ours, under eqgame's own, which leave the cast time out for these.
+	const std::string more = values.enhanced_item_info ? ItemInfo::SpellText(spell.id, level == 255 || me.class_id == 8) : "";
 	if (level == 255) // and SetSpell's third argument -1, as every caller of ours passes it
-		return Text(values, 3104, "CANNOT USE") + Br;
+		return Text(values, 3104, "CANNOT USE") + Br + more;
 	std::string out = Text(values, 506, "Level: %1", {Number(level)}) + Br;
 	out += Text(values, 3105, "Skill: %1", {SkillName(values.eqstr, spell.skill)}) + Br;
 	// The casting skills (abjuration, alteration, channeling, conjuration, divination, evocation and
@@ -597,26 +670,14 @@ std::string SpellDisplayText(const GameValues &values, const SpellInfo &spell, b
 	if (s == 4 || s == 5 || s == 13 || s == 14 || s == 18 || s == 24 || (s >= 43 && s <= 47))
 		out += Text(values, 3006, "Mana Cost: %1", {Number(spell.mana)}) + Br;
 	if (me.class_id == 8) // a bard's songs: no casting time
-		return out;
-	// GetAACastingTimeModifier (AltAdv::CastingTimeModifier) and GetFocusCastingTimeModifier
-	// (SpellFocus): with neither, "Cast Time"; with either, "Normal Cast Time: %1    Your Cast Time:
-	// %2" (3106), the second the cast time with both, no less than half of it.
-	char seconds[32];
-	snprintf(seconds, sizeof(seconds), "%4.1f", spell.cast_ms * 0.001);
-	int aa = AltAdv::CastingTimeModifier(values.AltAdvCharacter(), spell), focus = 0;
-	if (values.zone && values.spells)
-		focus = SpellFocus::CastingTimeModifier(*values.zone, values.buffs, *values.spells, spell);
-	if (aa == 0 && focus == 0) {
-		out += Text(values, 3107, "Cast Time: %1", {seconds}) + Br;
-		return out;
+		return out + more;
+	std::string yours = YourCastTime(values, spell);
+	if (yours.empty()) {
+		char seconds[32];
+		snprintf(seconds, sizeof(seconds), "%4.1f", spell.cast_ms * 0.001);
+		yours = Text(values, 3107, "Cast Time: %1", {seconds});
 	}
-	int yours = spell.cast_ms + aa + focus;
-	if (yours < spell.cast_ms / 2)
-		yours = static_cast<int>(static_cast<uint32_t>(spell.cast_ms) >> 1);
-	char your_seconds[32];
-	snprintf(your_seconds, sizeof(your_seconds), "%4.1f", static_cast<float>(yours) * 0.001);
-	out += Text(values, 3106, "Normal Cast Time: %1    Your Cast Time: %2", {seconds, your_seconds}) + Br;
-	return out;
+	return out + yours + Br + more;
 }
 
 std::string RaceDescription(const GameValues &values, int race)

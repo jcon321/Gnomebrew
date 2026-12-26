@@ -288,6 +288,7 @@ void FrontEnd::ReadConfigSettings(const IniFile &ini, FrontEndConfig &config)
 		config.show_names = 4;
 	config.extended_nameplates = ini.GetInt("Defaults", "EnableExtendedNameplateDistance", 1) != 0;
 	config.buff_timers = ini.GetInt("Defaults", "BuffTimers", 1) != 0;
+	config.enhanced_item_info = ini.GetInt("Defaults", "EnhancedItemInfo", 1) != 0;
 	config.velious_textures = ini.GetInt("Defaults", "VeliousTextures", 1) != 0;
 	// UseLuclin<Race><Male|Female> and friends, as eqclient.ini spells them; TRUE or 1 is on.
 	config.luclin_models = ReadLuclinModels(ini);
@@ -1663,6 +1664,7 @@ void FrontEnd::Update(uint64_t now_ms)
 		m_game_values.range_ready = m_range_ready;
 		m_game_values.now_ms = now_ms;
 		m_game_values.buff_timers = m_config.buff_timers;
+		m_game_values.enhanced_item_info = m_config.enhanced_item_info;
 		if (m_zone_view)
 			m_game_values.heading = m_zone_view->Movement().heading;
 		UpdateGameWindows(m_windows, m_game_values, m_window_state);

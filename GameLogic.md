@@ -4727,6 +4727,10 @@ eqgame's `OP_MoveItem`.
   runs too, as for any window's keys: by default Shift+Page Up and Down also page the chat. The
   note window's (`CNoteWnd`, @00429691, which TAKP's list calls `CXWnd::HandleScrollKeyboardInput`)
   do the same for its `Note` box by 98.
+  `EnhancedItemInfo=1` adds to all of this and to the spell display (ours, after Zeal's: README's Custom
+  changes); what's here is eqgame's. An instrument's `BardValue` (@356) is its modifier in tenths
+  (18: +80%), and EffectLevel2 (@277) the level an item's effect goes off at (a worn haste is that
+  + 1 percent).
 - **Spell display** (`ToggleSpellDisplay`, `CItemDisplayWnd::SetSpell` @00425957): the item display
   shows a spell too. The title is eqstr 3101 "Spell:", two spaces and the name; the icon is
   `SetBuffIcon`'s (the `A_SpellIcons` cell on `Red`/`BlueIconBackground`), and `ItemValid` goes to

@@ -24,6 +24,7 @@
 // A container: open or closed, the status, the weight and its weight reduction, the capacity and
 // the largest size it holds. A book or note: open or closed (unrolled or rolled up), the status,
 // the weight and size.
+// With GameValues::enhanced_item_info (ours) there's more in it, from item_info.h.
 // A container is open while its bag window's up (GameValues::bag_open). NO DROP is CanDrop's: on
 // FV's rules everything drops but EQ_Item::IsSpecialNoDrop's ids (Inventory::IsSpecialNoDrop).
 
@@ -38,6 +39,7 @@ std::string ItemDisplayText(const GameValues &values, const ZoneItem &item);
 // with `details` (the book and the gems; the buff window passes none), its text: CANNOT USE (3104)
 // when our class never gets it, else its level for our class (506), its skill (3105), the mana
 // for a casting skill's spell (3006), and but for a bard its cast time (3107, "%4.1f" seconds).
+// Enhanced (ours), ItemInfo::SpellText comes after it, and the buff window shows ItemInfo::BuffText.
 std::string SpellDisplayTitle(const GameValues &values, const SpellInfo &spell);
 std::string SpellDisplayText(const GameValues &values, const SpellInfo &spell, bool details);
 // CEverQuest_GetRaceDesc2 (@0052db3a): a race's name, "UNKNOWN RACE" past its table.

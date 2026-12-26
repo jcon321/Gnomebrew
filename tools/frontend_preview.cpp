@@ -3680,6 +3680,54 @@ namespace
 				if (std::string name = "BagInv" + std::to_string(n); windows.Find(name) && windows.Shown(name))
 					alt_click(name, "ContainerSlot1");
 		}
+		// The enhanced text (ours, EnhancedItemInfo): a sword with a proc, a scroll, a worn haste
+		// with a focus effect and an instrument, each shown and snapshotted; then a spell as the book
+		// shows it and as the buff window does.
+		frontend.ToggleDebugMenu(); // the debug menu out of the way
+		auto enhanced = [&](const char *name, ZoneItem it) {
+			it.no_drop = it.no_rent = 1;
+			it.price = 12345;
+			it.races = 0x3fff;
+			it.effect2 = it.effect1;
+			it.stackable = 2;
+			frontend.ItemDisplayForTests(it);
+			const SidlWindow *shown = windows.Find("ItemDisplayWindow");
+			const SidlWindow::Control *text = shown ? shown->Find("ItemDescription") : nullptr;
+			printf("[preview] enhanced %s: '%s'\n", name, text ? text->text.c_str() : "");
+			h.Render();
+			h.Snapshot(std::string("itemdisplay-") + name);
+		};
+		{
+			ZoneItem sword = item(Inventory::FirstLoot, "Proc Sword", 5010);
+			sword.damage = 10, sword.delay = 29, sword.classes = 1, sword.bane_body = 3, sword.bane_amount = 5;
+			sword.effect_type = 0, sword.effect_level = 30, sword.effect1 = 14;
+			enhanced("proc", sword);
+			sword.rec_level = 100, sword.name = "Sword Past Our Level";
+			enhanced("reduced", sword);
+			ZoneItem scroll = item(Inventory::FirstLoot, "Spell: Strengthen", 5011);
+			scroll.item_type = 20, scroll.classes = 1 << 9 | 1 << 13 | 1 << 14, scroll.effect1 = 40, scroll.slots = 0;
+			enhanced("scroll", scroll);
+			ZoneItem belt = item(Inventory::FirstLoot, "Haste Belt", 5012);
+			belt.item_type = 10, belt.classes = 0x7fff, belt.effect_type = 2, belt.effect1 = 998, belt.properties[1] = 40;
+			belt.focus_effect = 2330;
+			enhanced("worn", belt);
+			ZoneItem lute = item(Inventory::FirstLoot, "Lute", 5013);
+			lute.item_type = 24, lute.classes = 1 << 7, lute.bard_type = 24, lute.bard_value = 18, lute.effect_type = -1;
+			enhanced("lute", lute);
+		}
+		for (int spell : {1447, 40, 2605, 58})
+			for (bool details : {true, false}) {
+				windows.Show("ItemDisplayWindow", false);
+				frontend.SpellDisplayForTests(spell, details);
+				const SidlWindow *shown = windows.Find("ItemDisplayWindow");
+				const SidlWindow::Control *text = shown ? shown->Find("ItemDescription") : nullptr;
+				printf("[preview] spell %d%s: '%s'\n", spell, details ? "" : " as a buff", text ? text->text.c_str() : "");
+				if (details) {
+					h.Render();
+					h.Snapshot("itemdisplay-spell-" + std::to_string(spell));
+				}
+			}
+		frontend.ToggleDebugMenu();
 		// CItemDisplayWnd::HandleKeyboardMsg: Shift+Page Down and Up scroll the description 40 pixels
 		// once the window has the keys (a left press on it), and not before or after it has them.
 		windows.Show("ItemDisplayWindow", true);

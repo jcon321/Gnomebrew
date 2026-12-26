@@ -240,6 +240,8 @@ add_library(eqfrontend STATIC
     frontend/spell_effects.cpp
     frontend/missiles.cpp
     frontend/item_display.cpp
+    frontend/item_info.cpp
+    frontend/spell_texts.cpp
     frontend/name_sprites.cpp
     frontend/settings_file.cpp
     frontend/key_map.cpp

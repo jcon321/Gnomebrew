@@ -115,6 +115,7 @@ struct FrontEndConfig
 	int show_names = 4;       // /shownames: 0 (off) .. 7 (ShowNamesLevel)
 	bool extended_nameplates = true; // names as far out as the zone is drawn, not eqgame's 70 units
 	bool buff_timers = true;         // the time left on each buff's icon (BuffTimers)
+	bool enhanced_item_info = true;  // values, ratios and spell breakdowns in the item display (EnhancedItemInfo)
 	bool velious_textures = true;    // the Velious armor (materials 17..23), else the older armor they stand in for
 	render::LuclinModels luclin_models; // the player races drawn with their Luclin models (UseLuclin*), none by default
 	bool char_select_anim_window = true; // our Animations window at character select (CharSelectAnimWindow)
@@ -313,6 +314,8 @@ public:
 	bool LostConnectionShown() const { return m_lost.shown; }
 	void LoseConnectionForTests(bool not_responding) { ShowLostConnection(not_responding); }
 	const Buffs &BuffsForTests() const { return m_buffs; }
+	void ItemDisplayForTests(const ZoneItem &item) { ShowItemDisplay(m_windows, m_game_values, m_window_state, item); }
+	void SpellDisplayForTests(int spell, bool details) { ToggleSpellDisplay(m_windows, m_game_values, m_window_state, spell, details); }
 	uint64_t NowForTests() const { return m_now_ms; }
 	WorldSession &WorldForTests() { return m_world; }
 	Abilities &AbilitiesForTests() { return m_abilities; }

@@ -29,6 +29,10 @@
 #include "packet_log.h"
 #include "pfs.h"
 #include "held_cursor.h"
+#include "game_values.h"
+#include "item_display.h"
+#include "item_info.h"
+#include "spell_texts.h"
 #include "spell_book.h"
 #include "spell_file.h"
 #include "textures.h"
@@ -73,6 +77,7 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <sstream>
 #include <fstream>
 #include <functional>
 #include <string>
@@ -2282,6 +2287,114 @@ TEST(BuffTimeText)
 	CHECK(Buffs::TimeText(1) == "1s" && Buffs::TimeText(59) == "59s");
 	CHECK(Buffs::TimeText(60) == "1m" && Buffs::TimeText(3599) == "59m");
 	CHECK(Buffs::TimeText(3600) == "1h" && Buffs::TimeText(60000) == "16h");
+}
+
+// The item display's enhanced text (ours, EnhancedItemInfo: frontend/item_info.h), and eqgame's without it.
+TEST(EnhancedItemText)
+{
+	CHECK(ItemInfo::Coins(1234) == "1p 2g 3s 4c" && ItemInfo::Coins(500) == "0p 5g 0s 0c" && ItemInfo::Coins(-1) == "0p 0g 0s 0c");
+	CHECK(ItemInfo::Ratio(10, 29) == "0.345" && ItemInfo::Ratio(0, 29).empty() && ItemInfo::Ratio(10, 0).empty());
+	CHECK(ItemInfo::Highlight("Class: WAR ", true) == "<c \"#00FF00\">Class</c>: WAR ");
+
+	ZoneSession zone;
+	zone.EditProfile().class_id = 1;
+	zone.EditProfile().race = 1;
+	zone.EditProfile().level = 20;
+	GameValues values;
+	values.zone = &zone;
+	ZoneItem sword;
+	sword.name = "Sword";
+	sword.item_type = 0;
+	sword.damage = 10;
+	sword.delay = 29;
+	sword.no_drop = sword.no_rent = 1;
+	sword.price = 1234;
+	sword.classes = 1 << 1; // a cleric's
+	sword.races = 0x3fff;
+	auto has = [&](const char *text) { return ItemDisplayText(values, sword).find(text) != std::string::npos; };
+	CHECK(has("DMG: 10  Ratio: 0.345") && has("Value: 1p 2g 3s 4c<BR>"));
+	CHECK(has("<c \"#FF4040\">Class</c>: CLR") && has("<c \"#00FF00\">Race</c>:   ALL"));
+	sword.no_drop = 0;
+	CHECK(!has("Value:"));
+	sword.no_drop = 1;
+	values.enhanced_item_info = false;
+	CHECK(has("DMG: 10  <BR>") && has("<BR>Class: CLR") && !has("Ratio") && !has("Value:") && !has("#00FF00"));
+}
+
+// What spells do in words (ours, frontend/spell_texts.h, generated from the server's data).
+TEST(SpellTextsSayWhatSpellsDo)
+{
+	// Effect `effect` (from 1) of a spell, without its indent and number.
+	auto effect = [](int id, int effect) {
+		const SpellTexts::Spell *spell = SpellTexts::Find(id);
+		std::string all = spell ? spell->effects : "", start = "&nbsp;&nbsp;" + std::to_string(effect) + ": ";
+		size_t at = all.find(start);
+		return at == std::string::npos ? "" : all.substr(at + start.size(), all.find("<BR>", at) - at - start.size());
+	};
+	auto says = [&](int id, int number, const std::string &text) {
+		std::string is = effect(id, number);
+		if (is != text)
+			printf("  %d effect %d: '%s', not '%s'\n", id, number, is.c_str(), text.c_str());
+		return is == text;
+	};
+	CHECK(says(14, 1, "Decrease Hitpoints by 6 (L1) to 8 (L4)"));     // Strike
+	CHECK(says(40, 1, "Increase Strength by 5 (L1) to 10 (L6)"));     // Strengthen
+	CHECK(says(6, 1, "Decrease Hitpoints by 56 per tick"));           // Ignite Blood
+	CHECK(says(174, 2, "Increase Mana by 4 (L29) to 9 (L64) per tick")); // Clarity
+	CHECK(says(833, 3, "Decrease Hitpoints by 11 per tick, 12 more each tick")); // Bond of Sathir
+	CHECK(says(215, 1, "Increase Strength by 19, 1 less each tick"));
+	CHECK(says(1447, 2, "Increase Maximum Hitpoints by 1100") && says(1447, 4, "Increase AC by 45; NEC WIZ MAG ENC by 60")); // Aegolism
+	CHECK(says(1447, 1, "Blocks spells with Maximum Hitpoints of 1100 or less as effect 3"));
+	CHECK(says(185, 2, "Decrease Attack Speed by 50%") && says(998, 1, "Increase Attack Speed by 2% (L1) to 50% (L49)"));
+	CHECK(says(203, 1, "Cure 1 Poison counter") && says(1071, 3, "Stun for 1m"));
+	CHECK(says(530, 1, "Teleport to Northern Plains of Karana") && says(601, 1, "Illusion: Tree"));
+	CHECK(says(11, 1, "")); // CHA by nothing: a place kept for how spells stack
+	// What's summoned.
+	CHECK(says(4, 1, "Summon Item: Waterstone") && says(2532, 2, "Summon Item in Bag: Phantom Leather Skullcap"));
+	CHECK(says(58, 1, "Summon Pet: Level 6 Earth Elemental") && says(338, 1, "Summon Undead Pet: Level 1 Skeleton"));
+	CHECK(says(1400, 1, "Summon Pet: Level 29, with the looks of a creature in the zone"));
+	CHECK(says(682, 1, "Summon Pet: Level 11") && says(2614, 1, "Summon Warder: Level 22"));
+	CHECK(says(3285, 1, "Summon 5 Pets for 1m: Level 58 Wolf Elemental"));
+	CHECK(says(2866, 1, "Summon Mount: Brown Horse (Run Speed +150%)"));
+	CHECK(says(3494, 1, "Summon an Item")); // one the server doesn't have
+
+	const SpellTexts::Spell *strengthen = SpellTexts::Find(40);
+	CHECK(strengthen && std::string(strengthen->reach) == "Target: Single<BR>Duration: 12m (L1) to 27m (L6)<BR>Range: 100<BR>");
+	CHECK(strengthen && std::string(strengthen->classes) == "Class: SHM (1) ENC (1) BST (15)");
+	CHECK(!SpellTexts::Find(0) && !SpellTexts::Find(-1) && !SpellTexts::Find(4000));
+
+	// The client's own spells and formulas agree: every spell is there, and what grows in a simple way
+	// (strength to charisma, at the first level and the last) comes to what the client would count.
+	const char *dir = std::getenv("MYCLIENT_EQDIR");
+	SpellFile spells;
+	if (!dir || !spells.Load(std::string(dir) + "/spells_en.txt"))
+		return;
+	int missing = 0, stats = 0, wrong = 0;
+	for (int id = 1; id < 4000; ++id) {
+		const SpellInfo *spell = spells.Find(id);
+		if (!spell)
+			continue;
+		missing += SpellTexts::Find(id) == nullptr;
+		int first = 255;
+		for (uint8_t level : spell->class_levels)
+			first = level > 0 && level < first ? level : first;
+		first = first > 65 ? 1 : first;
+		for (int i = 0; i < 12; ++i) {
+			int f = spell->formula[i];
+			if (spell->spas[i] < 4 || spell->spas[i] > 10 || spell->base[i] == 0 || f == 107 || f == 108 || f == 120 || f == 122 || f == 123)
+				continue;
+			++stats;
+			std::string text = effect(id, i + 1);
+			int from = std::abs(Buffs::Value(*spell, first, i, nullptr)), to = std::abs(Buffs::Value(*spell, 65, i, nullptr));
+			std::string want = " by " + std::to_string(from) + (from == to ? "" : " (L" + std::to_string(first) + ") to " + std::to_string(to) + " (L");
+			if (size_t at = text.find(want); at == std::string::npos || (from == to && at + want.size() != text.size())) {
+				++wrong;
+				printf("  %d effect %d: '%s', not '%s'\n", id, i + 1, text.c_str(), want.c_str());
+			}
+		}
+	}
+	printf("  %d stat effects against the client's formulas, %d different; %d spells missing\n", stats, wrong, missing);
+	CHECK(missing == 0 && stats > 400 && wrong == 0);
 }
 
 // The groups of bots kept by name, and calling one together (frontend/bot_groups.h).

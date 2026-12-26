@@ -440,6 +440,7 @@ struct ZoneItem
 	int32_t deity = 0;       // a bit per deity, from bit 1 (201)
 	int16_t req_level = 0;
 	int16_t bard_type = 0;   // an instrument's
+	int16_t bard_value = 0;  // BardValue: how much it helps, in tenths (18: +80%)
 	int16_t focus_effect = 0;
 	// Common items:
 	int16_t hp = 0, mana = 0, ac = 0;
