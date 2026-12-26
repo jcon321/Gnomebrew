@@ -3599,6 +3599,113 @@ namespace
 		return 0;
 	}
 
+	// Replay "questjournal [ADDRESS ...]": the quest journal (ours, SINGLE PLAYER only): not there without that; then
+	// QUEST ITEM clicked in the item display, a link on its page, Back, a search typed, Hide spoilers and Show them, a
+	// new item in the bags while its page is up, and each ADDRESS ("npc 12", "steps 5532") snapshotted.
+	int QuestJournalTest(FrontEnd &frontend, Harness &h, const std::vector<std::string> &addresses)
+	{
+		WindowManager &windows = frontend.Windows();
+		h.RunUntil([] { return false; }, 800);
+		frontend.ToggleDebugMenu();
+		ZoneItem bracer;
+		bracer.id = 13112;
+		bracer.name = "Tearon's Bracer";
+		bracer.icon = 600;
+		bracer.weight = 1;
+		bracer.magic = bracer.no_drop = bracer.no_rent = 1;
+		SidlWindow *journal = windows.Find(QuestJournal::Screen);
+		SidlWindow::Control *page = journal ? journal->Find("QJW_Page") : nullptr;
+		auto say = [&](const char *what) {
+			std::string text = page ? page->text : "";
+			for (size_t at = 0; (at = text.find('<', at)) != std::string::npos;) { // the tags off
+				const size_t end = text.find('>', at);
+				const bool line = text.compare(at, 4, "<BR>") == 0;
+				text.replace(at, end - at + 1, line ? "\n" : "");
+			}
+			for (size_t at = 0; (at = text.find("&nbsp;")) != std::string::npos;)
+				text.replace(at, 6, " ");
+			printf("[preview] %s: journal %s, scroll %d of %d\n%s\n", what, windows.Shown(QuestJournal::Screen) ? "shown" : "hidden",
+				page ? page->scroll_pos : 0, page ? page->scroll_max : 0, text.substr(0, 1500).c_str());
+		};
+		// The first link in a box that goes to an address starting so, pressed where it was drawn.
+		auto click_link = [&](const char *screen, const char *control, const std::string &to) {
+			h.Render();
+			SidlWindow *wnd = windows.Find(screen);
+			const SidlWindow::Control *box = wnd ? wnd->Find(control) : nullptr;
+			if (box)
+				for (const auto &hit : box->stml_hits)
+					if (QuestPages::Address(box->stml.links[hit.link].value).rfind(to, 0) == 0) {
+						h.Click(hit.rect.x + hit.rect.w / 2, hit.rect.y + hit.rect.h / 2);
+						h.RunUntil([] { return false; }, 50);
+						return true;
+					}
+			printf("[preview] no link to '%s' in %s\n", to.c_str(), screen);
+			return false;
+		};
+		auto click = [&](const char *control) {
+			const SidlWindow::Control *c = journal->Find(control);
+			h.Click(c->rect.x + c->rect.w / 2, c->rect.y + c->rect.h / 2);
+			h.RunUntil([] { return false; }, 50);
+		};
+		frontend.ItemDisplayForTests(bracer);
+		SidlWindow *display = windows.Find("ItemDisplayWindow");
+		printf("[preview] item display: '%s'\n", display->Find("ItemDescription")->text.c_str());
+		h.Render();
+		h.Snapshot("questjournal-item");
+		if (!journal) {
+			printf("[preview] no journal\n");
+			return 1;
+		}
+		click_link("ItemDisplayWindow", "ItemDescription", "item 13112");
+		windows.Show("ItemDisplayWindow", false);
+		say("QUEST ITEM clicked");
+		h.Render();
+		h.Snapshot("questjournal-page");
+		click_link(QuestJournal::Screen, "QJW_Page", "npc ");
+		say("its NPC clicked");
+		h.Render();
+		h.Snapshot("questjournal-npc");
+		const int end = page->scroll_pos = page->scroll_max;
+		click_link(QuestJournal::Screen, "QJW_Page", "item ");
+		click("QJW_Back");
+		printf("[preview] a link and Back: scroll %d (%d)\n", page->scroll_pos, end);
+		click("QJW_Hide");
+		say("Hide spoilers");
+		h.Render();
+		h.Snapshot("questjournal-hidden");
+		click_link(QuestJournal::Screen, "QJW_Page", "reveal");
+		printf("[preview] Show them here: %s\n", page->text.find("are hidden") == std::string::npos ? "shown" : "STILL HIDDEN");
+		click("QJW_Hide");
+		click("QJW_Text");
+		h.Type("tearon's");
+		h.Key(InputEvent::Key::Enter);
+		h.RunUntil([] { return false; }, 50);
+		say("searched");
+		click_link(QuestJournal::Screen, "QJW_Page", "item 13112");
+		const std::string before = page->text;
+		bracer.slot = 29;
+		frontend.ZoneForTests().EditItems()[29] = bracer;
+		h.RunUntil([] { return false; }, 700);
+		printf("[preview] the item in our bags: %s\n", page->text != before && page->text.find("you have 1") != std::string::npos ? "the page says so" : "NOT SAID");
+		click("QJW_Home");
+		say("Contents");
+		h.Render();
+		h.Snapshot("questjournal-home");
+		for (size_t i = 0; i < addresses.size(); ++i) {
+			frontend.QuestJournalForTests().Open(addresses[i]);
+			h.RunUntil([] { return false; }, 50);
+			h.Render();
+			say(addresses[i].c_str());
+			h.Snapshot("questjournal-" + std::to_string(i + 1));
+		}
+		windows.Show(QuestJournal::Screen, false);
+		for (const char *line : {"/journal", "/journal"}) {
+			frontend.CommandForTests(line);
+			printf("[preview] /journal: %s\n", windows.Shown(QuestJournal::Screen) ? "shown" : "hidden");
+		}
+		return 0;
+	}
+
 	// Replay "itemdisplay": an item put in a loot, a trade (theirs), a merchant's and a world
 	// container's slot, and a bag with an item in it in a general slot; each window shown (the bag
 	// opened), Alt+click on the slot, and what the item display then shows (its title and text).
@@ -7206,6 +7313,7 @@ int main(int argc, char **argv)
 	bool switches_test = argc == 7 && std::string(argv[6]) == "switches";
 	bool slash_test = argc == 7 && std::string(argv[6]) == "slash";
 	bool gm_test = argc == 7 && std::string(argv[6]) == "gm";
+	bool quest_journal_test = argc >= 7 && std::string(argv[6]).rfind("questjournal", 0) == 0;
 	bool item_display_test = argc == 7 && std::string(argv[6]) == "itemdisplay";
 	// --singleplayer: the start screen's SINGLE PLAYER with the real launcher, on a bundle made from the
 	// native server build (the server repo's singleplayer/linux-test-bundle.sh); its settings in
@@ -7338,6 +7446,8 @@ int main(int argc, char **argv)
 		ui.bots.any_login = true;
 	}
 	FrontEnd frontend(art, strings, text, config, ui);
+	if (quest_journal_test && std::string(argv[6]) != "questjournal-off") // before the zone's windows are made
+		frontend.SinglePlayerForTests();
 	frontend.log = [](const std::string &line) { printf("%s\n", line.c_str()); };
 	frontend.SetGameResolution(1280, 720); // character select is drawn at this size
 	Harness h{frontend, argv[2], {}};
@@ -7460,6 +7570,8 @@ int main(int argc, char **argv)
 			return GmTest(frontend, h);
 		if (slash_test)
 			return SlashTest(frontend, h);
+		if (quest_journal_test)
+			return QuestJournalTest(frontend, h, std::vector<std::string>(argv + 7, argv + argc));
 		if (item_display_test)
 			return ItemDisplayTest(frontend, h);
 		h.RunUntil([] { return false; }, 500);

@@ -4,6 +4,7 @@
 #include "game_windows.h"
 #include "inventory.h"
 #include "item_info.h"
+#include "quest_journal.h"
 #include "spell_file.h"
 #include "spell_focus.h"
 #include "world_client.h"
@@ -200,6 +201,9 @@ namespace
 			s += "  " + Text(values, 3099, "NO DROP");
 		if (item.no_rent == 0)
 			s += "  " + Text(values, 3100, "NO RENT");
+		if (values.quest_items)
+			if (const std::string link = QuestPages::ItemLink(item.id); !link.empty())
+				s += "  " + link;
 		return s;
 	}
 

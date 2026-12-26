@@ -130,6 +130,7 @@ FrontEnd::FrontEnd(FrontEndArt &art, const EqText &strings, TextRenderer &text, 
 		StmlWindows::AddDefinitions(*m_ui.definitions);
 		if (m_ui.bots)
 			BotsWindow::AddDefinitions(*m_ui.definitions);
+		QuestJournal::AddDefinitions(*m_ui.definitions);
 	}
 	if (!m_ui.eq_dir.empty() && !m_loading.Open(m_ui.eq_dir))
 		Log("loading screen: no bmpwad*.s3d picture in " + m_ui.eq_dir);
@@ -293,6 +294,8 @@ void FrontEnd::ReadConfigSettings(const IniFile &ini, FrontEndConfig &config)
 	config.extended_nameplates = ini.GetInt("Defaults", "EnableExtendedNameplateDistance", 1) != 0;
 	config.buff_timers = ini.GetInt("Defaults", "BuffTimers", 1) != 0;
 	config.enhanced_item_info = ini.GetInt("SinglePlayer", "EnhancedItemInfo", 1) != 0;
+	config.quest_journal = ini.GetInt("SinglePlayer", "QuestJournal", 1) != 0;
+	config.hide_quest_spoilers = ini.GetInt("SinglePlayer", "HideQuestSpoilers", 0) != 0;
 	config.velious_textures = ini.GetInt("Defaults", "VeliousTextures", 1) != 0;
 	// UseLuclin<Race><Male|Female> and friends, as eqclient.ini spells them; TRUE or 1 is on.
 	config.luclin_models = ReadLuclinModels(ini);
@@ -1568,6 +1571,7 @@ void FrontEnd::Update(uint64_t now_ms)
 		m_train.Frame(now_ms);
 		m_raid_window.Frame(now_ms);
 		m_bots_window.Frame(now_ms);
+		m_quest_journal.Frame(now_ms);
 		m_pet_window.Frame(now_ms);
 		m_friends.Frame();
 		m_inspect.Frame(now_ms);
@@ -1669,6 +1673,7 @@ void FrontEnd::Update(uint64_t now_ms)
 		m_game_values.now_ms = now_ms;
 		m_game_values.buff_timers = m_config.buff_timers;
 		m_game_values.enhanced_item_info = m_config.enhanced_item_info && m_single_player;
+		m_game_values.quest_items = QuestsAllowed();
 		if (m_zone_view)
 			m_game_values.heading = m_zone_view->Movement().heading;
 		UpdateGameWindows(m_windows, m_game_values, m_window_state);
@@ -3154,6 +3159,8 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 	}
 	if (m_ui.bots)
 		m_windows.Add(BotsWindow::Screen, false);
+	if (m_single_player)
+		m_windows.Add(QuestJournal::Screen, false);
 	Containers::AddWindows(m_windows);
 	// The sides their constructors let size them (CXWnd's 0x78).
 	m_windows.SetResizeEdges("MerchantWnd", WindowManager::ResizeTop | WindowManager::ResizeBottom);
@@ -3475,6 +3482,7 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 	else
 		m_windows.Show(RaidWindow::Screen, false);
 	AttachBotsWindow();
+	AttachQuestJournal();
 	// CAAWnd made (Init with our class's abilities); CDisplay_ActivateMainUI leaves it down.
 	AAWindow::Host aa_host;
 	aa_host.send = [this](const std::string &text) { m_zone.SendAltAdv(text); };
@@ -3764,6 +3772,7 @@ bool FrontEnd::UseSkin(const std::string &name, std::string &message)
 	StmlWindows::AddDefinitions(*skin->definitions);
 	if (m_ui.bots)
 		BotsWindow::AddDefinitions(*skin->definitions);
+	QuestJournal::AddDefinitions(*skin->definitions);
 	m_ui.definitions = skin->definitions.get();
 	m_ui.textures = skin->textures.get();
 	m_retired_skin = std::move(m_skin);
@@ -4152,6 +4161,8 @@ void FrontEnd::HandleWindowClicks()
 		GameWindowRightRelease(m_windows, release.window, release.control);
 	}
 	for (WindowManager::Click click : m_windows.TakeClicks()) {
+		if (m_quest_journal.Click(click.window, click.control)) // its links are an STML box's too
+			continue;
 		if (m_stml_windows.Click(click.window, click.control)) // a link in an STML box
 			continue;
 		if (click.window == "SkillsSelectWindow" && m_abilities.Click(click.window, click.control, m_now_ms))
@@ -7045,6 +7056,39 @@ void FrontEnd::SaveSetting(const char *section, const char *key, const std::stri
 		Log(std::string("settings: couldn't write ") + section + " " + key + " to " + m_config.settings_ini);
 }
 
+QuestPages::Player FrontEnd::QuestPlayer() const
+{
+	QuestPages::Player player;
+	const ZoneProfile &me = m_zone.Profile();
+	player.name = me.name;
+	player.zone = m_zone.Info().short_name;
+	player.class_id = me.class_id;
+	player.race = me.race;
+	player.level = me.level;
+	for (const auto &[slot, item] : m_zone.Items()) {
+		const int16_t bag = Inventory::BagOf(slot), place = bag >= 0 ? bag : slot;
+		const int count = std::max(Inventory::Count(item), 1);
+		if (place >= Inventory::Cursor && place <= Inventory::LastGeneral)
+			player.carried[item.id] += count;
+		else if (place >= Inventory::FirstBank && place <= Inventory::LastBank)
+			player.banked[item.id] += count;
+	}
+	return player;
+}
+
+void FrontEnd::AttachQuestJournal()
+{
+	QuestJournal::Host host;
+	host.player = [this] { return QuestPlayer(); };
+	host.save_hide = [this](bool hide) {
+		m_config.hide_quest_spoilers = hide;
+		SaveSetting("SinglePlayer", "HideQuestSpoilers", hide ? 1 : 0);
+	};
+	m_quest_journal.Attach(m_windows, m_config.hide_quest_spoilers, std::move(host));
+	if (!QuestsAllowed())
+		m_windows.Show(QuestJournal::Screen, false);
+}
+
 void FrontEnd::FiltersChanged()
 {
 	m_zone.SetServerFilters(m_filters.Packet());
@@ -9151,7 +9195,8 @@ void FrontEnd::RepeatKeys(uint64_t now_ms)
 	SidlWindow *editors[] = {m_windows.Find("SocialEditWnd"), m_windows.Find("QuantityWnd"),
 		m_windows.Find(ColorPicker::Screen), m_windows.Find(Friends::Screen), m_windows.Find(TextEntry::Screen),
 		m_windows.Find(InspectWindow::Screen), m_windows.Find(PlayerNotes::Screen), m_windows.Find(BugReport::Screen),
-		m_windows.Find(Feedback::Screen), m_windows.Find(AlarmWindow::Screen), m_windows.Find(BotsWindow::Screen)};
+		m_windows.Find(Feedback::Screen), m_windows.Find(AlarmWindow::Screen), m_windows.Find(BotsWindow::Screen),
+		m_windows.Find(QuestJournal::Screen)};
 	bool focused = m_chats.Typing() != nullptr || !m_windows.Focused().empty();
 	for (SidlWindow *editor : editors)
 		focused = focused || (editor && editor->Typing());
@@ -9198,6 +9243,7 @@ void FrontEnd::ZoneEvent(const InputEvent &event)
 	SidlWindow *feedback = m_windows.Find(Feedback::Screen);
 	SidlWindow *alarm = m_windows.Find(AlarmWindow::Screen);
 	SidlWindow *bots = m_windows.Find(BotsWindow::Screen);
+	SidlWindow *journal = m_windows.Find(QuestJournal::Screen);
 	// The chat's links light under the mouse, and a click on one asks the zone about it.
 	ItemTag link;
 	if (event.IsMouse() && !m_mouse_turn && !m_mouse_pan) {
@@ -9220,13 +9266,14 @@ void FrontEnd::ZoneEvent(const InputEvent &event)
 			                             : pressed == Feedback::Screen ? feedback
 			                             : pressed == AlarmWindow::Screen ? alarm
 			                             : pressed == BotsWindow::Screen ? bots
+			                             : pressed == QuestJournal::Screen ? journal
 			                                                              : nullptr;
 			int pressed_chat = m_chats.IndexOf(pressed);
 			if (pressed_editor && pressed_editor->Typing()) {
 				for (int i = 0; i < m_chats.Count(); ++i)
 					if (ChatManager::Window *chat = m_chats.At(i))
 						chat->chat->Close();
-				for (SidlWindow *other : {social_editor, quantity, color_picker, friends, text_entry, inspect, notes, bug_report, feedback, alarm, bots})
+				for (SidlWindow *other : {social_editor, quantity, color_picker, friends, text_entry, inspect, notes, bug_report, feedback, alarm, bots, journal})
 					if (other && other != pressed_editor)
 						other->Focus("");
 			}
@@ -9238,7 +9285,7 @@ void FrontEnd::ZoneEvent(const InputEvent &event)
 					for (int i = 0; i < m_chats.Count(); ++i)
 						if (ChatManager::Window *chat = m_chats.At(i); chat && i != pressed_chat)
 							chat->chat->Close();
-					for (SidlWindow *other : {social_editor, quantity, color_picker, friends, text_entry, inspect, notes, bug_report, feedback, alarm, bots})
+					for (SidlWindow *other : {social_editor, quantity, color_picker, friends, text_entry, inspect, notes, bug_report, feedback, alarm, bots, journal})
 						if (other)
 							other->Focus("");
 				}
@@ -9256,6 +9303,7 @@ void FrontEnd::ZoneEvent(const InputEvent &event)
 	                     : feedback && feedback->Typing()         ? feedback
 	                     : alarm && alarm->Typing()               ? alarm
 	                     : bots && bots->Typing()                 ? bots
+	                     : journal && journal->Typing()           ? journal
 	                                                              : social_editor;
 	bool editing = editor && editor->Typing();
 	switch (event.type) {
@@ -9392,6 +9440,8 @@ void FrontEnd::ZoneEvent(const InputEvent &event)
 	if (editing && event.key == InputEvent::Key::Enter && editor == friends && m_friends.Enter())
 		return;
 	if (editing && event.key == InputEvent::Key::Enter && editor == bots && m_bots_window.Enter())
+		return;
+	if (editing && event.key == InputEvent::Key::Enter && editor == journal && m_quest_journal.Enter())
 		return;
 	// Into the text entry's box (its notification 6): OK, if it's enabled.
 	if (editing && event.key == InputEvent::Key::Enter && editor == text_entry && m_text_entry.Enter())

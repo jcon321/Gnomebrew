@@ -30,8 +30,8 @@ frontend/   the front end (portable): canvas, widgets, eqmain's screens, the SID
 singleplayer/  the SINGLE PLAYER launcher: downloads, sets up and runs the single player server (its own README.md)
 tools/      frontend_preview, scene_preview and sound_preview (Linux), cross-check-windows.sh, package-release.sh,
             generate-spell-texts.py (writes frontend/spell_texts.cpp from the server's database dump)
-            generate-quest-index.py (works out the quests from the server's scripts and dump; server_dump.py and
-            lua_quests.py are its and the other's parts)
+            generate-quest-index.py (writes frontend/quest_data.cpp from the server's quest scripts and dump);
+            server_dump.py and lua_quests.py are parts of these
 tests/      parser_tests
 release/    README.txt, the players' readme in the release zip
 third_party/rdplib/  vendored rdplib (MIT, by solar), unmodified
@@ -167,6 +167,8 @@ DbPassword=
 GM=0
 AutoAbilities=1
 EnhancedItemInfo=1
+QuestJournal=1
+HideQuestSpoilers=0
 BundleFile=
 BundleDir=
 
@@ -330,7 +332,8 @@ What the keys mean, in the file's order. Sections named below ("see Keymap", "un
   makes the first time, `GM` (1 makes that account a GM, status 255, for the server's # commands; it
   also gets into zones that need a flag and prints `[GM Debug]` kill reports), `AutoAbilities` (the character you play uses its combat abilities by itself),
   `EnhancedItemInfo` (an item's value, a weapon's ratio and what spells and effects
-  do, in the item display; `0` keeps eqgame's text), both in Single player only, and `BundleFile` / `BundleDir` (a server bundle on disk instead of a
+  do, in the item display; `0` keeps eqgame's text), `QuestJournal` (QUEST ITEM in the item display, and
+  `/journal`) and `HideQuestSpoilers` (it only tells phrases and rewards when asked), all in Single player only, and `BundleFile` / `BundleDir` (a server bundle on disk instead of a
   release, for testing).
 - **`[Sound]`**: `SoundRealism` is the options' General page's third slider, the reverb's share of
   the positional sounds (see Reverb under Sound). `MusicVolume` and `SoundVolume` are its music and
@@ -762,6 +765,23 @@ the client is eqgame's, with the Custom changes above.
     the spell to where it stops growing, with no instrument, a pet's level with no focus item. AC is
     what's added to ours (a quarter of the spell's, a third for the cloth casters), before the
     inventory window's 1000/847. A server with other data can do something else than is said.
+- **Quest journal** (`[SinglePlayer] QuestJournal=1`, `frontend/quest_journal.*`): the item display's status line ends
+  with QUEST ITEM for what somebody wants handed in, or is part of a quest's own combine, and with Quest reward for
+  what's only given. Either is a link to its page in the journal's window, which `/journal` opens and closes too. `0`
+  turns both off.
+  - An item's page: who wants it and what for, who gives it, what drops or sells it, what it's made of, and the last
+    rewards it leads to. An NPC's: where it is (as `/loc` says it), each phrase it answers, what it takes and gives, and
+    on what conditions (standing, class, level). A zone's: its quest NPCs and what they give.
+  - "All the steps to it" walks a reward back through every hand-in and combine before it, in order, with where each
+    piece comes from: an epic on one page. The scripts have no names for quests, so the list of them is by the last reward.
+  - What you carry shows beside each item wanted, and "What you carry for a quest" lists what you could hand in now.
+  - Find searches the names of items, people and zones. Hide spoilers (`HideQuestSpoilers`) leaves out phrases and
+    rewards until you ask for them, a page at a time.
+  - It can't tell how far you are: the client isn't sent faction or the scripts' quest flags. They're said as conditions.
+  - All of it is `frontend/quest_data.cpp`, which `tools/generate-quest-index.py` writes from the server's quest scripts,
+    each run down every branch (`tools/lua_quests.py`), and its database dump. Run it again when either changes;
+    with `--output DIR` it also writes a report of what it couldn't work out. NPCs whose script has no item, coin or flag
+    in it aren't in the journal, though some of their talk may be about a quest.
 
 ## Left out
 
@@ -1379,6 +1399,10 @@ read and write `OUTDIR/Gnomebrew.ini`.
     description and after one on its title bar. Between them it shows and snapshots the enhanced text of
     made-up items (a sword with a proc, one past our level, a scroll, a worn haste with a focus, an
     instrument) and prints four spells' as the book and as the buff window show them.
+  - **`questjournal [ADDRESS ...]`**: as in a SINGLE PLAYER game, shows an item somebody wants, clicks its QUEST
+    ITEM, then links, Back, Hide spoilers, a search and Contents in the quest journal, puts the item in a bag while
+    its page is up, and prints and snapshots each ADDRESS (`"steps 5532"`, `"zone qeynos"`: `frontend/quest_journal.h`
+    lists them). `questjournal-off` leaves SINGLE PLAYER out: no label, no window.
   - **`tracking`**: opens the tracking window, tries /tracksort as a non-ranger, then as a ranger runs
     each sort, filter and /trackplayers choice and a filter button (printing the rows and their
     colors), tracks the first row for 6 s and presses Done.

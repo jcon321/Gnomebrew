@@ -24,6 +24,8 @@
 // A container: open or closed, the status, the weight and its weight reduction, the capacity and
 // the largest size it holds. A book or note: open or closed (unrolled or rolled up), the status,
 // the weight and size.
+// With GameValues::quest_items (ours) the status ends with QUEST ITEM or Quest reward, a link to the quest journal's
+// page for it (quest_journal.h).
 // With GameValues::enhanced_item_info (ours) there's more in it, from item_info.h.
 // A container is open while its bag window's up (GameValues::bag_open). NO DROP is CanDrop's: on
 // FV's rules everything drops but EQ_Item::IsSpecialNoDrop's ids (Inventory::IsSpecialNoDrop).

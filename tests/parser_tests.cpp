@@ -65,6 +65,7 @@
 #include "sha256.h"
 #include "spawn_names.h"
 #include "stml.h"
+#include "quest_journal.h"
 #include "window_children.h"
 #include "edit_box.h"
 #include "zip_reader.h"
@@ -80,6 +81,7 @@
 #include <sstream>
 #include <fstream>
 #include <functional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -2321,6 +2323,72 @@ TEST(EnhancedItemText)
 	sword.no_drop = 1;
 	values.enhanced_item_info = false;
 	CHECK(has("DMG: 10  <BR>") && has("<BR>Class: CLR") && !has("Ratio") && !has("Value:") && !has("#00FF00"));
+}
+
+// The quest journal (ours, frontend/quest_journal.h): every page there's a link to is there, and what the pages say
+// of a few quests is what their scripts do.
+TEST(QuestJournalPages)
+{
+	QuestPages::Player me;
+	me.name = "Tester";
+	me.zone = "highkeep";
+	me.class_id = 2;
+	me.level = 50;
+	me.carried = {{13112, 1}, {13790, 3}};
+	me.banked = {{13790, 2}};
+	auto page = [&](const std::string &address, bool hide = false) { return QuestPages::Page(address, me, hide); };
+	auto links = [](const std::string &stml) {
+		std::vector<std::string> out;
+		const std::string mark = "WNDNOTIFY=\"";
+		for (size_t at = stml.find(mark); at != std::string::npos; at = stml.find(mark, at)) {
+			at += mark.size();
+			out.push_back(QuestPages::Address(stml.substr(at, stml.find('"', at) - at)));
+		}
+		return out;
+	};
+	auto npc = [&](const std::string &name) { // its page, through the search
+		for (const std::string &link : links(page("find " + name)))
+			if (link.rfind("npc ", 0) == 0)
+				return page(link);
+		return std::string();
+	};
+	auto has = [](const std::string &text, const char *part) { return text.find(part) != std::string::npos; };
+
+	std::set<std::string> seen = {"home"};
+	std::vector<std::string> queue = {"home"}, missing;
+	for (size_t i = 0; i < queue.size(); ++i) {
+		const std::string text = page(queue[i]);
+		if (text.empty() || text.find('{') != std::string::npos)
+			missing.push_back(queue[i]);
+		for (const std::string &link : links(text))
+			if (seen.insert(link).second)
+				queue.push_back(link);
+	}
+	CHECK(missing.empty() && queue.size() > 10000);
+	if (!missing.empty())
+		printf("  %zu pages missing, the first '%s'\n", missing.size(), missing[0].c_str());
+
+	CHECK(QuestPages::ItemLabel(13112) == QuestPages::Label::QuestItem && QuestPages::ItemLabel(1) == QuestPages::Label::None);
+	CHECK(QuestPages::ItemLink(13112) == "<a WNDNOTIFY=\"0,quest item 13112\">QUEST ITEM</a>" && QuestPages::ItemLink(1).empty());
+	const std::string tearon = npc("Tearon Bleanix");
+	CHECK(has(tearon, "Say <c \"#FFFF80\">\"become a hero\"</c>") && has(tearon, "(Kindly or better)") && has(tearon, "50 experience"));
+	CHECK(has(tearon, "quest item 13112") && has(tearon, "(you have 1)") && has(tearon, "Clerics of Tunare +25"));
+	const std::string hidden = page(links(page("find Tearon Bleanix"))[0], true);
+	CHECK(!has(hidden, "become a hero") && !has(hidden, "quest item 13108") && has(hidden, "quest reveal") && has(hidden, "quest item 13112"));
+	CHECK(has(page("item 13790"), "you have 3, 2 in the bank") && has(page("carried"), "Captain Bosec"));
+	CHECK(page("item 1").empty() && page("npc 99999").empty() && page("zone nowhere").empty() && page("").empty());
+	CHECK(QuestPages::Address("0,something else").empty());
+	// A cleric's epic, from its last step back: the orbs, and what's handed in for each.
+	const std::string epic = page("steps 5532");
+	CHECK(has(epic, "Omat Vastsea") && has(epic, "quest item 28019\"") && has(epic, "quest item 28050\""));
+
+	// What a step's reward is handed in for: on the way, and only the last is a quest's.
+	CHECK(has(page("item 28019"), "Leads to") && has(page("item 28019"), "quest steps 5532\""));
+	CHECK(has(page("rewards W"), "quest steps 5532\"") && !has(page("rewards O"), "Orb of the Triumvirate"));
+
+	SidlDefinitions none; // without a skin there's no window, and nothing goes wrong
+	QuestJournal::AddDefinitions(none);
+	CHECK(!none.Piece(QuestJournal::Screen));
 }
 
 // What spells do in words (ours, frontend/spell_texts.h, generated from the server's data).

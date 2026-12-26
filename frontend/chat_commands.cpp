@@ -998,6 +998,10 @@ void FrontEnd::InterpretCommand(const std::string &typed, bool direct)
 		BotCommand(args);
 		return;
 	}
+	if (word == "/journal" && QuestsAllowed()) { // ours, as /bot is
+		m_quest_journal.Toggle();
+		return;
+	}
 	Command command = Command::Say;
 	const char *name = nullptr;
 	bool found = false;

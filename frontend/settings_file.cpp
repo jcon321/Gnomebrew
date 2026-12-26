@@ -428,6 +428,15 @@ namespace
 			"each class gets a scroll at, and what a spell or an item's effect does, as Zeal shows; 0 =\n"
 			"eqgame's own text alone. SINGLE PLAYER only: any other server has eqgame's text. Default: 1",
 			Check(Page::Gnomebrew, "Enhanced item and spell info")},
+		{"SinglePlayer", "QuestJournal", "1",
+			"1 = the item display says QUEST ITEM for what somebody wants handed in and Quest reward for what\n"
+			"is only given, and a click on that opens the quest journal, as /journal does: who wants what, what\n"
+			"to say, and where it all comes from. 0 = neither. SINGLE PLAYER only. Default: 1",
+			Check(Page::Gnomebrew, "Quest journal")},
+		{"SinglePlayer", "HideQuestSpoilers", "0",
+			"1 = the quest journal only tells the phrases to say and the rewards when you ask it to, a page at a\n"
+			"time. Its own Hide spoilers sets this too. Default: 0",
+			Check(Page::Gnomebrew, "Hide quest spoilers")},
 		{"SinglePlayer", "Release", "",
 			"The server release SINGLE PLAYER runs: the one you last picked from its question, kept until\n"
 			"you pick another (Gnomebrew writes it). Default: empty",

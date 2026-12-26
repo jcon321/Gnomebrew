@@ -45,7 +45,7 @@ ninja -C build-win                  # Gnomebrew.exe, eqclient.exe
 ```
 
 After any source change, build both, and run `ctest --test-dir build` (`parser_tests`; set
-`MYCLIENT_EQDIR=../TAKP-Client/TAKPv2-1` for the real-file checks too). The user tests by copying
+`MYCLIENT_EQDIR` to the EQ install's absolute path for the real-file checks too: ctest runs it in `build/`). The user tests by copying
 `build-win/Gnomebrew.exe` to Windows, so tell them it's ready. Visual Studio 2022 also builds the folder directly on Windows.
 
 ## Headless testing
@@ -92,7 +92,7 @@ publishes `Gnomebrew-<tag>-win64.zip` as the tag's release. Pushing the tag agai
   Read the relevant section before porting something (its Contents lists them).
 - `README.md` is building and usage: Layout, the `Gnomebrew.ini` keys, the console client's and
   preview tools' flags, plus **Custom changes** (what we do that eqgame doesn't, on any server), **Single player only**
-  (what only a SINGLE PLAYER game has: bots, enhanced item info) and **Left out**
+  (what only a SINGLE PLAYER game has: bots, enhanced item info, the quest journal) and **Left out**
   (what eqgame does that we don't port). Check both before calling something a bug or a gap.
 - Keep both current with the `update-readme` skill.
 - `TODO.md` is what the client doesn't do yet. Keep it current with the `update-todo` skill.

@@ -10,7 +10,8 @@ Why this exists
 When to run it
     After the server's quests or its database dump change:
 
-        tools/generate-quest-index.py --output DIR          # DIR/quests.json and DIR/report.txt
+        tools/generate-quest-index.py                       # writes frontend/quest_data.cpp; commit that
+        tools/generate-quest-index.py --output DIR          # and DIR/quests.json and DIR/report.txt
         tools/generate-quest-index.py --show "Tearon Bleanix"   # one NPC's, to compare with its script
 
 How it works
@@ -23,12 +24,15 @@ How it works
     4. main           checks that every item number a script's text hands in or rewards is in what was worked
                       out (literal_ids), and writes it all. What isn't, and each script that couldn't be
                       followed, is in the report: read it after the scripts change.
+    5. Journal        makes the client's tables of it (frontend/quest_data.h): each script's tree as steps, one
+                      for each different set of conditions. How the pages look is the client's (quest_journal.cpp).
 """
 
 import argparse
 import json
 import re
 import sys
+import unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -36,12 +40,13 @@ from lua_quests import Builtin, Choice, Lua, LuaError, Node, Parser, Scope, Sym,
 from server_dump import DUMP, SERVER, open_dump, read_tables
 
 QUESTS = SERVER / "quests"
+CPP = Path(__file__).resolve().parent.parent / "frontend/quest_data.cpp"
 SOURCES = 12  # NPCs named for an item's loot, the likeliest first
 
 TABLES = {
     "items": ["id", "Name", "nodrop", "norent", "bagslots"],
     "npc_types": ["id", "name", "level", "loottable_id", "merchant_id"],
-    "spawn2": ["zone", "spawngroupID"],
+    "spawn2": ["zone", "spawngroupID", "x", "y"],
     "spawnentry": ["spawngroupID", "npcID"],
     "loottable_entries": ["loottable_id", "lootdrop_id", "probability"],
     "lootdrop_entries": ["lootdrop_id", "item_id", "chance"],
@@ -51,6 +56,7 @@ TABLES = {
     "fishing": ["zoneid", "Itemid"],
     "tradeskill_recipe": ["id", "name", "tradeskill", "enabled"],
     "tradeskill_recipe_entries": ["recipe_id", "item_id", "successcount", "componentcount", "iscontainer"],
+    "starting_items": ["itemid"],
     "faction_list": ["id", "name"],
     "zone": ["short_name", "long_name", "zoneidnumber"],
 }
@@ -69,19 +75,23 @@ RACES = {1: "Human", 2: "Barbarian", 3: "Erudite", 4: "Wood Elf", 5: "High Elf",
 # 1. The database.
 
 class World:
-    def __init__(self, tables):
+    def __init__(self, tables, in_scripts=frozenset()):
+        """`in_scripts`: the numbers in the scripts, for the NPCs that only a script brings."""
         number = lambda text: int(float(text or 0))
         self.items = {number(r["id"]): r["Name"] for r in tables["items"]}
         self.factions = {number(r["id"]): r["name"] for r in tables["faction_list"]}
         self.zones = {r["short_name"].lower(): r["long_name"] for r in tables["zone"]}
         zone_ids = {number(r["zoneidnumber"]): r["short_name"].lower() for r in tables["zone"]}
+        self.zone_ids = {short: id for id, short in zone_ids.items()}
         self.npcs = {number(r["id"]): r for r in tables["npc_types"]}
-        group_zones = defaultdict(set)
+        group_zones, group_places = defaultdict(set), defaultdict(set)
         for r in tables["spawn2"]:
             group_zones[r["spawngroupID"]].add(r["zone"].lower())
-        self.spawns = defaultdict(set)  # NPC -> zones
+            group_places[r["spawngroupID"]].add((r["zone"].lower(), round(float(r["y"])), round(float(r["x"]))))
+        self.spawns, self.places = defaultdict(set), defaultdict(set)  # NPC -> zones; -> (zone, y, x), as /loc says them
         for r in tables["spawnentry"]:
             self.spawns[number(r["npcID"])] |= group_zones[r["spawngroupID"]]
+            self.places[number(r["npcID"])] |= group_places[r["spawngroupID"]]
         self.by_name = defaultdict(list)  # as a script's file is called
         for id, r in self.npcs.items():
             self.by_name[r["name"].replace("`", "-").lower()].append(id)
@@ -99,8 +109,13 @@ class World:
         for r in tables["merchantlist"]:
             sold[r["merchantid"]].add(number(r["item"]))
         self.dropped, self.sold = defaultdict(dict), defaultdict(set)
+        self.brought = {}  # (name, zone) of an NPC only a script brings -> its number
         for id, r in self.npcs.items():
-            for zone in self.spawns[id]:
+            # A script's NPC has no spawn point: its number says its zone (12005 is in zone 12).
+            brought = [zone_ids[id // 1000]] if not self.spawns[id] and id in in_scripts and id // 1000 in zone_ids else []
+            for zone in brought:
+                self.brought[self.npc_name(id), zone] = id
+            for zone in self.spawns[id] or brought:
                 for item, chance in table_items.get(r["loottable_id"], {}).items():
                     key = (self.npc_name(id), zone)
                     self.dropped[item][key] = max(chance, self.dropped[item].get(key, 0))
@@ -108,6 +123,8 @@ class World:
                     for item in sold[r["merchant_id"]]:
                         self.sold[item].add((self.npc_name(id), zone))
         self.found = defaultdict(set)  # item -> (how, zone)
+        for r in tables["starting_items"]:
+            self.found[number(r["itemid"])].add(("start", ""))
         for table, how, column in (("ground_spawns", "ground", "item"), ("forage", "forage", "Itemid"), ("fishing", "fishing", "Itemid")):
             for r in tables[table]:
                 self.found[number(r[column])].add((how, zone_ids.get(number(r["zoneid"]), "any")))
@@ -645,28 +662,281 @@ def show(script, world):
 def as_json(node):
     return {"if": node.cond, "do": [as_json(d) if isinstance(d, Node) else d for d in node.does]}
 
+# ---------------------------------------------------------------------------------------------------
+# 5. The client's tables.
+
+# server/common/skills.h's, those a recipe takes.
+TRADESKILLS = {55: "Fishing", 56: "Make Poison", 57: "Tinkering", 58: "Research", 59: "Alchemy", 60: "Baking", 61: "Tailoring", 63: "Blacksmithing",
+               64: "Fletching", 65: "Brewing", 68: "Jewelry Making", 69: "Pottery", QUEST_COMBINE: ""}
+EVENTS = {"event_click_door": "On clicking a door", "event_death_complete": "When it dies", "event_death": "When it dies", "event_timer": "After a while",
+          "event_signal": "When another one calls it", "event_enter_zone": "On entering the zone", "event_enter": "On coming near"}
+COMPARED = {">=": "{} or more", ">": "more than {}", "<": "less than {}", "<=": "{} or less", "==": "{}", "~=": "not {}"}
+
+
+def quoted(text):
+    """A C++ string literal, in the ASCII the client's fonts are sure to have."""
+    text = text.translate({0x91: "'", 0x92: "'", 0x93: '"', 0x94: '"', 0x96: "-", 0x97: "-", 0x85: "..."})
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    return '"' + "".join(c if c.isprintable() or c == "\n" else " " for c in text).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
+
+
+def turnins(cond):
+    """What a condition wants handed in: each way it can be met, a list of turnin and anyof atoms."""
+    if cond[0] in ("turnin", "anyof"):
+        return [[cond]]
+    if cond[0] == "or":
+        return [way for c in cond[1] for way in turnins(c)]
+    ways = [[]]
+    if cond[0] == "and":
+        for c in cond[1]:
+            ways = [a + b for a in ways for b in turnins(c)]
+    return ways
+
+
+class Journal:
+    """The tables in quest_data.h's terms: its comments say what's in each string."""
+
+    def __init__(self, world, scripts, parts, wanted_by, given_by):
+        self.world, self.zones, self.npcs, self.steps = world, {}, [], []
+        self.parts, self.wanted_by, self.given_by = parts, wanted_by, given_by
+        self.every = sorted(i for i in set(wanted_by) | set(given_by) | parts if i in world.items)
+        self.known = set(self.every)
+        self.pages = {}  # NPC id -> its first page
+        runs = []
+        for script in scripts:
+            for npc, done in script.runs:
+                ids = npc if isinstance(npc, list) else [npc] if npc else []
+                runs.append((script, ids, done))
+                self.zones[script.zone] = world.zone_name(script.zone)
+                for id in ids:
+                    self.pages.setdefault(id, len(runs) - 1)
+        self.bringers = defaultdict(list)  # an NPC's number -> the pages of those whose doings bring it
+        for index, (script, ids, done) in enumerate(runs):
+            for id in {did[1] for node in done.values() for did, _ in walk(node) if did[0] == "spawn"}:
+                self.bringers[id].append(index)
+            self.npcs.append((world.npc_name(ids[0]) if ids else "Doors and other things", script.zone, self.where(ids)))
+            self.steps += [(index, *step) for step in self.steps_of(done)]
+
+    def item(self, id):
+        return f"{{i{id}}}" if id in self.known else self.world.items.get(id, f"item {id}")
+
+    def zone(self, short):
+        return f"{{z{short}}}" if short in self.zones else self.world.zone_name(short)
+
+    def npc(self, id):
+        return f"{{n{self.pages[id]}}}" if id in self.pages else self.world.npc_name(id)
+
+    def where(self, ids):
+        places = sorted({p for id in ids for p in self.world.places[id]})
+        by_zone = defaultdict(list)
+        for zone, y, x in places:
+            by_zone[zone].append(f"{y}, {x}")
+        return "; ".join(self.zone(zone) + (f" at {' or '.join(at)}" if len(at) <= 3 else f", {len(at)} places") for zone, at in by_zone.items())
+
+    def condition(self, cond):
+        """One for the player to read; None for what goes without saying."""
+        kind = cond[0]
+        if kind == "not" and cond[1][0] == "level" and cond[1][1] in (">=", ">") and isinstance(cond[1][2], int):
+            return f"level {cond[1][2] - (cond[1][1] == '>=')} or lower"
+        if kind == "not":
+            inner = self.condition(cond[1]) if cond[1][0] in ("class", "race", "level", "deity", "gender", "has", "global", "era") else None
+            return inner and f"not: {inner}"
+        if kind in ("and", "or"):
+            parts = [p for c in cond[1] if (p := self.condition(c))]
+            return f" {kind} ".join(dict.fromkeys(parts)) or None
+        if kind in ("say", "turnin", "anyof"):
+            return None
+        if kind == "class" and cond[1] == "==" and cond[2] in CLASSES:
+            return f"{{c{CLASSES.index(cond[2])}}}"
+        if kind == "level" and cond[1] in (">=", ">") and isinstance(cond[2], int):
+            return f"{{l{cond[2] + (cond[1] == '>')}}}"
+        if kind in ("class", "race", "level", "deity", "gender"):
+            return f"{kind} {COMPARED.get(cond[1], '{}').format(cond[2])}"
+        if kind == "has":
+            return "carrying " + " or ".join(map(self.item, cond[1]))
+        if kind == "global":
+            return f"quest flag {cond[1]} is {COMPARED.get(cond[2], '{}').format(cond[3])}"
+        if kind == "era":
+            return f"only in {re.sub('(?<!^)(?=[A-Z][a-z])', ' ', cond[1]).replace('_', ' ')}" if cond[1][:1].isupper() else f"only in {cond[1]}"
+        if kind == "chance":
+            return "by chance"
+        if kind == "other":
+            if cond[1] == "something it doesn't want":
+                return "handing in something else"
+            if door := re.fullmatch(r"door:GetDoorID\(\) == (\d+)", cond[1]):
+                return f"door {door[1]}"
+            if up := re.fullmatch(r"entities:IsMobSpawnedByNpcTypeID\((\d+)\)", cond[1]):
+                return f"{self.npc(int(up[1]))} is there"
+            return "" if cond[1] == "true/false" else f"the script's {cond[1]}"
+        return words(cond, self.world)
+
+    def said(self, cond):
+        """The phrases, any of which will do."""
+        if cond[0] == "say":
+            return [cond[1].replace(".*", " .. ")]
+        return [p for c in cond[1] for p in self.said(c)] if cond[0] in ("and", "or") else []
+
+    def slots(self, way):
+        """A turn-in as "id" or "id|id" (either), with "xN" when it's more than one, and "$copper"."""
+        out, coin = Counter(), 0
+        for atom in way:
+            if atom[0] == "anyof":
+                out["|".join(map(str, atom[1]))] += atom[2]
+            else:
+                coin += atom[2] if isinstance(atom[2], int) else 0
+                for slot in atom[1]:
+                    out["|".join(map(str, slot)) if isinstance(slot, tuple) else str(slot)] += 1
+        return [f"{slot}x{n}" if n > 1 else slot for slot, n in out.items()] + ([f"${coin}"] if coin else [])
+
+    def wants(self, conds):
+        """Each way to hand in what's asked; those that differ in one item only, as one."""
+        ways = [[]]
+        for cond in conds:
+            ways = [a + b for a in ways for b in turnins(cond)]
+        ways = list(dict.fromkeys(tuple(self.slots(way)) for way in ways))
+        if len(ways) > 1 and len({len(w) for w in ways}) == 1:
+            differ = [i for i in range(len(ways[0])) if len({w[i] for w in ways}) > 1]
+            if len(differ) == 1 and not any(c in w[differ[0]] for w in ways for c in "x$"):
+                i = differ[0]
+                ways = [ways[0][:i] + ("|".join(dict.fromkeys(p for w in ways for p in w[i].split("|"))),) + ways[0][i + 1:]]
+        return [" ".join(way) for way in ways]
+
+    def steps_of(self, done):
+        """(phrases, wanted, given, text) for each different set of conditions."""
+        steps = []
+        for event, node in done.items():
+            groups = []  # [conditions, effects]: together when they read the same, however far apart
+            for did, above in walk(node):
+                conds = [p for c in above for p in flat(c)]
+                said = "\n".join(dict.fromkeys(" or ".join(dict.fromkeys(phrases)) for c in conds if (phrases := self.said(c))))
+                lines = [EVENTS[event]] if event in EVENTS else []
+                for cond in conds:
+                    if not faction_range(cond) and (line := self.condition(cond)) and line not in lines:
+                        lines.append(line)
+                if standing := under([c for c in conds if faction_range(c)], self.world):
+                    lines += standing
+                key = (said, tuple(self.wants(conds)), tuple(lines))
+                at = next((g for g in groups if g[0] == key), None)
+                if at is None:
+                    groups.append(at := [key, []])
+                if did not in at[1]:
+                    at[1].append(did)
+            for (said, ways, lines), effects in groups:
+                given = list(dict.fromkeys(i for d in effects if d[0] == "give" for i in d[1]))
+                if len(ways) > 1 and len({w.split("x")[0] for w in ways}) == 1 and not any(c in w for w in ways for c in " $"):
+                    counts = sorted(int(w.partition("x")[2] or 1) for w in ways)  # 1 to 4 of them, for the same
+                    lines = (f"up to {counts[-1]} at once, each counted",) + lines
+                    ways = (ways[0].split("x")[0] + (f"x{counts[0]}" if counts[0] > 1 else ""),)
+                text = "\n".join([f"C{line}" for line in lines] + self.effects(effects))
+                steps += [(said, wanted, " ".join(map(str, given)), text) for wanted in ways]
+        return list(dict.fromkeys(steps))
+
+    def effects(self, effects):
+        lines, factions = [], []
+        for kind, *rest in effects:
+            if kind == "faction":
+                factions.append(f"{self.world.factions.get(rest[0], f'faction {rest[0]}')} {rest[1]:+}" if isinstance(rest[1], int) else
+                                f"{self.world.factions.get(rest[0], rest[0])} ({rest[1]})")
+            elif kind in ("say", "emote", "shout", "text"):
+                mark = {"say": "Q", "shout": "Q", "emote": "E", "text": "T"}[kind]
+                lines += [mark + ("or: " if i else "") + re.sub(r"\s+", " ", t).replace("{", "(").replace("}", ")") for i, t in enumerate(rest)]
+            elif kind == "give":
+                lines.append("G" + " or ".join(map(self.item, rest[0])))
+            elif kind == "coin":
+                lines.append("X" + coins(rest[0]))
+            elif kind == "experience":
+                lines.append(f"X{rest[0]} experience")
+            elif kind == "spawn":
+                lines.append(f"N{self.npc(rest[0])} comes")
+            elif kind == "global":
+                lines.append(f"NQuest flag {rest[0]} " + ("is cleared" if rest[1] is None else f"becomes {rest[1]}"))
+            elif kind == "zoneflag":
+                name = next((n for n, i in self.world.zone_ids.items() if i == rest[0]), None)
+                lines.append(f"NYou may enter {self.zone(name) if name else f'zone {rest[0]}'}")
+            elif kind == "taken":
+                lines.append("NTakes it")
+        return lines + (["F" + ", ".join(factions)] if factions else [])
+
+    def source(self, id):
+        """Where an item comes from, but for the quests."""
+        world, lines = self.world, []
+        pages = {(name, zone): i for i, (name, zone, _) in reversed(list(enumerate(self.npcs)))}
+        npc = lambda name, zone: f"{{n{pages[name, zone]}}}" if (name, zone) in pages else name
+        drops = sorted(world.dropped.get(id, {}).items(), key=lambda d: (-d[1], d[0]))
+        for who, chance in drops[:SOURCES]:
+            line = f"{npc(*who)}, {self.zone(who[1])} ({f'{chance:.0f}' if chance >= 1 else 'under 1'}%)"
+            if who in world.brought and who not in {(world.npc_name(i), z) for i in self.pages for z in world.spawns[i]}:
+                by = [f"{{n{page}}}" for page in self.bringers[world.brought[who]][:3]]
+                lines.append(f"B{line}" + (f", whom {' or '.join(by)} brings" if by else ", who isn't always there"))
+            else:
+                lines.append("D" + line)
+        if len(drops) > SOURCES:
+            lines.append(f"Dand {len(drops) - SOURCES} more")
+        sold = sorted(world.sold.get(id, ()))
+        lines += [f"M{npc(*who)}, {self.zone(who[1])}" for who in sold[:SOURCES]]
+        if len(sold) > SOURCES:
+            lines.append(f"Mand {len(sold) - SOURCES} more")
+        if ("start", "") in world.found.get(id, ()):
+            lines.append("OA new character may start with it")
+        ways = {"ground": "On the ground", "forage": "Foraged", "fishing": "Fished up"}
+        lines += [f"O{ways[how]}: {self.zone(zone) if zone != 'any' else 'any zone'}" for how, zone in sorted(world.found.get(id, ())) if how in ways]
+        return "\n".join(lines)
+
+    def recipes(self):
+        """Those that make something a quest is about: (what, of what, in what, the skill)."""
+        count = lambda pairs: " ".join(f"{i}x{n}" if n > 1 else str(i) for i, n in pairs)
+        out = []
+        for r in self.world.recipes.values():
+            makes = [(i, n) for i, n in r["makes"] if i in self.known and i not in {t for t, _ in r["takes"]}]
+            if makes and r["takes"]:
+                out.append((count(makes), count(r["takes"]), " ".join(str(i) for i in r["in"] if i in self.world.items), TRADESKILLS[r["skill"]]))
+        return list(dict.fromkeys(out))
+
+    def write(self, path, dump_name):
+        recipes = self.recipes()
+        # What the recipes take besides has a name and where it's from, but isn't a quest's.
+        others = {int(p.split("x")[0]) for _, takes, within, _ in recipes for p in (takes + " " + within).split()} - self.known
+        zone_index = {short: i for i, short in enumerate(sorted(self.zones, key=lambda z: self.zones[z].lower().removeprefix("the ")))}
+        text = lambda *fields: ", ".join(quoted(f) for f in fields)
+        out = ["// Generated by tools/generate-quest-index.py: don't edit, change that and run it again (it says how).",
+               f"// The quests in the server's scripts and its {dump_name}.", "", '#include "quest_data.h"', "", "#include <iterator>", "", "using namespace QuestData;", "",
+               "// By id: id, kind, name, where it's from.", "static const Item ItemTable[] = {"]
+        for id in sorted(self.known | (others & set(self.world.items))):
+            kind = ("Wanted" if id in self.wanted_by else "Part" if id in self.parts else "Given" if id in self.given_by else "Other")
+            out.append(f"\t{{{id}, Item::{kind}, {text(self.world.items[id], self.source(id))}}},")
+        out += ["};", "", "// By name: short name, name.", "static const Zone ZoneTable[] = {"]
+        out += [f"\t{{{text(short, self.zones[short])}}}," for short in zone_index]
+        out += ["};", "", "// Name, zone, where it is.", "static const Npc NpcTable[] = {"]
+        out += [f"\t{{{quoted(name)}, {zone_index[zone]}, {quoted(where)}}}," for name, zone, where in self.npcs]
+        out += ["};", "", "// By NPC: the NPC, what's said, what's handed in, what's given, the rest.", "static const Step StepTable[] = {"]
+        out += [f"\t{{{npc}, {text(*rest)}}}," for npc, *rest in self.steps]
+        out += ["};", "", "// What it makes, of what, in what, the skill.", "static const Recipe RecipeTable[] = {"]
+        out += [f"\t{{{text(*recipe)}}}," for recipe in recipes]
+        out += ["};", "", *(f"Table<{kind}> QuestData::{kind}s() {{ return {{{kind}Table, std::size({kind}Table)}}; }}" for kind in ("Item", "Zone", "Npc", "Step", "Recipe")), ""]
+        path.write_text("\n".join(out), encoding="ascii")
+        print(f"{path}: {len(self.known)} items, {len(self.npcs)} NPCs in {len(self.zones)} zones, {len(self.steps)} steps, {len(recipes)} recipes")
+
 
 def main():
     parser = argparse.ArgumentParser(description="Work out the quests from the server's scripts and database.")
     parser.add_argument("--dump", type=Path, default=DUMP)
-    parser.add_argument("--output", type=Path, help="the folder for quests.json and report.txt")
+    parser.add_argument("--output", type=Path, help="a folder for quests.json and report.txt")
+    parser.add_argument("--cpp", type=Path, default=CPP)
     parser.add_argument("--show", action="append", default=[], metavar="NAME", help="print what this NPC's scripts do (part of the file's path)")
     args = parser.parse_args()
     sys.setrecursionlimit(20000)
 
+    paths = sorted(p for p in QUESTS.rglob("*.lua") if "lua_modules" not in p.parts)
+    in_scripts = {int(n) for path in paths for n in re.findall(r"\b\d{4,6}\b", path.read_text(encoding="latin-1") + path.stem)}
     dump, dump_name = open_dump(args.dump)
     with dump:
-        world = World(read_tables(dump, TABLES))
-    paths = sorted(p for p in QUESTS.rglob("*.lua") if "lua_modules" not in p.parts)
+        world = World(read_tables(dump, TABLES), in_scripts)
     if args.show:
         wanted = [w.replace(" ", "_").lower() for w in args.show]
         for path in paths:
             if any(w in path.relative_to(QUESTS).as_posix().lower() for w in wanted):
                 print(show(run_script(path, world), world), end="\n\n")
         return
-    if not args.output:
-        parser.error("--output or --show")
-
     scripts = [run_script(path, world) for path in paths]
     wanted_by, given_by = defaultdict(set), defaultdict(set)
     missing, noted, unplaced, unspawned = [], [], [], []
@@ -707,18 +977,21 @@ def main():
         parts |= more
     parts -= set(wanted_by)
 
+    Journal(world, kept, parts, wanted_by, given_by).write(args.cpp, dump_name)
+
     def source(id):
         drops = sorted(world.dropped.get(id, {}).items(), key=lambda d: (-d[1], d[0]))
         return {"name": world.items.get(id), "wanted": sorted(wanted_by.get(id, ())), "given": sorted(given_by.get(id, ())),
                 "drops": [[n, z, round(c, 1)] for (n, z), c in drops[:SOURCES]], "drops_in_all": len(drops),
                 "sold": sorted(world.sold.get(id, ()))[:SOURCES], "found": sorted(world.found.get(id, ())),
                 "made": [r for r in world.recipes.values() if any(m == id for m, _ in r["makes"])][:SOURCES]}
-    every = set(wanted_by) | set(given_by) | parts
-    args.output.mkdir(parents=True, exist_ok=True)
-    data = {"dump": dump_name, "items": {id: source(id) for id in sorted(every)},
-            "scripts": [{"file": s.path, "zone": s.zone, "notes": s.notes,
-                         "npcs": [{"ids": npc if isinstance(npc, list) else [npc], "does": {n: as_json(d) for n, d in done.items()}} for npc, done in s.runs]} for s in kept]}
-    (args.output / "quests.json").write_text(json.dumps(data, separators=(",", ":")))
+    if args.output:
+        every = set(wanted_by) | set(given_by) | parts
+        args.output.mkdir(parents=True, exist_ok=True)
+        data = {"dump": dump_name, "items": {id: source(id) for id in sorted(every)},
+                "scripts": [{"file": s.path, "zone": s.zone, "notes": s.notes,
+                             "npcs": [{"ids": npc if isinstance(npc, list) else [npc], "does": {n: as_json(d) for n, d in done.items()}} for npc, done in s.runs]} for s in kept]}
+        (args.output / "quests.json").write_text(json.dumps(data, separators=(",", ":")))
 
     nowhere = [id for id in sorted(wanted_by) if id in world.items and not (world.dropped.get(id) or world.sold.get(id) or world.found.get(id) or given_by.get(id)
                or any(m == id for r in world.recipes.values() for m, _ in r["makes"]))]
@@ -735,7 +1008,8 @@ def main():
     report += ["", f"== Quest scripts whose NPC has no spawn point: another script or an encounter brings them ({len(unspawned)})"] + unspawned
     report += ["", f"== Handed in, but not an item in the database ({len(no_item)})"] + [f"{i}: {', '.join(sorted(wanted_by[i]))}" for i in no_item]
     report += ["", f"== Handed in, and nothing says where it comes from ({len(nowhere)})"] + [f"{i} {world.items[i]}: {', '.join(sorted(wanted_by[i])[:3])}" for i in nowhere]
-    (args.output / "report.txt").write_text("\n".join(report) + "\n")
+    if args.output:
+        (args.output / "report.txt").write_text("\n".join(report) + "\n")
     print("\n".join(report[:3]))
     for line in report:
         if line.startswith("=="):

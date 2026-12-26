@@ -49,6 +49,7 @@
 #include "raid_window.h"
 #include "bot_groups.h"
 #include "bots_window.h"
+#include "quest_journal.h"
 #include "pet_window.h"
 #include "friends.h"
 #include "inspect_window.h"
@@ -116,6 +117,8 @@ struct FrontEndConfig
 	int show_names = 4;       // /shownames: 0 (off) .. 7 (ShowNamesLevel)
 	bool extended_nameplates = true; // names as far out as the zone is drawn, not eqgame's 70 units
 	bool buff_timers = true;         // the time left on each buff's icon (BuffTimers)
+	bool quest_journal = true;       // [SinglePlayer] QuestJournal: QUEST ITEM in the item display, and /journal
+	bool hide_quest_spoilers = false; // [SinglePlayer] HideQuestSpoilers
 	bool enhanced_item_info = true;  // [SinglePlayer] EnhancedItemInfo: values, ratios and spell breakdowns in the item display
 	bool velious_textures = true;    // the Velious armor (materials 17..23), else the older armor they stand in for
 	render::LuclinModels luclin_models; // the player races drawn with their Luclin models (UseLuclin*), none by default
@@ -317,6 +320,8 @@ public:
 	void LoseConnectionForTests(bool not_responding) { ShowLostConnection(not_responding); }
 	const Buffs &BuffsForTests() const { return m_buffs; }
 	void ItemDisplayForTests(const ZoneItem &item) { ShowItemDisplay(m_windows, m_game_values, m_window_state, item); }
+	QuestJournal &QuestJournalForTests() { return m_quest_journal; }
+	void CommandForTests(const std::string &line) { InterpretCommand(line); }
 	void SpellDisplayForTests(int spell, bool details) { ToggleSpellDisplay(m_windows, m_game_values, m_window_state, spell, details); }
 	uint64_t NowForTests() const { return m_now_ms; }
 	WorldSession &WorldForTests() { return m_world; }
@@ -1406,6 +1411,10 @@ private:
 	void DeleteBot(const std::string &name); // /bot delete: asks first
 	void AttachBotsWindow();
 	BotsWindow m_bots_window;
+	bool QuestsAllowed() const { return m_config.quest_journal && m_single_player; }
+	void AttachQuestJournal();
+	QuestPages::Player QuestPlayer() const; // us, and what we carry
+	QuestJournal m_quest_journal;
 	BotGroups m_bot_groups;
 	BotGather m_bot_gather;
 	std::vector<BotHooks::Info> m_bot_infos; // every 250 ms

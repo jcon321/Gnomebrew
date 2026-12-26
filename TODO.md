@@ -2154,19 +2154,16 @@ rules of its own.
     - **Left out:** a switch on a boat.
     - **Not checked:** accepting a resurrection, being charmed or stunned, giving up on an unanswered camp, and `gnomebrew-bots.exe` on
       Windows.
-49. **[PARTLY]** **The quest journal** (ours, SINGLE PLAYER only: the item display's QUEST ITEM label and a window
-    that says what the quest scripts do).
-    - **Done:** the quests worked out from the server's scripts and dump: `tools/generate-quest-index.py` runs every
-      script's handlers down every branch (`tools/lua_quests.py`, a small Lua interpreter) and writes `quests.json` and
-      `report.txt`. The report checks that each item number a script hands in or gives was found.
-    - **To do:** the index compiled into the client (as `frontend/spell_texts.cpp` is), with the talk of quest NPCs only.
-    - **To do:** QUEST ITEM in the item display for what's handed in or is part of a quest's combine, a "Quest reward"
-      link for what's only given; `[SinglePlayer]` keys of their own (on or off, and hiding phrases and rewards).
-      A click on it: the STML's WNDNOTIFY, which only the chat's window does anything with.
-    - **To do:** the journal's pages by item, NPC and zone, its links and Back; then the steps joined into quests by
-      their items, a search, and which of a step's items are carried.
-    - **Notes:** no quest has a name in the scripts: one is called after its last reward. Faction and the quest flags
-      (qglobals) aren't sent to the client, so they're told as conditions, not as progress.
+49. **[UNCHECKED]** **The quest journal** (ours, SINGLE PLAYER only: README's Single player only).
+    - **Done:** the quests worked out from the server's scripts and dump (`tools/generate-quest-index.py`, with
+      `tools/lua_quests.py`, a small Lua interpreter) into `frontend/quest_data.cpp`; its report checks that each item
+      number a script hands in or gives was found.
+    - **Done:** QUEST ITEM and Quest reward in the item display, and the journal (`frontend/quest_journal.*`, `/journal`):
+      items, NPCs, zones, all the steps to a reward, what's carried, a search, Back, Hide spoilers.
+    - **To do:** the talk of NPCs that take and give nothing, where it's about a quest.
+    - **Not checked:** in a real SINGLE PLAYER game, and on Windows.
+    - **Notes:** `potimea/219053.lua` calls too deep to be followed to its end. 25 items handed in have no source in the
+      data, some of them summoned by a spell, which the generator doesn't look at.
 
 ## Old UI
 
