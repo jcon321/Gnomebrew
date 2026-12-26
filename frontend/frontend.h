@@ -106,7 +106,8 @@ struct FrontEndConfig
 	uint16_t world_port = 9000;
 	std::string record_dir; // each zone session's packets go to a packet log (.eqr) here; empty: none
 	const char *default_ui = nullptr; // the layout a character without one starts with (default_ui.h); none: the skin's own places
-	std::string ui_dir;     // where the UI_<character>_<server>.ini window layouts go; empty: not kept
+	std::string ui_dir;     // where the game's own files go (eqlog_*.txt, screenshots), the characters' inis in its
+	                        // character-ini folder (CharacterIniDir); empty: not kept
 	// What eqmain hands eqgame at the block's +0x9b4 (DAT_00807dcc): a session's seconds, for the
 	// time left window. TAKP's eqmain never sets it, nor do we: 0 (the preview's test sets one).
 	int session_seconds = 0;
@@ -115,7 +116,7 @@ struct FrontEndConfig
 	int show_names = 4;       // /shownames: 0 (off) .. 7 (ShowNamesLevel)
 	bool extended_nameplates = true; // names as far out as the zone is drawn, not eqgame's 70 units
 	bool buff_timers = true;         // the time left on each buff's icon (BuffTimers)
-	bool enhanced_item_info = true;  // values, ratios and spell breakdowns in the item display (EnhancedItemInfo)
+	bool enhanced_item_info = true;  // [SinglePlayer] EnhancedItemInfo: values, ratios and spell breakdowns in the item display
 	bool velious_textures = true;    // the Velious armor (materials 17..23), else the older armor they stand in for
 	render::LuclinModels luclin_models; // the player races drawn with their Luclin models (UseLuclin*), none by default
 	bool char_select_anim_window = true; // our Animations window at character select (CharSelectAnimWindow)
@@ -297,6 +298,7 @@ public:
 	const TimeLeftWindow &TimeLeftForTests() const { return m_time_left; }
 	audio::EqSound *SoundForTests() { return m_sound.get(); }
 	HelpWindow &HelpForTests() { return m_help_window; }
+	void SinglePlayerForTests() { m_single_player = true; } // what only SINGLE PLAYER's login has, in a replay
 	WindowManager &WindowsForTests() { return m_windows; }
 	const SidlDefinitions *DefinitionsForTests() const { return m_ui.definitions; }
 	LoadskinWindow &LoadskinForTests() { return m_loadskin; }
@@ -1412,6 +1414,9 @@ private:
 	void SwitchCharacter(const std::string &name);
 	CharacterState SaveCharacter();
 	void RestoreCharacter(const CharacterState &state);
+	// Ours: ui_dir's character-ini folder, where each character's UI_*.ini, <character>_<server>.ini and
+	// BZR_*.ini are (eqgame has them in its own folder). Made as the front end starts.
+	std::string CharacterIniDir() const { return m_config.ui_dir + "/character-ini"; }
 	std::string UiLayoutPath(const std::string &character) const;
 	bool StartUiLayout(); // default_ui in a file that isn't there yet; whether it was written
 	// CEverQuest_EnterZone's StartWorldDisplay: the zone's view made, us in it.

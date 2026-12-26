@@ -91,7 +91,8 @@ publishes `Gnomebrew-<tag>-win64.zip` as the tag's release. Pushing the tag agai
   decompile: game logic, formulas, file formats, packets, eqgame function names and addresses.
   Read the relevant section before porting something (its Contents lists them).
 - `README.md` is building and usage: Layout, the `Gnomebrew.ini` keys, the console client's and
-  preview tools' flags, plus **Custom changes** (what we do that eqgame doesn't) and **Left out**
+  preview tools' flags, plus **Custom changes** (what we do that eqgame doesn't, on any server), **Single player only**
+  (what only a SINGLE PLAYER game has: bots, enhanced item info) and **Left out**
   (what eqgame does that we don't port). Check both before calling something a bug or a gap.
 - Keep both current with the `update-readme` skill.
 - `TODO.md` is what the client doesn't do yet. Keep it current with the `update-todo` skill.

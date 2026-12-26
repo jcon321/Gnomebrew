@@ -13,7 +13,7 @@ Two files at the root of my-client:
   commit message or a code comment is lost.
 - `README.md` is how to build and use Gnomebrew: Layout, Building, Running the GUI (the
   `Gnomebrew.ini` sample and what each key means), a short Game logic section linking GameLogic.md's
-  sections, Custom changes, Left out, Console client and Preview tools.
+  sections, Custom changes, Single player only, Left out, Console client and Preview tools.
 
 `TODO.md` (see the `update-todo` skill) says what's missing. These two say what's true about the
 original and what we do.
@@ -76,7 +76,9 @@ original and what we do.
 ## Custom changes
 
 README.md's `## Custom changes` section (after Game logic) lists everything my-client does on
-purpose that stock eqgame doesn't, and `## Left out` (after it) what eqgame does that we
+purpose that stock eqgame doesn't, on any server. `## Single player only` (after it) lists what only
+a game started from SINGLE PLAYER has (bots, enhanced item info): never put those in Custom changes.
+`## Left out` (after that) is what eqgame does that we
 deliberately don't port. GameLogic.md describes the original client.
 
 - Add an entry when the user asks for a custom or unique change. Give it a bold name, what it

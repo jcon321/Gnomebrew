@@ -20,9 +20,9 @@
 // through the quantity window, with Ctrl, and put away on the character view), closes both with
 // Escape, minimizes and restores
 // the actions window, and sizes the target and chat windows from their borders (the layout goes
-// to OUTDIR/UI_*.ini); puts Actions window buttons on the hot
+// to OUTDIR/character-ini/UI_*.ini); puts Actions window buttons on the hot
 // buttons by holding them and clicking a hot button, swaps two, uses one, takes one off again by
-// holding it and drops it with Escape (the hot buttons go to OUTDIR/<character>_*.ini); then types
+// holding it and drops it with Escape (the hot buttons go to OUTDIR/character-ini/<character>_*.ini); then types
 // into the chat window, targets a spawn and prints the chat; then links an item into the chat line
 // with Shift+click, sends it, clicks the link in the chat (OP_ItemLinkResponse) and links the item
 // display's item from its icon.
@@ -3186,7 +3186,7 @@ namespace
 		// The character's ini.
 		IniFile ini;
 		std::string path;
-		for (const auto &entry : std::filesystem::directory_iterator(out_dir))
+		for (const auto &entry : std::filesystem::directory_iterator(out_dir + "/character-ini"))
 			if (entry.path().extension() == ".ini" && entry.path().filename().string().rfind("UI_", 0) != 0)
 				path = entry.path().string();
 		if (ini.Load(path))
@@ -3701,6 +3701,9 @@ namespace
 			ZoneItem sword = item(Inventory::FirstLoot, "Proc Sword", 5010);
 			sword.damage = 10, sword.delay = 29, sword.classes = 1, sword.bane_body = 3, sword.bane_amount = 5;
 			sword.effect_type = 0, sword.effect_level = 30, sword.effect1 = 14;
+			enhanced("off", sword); // SINGLE PLAYER only: eqgame's own text
+			frontend.SinglePlayerForTests();
+			h.RunUntil([] { return false; }, 100);
 			enhanced("proc", sword);
 			sword.rec_level = 100, sword.name = "Sword Past Our Level";
 			enhanced("reduced", sword);

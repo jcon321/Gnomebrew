@@ -32,7 +32,7 @@ void FrontEnd::LoggingIn(const std::string &user, const std::string &password, b
 
 std::string FrontEnd::UiLayoutPath(const std::string &character) const
 {
-	return m_config.ui_dir + "/UI_" + character + "_" + m_config.login_host.substr(0, 7) + ".ini";
+	return CharacterIniDir() + "/UI_" + character + "_" + m_config.login_host.substr(0, 7) + ".ini";
 }
 
 void FrontEnd::BotFrame()

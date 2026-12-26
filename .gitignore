@@ -3,3 +3,5 @@ build-win/
 
 # Release packaging output (tools/package-release.sh)
 /dist/
+
+__pycache__/

@@ -51,7 +51,7 @@ public:
 	bool player_pets = true;      // CPlayerWnd+0x144, its menu's Pet Display: PetHP shown with a pet
 	uint64_t now_ms = 0;          // the frame's (pinstCDisplay->GameTimeMs: a buff blinks by it)
 	bool buff_timers = true;      // ours: the time left on each buff's icon (BuffTimers)
-	bool enhanced_item_info = true; // ours: the item display's additions (EnhancedItemInfo, item_info.h)
+	bool enhanced_item_info = false; // ours, SINGLE PLAYER only: the item display's additions (EnhancedItemInfo, item_info.h)
 	uint16_t target = 0; // spawn id; 0 none
 	bool running = true; // run mode (eqgame's @0079856d), not walking
 	bool attacking = false; // auto attack (__Attack)

@@ -6,7 +6,7 @@ and eqgame's function names and addresses. Read the section for a system before 
 changing it.
 
 Everything here describes the original client, except where it says "ours". The deliberate
-differences are in [README.md](README.md): its **Custom changes** (what we do on purpose that eqgame
+differences are in [README.md](README.md): its **Custom changes** and **Single player only** (what we do on purpose that eqgame
 doesn't) and **Left out** (what eqgame does that we don't port). Settings, flags and the tools are
 there too: **Running the GUI** (`Gnomebrew.ini`), **Console client** and **Preview tools**. What
 isn't done yet is in [TODO.md](TODO.md).
@@ -1523,8 +1523,8 @@ mislabeled `KeyBindButton_InitializeKeyBindButton`; the decompile's `CGaugeWnd::
 is the spell gem's), so a gauge, bar and empty background, never fades. The main chat window is
 titled Main Chat (eqstr 6623) and has no close or minimize box (`CChatManager::CChatManager` clears
 style bits 0x28), whatever `EQUI_ChatWindow.xml` says. Their layout is kept in eqgame's own format, in
-`UI_<character>_<server>.ini` next to the exe (the server part is the login server's address cut
-to 7 characters, as eqgame names it).
+`UI_<character>_<server>.ini` (the server part is the login server's address cut to 7 characters, as
+eqgame names it), ours in `character-ini` next to the exe (see README's Custom changes).
 
 Right-click a window off its buttons, slots, gems and edit boxes for eqgame's window menu
 (`WindowManager`'s menus, `CContextMenuManager`):
@@ -1589,7 +1589,7 @@ button on it does (`CHotButtonWnd::DoHotButton` @004209bd: types 5 item, 6 actio
 cursor's 8 item, 5 action, 9 gem). An item one on the cursor shows its stack's count as it was
 when it went on, (charges - 1) / stack size + 1 (`CInvSlot::HandleLButtonHeld`,
 `CHotButtonWnd::WndNotification`; `CCursorAttachment`+0x140), drawn as a held item's. They're
-kept in eqgame's format in `<character>_<server>.ini` next to the exe, under `[HotButtons]`
+kept in eqgame's format in `<character>_<server>.ini` (ours in `character-ini`), under `[HotButtons]`
 (`Page<p>Button<b>=<type letter><number>`).
 
 Items move as they do in eqgame (`core/inventory.*`, mirroring its `CInvSlot`, `SwapCombine` and
@@ -4052,7 +4052,7 @@ eqgame's `OP_MoveItem`.
     7000..7079) show every item in the Trader's Satchels (item 17899) in the general slots, NO
     DROP ones only under the FV rules. Prices are kept by item name under `[ItemToSell]` in
     `BZR_<name>_<server>.ini` (the login host's first 8 characters; "*NULL*" missing, written 0;
-    eqgame's in its own folder, ours next to the exe with Gnomebrew.ini and the UI layouts),
+    eqgame's in its own folder, ours in `character-ini` with the UI layouts),
     set from the four money buttons through the quantity window (up to 1000000 platinum, 100 of the
     rest; at most 1000000000 copper). Start sends `OP_Trader` 1 (Trader_Struct, 644 bytes: u16 1,
     u16, u32 items[80], u32 costs[80]) for every priced item, only under the trader stalls
@@ -4727,8 +4727,8 @@ eqgame's `OP_MoveItem`.
   runs too, as for any window's keys: by default Shift+Page Up and Down also page the chat. The
   note window's (`CNoteWnd`, @00429691, which TAKP's list calls `CXWnd::HandleScrollKeyboardInput`)
   do the same for its `Note` box by 98.
-  `EnhancedItemInfo=1` adds to all of this and to the spell display (ours, after Zeal's: README's Custom
-  changes); what's here is eqgame's. An instrument's `BardValue` (@356) is its modifier in tenths
+  `EnhancedItemInfo=1` adds to all of this and to the spell display in a SINGLE PLAYER game (ours, after
+  Zeal's: README's Single player only); what's here is eqgame's. An instrument's `BardValue` (@356) is its modifier in tenths
   (18: +80%), and EffectLevel2 (@277) the level an item's effect goes off at (a worn haste is that
   + 1 percent).
 - **Spell display** (`ToggleSpellDisplay`, `CItemDisplayWnd::SetSpell` @00425957): the item display

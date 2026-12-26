@@ -2301,6 +2301,8 @@ TEST(EnhancedItemText)
 	zone.EditProfile().race = 1;
 	zone.EditProfile().level = 20;
 	GameValues values;
+	CHECK(!values.enhanced_item_info); // SINGLE PLAYER only: off until the front end says so
+	values.enhanced_item_info = true;
 	values.zone = &zone;
 	ZoneItem sword;
 	sword.name = "Sword";

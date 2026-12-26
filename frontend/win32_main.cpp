@@ -7,8 +7,8 @@
 // All settings live in Gnomebrew.ini next to the exe (the EQ folder is only read for assets;
 // its eqclient.ini is never used): settings_file.cpp lists them, and writes the file with a
 // comment on each when it's new, or adds any key missing from it.
-// The in-game windows' layouts go to UI_<character>_<server>.ini next to the exe, as eqgame's do,
-// and the hot buttons to <character>_<server>.ini's [HotButtons].
+// The characters' own inis go in character-ini next to the exe: the in-game windows' layouts in
+// UI_<character>_<server>.ini, the hot buttons, friends and the rest in <character>_<server>.ini.
 // The command line overrides the ini:
 //   Gnomebrew.exe --eqdir C:\TAKP --login 192.168.0.18:6000 --size 1920x1080
 //   Gnomebrew.exe --replay replays\Name-20261022-124815.eqr   (straight into the recorded zone, no server)
@@ -768,7 +768,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show)
 	if (record_packets)
 		config.record_dir = Narrow(exe_dir) + "\\replays";
 	config.default_ui = DefaultUiLayout();
-	config.ui_dir = Narrow(exe_dir); // UI_<character>_<server>.ini, as eqgame keeps them in its folder
+	config.ui_dir = Narrow(exe_dir); // eqlog_*.txt and the rest, as eqgame keeps them in its folder; character-ini in it
 	config.settings_ini = Narrow(ini);
 	if (!login.empty()) {
 		std::string value = Narrow(login);

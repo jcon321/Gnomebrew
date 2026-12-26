@@ -1,6 +1,6 @@
 #pragma once
 
-// Ours (EnhancedItemInfo in Gnomebrew.ini, on by default), after what Zeal shows: what the item display
+// Ours (EnhancedItemInfo in Gnomebrew.ini, on by default, SINGLE PLAYER only), after what Zeal shows: what the item display
 // says past eqgame's own text (item_display.h, which calls these):
 //   - an item's value in coins, a weapon's ratio (damage / delay, with its bane damage too), an
 //     instrument's percent, a food's or drink's duration;

@@ -113,6 +113,10 @@ FrontEnd::FrontEnd(FrontEndArt &art, const EqText &strings, TextRenderer &text, 
 	m_zone.SetStringTable(m_ui.eqstr);
 	m_zone.SetSpellFile(m_ui.spells);
 	m_zone.SetRecordDir(config.record_dir);
+	if (!m_config.ui_dir.empty()) {
+		std::error_code error; // the saves log it if there's no folder
+		std::filesystem::create_directories(CharacterIniDir(), error);
+	}
 	m_debug.SetVSync(m_ui.vsync, m_ui.set_vsync);
 	m_user.text = config.username;
 	if (!m_ui.eq_dir.empty() && m_ui.definitions) {
@@ -288,7 +292,7 @@ void FrontEnd::ReadConfigSettings(const IniFile &ini, FrontEndConfig &config)
 		config.show_names = 4;
 	config.extended_nameplates = ini.GetInt("Defaults", "EnableExtendedNameplateDistance", 1) != 0;
 	config.buff_timers = ini.GetInt("Defaults", "BuffTimers", 1) != 0;
-	config.enhanced_item_info = ini.GetInt("Defaults", "EnhancedItemInfo", 1) != 0;
+	config.enhanced_item_info = ini.GetInt("SinglePlayer", "EnhancedItemInfo", 1) != 0;
 	config.velious_textures = ini.GetInt("Defaults", "VeliousTextures", 1) != 0;
 	// UseLuclin<Race><Male|Female> and friends, as eqclient.ini spells them; TRUE or 1 is on.
 	config.luclin_models = ReadLuclinModels(ini);
@@ -1664,7 +1668,7 @@ void FrontEnd::Update(uint64_t now_ms)
 		m_game_values.range_ready = m_range_ready;
 		m_game_values.now_ms = now_ms;
 		m_game_values.buff_timers = m_config.buff_timers;
-		m_game_values.enhanced_item_info = m_config.enhanced_item_info;
+		m_game_values.enhanced_item_info = m_config.enhanced_item_info && m_single_player;
 		if (m_zone_view)
 			m_game_values.heading = m_zone_view->Movement().heading;
 		UpdateGameWindows(m_windows, m_game_values, m_window_state);
@@ -2310,7 +2314,7 @@ void FrontEnd::DeleteSelected()
 		return;
 	std::string name = slots[m_selected_slot].name;
 	if (!m_config.ui_dir.empty())
-		std::remove((m_config.ui_dir + "/" + name + "_" + m_config.login_host.substr(0, 7) + ".ini").c_str());
+		std::remove((CharacterIniDir() + "/" + name + "_" + m_config.login_host.substr(0, 7) + ".ini").c_str());
 	m_world.DeleteCharacter(name);
 }
 
@@ -3198,9 +3202,9 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 			SaveUiLayout(); // its places at this resolution
 		Log("UI: " + std::to_string(m_windows.Count()) + " windows, layout " + m_ui_layout_path);
 		// CEverQuest::CreateIniFilenames: the character's own ini is the layout's name without UI_.
-		m_hot_buttons_path = m_config.ui_dir + "/" + suffix;
+		m_hot_buttons_path = CharacterIniDir() + "/" + suffix;
 		m_log_path = m_config.ui_dir + "/eqlog_" + name + "_" + m_config.login_host.substr(0, 7) + ".txt";
-		// Next to our exe (ui_dir), not in the EQ folder, under eqgame's names.
+		// Under eqgame's names, not in the EQ folder: the ini with the character's others, the log in ui_dir.
 		// InitializeBazaarSearchFilePath: .\BZR_<name>_<server>.ini, the server the login host's
 		// first 8 characters (or, for an eqworld host, 3 from its ninth); bazaarlog:
 		// bzrlog_<3 from the ninth, cut at a '.'>_<name>.txt.
@@ -3212,7 +3216,7 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 			return s;
 		};
 		bool eqworld = host.size() >= 7 && Lower(host.substr(0, 7)) == "eqworld";
-		m_bazaar.SetFiles(m_config.ui_dir + "/BZR_" + name + "_" + (eqworld ? from_ninth() : host.substr(0, 8)) + ".ini",
+		m_bazaar.SetFiles(CharacterIniDir() + "/BZR_" + name + "_" + (eqworld ? from_ninth() : host.substr(0, 8)) + ".ini",
 			m_config.ui_dir + "/bzrlog_" + from_ninth() + "_" + name + ".txt");
 	}
 	// CDisplay_ActivateMainUI, CCastSpellWnd::Activate: the spell gems are a caster's only.

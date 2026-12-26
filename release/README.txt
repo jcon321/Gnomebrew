@@ -28,7 +28,7 @@ What it makes, all next to Gnomebrew.exe
 
   Gnomebrew.ini          your settings (each one explained in the file)
   Gnomebrew.log          what happened last run
-  UI_*.ini, *_*.ini      window layouts and hot buttons, per character
+  character-ini\         window layouts, hot buttons, friends and the rest, per character
   crashes\               crash dumps, if it crashes
   singleplayer-data\     Single Player's server, database (your characters) and logs
 

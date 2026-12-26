@@ -30,6 +30,8 @@ frontend/   the front end (portable): canvas, widgets, eqmain's screens, the SID
 singleplayer/  the SINGLE PLAYER launcher: downloads, sets up and runs the single player server (its own README.md)
 tools/      frontend_preview, scene_preview and sound_preview (Linux), cross-check-windows.sh, package-release.sh,
             generate-spell-texts.py (writes frontend/spell_texts.cpp from the server's database dump)
+            generate-quest-index.py (works out the quests from the server's scripts and dump; server_dump.py and
+            lua_quests.py are its and the other's parts)
 tests/      parser_tests
 release/    README.txt, the players' readme in the release zip
 third_party/rdplib/  vendored rdplib (MIT, by solar), unmodified
@@ -164,6 +166,7 @@ Password=
 DbPassword=
 GM=0
 AutoAbilities=1
+EnhancedItemInfo=1
 BundleFile=
 BundleDir=
 
@@ -248,7 +251,6 @@ MouseSensitivity=4
 MousePointerSpeedMod=0
 EnableExtendedNameplateDistance=1
 BuffTimers=1
-EnhancedItemInfo=1
 CharSelectAnimWindow=1
 CharSelectEmotes=0
 LastCharSel=0
@@ -326,8 +328,9 @@ What the keys mean, in the file's order. Sections named below ("see Keymap", "un
   (the server release last started from SINGLE PLAYER's question, kept until another is picked
   there: Gnomebrew writes it, nobody has to), the local `Account`, `Password` and `DbPassword` it
   makes the first time, `GM` (1 makes that account a GM, status 255, for the server's # commands; it
-  also gets into zones that need a flag and prints `[GM Debug]` kill reports), `AutoAbilities` (the character you play uses its combat abilities by itself; under Bots in
-  Custom changes), and `BundleFile` / `BundleDir` (a server bundle on disk instead of a
+  also gets into zones that need a flag and prints `[GM Debug]` kill reports), `AutoAbilities` (the character you play uses its combat abilities by itself),
+  `EnhancedItemInfo` (an item's value, a weapon's ratio and what spells and effects
+  do, in the item display; `0` keeps eqgame's text), both in Single player only, and `BundleFile` / `BundleDir` (a server bundle on disk instead of a
   release, for testing).
 - **`[Sound]`**: `SoundRealism` is the options' General page's third slider, the reverb's share of
   the positional sounds (see Reverb under Sound). `MusicVolume` and `SoundVolume` are its music and
@@ -395,9 +398,7 @@ What the keys mean, in the file's order. Sections named below ("see Keymap", "un
     the mouse moves it).
   - **Ours:** `EnableExtendedNameplateDistance=1` shows names as far out as the zone is drawn, as
     TAKP's eqgame.dll and Zeal do; `0` keeps eqgame's own 70 units. `BuffTimers=1` shows
-    the time left on each icon in the buff window; `0` the icons alone. `EnhancedItemInfo=1` adds an
-    item's value, a weapon's ratio and what spells and effects do to the item display; `0` keeps
-    eqgame's text (see Custom changes). `CharSelectAnimWindow=1` shows
+    the time left on each icon in the buff window; `0` the icons alone. `CharSelectAnimWindow=1` shows
     our own Animations window at character select: every animation the model has, by name, played
     by double clicking one. `CharSelectEmotes` picks what the character plays now and then: `0`
     eqgame's own picks for its class (combat moves, casting, the fidget), `1` half of them a social's
@@ -442,9 +443,11 @@ What the keys mean, in the file's order. Sections named below ("see Keymap", "un
   `KEYMAP_FORWARD_2=SHIFT+CONTROL+UP`, `NOKEY` for none; see Keymap), and Reload defaults takes them
   out again. A command with no key there has its default.
 
-Per character, as eqgame names them, next to the exe: the window layout and chat windows in
-`UI_<character>_<server>.ini`, and the hot buttons and socials in `<character>_<server>.ini` (the
-server part is the login server's address cut to 7 characters).
+Per character, as eqgame names them, in the `character-ini` folder next to the exe (made at
+start-up): the window layout and chat windows in `UI_<character>_<server>.ini`; the hot buttons,
+socials, abilities, combat skills, friends and ignore list in `<character>_<server>.ini` (the server
+part is the login server's address cut to 7 characters); and a trader's prices in
+`BZR_<character>_<server>.ini` (8 characters).
 
 ### Command line, logins and crashes
 
@@ -481,13 +484,14 @@ changing it. Its sections:
   [Items and stats](GameLogic.md#items-and-stats), [Sound](GameLogic.md#sound),
   [Protocol](GameLogic.md#protocol) (packets and the chat server)
 
-What Gnomebrew does differently on purpose is below, in Custom changes and Left out.
+What Gnomebrew does differently on purpose is below, in Custom changes, Single player only and Left out.
 
 ## Custom changes
 
 [GameLogic.md](GameLogic.md) describes the original client. These are deliberate changes and
-additions of ours, or ones taken from TAKP's eqgame.dll or Zeal rather than stock eqgame. Sections
-named in them ("see The ground", "see Keymap") are GameLogic.md's:
+additions of ours, or ones taken from TAKP's eqgame.dll or Zeal rather than stock eqgame, on every
+server (what SINGLE PLAYER alone has is in Single player only, below). Sections named in them ("see The
+ground", "see Keymap") are GameLogic.md's:
 
 - **The window layout new characters start with** (`frontend/default_ui.ini`, `FrontEnd::StartUiLayout`): eqgame puts
   the windows where the skin has them. Ours writes that file, built into the exe, as the `UI_<character>_<server>.ini` of a
@@ -547,66 +551,6 @@ named in them ("see The ground", "see Keymap") are GameLogic.md's:
   select's room loads again for new model keys. For a restart key it asks to start Gnomebrew again.
   Cancel or Esc drops the changes; Reset page puts the page's keys back to their defaults (not the
   TAKP folder or the login server). Keymaps and chat colors stay with the in-game Options window.
-- **Bots** (`/bot`, only after SINGLE PLAYER's login; anywhere else it isn't a command): headless characters
-  that play beside you (`bots/`, HeadlessClientBots.md). `/bot add NAME CLASS [RACE]` makes one, on an account of its own, of a
-  race picked at random if none's given; `/bot add NAME` brings back one that's made. A new one comes to where
-  you are; one brought back stays where it logged out, and so does the character you leave by a switch. One
-  you add is invited into your group once it's in your zone, if there's room. `/bot come NAME`
-  summons one to you at once, from any zone or from round the corner if it's stuck (the server's `#botcome`: its `quests/lua_modules/gnomebrew-bots`, which SINGLE PLAYER
-  turns on; an older server hasn't got it). `/bot sync [NAME]` brings one, or all of them, up to your level,
-  and gives them your keys and zone flags if you're in the same zone (`#botsync`, the same scripts). Bots with
-  you follow you the way you walked, all to the same place behind you, and through zone lines. Invite them to your group or raid. In a fight one brain gives each a job: tank, heal, mez,
-  slow or damage, around the part your own class plays. `/bot log [COUNT]` says what they've been doing and why, the last 10 without a count. `/bot switch NAME` makes
-  you that character and leaves the one you were to the bots; `/bot camp NAME` sends one out; `/bot list` lists
-  every bot you've made, online or offline (kept in `[SinglePlayer] Bots`). `/bot invite NAME` invites one that's in your zone.
-  Bots walk the way you walked, and round the walls by the server's own zone maps when they're off it (to a fight or a heal, or back to you).
-  Casters walk to where they see an enemy, if that's near; heals and buffs need no clear line. Bots in melee
-  go round to an enemy's back, where it can't dodge, parry, block or riposte, but for the tank and whoever it's hitting.
-  Bots who can have a pet (necromancers, shadow knights, magicians, shamans, druids, beastlords) summon their best out of a fight, if they
-  carry what it takes (bone chips, malachite), and send it at whom you're all fighting; not enchanters. Give a bot things by a
-  trade, as with any player: it accepts when you press Trade, if it has room.
-  Come, sync, camp and invite take `all` too. Out of a fight, and while you stand still, bots keep each other and you buffed (health,
-  armor, mana, haste, stats, a damage shield on the tank, run speed), with reagents only if they carry them; `/bot buff [NAME]`
-  tops them up at once. `/bot stay [NAME]` keeps one, or all of them, where they are: they go no
-  further than 75 from there for a fight or a heal, and back again after; `/bot follow [NAME]` or `/bot come NAME` ends it. `/bot active`,
-  `/bot permissive` and `/bot passive [NAME]` say how much they do: everything; no part in a fight, but heals and buffs; or neither, only
-  following, resting and eating. Orders last until the game's closed. `/bot delete NAME` asks first, then deletes the bot's character from the
-  server, as character select's Delete does, and takes it off the list and out of the saved groups; one in the game camps out first.
-  Your own characters and the one you're playing can't be deleted so.
-  The character you're playing, your own or a bot you've switched to, uses its combat abilities by itself while auto attack is on
-  (`frontend/auto_abilities.cpp`), chosen as the bots' are: the best of kick, bash, slam, backstab and the monk strikes, which share one
-  timer, and Taunt as a warrior, paladin or shadow knight when your target is on somebody else. Not Mend. The buttons still work.
-  `[SinglePlayer] AutoAbilities=0` (OPTIONS, Automatic combat abilities) turns it off.
-  `/bot` by itself opens and closes the bots' window (`frontend/bots_window.*`), one like eqgame's own: it moves, sizes,
-  minimizes, fades and keeps its place with the character's layout. Its pages are the bots there are (health, mana,
-  what they're doing, where; a button for each command; Show offline lists those that aren't in the game too, and a click on
-  a column's heading sorts by it, a second the other way round), saved groups, making a new bot, and the live log, of everyone or of one.
-  The log page's Background slider makes only the window's background see-through, not its text (the window menu's
-  Alpha fades both). `/bot group save NAME` keeps the bots in your group under a name (`[SinglePlayer] BotGroups`);
-  `/bot group recall NAME` logs them in, brings them to you from wherever they are and invites each (you have to be able to
-  invite: the group's leader, or in none); `/bot group delete NAME` forgets it, and `/bot group` lists them. The same server scripts put every
-  spell of a character's class up to its level in its book as it comes into a zone and as it levels, your own
-  character's too (`autoscribe.lua`), and raise its skills to the most for its level, but for trade skills, fishing, begging and
-  alcohol tolerance (`autoskill.lua`). A spell the zone puts in the book by itself goes in quietly here
-  (`ZoneSession::Event::asked`), where eqgame says "You have finished scribing" for each and clears the cursor.
-- **SINGLE PLAYER** (`singleplayer/`, its README): a private server on this PC. Clicked, it asks,
-  every time: a list of the server releases (Gnomebrew-SinglePlayer-Server's GitHub releases, the
-  newest first, read as the question opens, with what's already downloaded even offline), the
-  player's own release picked and marked, and under it everything starting the picked one does:
-  each download with its size and source, each file and folder made, changed or deleted with sizes
-  (the release's folders from its `bundle-info.ini`), the database, the settings written, the
-  programs started and their ports, and the totals. OK is off until a release is picked and its
-  SHA-256 is known. The one started becomes `[SinglePlayer] Release` and stays picked, whatever
-  comes out later, until another is picked there. Then it shows each step with Cancel, and
-  once the server's up logs in by itself (`127.0.0.1:6000`, the local account; again if the first
-  try only made the account), picks its world from the server list when it's up and goes on as
-  PLAY does. Closing the GUI stops the server.
-  Its messages are our own panel (`frontend/notice_panel.*`, centered, as tall as the text up to the
-  window, then scrolled with the wheel or the arrow keys; 20 px type; a list to pick from), not
-  eqmain's dialog, whose `dialogmedium.bmp` holds far less. The setup panel, the OPTIONS screen and
-  it share `frontend/panel_style.*` (26/20/17 px type, wrapping that breaks long paths, and the
-  checkbox, text field, drop-down and slider).
-
 - **Particles on dropped items:** an item on the ground has its model's particle clouds (a wand's
   flames, an orb's sparkles), as in a hand. eqgame draws them only on held ones (see The ground).
 - **Full bright materials:** a material whose render method's lighting is 4 (user methods 0x12,
@@ -618,6 +562,9 @@ named in them ("see The ground", "see Keymap") are GameLogic.md's:
   alike by its vertices, so in the real client these dim at night as the rest.
 - **Settings in `Gnomebrew.ini`:** nothing is read from or written to `eqclient.ini`, and the login
   server is `[Login] Server`, not `eqhost.txt`, so the live TAKP server can't be reached by accident.
+- **Characters' inis in `character-ini`** (`FrontEnd::CharacterIniDir`): `UI_*.ini`,
+  `<character>_<server>.ini` and `BZR_*.ini` go in that folder next to the exe. eqgame has them loose
+  in its own folder.
 - **Renderer:** Direct3D 11 by default, or our software rasterizer (`Renderer=d3d11|software`, with a
   fallback when D3D11 isn't there), `VSync` on or off, and any `Width`x`Height`. The real client
   draws through eqgfx_dx8 (Direct3D 8).
@@ -679,27 +626,6 @@ named in them ("see The ground", "see Keymap") are GameLogic.md's:
   count down in the last minute), none for a buff that lasts for ever. The time is to our own tick
   that takes the buff off (`Buffs::SecondsLeft`); the zone keeps a tick of its own and can end it up
   to 6 s sooner. eqgame shows only the name (the tooltip) and blinks the icon in its last ticks.
-- **Enhanced item and spell info** (`EnhancedItemInfo=1`, `frontend/item_info.*`), after Zeal's: the item
-  display says more than eqgame's text. `0` puts eqgame's back.
-  - An item: its value ("Value: 1p 2g 3s 4c", none for a no drop one; a merchant's is its price), a
-    weapon's ratio (damage / delay, at full damage and without the bonus; with its bane damage on
-    that line), an instrument's percent, a food's or drink's duration, "Class", "Race" and "Deity"
-    in green when we can use it and red when not, and each class's level for a scroll.
-  - Its effect: a proc is "Combat Effect:" with the level it needs, an equipped click says its
-    level, a worn haste its percent. Under it all, what a scroll's spell, the effect and the focus
-    effect do.
-  - A spell in the book or a gem: under eqgame's lines, its recast time, target, duration, resist,
-    range, where it can be cast, its classes with their levels, and each effect. The buff window,
-    where eqgame says nothing, shows the caster's level and the effects.
-  - All the spell text is `frontend/spell_texts.cpp`, finished, and the client only looks it up by the
-    spell's id. `tools/generate-spell-texts.py` writes it from the server's data alone: the spells
-    table the zone casts from, its formulas, and the names of the items, pets, mounts, races and zones
-    a spell mentions. Its comments explain each step. The database has no words for the effects, so
-    the script has those (`WORDS`). Run it again when the server's dump changes.
-  - So the text is the same for everyone: "5 (L1) to 10 (L6)" from the lowest level a class gets
-    the spell to where it stops growing, with no instrument, a pet's level with no focus item. AC is
-    what's added to ours (a quarter of the spell's, a third for the cloth casters), before the
-    inventory window's 1000/847. A server with other data can do something else than is said.
 - **Auto attack's lasso by the clock:** the red box in the player window is on for 125 ms and off for
   125 ms. eqgame turns it on and off every frame (`CPlayerWnd::UpdatePlayerWindowState`), which at
   today's frame rates looks like a solid, dimmer line.
@@ -747,6 +673,95 @@ named in them ("see The ground", "see Keymap") are GameLogic.md's:
 - **The Video Modes window's list made as it opens:** `CVideoModesWnd::Init` lists the adapter's
   modes once, as the UI's made, so a monitor changed since (or the window dragged to another one)
   isn't seen. Ours runs Init again on each `Activate`, for the monitor the window's on then.
+
+## Single player only
+
+What only a game started from SINGLE PLAYER has. On any other server (CONNECT) none of it's there:
+the client is eqgame's, with the Custom changes above.
+
+- **SINGLE PLAYER** (`singleplayer/`, its README): a private server on this PC. Clicked, it asks,
+  every time: a list of the server releases (Gnomebrew-SinglePlayer-Server's GitHub releases, the
+  newest first, read as the question opens, with what's already downloaded even offline), the
+  player's own release picked and marked, and under it everything starting the picked one does:
+  each download with its size and source, each file and folder made, changed or deleted with sizes
+  (the release's folders from its `bundle-info.ini`), the database, the settings written, the
+  programs started and their ports, and the totals. OK is off until a release is picked and its
+  SHA-256 is known. The one started becomes `[SinglePlayer] Release` and stays picked, whatever
+  comes out later, until another is picked there. Then it shows each step with Cancel, and
+  once the server's up logs in by itself (`127.0.0.1:6000`, the local account; again if the first
+  try only made the account), picks its world from the server list when it's up and goes on as
+  PLAY does. Closing the GUI stops the server.
+  Its messages are our own panel (`frontend/notice_panel.*`, centered, as tall as the text up to the
+  window, then scrolled with the wheel or the arrow keys; 20 px type; a list to pick from), not
+  eqmain's dialog, whose `dialogmedium.bmp` holds far less. The setup panel, the OPTIONS screen and
+  it share `frontend/panel_style.*` (26/20/17 px type, wrapping that breaks long paths, and the
+  checkbox, text field, drop-down and slider).
+- **Bots** (`/bot`, only after SINGLE PLAYER's login; anywhere else it isn't a command): headless characters
+  that play beside you (`bots/`, HeadlessClientBots.md). `/bot add NAME CLASS [RACE]` makes one, on an account of its own, of a
+  race picked at random if none's given; `/bot add NAME` brings back one that's made. A new one comes to where
+  you are; one brought back stays where it logged out, and so does the character you leave by a switch. One
+  you add is invited into your group once it's in your zone, if there's room. `/bot come NAME`
+  summons one to you at once, from any zone or from round the corner if it's stuck (the server's `#botcome`: its `quests/lua_modules/gnomebrew-bots`, which SINGLE PLAYER
+  turns on; an older server hasn't got it). `/bot sync [NAME]` brings one, or all of them, up to your level,
+  and gives them your keys and zone flags if you're in the same zone (`#botsync`, the same scripts). Bots with
+  you follow you the way you walked, all to the same place behind you, and through zone lines. Invite them to your group or raid. In a fight one brain gives each a job: tank, heal, mez,
+  slow or damage, around the part your own class plays. `/bot log [COUNT]` says what they've been doing and why, the last 10 without a count. `/bot switch NAME` makes
+  you that character and leaves the one you were to the bots; `/bot camp NAME` sends one out; `/bot list` lists
+  every bot you've made, online or offline (kept in `[SinglePlayer] Bots`). `/bot invite NAME` invites one that's in your zone.
+  Bots walk the way you walked, and round the walls by the server's own zone maps when they're off it (to a fight or a heal, or back to you).
+  Casters walk to where they see an enemy, if that's near; heals and buffs need no clear line. Bots in melee
+  go round to an enemy's back, where it can't dodge, parry, block or riposte, but for the tank and whoever it's hitting.
+  Bots who can have a pet (necromancers, shadow knights, magicians, shamans, druids, beastlords) summon their best out of a fight, if they
+  carry what it takes (bone chips, malachite), and send it at whom you're all fighting; not enchanters. Give a bot things by a
+  trade, as with any player: it accepts when you press Trade, if it has room.
+  Come, sync, camp and invite take `all` too. Out of a fight, and while you stand still, bots keep each other and you buffed (health,
+  armor, mana, haste, stats, a damage shield on the tank, run speed), with reagents only if they carry them; `/bot buff [NAME]`
+  tops them up at once. `/bot stay [NAME]` keeps one, or all of them, where they are: they go no
+  further than 75 from there for a fight or a heal, and back again after; `/bot follow [NAME]` or `/bot come NAME` ends it. `/bot active`,
+  `/bot permissive` and `/bot passive [NAME]` say how much they do: everything; no part in a fight, but heals and buffs; or neither, only
+  following, resting and eating. Orders last until the game's closed. `/bot delete NAME` asks first, then deletes the bot's character from the
+  server, as character select's Delete does, and takes it off the list and out of the saved groups; one in the game camps out first.
+  Your own characters and the one you're playing can't be deleted so.
+  `/bot` by itself opens and closes the bots' window (`frontend/bots_window.*`), one like eqgame's own: it moves, sizes,
+  minimizes, fades and keeps its place with the character's layout. Its pages are the bots there are (health, mana,
+  what they're doing, where; a button for each command; Show offline lists those that aren't in the game too, and a click on
+  a column's heading sorts by it, a second the other way round), saved groups, making a new bot, and the live log, of everyone or of one.
+  The log page's Background slider makes only the window's background see-through, not its text (the window menu's
+  Alpha fades both). `/bot group save NAME` keeps the bots in your group under a name (`[SinglePlayer] BotGroups`);
+  `/bot group recall NAME` logs them in, brings them to you from wherever they are and invites each (you have to be able to
+  invite: the group's leader, or in none); `/bot group delete NAME` forgets it, and `/bot group` lists them. The same server scripts put every
+  spell of a character's class up to its level in its book as it comes into a zone and as it levels, your own
+  character's too (`autoscribe.lua`), and raise its skills to the most for its level, but for trade skills, fishing, begging and
+  alcohol tolerance (`autoskill.lua`). A spell the zone puts in the book by itself goes in quietly here
+  (`ZoneSession::Event::asked`), where eqgame says "You have finished scribing" for each and clears the cursor.
+- **Automatic combat abilities** (`[SinglePlayer] AutoAbilities=1`, `frontend/auto_abilities.cpp`): the
+  character you're playing, your own or a bot you've switched to, uses its combat abilities by itself
+  while auto attack is on, chosen as the bots' are: the best of kick, bash, slam, backstab and the monk
+  strikes, which share one timer, and Taunt as a warrior, paladin or shadow knight when your target is
+  on somebody else. Not Mend. The buttons still work. `0` (OPTIONS, Automatic combat abilities) turns it
+  off; eqgame uses them only when you do.
+- **Enhanced item and spell info** (`[SinglePlayer] EnhancedItemInfo=1`, `frontend/item_info.*`), after Zeal's:
+  the item display says more than eqgame's text. `0` puts eqgame's back, which is all any other server
+  shows.
+  - An item: its value ("Value: 1p 2g 3s 4c", none for a no drop one; a merchant's is its price), a
+    weapon's ratio (damage / delay, at full damage and without the bonus; with its bane damage on
+    that line), an instrument's percent, a food's or drink's duration, "Class", "Race" and "Deity"
+    in green when we can use it and red when not, and each class's level for a scroll.
+  - Its effect: a proc is "Combat Effect:" with the level it needs, an equipped click says its
+    level, a worn haste its percent. Under it all, what a scroll's spell, the effect and the focus
+    effect do.
+  - A spell in the book or a gem: under eqgame's lines, its recast time, target, duration, resist,
+    range, where it can be cast, its classes with their levels, and each effect. The buff window,
+    where eqgame says nothing, shows the caster's level and the effects.
+  - All the spell text is `frontend/spell_texts.cpp`, finished, and the client only looks it up by the
+    spell's id. `tools/generate-spell-texts.py` writes it from the server's data alone: the spells
+    table the zone casts from, its formulas, and the names of the items, pets, mounts, races and zones
+    a spell mentions. Its comments explain each step. The database has no words for the effects, so
+    the script has those (`WORDS`). Run it again when the server's dump changes.
+  - So the text is the same for everyone: "5 (L1) to 10 (L6)" from the lowest level a class gets
+    the spell to where it stops growing, with no instrument, a pet's level with no focus item. AC is
+    what's added to ours (a quarter of the spell's, a third for the cloth casters), before the
+    inventory window's 1000/847. A server with other data can do something else than is said.
 
 ## Left out
 
@@ -1131,7 +1146,7 @@ build/eqclient -u USER -p PASS [options]
 `gnomebrew-bots` (Linux and Windows) runs the `bots/` library without the game: headless characters that log in,
 follow a leader through zone lines, fight as a group (tank, heal, mez, slow, nuke), buff each other, scribe and memorize their spells, rest, eat and
 go home when they die. It's the first step of [HeadlessClientBots.md](HeadlessClientBots.md); the game runs the same
-library for `/bot` (Custom changes). Bots only log in to a server on this computer (127.0.0.1).
+library for `/bot` (Single player only). Bots only log in to a server on this computer (127.0.0.1).
 
 ```
 build/gnomebrew-bots --eqdir ../TAKP-Client/TAKPv2-1 --follow YOURNAME --bot USER:PASS:NAME:2
@@ -1295,7 +1310,7 @@ does something else instead:
 `--replay FILE` plays a recorded zone session back with no server. With no MODE it snapshots the
 zone once it's in, then every 3 seconds for SECONDS (default 10), then:
 
-- drags, opens, minimizes, resizes and closes windows (the layout goes to OUTDIR), types into the
+- drags, opens, minimizes, resizes and closes windows (the layout goes to OUTDIR/character-ini), types into the
   chat window (a say, commands, /target) and prints what it holds;
 - stands near the target to snapshot the names over heads (from two distances and in first person)
   and prints what a player's name says at each `/shownames` level;

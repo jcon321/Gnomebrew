@@ -66,7 +66,7 @@ public:
 
 	void Attach(WindowManager &windows, ZoneSession &zone, GameWindowState &state, const GameValues &values, Host host);
 	// BZR_<name>_<server>.ini and bzrlog_<server>_<name>.txt (InitializeBazaarSearchFilePath,
-	// bazaarlog: eqgame's in its own folder; ours next to the exe), once the character's known.
+	// bazaarlog: eqgame's in its own folder; ours in character-ini and next to the exe), once the character's known.
 	void SetFiles(const std::string &ini_path, const std::string &log_path);
 
 	bool Active() const { return m_active; }
