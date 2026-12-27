@@ -105,6 +105,7 @@ namespace
 		std::vector<StepItems> steps;
 		std::vector<StepItems> recipes; // takes, and makes
 		std::unordered_map<int, std::vector<int>> wanted_by, given_by; // item: steps
+		std::unordered_map<int, std::vector<int>> named_by;            // an ingredient: the steps that tell of it
 		std::unordered_map<int, std::vector<int>> taken_by, made_by;   // item: recipes
 		std::vector<std::pair<int, int>> npc_steps;                    // NPC: its first step, and past its last
 		std::set<int> finals; // the rewards of a hand-in, nothing more to be had for them
@@ -128,6 +129,8 @@ namespace
 						note(wanted_by, item, at);
 				for (int item : steps.back().gives)
 					note(given_by, item, at);
+				for (int item : ReadIds(step.names))
+					note(named_by, item, at);
 			}
 			for (const Recipe &recipe : Recipes()) {
 				const int at = static_cast<int>(recipes.size());
@@ -150,6 +153,9 @@ namespace
 				if (earned && !more)
 					finals.insert(item);
 			}
+			for (const Item &item : Items()) // what's made with a quest's kit or pattern
+				if (item.kind == Item::Given && !given_by.count(item.id) && made_by.count(item.id))
+					finals.insert(item.id);
 		}
 		// Handed in and given back.
 		bool Returned(int step, int item) const
@@ -193,6 +199,8 @@ namespace
 		const Item *item = FindItem(id);
 		return item ? item->name : "item " + std::to_string(id);
 	}
+	// The zone answers for ids up to 0x8000; past that they're say links' (Handle_OP_ItemLinkResponse).
+	std::string LookLink(int id) { return id > 0 && id <= 0x8000 ? Link("look " + std::to_string(id), "See the item") : ""; }
 	std::string ItemRef(int id) // a link, for one that has a page
 	{
 		return FindItem(id) ? Link("item " + std::to_string(id), ItemName(id)) : Escaped(ItemName(id));
@@ -446,6 +454,8 @@ namespace
 			std::string page = Title(item.name);
 			page += item.kind == Item::Wanted || item.kind == Item::Part ? "QUEST ITEM" : item.kind == Item::Given ? "Quest reward" : "Taken by a recipe";
 			page += HaveText({{id}, 1}) + Br;
+			if (const std::string look = LookLink(id); !look.empty())
+				page += look + Br;
 			if (!Around(item) && HasSteps(id))
 				page += Link("steps " + std::to_string(id), "All the steps to it") + Br;
 
@@ -462,6 +472,15 @@ namespace
 			}
 			if (!part.empty())
 				page += Section("Wanted by") + part;
+
+			part.clear();
+			for (int at : index.In(index.named_by, id)) {
+				const std::string lines = NpcAndZone(Steps()[at].npc) + Br + Indent + Asked(at, true) + " " + Colored(Faint, "for") + " " + Outcome(at) + Br;
+				if (told.insert(lines).second)
+					part += lines;
+			}
+			if (!part.empty())
+				page += Section("An ingredient, says") + part;
 
 			part.clear();
 			for (int at : index.In(index.given_by, id)) {
@@ -690,7 +709,7 @@ namespace
 				if (!Quests().steps[at].wants.slots.empty())
 					return true;
 			for (int at : Quests().In(Quests().made_by, item))
-				if (Recipes()[at].skill[0] == '\0')
+				if (Recipes()[at].skill[0] == '\0' || Quests().finals.count(item))
 					return true;
 			return false;
 		}
@@ -699,6 +718,7 @@ namespace
 			std::set<int> items, steps, recipes;
 			std::set<int> had; // by a step or a recipe in it
 			std::vector<std::pair<bool, int>> order; // a recipe or a step, each after what it needs
+			std::map<int, std::vector<int>> others;  // a step: those of other NPCs who give the same for the asking
 			bool cut = false;
 		};
 		void Gather(int item, bool last, Chain &chain) const
@@ -718,7 +738,24 @@ namespace
 				else
 					chain.cut = true;
 			};
-			for (int at : Givers(item))
+			// Of those who only have to be asked, one: whoever's in it already, or else the first.
+			std::vector<int> givers, asked;
+			for (int at : Givers(item)) {
+				const Wants &wants = Quests().steps[at].wants;
+				(wants.slots.empty() && wants.copper == 0 ? asked : givers).push_back(at);
+			}
+			if (!asked.empty()) {
+				auto met = [&](int at) {
+					return std::any_of(chain.steps.begin(), chain.steps.end(), [&](int step) { return Steps()[step].npc == Steps()[at].npc; });
+				};
+				auto first = std::find_if(asked.begin(), asked.end(), met);
+				const int one = first != asked.end() ? *first : asked[0];
+				givers.push_back(one);
+				for (int at : asked)
+					if (Steps()[at].npc != Steps()[one].npc)
+						chain.others[one].push_back(at);
+			}
+			for (int at : givers)
 				if (chain.steps.insert(at).second) {
 					needs(Quests().steps[at].wants);
 					add(false, at);
@@ -727,6 +764,8 @@ namespace
 			for (int at : Quests().In(Quests().made_by, item))
 				if (chain.recipes.insert(at).second) {
 					needs(Quests().recipes[at].wants);
+					for (int within : ReadIds(Recipes()[at].in))
+						Gather(within, false, chain);
 					add(true, at);
 					chain.had.insert(Quests().recipes[at].gives.begin(), Quests().recipes[at].gives.end());
 				}
@@ -750,6 +789,8 @@ namespace
 			Chain chain;
 			Gather(id, true, chain);
 			std::string page = Title(ItemName(id)) + ItemRef(id) + Colored(Faint, ": every step to it, each after what it needs") + Br;
+			if (const std::string look = LookLink(id); !look.empty())
+				page += look + Br;
 			int n = 0;
 			std::set<std::string> told;
 			for (const auto &[recipe, at] : chain.order) {
@@ -763,6 +804,14 @@ namespace
 					if (!asked.empty())
 						lines += Indent + asked + Br;
 					lines += Indent + Colored(Reward, "Gives ") + GivesText(items.gives) + Br;
+					if (auto others = chain.others.find(at); others != chain.others.end()) {
+						std::string who;
+						std::set<int> npcs;
+						for (int other : others->second)
+							if (npcs.insert(Steps()[other].npc).second && npcs.size() <= 8)
+								who += (who.empty() ? "" : "; ") + NpcAndZone(Steps()[other].npc);
+						lines += Indent + Colored(Faint, "Or from: ") + who + (npcs.size() > 8 ? "; and " + std::to_string(npcs.size() - 8) + " more" : "") + Br;
+					}
 				}
 				for (const Slot &slot : items.wants.slots)
 					for (int item : slot.items)
@@ -956,6 +1005,11 @@ bool QuestJournal::Click(const std::string &window, const std::string &control)
 		if (address == "reveal" && !m_visits.empty()) {
 			m_visits.back().revealed = true;
 			Show(true);
+		}
+		else if (address.rfind("look ", 0) == 0) {
+			const int item = std::atoi(address.c_str() + 5);
+			if (m_host.look)
+				m_host.look(item, ItemName(item));
 		}
 		else
 			Open(address);

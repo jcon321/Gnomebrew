@@ -2358,6 +2358,8 @@ TEST(QuestJournalPages)
 	std::vector<std::string> queue = {"home"}, missing;
 	for (size_t i = 0; i < queue.size(); ++i) {
 		const std::string text = page(queue[i]);
+		if (queue[i].rfind("look ", 0) == 0) // the zone's to answer
+			continue;
 		if (text.empty() || text.find('{') != std::string::npos)
 			missing.push_back(queue[i]);
 		for (const std::string &link : links(text))
@@ -2385,6 +2387,11 @@ TEST(QuestJournalPages)
 	// What a step's reward is handed in for: on the way, and only the last is a quest's.
 	CHECK(has(page("item 28019"), "Leads to") && has(page("item 28019"), "quest steps 5532\""));
 	CHECK(has(page("rewards W"), "quest steps 5532\"") && !has(page("rewards O"), "Orb of the Triumvirate"));
+
+	// An ingredient only a gnome's talk tells of, for what's made with the kit and the patterns they give.
+	CHECK(QuestPages::ItemLabel(10981) == QuestPages::Label::QuestItem && has(page("item 10981"), "An ingredient, says"));
+	const std::string cap = page("steps 9091");
+	CHECK(has(cap, "quest item 10981\"") && has(cap, "Tinkered Sewing Kit") && has(cap, "An Enchanted Cap Pattern") && has(cap, "quest look 9091\""));
 
 	SidlDefinitions none; // without a skin there's no window, and nothing goes wrong
 	QuestJournal::AddDefinitions(none);

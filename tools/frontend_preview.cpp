@@ -3687,6 +3687,9 @@ namespace
 		frontend.ZoneForTests().EditItems()[29] = bracer;
 		h.RunUntil([] { return false; }, 700);
 		printf("[preview] the item in our bags: %s\n", page->text != before && page->text.find("you have 1") != std::string::npos ? "the page says so" : "NOT SAID");
+		frontend.QuestJournalForTests().Open("item 13109");
+		windows.Show("ItemDisplayWindow", false);
+		click_link(QuestJournal::Screen, "QJW_Page", "look 13109"); // OP_ItemLinkResponse in the log
 		click("QJW_Home");
 		say("Contents");
 		h.Render();

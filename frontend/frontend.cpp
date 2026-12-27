@@ -7084,6 +7084,7 @@ void FrontEnd::AttachQuestJournal()
 		m_config.hide_quest_spoilers = hide;
 		SaveSetting("SinglePlayer", "HideQuestSpoilers", hide ? 1 : 0);
 	};
+	host.look = [this](int item, const std::string &name) { m_zone.ClickItemLink(static_cast<uint16_t>(item), name); };
 	m_quest_journal.Attach(m_windows, m_config.hide_quest_spoilers, std::move(host));
 	if (!QuestsAllowed())
 		m_windows.Show(QuestJournal::Screen, false);

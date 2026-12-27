@@ -2159,7 +2159,9 @@ rules of its own.
       `tools/lua_quests.py`, a small Lua interpreter) into `frontend/quest_data.cpp`; its report checks that each item
       number a script hands in or gives was found.
     - **Done:** QUEST ITEM and Quest reward in the item display, and the journal (`frontend/quest_journal.*`, `/journal`):
-      items, NPCs, zones, all the steps to a reward, what's carried, a search, Back, Hide spoilers.
+      items, NPCs, zones, all the steps to a reward, what's carried, a search, Back, Hide spoilers, and See the item (the
+      zone's answer to `OP_ItemLinkResponse`, checked against the local server with `eqclient --click-link`).
+    - **Done:** ingredients an NPC names for what's made with its kit or pattern, and what's made of them.
     - **To do:** the talk of NPCs that take and give nothing, where it's about a quest.
     - **Not checked:** in a real SINGLE PLAYER game, and on Windows.
     - **Notes:** `potimea/219053.lua` calls too deep to be followed to its end. 25 items handed in have no source in the

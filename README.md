@@ -766,12 +766,15 @@ the client is eqgame's, with the Custom changes above.
     what's added to ours (a quarter of the spell's, a third for the cloth casters), before the
     inventory window's 1000/847. A server with other data can do something else than is said.
 - **Quest journal** (`[SinglePlayer] QuestJournal=1`, `frontend/quest_journal.*`): the item display's status line ends
-  with QUEST ITEM for what somebody wants handed in, or is part of a quest's own combine, and with Quest reward for
-  what's only given. Either is a link to its page in the journal's window, which `/journal` opens and closes too. `0`
+  with QUEST ITEM for what somebody wants handed in, is part of a quest's own combine, or is an ingredient an NPC
+  names for what's made with the kit, pattern or mold they give (a Grikbar Kobold Scalp), and with Quest reward for
+  what's only given or is made so. One-word ingredients (Ale, Torch) aren't marked. Either is a link to its page in the journal's window, which `/journal` opens and closes too. `0`
   turns both off.
   - An item's page: who wants it and what for, who gives it, what drops or sells it, what it's made of, and the last
     rewards it leads to. An NPC's: where it is (as `/loc` says it), each phrase it answers, what it takes and gives, and
     on what conditions (standing, class, level). A zone's: its quest NPCs and what they give.
+  - "See the item" puts an item in the item display, whoever has one: it asks the zone, as a click on an item link in
+    the chat does (`OP_ItemLinkResponse`), so its stats are the server's own.
   - "All the steps to it" walks a reward back through every hand-in and combine before it, in order, with where each
     piece comes from: an epic on one page. The scripts have no names for quests, so the list of them is by the last reward.
   - What you carry shows beside each item wanted, and "What you carry for a quest" lists what you could hand in now.

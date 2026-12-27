@@ -6,6 +6,8 @@
 // QuestPages makes the pages, of quest_data.h's tables. Each has an address, which its links carry
 // (WNDNOTIFY="0,quest item 1234"):
 //   home                what there is, by letter, and this zone's
+//   look ID             no page: the zone's asked for the item, as a click on a link in the chat does, for the
+//                       item display
 //   item ID, npc N      an item: who wants it, who gives it, where else it's from; an NPC: all it does
 //   zone NAME           a zone's NPCs
 //   steps ID            every step to an item, first to last: each one's reward is handed in at another
@@ -52,6 +54,7 @@ public:
 	{
 		std::function<QuestPages::Player()> player;
 		std::function<void(bool hide)> save_hide;
+		std::function<void(int item, const std::string &name)> look; // the item in the item display
 	};
 
 	static void AddDefinitions(SidlDefinitions &defs);

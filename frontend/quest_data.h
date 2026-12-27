@@ -14,8 +14,8 @@ namespace QuestData
 {
 	struct Item
 	{
-		// Wanted: handed in somewhere. Part: of a quest's own combine, for something handed in. Given: a reward
-		// that nobody wants. Other: only taken by a recipe below.
+		// Wanted: handed in somewhere. Part: of a quest's own combine, for something handed in, or an ingredient
+		// an NPC names for what's made with its kit or pattern. Given: a reward that nobody wants, or what's made so. Other: only taken by a recipe below.
 		enum Kind : uint8_t { Other, Given, Part, Wanted };
 		int id;
 		Kind kind;
@@ -41,6 +41,7 @@ namespace QuestData
 		const char *says;  // what the player says: a line each that has to be in it ("a or b": either)
 		const char *wants; // handed in: "123 45x2 6|7 $1000": two of 45, one of 6 or 7, 1000 copper
 		const char *gives; // every item it may give: "123 45"
+		const char *names; // the ingredients it says to combine: "123 45"
 		// Lines: C a condition, Q what it says, E what it does, T what the player's told, G an item given,
 		// X coins or experience, N something else that happens, F faction changes.
 		const char *text;
@@ -49,7 +50,7 @@ namespace QuestData
 	{
 		const char *makes, *takes; // "123 45x2"
 		const char *in;            // the containers
-		const char *skill;         // "" for a quest's own combine, which needs none
+		const char *skill;         // "" when it can't fail, whatever the skill
 	};
 
 	template <typename T> struct Table

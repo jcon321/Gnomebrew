@@ -54,7 +54,7 @@ TABLES = {
     "ground_spawns": ["zoneid", "item"],
     "forage": ["zoneid", "Itemid"],
     "fishing": ["zoneid", "Itemid"],
-    "tradeskill_recipe": ["id", "name", "tradeskill", "enabled"],
+    "tradeskill_recipe": ["id", "name", "tradeskill", "nofail", "enabled"],
     "tradeskill_recipe_entries": ["recipe_id", "item_id", "successcount", "componentcount", "iscontainer"],
     "starting_items": ["itemid"],
     "faction_list": ["id", "name"],
@@ -131,7 +131,7 @@ class World:
         self.recipes = {}
         for r in tables["tradeskill_recipe"]:
             if number(r["enabled"]):
-                self.recipes[r["id"]] = {"name": r["name"], "skill": number(r["tradeskill"]), "makes": [], "takes": [], "in": []}
+                self.recipes[r["id"]] = {"name": r["name"], "skill": number(r["tradeskill"]), "nofail": number(r["nofail"]), "makes": [], "takes": [], "in": []}
         for r in tables["tradeskill_recipe_entries"]:
             if recipe := self.recipes.get(r["recipe_id"]):
                 for kind, column in (("makes", "successcount"), ("takes", "componentcount")):
@@ -699,8 +699,11 @@ class Journal:
     def __init__(self, world, scripts, parts, wanted_by, given_by):
         self.world, self.zones, self.npcs, self.steps = world, {}, [], []
         self.parts, self.wanted_by, self.given_by = parts, wanted_by, given_by
-        self.every = sorted(i for i in set(wanted_by) | set(given_by) | parts if i in world.items)
-        self.known = set(self.every)
+        self.ingredients = defaultdict(set)  # a recipe's, by name; one word ("Ale", "Torch") is too often just talk
+        for recipe in world.recipes.values():
+            for id, _ in recipe["takes"]:
+                if " " in (name := world.items.get(id, "").lower().replace("`", "'")):
+                    self.ingredients[name].add(id)
         self.pages = {}  # NPC id -> its first page
         runs = []
         for script in scripts:
@@ -716,9 +719,45 @@ class Journal:
                 self.bringers[id].append(index)
             self.npcs.append((world.npc_name(ids[0]) if ids else "Doors and other things", script.zone, self.where(ids)))
             self.steps += [(index, *step) for step in self.steps_of(done)]
+        self.made = self.assembled({int(i) for *_, names, _ in self.steps for i in names.split()})
+        self.known = {i for i in set(wanted_by) | set(given_by) | self.parts | self.made if i in world.items}
+
+    def assembled(self, named):
+        """What's made of the ingredients NPCs name, with the kit, pattern or mold a quest gives; the ingredients
+        and all but the last of what's made are parts."""
+        world = self.world
+        crafted = {i for r in world.recipes.values() for i, _ in r["makes"]}
+        quest_only = {i for i in self.given_by if i not in crafted and not (world.dropped.get(i) or world.sold.get(i) or world.found.get(i))}
+        made, used, more = set(), set(), True
+        while more:
+            more = False
+            for r in world.recipes.values():
+                takes = {i for i, _ in r["takes"]}
+                makes = {i for i, _ in r["makes"]} - takes
+                if takes & (named | made) and (takes | set(r["in"])) & quest_only and not makes <= made:
+                    made |= makes
+                    more = True
+                    used |= takes
+        self.parts = self.parts | ((named | (used & made)) - set(self.wanted_by))
+        return made
+
+    def names(self, text, given):
+        """The ingredients an NPC tells of as it gives what they're combined in or with."""
+        talk = "\n".join(line[1:] for line in text.split("\n") if line[:1] in ("Q", "E", "T")).lower().replace("`", "'")
+        if not given or not re.search(r"combin|assembl|craft|forge|sew|\bkit\b", talk):
+            return ""
+        said, found = re.findall(r"[a-z0-9'-]+", talk), set()
+        for n in range(2, 7):
+            for at in range(len(said) - n + 1):
+                name = " ".join(said[at:at + n])
+                found |= self.ingredients.get(name, set()) | self.ingredients.get(name.removesuffix("s"), set())
+        return " ".join(map(str, sorted(found)))
 
     def item(self, id):
-        return f"{{i{id}}}" if id in self.known else self.world.items.get(id, f"item {id}")
+        return f"{{i{id}}}"  # only its name in the end, if it has no page (`final`)
+
+    def final(self, text):
+        return re.sub(r"\{i(\d+)\}", lambda m: m[0] if int(m[1]) in self.known else self.world.items.get(int(m[1]), f"item {m[1]}"), text)
 
     def zone(self, short):
         return f"{{z{short}}}" if short in self.zones else self.world.zone_name(short)
@@ -802,7 +841,7 @@ class Journal:
         return [" ".join(way) for way in ways]
 
     def steps_of(self, done):
-        """(phrases, wanted, given, text) for each different set of conditions."""
+        """(phrases, wanted, given, named, text) for each different set of conditions."""
         steps = []
         for event, node in done.items():
             groups = []  # [conditions, effects]: together when they read the same, however far apart
@@ -828,7 +867,7 @@ class Journal:
                     lines = (f"up to {counts[-1]} at once, each counted",) + lines
                     ways = (ways[0].split("x")[0] + (f"x{counts[0]}" if counts[0] > 1 else ""),)
                 text = "\n".join([f"C{line}" for line in lines] + self.effects(effects))
-                steps += [(said, wanted, " ".join(map(str, given)), text) for wanted in ways]
+                steps += [(said, wanted, " ".join(map(str, given)), self.names(text, given), text) for wanted in ways]
         return list(dict.fromkeys(steps))
 
     def effects(self, effects):
@@ -883,13 +922,13 @@ class Journal:
         return "\n".join(lines)
 
     def recipes(self):
-        """Those that make something a quest is about: (what, of what, in what, the skill)."""
+        """Those that make something a quest is about, or of the ingredients it names: (what, of what, in what, the skill)."""
         count = lambda pairs: " ".join(f"{i}x{n}" if n > 1 else str(i) for i, n in pairs)
         out = []
         for r in self.world.recipes.values():
             makes = [(i, n) for i, n in r["makes"] if i in self.known and i not in {t for t, _ in r["takes"]}]
             if makes and r["takes"]:
-                out.append((count(makes), count(r["takes"]), " ".join(str(i) for i in r["in"] if i in self.world.items), TRADESKILLS[r["skill"]]))
+                out.append((count(makes), count(r["takes"]), " ".join(str(i) for i in r["in"] if i in self.world.items), "" if r["nofail"] else TRADESKILLS[r["skill"]]))
         return list(dict.fromkeys(out))
 
     def write(self, path, dump_name):
@@ -902,14 +941,14 @@ class Journal:
                f"// The quests in the server's scripts and its {dump_name}.", "", '#include "quest_data.h"', "", "#include <iterator>", "", "using namespace QuestData;", "",
                "// By id: id, kind, name, where it's from.", "static const Item ItemTable[] = {"]
         for id in sorted(self.known | (others & set(self.world.items))):
-            kind = ("Wanted" if id in self.wanted_by else "Part" if id in self.parts else "Given" if id in self.given_by else "Other")
+            kind = ("Wanted" if id in self.wanted_by else "Part" if id in self.parts else "Given" if id in self.given_by or id in self.made else "Other")
             out.append(f"\t{{{id}, Item::{kind}, {text(self.world.items[id], self.source(id))}}},")
         out += ["};", "", "// By name: short name, name.", "static const Zone ZoneTable[] = {"]
         out += [f"\t{{{text(short, self.zones[short])}}}," for short in zone_index]
         out += ["};", "", "// Name, zone, where it is.", "static const Npc NpcTable[] = {"]
         out += [f"\t{{{quoted(name)}, {zone_index[zone]}, {quoted(where)}}}," for name, zone, where in self.npcs]
-        out += ["};", "", "// By NPC: the NPC, what's said, what's handed in, what's given, the rest.", "static const Step StepTable[] = {"]
-        out += [f"\t{{{npc}, {text(*rest)}}}," for npc, *rest in self.steps]
+        out += ["};", "", "// By NPC: the NPC, what's said, what's handed in, what's given, what's named, the rest.", "static const Step StepTable[] = {"]
+        out += [f"\t{{{npc}, {self.final(text(*rest))}}}," for npc, *rest in self.steps]
         out += ["};", "", "// What it makes, of what, in what, the skill.", "static const Recipe RecipeTable[] = {"]
         out += [f"\t{{{text(*recipe)}}}," for recipe in recipes]
         out += ["};", "", *(f"Table<{kind}> QuestData::{kind}s() {{ return {{{kind}Table, std::size({kind}Table)}}; }}" for kind in ("Item", "Zone", "Npc", "Step", "Recipe")), ""]
