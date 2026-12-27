@@ -165,6 +165,11 @@ const Image *SidlTextures::Get(const std::string &name)
 	return result;
 }
 
+void SidlTextures::Add(const std::string &name, Image image)
+{
+	m_cache[ToLowerCopy(name)] = std::make_unique<Image>(std::move(image));
+}
+
 // ---------------------------------------------------------------- definitions
 
 namespace
@@ -583,6 +588,12 @@ void SidlDefinitions::ReadElement(const XmlNode &node)
 	for (const XmlNode *piece : node.Children("Pieces"))
 		p.pieces.push_back(piece->text);
 	m_pieces[item] = std::move(p);
+}
+
+void SidlDefinitions::AddPiece(SidlPiece piece)
+{
+	const std::string item = piece.item;
+	m_pieces[item] = std::move(piece);
 }
 
 const SidlAnimation *SidlDefinitions::Animation(const std::string &name) const

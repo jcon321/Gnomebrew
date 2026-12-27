@@ -785,6 +785,11 @@ the client is eqgame's, with the Custom changes above.
     each run down every branch (`tools/lua_quests.py`), and its database dump. Run it again when either changes;
     with `--output DIR` it also writes a report of what it couldn't work out. NPCs whose script has no item, coin or flag
     in it aren't in the journal, though some of their talk may be about a quest.
+- **Two more buttons on the Window Selector** (`frontend/selector_extras.*`): Bots (a robot's head) opens and closes the bots'
+  window, as `/bot` does, and Quest Journal (an open book) the journal, as `/journal`; each stays down while its window is
+  open. They go on after the skin's own buttons, at their size and spacing, and the window is that much wider (or
+  taller, for a skin with its buttons in one column). No journal button with `QuestJournal=0`, and neither in a skin that hides the
+  selector (QQ). The pictures are drawn in code, in the default skin's look, whatever the skin.
 
 ## Left out
 
@@ -1299,7 +1304,8 @@ does something else instead:
   onto the tenth hot button, presses that with no target (its timer and the button's state after),
   right-clicks it, and Done.
 - **`verify`**, as `$GB_CHAR` (Replaytest by default; `$GB_LUCLIN` set turns on the human and horse
-  Luclin models, for riding, and `$GB_DEFAULT_UI` the window layout new characters start with), runs `$GB_STEPS`, steps between `|`. Each wait prints the chat and
+  Luclin models, for riding, `$GB_SINGLE_PLAYER` what only a SINGLE PLAYER game has, and `$GB_DEFAULT_UI` the window layout
+  new characters start with), runs `$GB_STEPS`, steps between `|`. Each wait prints the chat and
   every change of our stance, fatigue (ours and the last `OP_Stamina`'s), HP, hiding, horse, held
   hand, auto attack and old spell effects; at the end it sits and camps. The steps:
   - `$GB_BOT` (`USER:PASS:NAME[:CLASS [RACE]]`) brings a bot in first, with `$GB_MAPS` as the server's Maps folder. `inzone NAME` waits for a player to be here, `me` prints

@@ -205,6 +205,7 @@ public:
 	// "Attempting to use file from Default").
 	SidlTextures(std::string skin_dir, std::string default_dir) : m_dir(std::move(skin_dir)), m_default_dir(std::move(default_dir)) {}
 	const Image *Get(const std::string &name); // null when missing
+	void Add(const std::string &name, Image image); // one of our own, not a file
 	const std::vector<std::string> &Missing() const { return m_missing; }
 
 private:
@@ -227,6 +228,7 @@ public:
 	// Our own windows' definitions, after Load: an XML document as the UI files have, its pieces
 	// drawn with the loaded templates and animations. `name` is for the warnings.
 	void LoadText(const std::string &xml, const std::string &name);
+	void AddPiece(SidlPiece piece); // by its item
 
 	const SidlAnimation *Animation(const std::string &name) const;
 	const SidlWindowTemplate *WindowTemplate(const std::string &name) const;

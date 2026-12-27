@@ -1,5 +1,6 @@
 #include "frontend.h"
 
+#include "selector_extras.h"
 #include "window_children.h"
 #include "login_guard.h"
 #include "net_status.h"
@@ -3152,9 +3153,14 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 	m_game_values.fv_rules = m_world.FvRules();
 	m_game_values.bag_open = [this](int16_t slot) { return m_containers.IsOpen(slot); };
 	m_game_values.auto_identify = m_world.AutoIdentify();
+	// The selector with our own buttons, for what this game has of them.
+	const SelectorExtras::Selector selector = SelectorExtras::Make(*m_ui.definitions, *m_ui.textures, BotsAllowed(), QuestsAllowed());
 	for (const auto &window : ZoneWindows) {
 		std::string error;
-		if (!m_windows.Add(window.screen, window.shown, &error))
+		const bool added = std::strcmp(window.screen, "SelectorWindow") == 0
+			? m_windows.Add(selector.screen, window.shown, &error, window.screen) != nullptr
+			: m_windows.Add(window.screen, window.shown, &error) != nullptr;
+		if (!added)
 			Log("UI: " + error);
 	}
 	if (m_ui.bots)
@@ -3198,6 +3204,14 @@ void FrontEnd::BuildZoneWindows(bool reload, bool use_ini)
 			if (const char *at = new_layout ? std::strstr(m_config.default_ui, "XPos") : nullptr)
 				std::sscanf(at, "XPos%dx%d", &width, &height); // the resolution it was made at
 			m_windows.Load(ini, width, height);
+			// A layout from before the selector's own buttons, with it at the right or the bottom: they'd be off the screen.
+			const Rect at = m_windows.WindowRect("SelectorWindow");
+			auto inside = [](int pos, int length, int more, int screen) {
+				return more > 0 && pos + length - more <= screen ? std::max(0, std::min(pos, screen - length)) : pos;
+			};
+			const int x = inside(at.x, at.w, selector.wider, m_game_width), y = inside(at.y, at.h, selector.taller, m_game_height);
+			if (x != at.x || y != at.y)
+				m_windows.MoveTo("SelectorWindow", x, y);
 		}
 		m_chats.ShowAll();
 		m_windows.Show("QuantityWnd", false); // only ever up for a stack
@@ -4311,22 +4325,38 @@ void FrontEnd::HandleWindowClicks()
 		// CSelectorWnd::WndNotification (@00432245): a button runs its command as its key would
 		// (ExecuteCmd(id, 1, 0): Help back to help.html, Inventory refused while the mouse turns us
 		// or a transaction waits), then the selector comes to the top.
-		if (click.window == "SelectorWindow")
+		if (click.window == "SelectorWindow") {
 			for (const auto &toggle : SelectorToggles)
 				if (click.control == toggle.button) {
 					ExecuteCmd(toggle.cmd, true, 0);
 					m_windows.Raise("SelectorWindow");
 				}
+			// Ours, as /bot and /journal.
+			if (click.control == SelectorExtras::Bots && BotsAllowed()) {
+				m_bots_window.Toggle();
+				m_windows.Raise("SelectorWindow");
+			}
+			else if (click.control == SelectorExtras::Journal && QuestsAllowed()) {
+				m_quest_journal.Toggle();
+				m_windows.Raise("SelectorWindow");
+			}
+		}
 		if (click.window == "ActionsWindow")
 			ActionsClick(click.control);
 	}
 	if (m_abilities.TakeChanged() | m_window_state.hot_buttons_changed | m_window_state.socials_changed)
 		SaveCustom();
 	// The selector's buttons stay down while their window is open.
-	if (SidlWindow *selector = m_windows.Find("SelectorWindow"))
+	if (SidlWindow *selector = m_windows.Find("SelectorWindow")) {
+		auto down = [&](const char *name, const char *screen) {
+			if (SidlWindow::Control *button = selector->Find(name))
+				button->checked = m_windows.Shown(screen);
+		};
 		for (const auto &toggle : SelectorToggles)
-			if (SidlWindow::Control *button = selector->Find(toggle.button))
-				button->checked = m_windows.Shown(toggle.screen);
+			down(toggle.button, toggle.screen);
+		down(SelectorExtras::Bots, BotsWindow::Screen);
+		down(SelectorExtras::Journal, QuestJournal::Screen);
+	}
 }
 
 bool FrontEnd::HotButtonAction(const WindowButton &action)

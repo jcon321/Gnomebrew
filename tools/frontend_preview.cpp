@@ -9726,6 +9726,8 @@ int main(int argc, char **argv)
 			h.Key(InputEvent::Key::Down);
 			h.RunUntil([] { return false; }, 300);
 		}
+		if (std::getenv("GB_SINGLE_PLAYER"))
+			frontend.SinglePlayerForTests(); // the login's over, the zone's windows not made yet
 		if (frontend.SelectedCharacter() >= 0) {
 			h.Key(InputEvent::Key::Enter); // Enter World
 			h.RunUntil([&] {

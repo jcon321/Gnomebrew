@@ -181,6 +181,7 @@ add_library(eqfrontend STATIC
     frontend/sidl_xml.cpp
     frontend/quest_data.cpp
     frontend/quest_journal.cpp
+    frontend/selector_extras.cpp
     frontend/new_bot.cpp
     frontend/chat_server.cpp
     frontend/game_values.cpp

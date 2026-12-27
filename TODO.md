@@ -506,7 +506,9 @@ rules of its own.
      - **Done:** its buttons run their commands as their keys do (`CSelectorWnd::WndNotification`
        @00432245: `ExecuteCmd(id, 1, 0)` with the constructor's 0x5d, 0x61, 0xc, 0x66, 0x65, 0x67,
        0x5f, 0x5e and 0x68), then bring the selector to the top.
-     - **Not checked:** by a click on Help or on Inventory while busy (the preview clicks Inventory
+     - **Done:** Bots and Quest Journal buttons (ours, SINGLE PLAYER only: `frontend/selector_extras.*`), in every
+       installed skin's layout; clicked in the zone with `verify`.
+     - **Not checked:** the two on Windows, in a real SINGLE PLAYER game; by a click on Help or on Inventory while busy (the preview clicks Inventory
        and Actions).
 3. **[UNCHECKED]** **A real chat window** (`frontend/chat_window.*`, `chat_text.*`,
    `chat_commands.cpp`).
