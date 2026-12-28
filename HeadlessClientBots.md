@@ -6,14 +6,14 @@ design. "Checked" means read in the source, not run.
 
 ## Where it was left
 
-The last thing done is pets and taking what the player gives them (The brain, as built: Pets, Trades). Nothing is half done in the code. Next, in the order suggested:
+The last thing done is damage over time, cures, resurrection, and the rest of the buffs with a choice of who casts what (all under The
+brain, as built), tried on the local server. Nothing is half done in the code. Next, in the order suggested:
 
-1. **Damage over time**, which is most of what a necromancer does: only on an enemy that will live long enough, and not twice.
-2. **Cures and resurrection.** For buffs: resists, runes, short ones in a fight, and a choice of which each bot casts.
-3. **The rest of the brain:** resist debuffs, snares, off-tanks, enchanters' animations, healing pets; camp and crawl, mana breaks, recovering from a wipe. With those:
+1. **After a wipe:** a resurrected bot doesn't loot its corpse, so it fights on without its gear until you switch to it.
+2. **The rest of the brain:** resist debuffs, snares, off-tanks, enchanters' animations, healing pets; camp and crawl, mana breaks, recovering from a wipe. With those:
    Lay on Hands, Harm Touch, Feign Death, disciplines, bows and throwing.
-4. **The roster:** hiring that syncs by itself, a bench, and orders and stances kept from one game to the next.
-5. **Swimming:** bots go at their running speed in water, and others see them jump. It's looks for the most part: they still get
+3. **The roster:** hiring that syncs by itself, a bench, and orders and stances kept from one game to the next.
+4. **Swimming:** bots go at their running speed in water, and others see them jump. It's looks for the most part: they still get
    there. The `.wtr` files say where water is; the damping is in `frontend/spawn_actor.cpp`.
 
 Left out on purpose: spreading melee out round an enemy. All of them behind it is what counts (Movement, 5).
@@ -665,8 +665,8 @@ and carries on, with no more than a few orders from you.
   tests give it made-up fights. `Party::Think` builds the picture and runs it every 250 ms, and at once after a death or a finished
   cast. Bots in another zone from you get a brain of their own.
 - `bots/spell_use.*`: what a spell is for in a fight (heal, nuke, mez, root, slow), told from its effects, and how many of each kind a class
-  keeps in its gems. Only single-target spells: one that hits an area would wake what's mezzed. Lifetaps are nukes: the one that does most
-  for its mana is cast, and a tap counts double for a caster under 75% health. Damage over time isn't used yet, nor a shadow knight's taps.
+  keeps in its gems, 7 at the most: one is left for what's cast out of the book. Only single-target spells: one that hits an area would wake what's mezzed. Lifetaps are nukes: the one that does most
+  for its mana is cast, and a tap counts double for a caster under 75% health. A shadow knight's spells aren't used yet.
 - **Tank:** your class if you're a warrior, paladin or shadow knight, else the best bot, else anyone who fights hand to hand. A bot tank
   taunts whatever is on somebody else, whoever is worst off first.
 - **Target:** yours, else the one it's on, else one that's awake. The mezzed come last, the first to wake first.
@@ -697,15 +697,56 @@ Checked on 2026-12-23 on the local server: a level 20 warrior, cleric, enchanter
 One level 16 gnoll, then two at once, with nobody lost; three more starting with almost no mana was a wipe. Four switches in one fight
 with a warrior and a cleric. Not yet: you as the tank or the healer in a full group, a real dungeon, more than one group.
 
-**Buffs, as built** (`bots/buffing.*`, `Brain::Buff`):
+**Damage over time, as built** (`SpellUse::Dot`, `ZoneWatch`, `Brain::Decide`):
+
+- **Who:** necromancers keep three in their gems, shamans and druids one: those that do most in a minute and can all be on it at once.
+  Not yet shadow knights, rangers, beastlords, magicians and enchanters.
+- **Whether it's worth it:** an enemy's health lost over the last 15 s says how long it has; until there's 4 s of that, a fight is
+  taken to last 40 s from full health. A spell has to have the time for half its ticks, and what those do for its mana is weighed against the nukes.
+- **Not twice:** `DotsStack`, after the zone's `Mob::FindAffectSlot`. The same one from the same caster only starts over. From two casters
+  both count, but for those that slow or weaken it too (the Darkness line). The server can exempt a spell from that
+  (`dot_stacking_exempt`), which the client's file doesn't say.
+- Given up on by itself after three resists. Only on the one we fight. An add that's still being hurt isn't mezzed, since a tick would wake it: it's rooted.
+
+**Cures, as built** (`bots/curing.*`, `Brain::Cure`):
+
+- **What can be cured:** poison, disease, curses and blindness. The zone's rule (`Mob::SpellEffect`): a cure counts only where it's
+  within 6 of what the ailment has in the same place, so Cure Poison does nothing at all to Envenomed Bolt and Abolish Poison takes it
+  off at once. `CastsToCure` works it out, and nobody casts one that can't work.
+- **When:** in a fight, from the gems, only what will take a tenth of someone's health or slows, blinds or drains them; heals come first. After
+  it, everything, from the book too. The zone doesn't say how far a cure got: two casts more than it should take, and it's left.
+
+**Resurrection, as built** (`Brain::Raise`, `Party::CorpsesIn`, `Bot::Raised`):
+
+- After a fight, for a bot or the player who has died and isn't back at the corpse: healers first, then the player, then the rest. The best
+  spell of whoever knows one (cleric 14, paladin 22, a necromancer's Convergence with its reagent), who rests for the mana and buffs nobody till then.
+- The zone takes a spell for just cast as it's memorized (`Client::MemSpell`), and looks as a cast ends: a resurrection out of the book
+  waits out its 15 or 20 s first (`ReadyOnceMemorized`).
+- They're asked again after a minute without an answer, then left. One who's walked back isn't raised without being told: `/bot rez` does
+  that, for the experience, once for each corpse.
+- A bot says yes to one by itself and goes back. Before this it said yes and never went: the zone leaves the way there to the client
+  (`FrontEnd::ResurrectComplete`).
+
+Checked on 2026-12-27 on the local server: a level 50 necromancer's Cascading Darkness and Asystole beside its nukes, cast again when resisted;
+a cleric's Antidote on Envenomed Bolt, in the fight; a warrior, a necromancer and an enchanter raised from other zones, by themselves
+and by `/bot rez`; and the player, in the game's own front end. Not checked: a druid's and a shaman's damage over time, two casters' on one enemy, the other kinds
+of ailment, a paladin's or a necromancer's resurrection, and one after a real wipe.
+
+**Buffs, as built** (`bots/buffing.*`, `Brain::Buff`, `Brain::BuffInFight`):
 
 - **Kinds**, told from the effects: a caster's own shield, health with armor, health alone (the Symbols, shamans' talismans), armor
   alone, mana regeneration, haste, strength, dexterity, damage shield, run speed. Haste, strength and dexterity are for those who
-  fight hand to hand, mana for those who have it, the damage shield for the tank, the rest for everyone. Not illusions,
-  invisibility, levitation, resists, runes, nor what lasts under 5 minutes (90 s for haste, damage shields and one's own).
+  fight hand to hand, mana for those who have it, the damage shield and runes for the tank, the rest for everyone. Not illusions,
+  invisibility, levitation, nor what lasts under 5 minutes (90 s for haste, damage shields and one's own).
+- **Resists**, a kind for each of the five: only against what enemies in the zone have cast on us three times in the last half
+  hour. For everyone when there's a group's version, else for the tank.
+- **In a fight**, from the gems: a rune on the tank when it's being hit, Avatar and its like on those who fight hand to hand, and a heal
+  over time (the Celestial line) on the tank under 90% that's losing enough health to need it. Not once the enemy's nearly dead.
+- **Who casts what:** `/bot buffs NAME KIND always|never|auto`, or the window's Buffs page (`BotOrders::buffs`, kept in `[SinglePlayer] BotBuffs`).
+  Always: before any other bot, and a resist or a rune on everyone, called for or not. Never: it's left to others.
 - **Whether it takes** is `Buffs::WouldTake`, eqgame's FindAffectSlot on a copy. One that would take the place of a better one isn't
   cast, and one that's less than a fifth better than what's there isn't either, so two bots never undo each other's.
-- **Who casts:** whoever has the best of the kind. A group's version when three or more in the caster's group need it and it isn't
+- **Who casts,** left to themselves: whoever has the best of the kind. A group's version when three or more in the caster's group need it and it isn't
   much worse. If the best is somebody low on mana, the others wait for them.
 - **When:** nothing to fight, the player standing for 2 s, the caster keeping 40% of its mana (or full). Again with a minute left, or a
   quarter of a short one. `/bot buff` recasts what's under three quarters, down to 10% mana. A fight stops the cast.
@@ -731,9 +772,10 @@ Checked on 2026-12-25 with a level 1 necromancer: given bone chips it memorized 
 hit, and summoned another after dying; trades to and from it over a switch, a switch in the middle of one, and one it had no room for.
 
 Checked on 2026-12-24 on the local server: a level 59 cleric, druid and enchanter with a warrior leading ended with 5 to 7 buffs each,
-through two fights, with a GM giving mana. Then played with from the game itself, and they work well there. Not yet: a raid.
+through two fights, with a GM giving mana. On 2026-12-27: Rune V on a warrior before a fight and again in it, Celestial Elixir on it at 84%, Resist
+Fire on it after enough fire (what we resist counts too), and `/bot buffs`, its page and what it keeps. Not checked: Avatar. Then played with from the game itself, and they work well there. Not yet: a raid.
 
-What's missing: damage over time (most of what a necromancer does), a shadow knight's spells, panic orders, off-tanks, resist debuffs, cures, resurrection, snares, Lay on Hands, Harm Touch, Feign Death and disciplines.
+What's missing: a shadow knight's spells, panic orders, off-tanks, resist debuffs, snares, Lay on Hands, Harm Touch, Feign Death and disciplines.
 A fight with one that runs is over 10 s after the last blow, even if it comes back. Without gear a warrior bot can't hold an enemy
 for long against a wizard's nukes.
 

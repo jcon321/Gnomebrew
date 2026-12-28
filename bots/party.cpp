@@ -152,6 +152,13 @@ void Party::Watch(const Bot &bot, uint64_t now_ms)
 		mind.watch.Event(event, session, members, player, *m_spells, now_ms);
 		// Not at the next round: these change what everyone should do.
 		using Type = ZoneSession::Event::Type;
+		if (event.type == Type::Died) {
+			// The bot has made a corpse of it by now (Bot::Handle).
+			auto it = session.Spawns().find(event.cast.target);
+			const std::string who = event.cast.target == session.MySpawnId() ? bot.Name() : it != session.Spawns().end() ? CorpseOwner(it->second.name) : "";
+			if (!who.empty() && (who == m_leader_name || Find(who)))
+				m_fallen[who] = {zone, event.cast.target, now_ms};
+		}
 		if (event.type == Type::Died || event.type == Type::ManaChanged)
 			mind.next_ms = now_ms;
 	}
@@ -171,9 +178,18 @@ void Party::Think(uint64_t now_ms)
 		Mind &mind = m_minds[zone];
 		for (Bot *bot : bots) {
 			if (auto went_off = bot->TakeWentOff())
-				mind.watch.WentOff(went_off->first, went_off->second, now_ms);
-			if (auto buff = bot->TakeBuffDone())
-				mind.brain.BuffCast(buff->target, buff->spell, buff->went_off, now_ms);
+				mind.watch.WentOff(went_off->target, went_off->use, went_off->spell, now_ms);
+			if (auto done = bot->TakeFriendlyDone()) {
+				if (done->use == SpellUse::Cure)
+					mind.brain.CureCast(done->target, done->spell, done->went_off, now_ms);
+				else if (done->use == SpellUse::Raise) {
+					mind.brain.RaiseCast(done->target, done->went_off, now_ms);
+					if (done->went_off)
+						mind.raised.insert(done->target);
+				}
+				else
+					mind.brain.BuffCast(done->target, done->spell, done->went_off, now_ms);
+			}
 		}
 		if (now_ms < mind.next_ms)
 			continue;
@@ -184,10 +200,22 @@ void Party::Think(uint64_t now_ms)
 				on_note("", what, why);
 		};
 
-		if (m_spells)
+		if (m_spells) {
 			mind.brain.fit = [this](const BrainMember &on, const BuffSpell &buff, const BrainMember &caster) {
 				return FitBuff(*m_spells, on.buffs, buff, caster.level, caster.class_id);
 			};
+			mind.brain.stacks = [this](const std::vector<EnemyDot> &there, int spell, uint16_t caster) {
+				const SpellInfo *another = m_spells->Find(spell);
+				return another && std::all_of(there.begin(), there.end(), [&](const EnemyDot &dot) {
+					const SpellInfo *old = m_spells->Find(dot.spell);
+					return !old || DotsStack(*old, *another, dot.caster == caster);
+				});
+			};
+			mind.brain.casts_to_cure = [this](int cure, const Ailment &ailment) {
+				const SpellInfo *with = m_spells->Find(cure), *what = m_spells->Find(ailment.spell);
+				return with && what ? CastsToCure(*with, *what, ailment.level) : 0;
+			};
+		}
 
 		Picture picture;
 		picture.now_ms = now_ms;
@@ -195,6 +223,15 @@ void Party::Think(uint64_t now_ms)
 		for (Bot *bot : bots) {
 			sessions.push_back(&bot->Connection().Zone());
 			picture.members.push_back(bot->Describe(now_ms));
+			// The best of each kind is first (ChooseBuffs), and one for a group says so.
+			BuffKinds &kinds = m_buff_kinds[bot->Name()];
+			kinds.clear();
+			for (int k = 1; k <= static_cast<int>(LastBuffKind); ++k)
+				for (const BuffSpell &s : picture.members.back().buff_spells)
+					if (static_cast<int>(s.kind) == k) {
+						kinds.push_back({BuffKindName(s.kind), s.name + (s.group ? " (group)" : "")});
+						break;
+					}
 		}
 		// The player, or a script's leader: their hit points are their own session's, the rest is as we see them.
 		const ZoneSpawn *seen = nullptr;
@@ -226,15 +263,90 @@ void Party::Think(uint64_t now_ms)
 				m.hp = m.max_hp * seen->hp / 100;
 			}
 			m.up = m.able = m.hp > 0;
+			if (m_spells && m.buffs_known)
+				m.ailments = AilmentsOf(*m_spells, m.buffs);
 			for (Bot *bot : bots)
 				m.damage_per_s = std::max(m.damage_per_s, bot->DamageRate(m.id, now_ms));
 			picture.members.push_back(m);
 		}
 		picture.enemies = mind.watch.Enemies(sessions, now_ms);
+		picture.thrown = mind.watch.Thrown(now_ms);
+		picture.corpses = CorpsesIn(zone, sessions, mind, now_ms);
 		std::map<uint16_t, Job> jobs = mind.brain.Decide(picture);
 		for (Bot *bot : bots)
 			bot->SetJob(jobs[bot->Connection().Zone().MySpawnId()]);
 	}
+}
+
+std::vector<BrainCorpse> Party::CorpsesIn(uint32_t zone, const std::vector<const ZoneSession *> &sessions, Mind &mind, uint64_t now_ms)
+{
+	constexpr float Beside = 60;
+	constexpr uint64_t GoneHomeMs = 5000; // by then what's said of them is from after the death
+	std::vector<BrainCorpse> corpses;
+	const bool all = now_ms < mind.raise_all_until;
+	for (const ZoneSession *session : sessions)
+		for (const auto &[id, spawn] : session->Spawns()) {
+			const std::string owner = spawn.npc >= 2 ? CorpseOwner(spawn.name) : "";
+			if (owner.empty() || std::any_of(corpses.begin(), corpses.end(), [id = id](const BrainCorpse &c) { return c.id == id; }))
+				continue;
+			const Bot *bot = Find(owner);
+			const bool player = !bot && owner == m_leader_name;
+			auto fallen = m_fallen.find(owner);
+			const bool lately = fallen != m_fallen.end() && fallen->second.zone == zone && fallen->second.corpse == id;
+			if ((!bot && !player) || (!lately && (!all || mind.raised.count(id) != 0)))
+				continue;
+			BrainCorpse corpse;
+			corpse.id = id;
+			corpse.name = owner;
+			corpse.players = player;
+			corpse.at = {spawn.x, spawn.y, spawn.z};
+			// Where they are now, when they're alive.
+			uint32_t in = 0;
+			Place at;
+			if (bot) {
+				if (bot->Connection().InZone() && bot->Connection().Zone().GetState() == ZoneSession::State::InZone && !bot->Dead()) {
+					const ZoneProfile &me = bot->Connection().Zone().Profile();
+					in = me.zone_id;
+					at = {me.x, me.y, me.z};
+					corpse.class_id = me.class_id;
+				}
+			}
+			else if (m_leader && m_leader->InZone() && !m_leader_dead) {
+				const ZoneProfile &me = m_leader->Zone().Profile();
+				in = me.zone_id;
+				at = {me.x, me.y, me.z};
+			}
+			else if (!m_leader && m_have_you && m_you.hp > 0) {
+				in = m_you.zone;
+				at = {m_you.x, m_you.y, m_you.z};
+			}
+			if (lately && now_ms - fallen->second.ms < GoneHomeMs)
+				continue;
+			if (lately && in == zone && Distance(at, corpse.at) < Beside) { // they've been raised, or walked back
+				m_fallen.erase(fallen);
+				if (!all || mind.raised.count(id) != 0)
+					continue;
+			}
+			corpse.ready = in != 0;
+			corpse.here = in == zone;
+			corpses.push_back(corpse);
+		}
+	return corpses;
+}
+
+std::string Party::RaiseAll(uint64_t now_ms)
+{
+	constexpr uint64_t AskedMs = 180000;
+	bool any = false;
+	for (const auto &bot : m_bots) {
+		if (!bot->Connection().InZone() || bot->Dead() || bot->Describe(now_ms).raises.empty())
+			continue;
+		Mind &mind = m_minds[bot->Connection().Zone().Profile().zone_id];
+		mind.raise_all_until = now_ms + AskedMs;
+		mind.brain.RaiseAgain();
+		any = true;
+	}
+	return any ? "" : "None of your bots in the game can resurrect.";
 }
 
 void Party::Step(uint64_t now_ms)

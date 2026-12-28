@@ -19,6 +19,9 @@ struct KnownBot
 };
 std::vector<KnownBot> ReadRoster(const std::string &text);
 std::string WriteRoster(const std::vector<KnownBot> &roster);
+// Which buffs the bots were told to cast, as text: "Fernleaf:haste=1:resist fire=0,...", 1 always and 0 never.
+std::map<std::string, BotOrders> ReadBuffChoices(const std::string &text);
+std::string WriteBuffChoices(const std::map<std::string, BotOrders> &orders);
 
 class BotRunner
 {
@@ -42,6 +45,8 @@ private:
 	std::string TopUp(const std::string &name); // /bot buff, "" everyone
 	// The orders of one bot, or of everyone (""), changed. For one that isn't in the game, why not.
 	std::string Order(const std::string &name, const std::function<void(BotOrders &)> &change);
+	std::string ChooseBuff(const std::string &name, const std::string &kind, const std::string &choice); // /bot buffs
+	std::string RaiseAll(); // /bot rez
 	static std::string Status(const Bot &bot); // "online, waiting, in North Qeynos"
 	std::string Dismiss(const std::string &name); // /bot camp
 	std::vector<std::string> List();
@@ -70,7 +75,7 @@ private:
 	uint64_t m_note_serial = 0;
 
 	std::vector<KnownBot> m_roster; // every bot there is, in the game or not
-	bool m_roster_changed = false;
+	bool m_roster_changed = false, m_choices_changed = false;
 	std::vector<std::string> m_deleted; // since the game last asked; under m_you_mutex
 
 	std::thread m_thread; // from the first bot on

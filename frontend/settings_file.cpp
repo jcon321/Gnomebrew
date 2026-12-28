@@ -450,6 +450,10 @@ namespace
 			"The bots you've made (/bot add), for /bot to list the ones that aren't in the game: name, class,\n"
 			"race and last level seen. Gnomebrew writes it. Default: empty",
 			Hidden()},
+		{"SinglePlayer", "BotBuffs", "",
+			"Which buffs you've told your bots to cast always or never (/bot buffs). Gnomebrew writes it.\n"
+			"Default: empty",
+			Hidden()},
 		{"SinglePlayer", "BotGroups", "",
 			"The groups of bots you've saved (/bot group save), each a name and its bots. Gnomebrew writes it.\n"
 			"Default: empty",

@@ -15,9 +15,19 @@ struct SpellInfo;
 
 // In the order they're cast. Pet is a summoned one, which goes the same way: kept up between fights, from the book,
 // with its reagents. Health has armor with it (Courage), Symbol hasn't (the Symbols, shamans' talismans),
-// and Armor is nothing else: the three go together.
-enum class BuffKind : uint8_t { None, Pet, SelfShield, Health, Symbol, Armor, Mana, Haste, Strength, Dexterity, DamageShield, Speed };
-const char *BuffKindName(BuffKind kind);
+// and Armor is nothing else: the three go together. A Rune takes blows instead of whoever it's on; SelfRune is one that's
+// only for its caster. The last two are for a fight: Battle is Avatar and its like, Regrowth heals over a few ticks.
+enum class BuffKind : uint8_t
+{
+	None, Pet, SelfShield, Health, Symbol, Armor, Mana, Haste, Strength, Dexterity, DamageShield, Speed, Rune, SelfRune,
+	ResistMagic, ResistFire, ResistCold, ResistPoison, ResistDisease, // as spells' resist types go, 1 to 5
+	Battle, Regrowth
+};
+constexpr BuffKind LastQuietKind = BuffKind::ResistDisease, LastBuffKind = BuffKind::Regrowth;
+const char *BuffKindName(BuffKind kind); // what the player calls it, too
+BuffKind BuffKindNamed(const std::string &name); // in any case; None when there's no such
+constexpr bool IsResist(BuffKind kind) { return kind >= BuffKind::ResistMagic && kind <= BuffKind::ResistDisease; }
+constexpr bool ForAFight(BuffKind kind) { return kind > LastQuietKind; }
 
 // The items the zone never asks for, though a spell says it needs them: they only make a pet stronger.
 bool OnlyHelpsAPet(int item);
@@ -25,7 +35,7 @@ bool OnlyHelpsAPet(int item);
 BuffKind BuffKindOf(const SpellInfo &spell, int level);
 // How much of its kind it gives: a pet's rank, hit points and armor, mana a tick, percent of haste, points.
 int BuffAmount(const SpellInfo &spell, int level, BuffKind kind);
-// Whether it's for someone of this class. The damage shield is the tank's, whoever that is.
+// Whether it's for someone of this class. The damage shield and the runes are the tank's, whoever that is.
 bool BuffFor(BuffKind kind, int class_id, bool tank);
 
 struct BuffSpell

@@ -5,11 +5,14 @@
 #include "spell_use.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 
 namespace
 {
-	enum : int { Hp = 0, Ac = 1, Atk = 2, Move = 3, Str = 4, Dex = 5, Sta = 7, Speed = 11, Mana = 15, Shield = 59, MaxHp = 69 };
+	enum : int { Hp = 0, Ac = 1, Atk = 2, Move = 3, Str = 4, Dex = 5, Sta = 7, Speed = 11, Mana = 15, Absorb = 55, Shield = 59, MaxHp = 69, HealOverTime = 100 };
+	constexpr int BattleAtk = 50; // attack that's worth a cast in a fight
+	constexpr int ResistSpa[] = {50, 46, 47, 48, 49}; // magic, fire, cold, poison, disease
 	// A shorter one is for a fight. Haste and damage shields don't get long ones until later.
 	constexpr int LeastTicks = 50, LeastTicksShort = 15; // 5 minutes, 90 s
 
@@ -30,6 +33,20 @@ namespace
 			if (spell.HasSpa(spa))
 				return true;
 		return false;
+	}
+
+	// One that stops blows and does nothing else, but for the little mana of Manaskin's. Not the Berserker line, which
+	// takes agility for it.
+	bool IsRune(const SpellInfo &spell)
+	{
+		bool absorbs = false;
+		for (int i = 0; i < 12; ++i) {
+			if (spell.spas[i] == Absorb)
+				absorbs = true;
+			else if (spell.spas[i] != 254 && spell.spas[i] != 148 && spell.spas[i] != 149 && spell.spas[i] != Mana && spell.base[i] != 0)
+				return false;
+		}
+		return absorbs;
 	}
 
 	// A pet that stays and does as it's told. Not enchanters' animations, which only guard their owner and would wake
@@ -59,13 +76,13 @@ namespace
 		const int haste = Effect(spell, level, Speed);
 		return Effect(spell, level, MaxHp) + Effect(spell, level, Ac) + Effect(spell, level, Mana) * 50 + (haste > 100 ? (haste - 100) * 10 : 0) +
 			(Effect(spell, level, Str) + Effect(spell, level, Dex) + Effect(spell, level, Sta)) * 3 + Effect(spell, level, Hp) * 30 +
-			std::abs(Effect(spell, level, Shield)) * 15 + Effect(spell, level, Move) * 3 + Effect(spell, level, Atk) * 2;
+			Effect(spell, level, Absorb) + std::abs(Effect(spell, level, Shield)) * 15 + Effect(spell, level, Move) * 3 + Effect(spell, level, Atk) * 2;
 	}
 
 	// Whether another spell's effect counts as having some of this kind, or only another of its kind does.
 	bool AnySpellCounts(BuffKind kind)
 	{
-		return kind >= BuffKind::Mana;
+		return kind >= BuffKind::Mana && kind != BuffKind::Battle; // a wolf's little attack doesn't do for Avatar's
 	}
 }
 
@@ -83,8 +100,28 @@ const char *BuffKindName(BuffKind kind)
 	case BuffKind::Dexterity: return "dexterity";
 	case BuffKind::DamageShield: return "damage shield";
 	case BuffKind::Speed: return "run speed";
+	case BuffKind::Rune: return "rune";
+	case BuffKind::SelfRune: return "self rune";
+	case BuffKind::ResistMagic: return "resist magic";
+	case BuffKind::ResistFire: return "resist fire";
+	case BuffKind::ResistCold: return "resist cold";
+	case BuffKind::ResistPoison: return "resist poison";
+	case BuffKind::ResistDisease: return "resist disease";
+	case BuffKind::Battle: return "avatar";
+	case BuffKind::Regrowth: return "heal over time";
 	default: return "none";
 	}
+}
+
+BuffKind BuffKindNamed(const std::string &name)
+{
+	std::string lower = name;
+	for (char &c : lower)
+		c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+	for (int kind = 1; kind <= static_cast<int>(LastBuffKind); ++kind)
+		if (lower == BuffKindName(static_cast<BuffKind>(kind)))
+			return static_cast<BuffKind>(kind);
+	return BuffKind::None;
 }
 
 bool OnlyHelpsAPet(int item)
@@ -101,6 +138,15 @@ BuffKind BuffKindOf(const SpellInfo &spell, int level)
 	if (Summons(spell))
 		return BuffKind::Pet;
 	const int target = spell.target_type; // 3 and 41 a group, 5 one, 6 ourselves
+	if (spell.good_effect && spell.mana > 0 && spell.duration_formula != 0) { // songs have no mana
+		if (IsRune(spell) && (target == 5 || target == 6))
+			return target == 5 ? BuffKind::Rune : BuffKind::SelfRune;
+		// Not Torpor and its like, which slow down whoever they're on.
+		if (target == 5 && Effect(spell, level, HealOverTime) > 0 && !spell.HasSpa(Move) && !spell.HasSpa(Speed))
+			return BuffKind::Regrowth;
+		if (target == 5 && Effect(spell, level, Atk) >= BattleAtk && !Odd(spell))
+			return BuffKind::Battle;
+	}
 	if (!spell.good_effect || (target != 3 && target != 5 && target != 6 && target != 41) || Odd(spell))
 		return BuffKind::None;
 	const bool short_ones = spell.HasSpa(Speed) || spell.HasSpa(Shield) || target == 6;
@@ -125,7 +171,12 @@ BuffKind BuffKindOf(const SpellInfo &spell, int level)
 		return BuffKind::Strength;
 	if (Effect(spell, level, Dex) > 0)
 		return BuffKind::Dexterity;
-	return ac > 0 ? BuffKind::Armor : BuffKind::None;
+	if (ac > 0)
+		return BuffKind::Armor;
+	for (int i = 0; i < 5; ++i)
+		if (Effect(spell, level, ResistSpa[i]) > 0)
+			return static_cast<BuffKind>(static_cast<int>(BuffKind::ResistMagic) + i);
+	return BuffKind::None;
 }
 
 int BuffAmount(const SpellInfo &spell, int level, BuffKind kind)
@@ -142,6 +193,15 @@ int BuffAmount(const SpellInfo &spell, int level, BuffKind kind)
 	case BuffKind::Dexterity: return Effect(spell, level, Dex);
 	case BuffKind::DamageShield: return std::abs(Effect(spell, level, Shield));
 	case BuffKind::Speed: return Effect(spell, level, Move);
+	case BuffKind::Rune:
+	case BuffKind::SelfRune: return Effect(spell, level, Absorb);
+	case BuffKind::ResistMagic:
+	case BuffKind::ResistFire:
+	case BuffKind::ResistCold:
+	case BuffKind::ResistPoison:
+	case BuffKind::ResistDisease: return Effect(spell, level, ResistSpa[static_cast<int>(kind) - static_cast<int>(BuffKind::ResistMagic)]);
+	case BuffKind::Battle: return Effect(spell, level, Atk);
+	case BuffKind::Regrowth: return Effect(spell, level, HealOverTime);
 	default: return 0;
 	}
 }
@@ -154,8 +214,11 @@ bool BuffFor(BuffKind kind, int class_id, bool tank)
 	case BuffKind::Mana: return class_id != 1 && class_id != 7 && class_id != 9; // warriors, monks and rogues have none
 	case BuffKind::Haste:
 	case BuffKind::Strength:
-	case BuffKind::Dexterity: return role == Role::Tank || role == Role::Melee;
-	case BuffKind::DamageShield: return tank;
+	case BuffKind::Dexterity:
+	case BuffKind::Battle: return role == Role::Tank || role == Role::Melee;
+	case BuffKind::DamageShield:
+	case BuffKind::Rune:
+	case BuffKind::Regrowth: return tank;
 	default: return true;
 	}
 }
@@ -187,6 +250,14 @@ std::vector<BuffSpell> ChooseBuffs(const std::vector<const SpellInfo *> &known, 
 		if (lowest > 50 && !b.group && !b.self)
 			b.least_level = lowest / 2 + 15;
 		all.push_back(b);
+		// One against fire and cold, say, is both.
+		if (IsResist(b.kind))
+			for (int kind = static_cast<int>(b.kind) + 1; kind <= static_cast<int>(BuffKind::ResistDisease); ++kind)
+				if (int amount = BuffAmount(*spell, level, static_cast<BuffKind>(kind)); amount > 0) {
+					b.kind = static_cast<BuffKind>(kind);
+					b.amount = amount;
+					all.push_back(b);
+				}
 	}
 	// The best first; of two as good, the cheaper. One of each for everybody, and one for the low.
 	std::stable_sort(all.begin(), all.end(), [](const BuffSpell &a, const BuffSpell &b) {

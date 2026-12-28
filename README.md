@@ -719,16 +719,21 @@ the client is eqgame's, with the Custom changes above.
   trade, as with any player: it accepts when you press Trade, if it has room.
   Come, sync, camp and invite take `all` too. Out of a fight, and while you stand still, bots keep each other and you buffed (health,
   armor, mana, haste, stats, a damage shield on the tank, run speed), with reagents only if they carry them; `/bot buff [NAME]`
-  tops them up at once. `/bot stay [NAME]` keeps one, or all of them, where they are: they go no
+  tops them up at once. They cast resists against what the enemies in a zone keep casting, and in a fight runes on the tank, Avatar and heals over time.
+  `/bot buffs NAME` lists the kinds of buff a bot can cast, and `/bot buffs NAME KIND always`, `never` or `auto` says which it does
+  (`all` for everyone): always is before any other bot, and for resists and runes on everybody (`[SinglePlayer] BotBuffs`).
+  Bots cast damage over time on what lives long enough for it, cure poison, disease, curses and blindness when the spell is strong enough
+  to work, and after a fight resurrect whoever has died, you too; `/bot rez` does it for those already back at their corpses.
+  A resurrected bot doesn't loot its corpse: switch to it for that. `/bot stay [NAME]` keeps one, or all of them, where they are: they go no
   further than 75 from there for a fight or a heal, and back again after; `/bot follow [NAME]` or `/bot come NAME` ends it. `/bot active`,
   `/bot permissive` and `/bot passive [NAME]` say how much they do: everything; no part in a fight, but heals and buffs; or neither, only
-  following, resting and eating. Orders last until the game's closed. `/bot delete NAME` asks first, then deletes the bot's character from the
+  following, resting and eating. Those orders last until the game's closed. `/bot delete NAME` asks first, then deletes the bot's character from the
   server, as character select's Delete does, and takes it off the list and out of the saved groups; one in the game camps out first.
   Your own characters and the one you're playing can't be deleted so.
   `/bot` by itself opens and closes the bots' window (`frontend/bots_window.*`), one like eqgame's own: it moves, sizes,
   minimizes, fades and keeps its place with the character's layout. Its pages are the bots there are (health, mana,
   what they're doing, where; a button for each command; Show offline lists those that aren't in the game too, and a click on
-  a column's heading sorts by it, a second the other way round), saved groups, making a new bot, and the live log, of everyone or of one.
+  a column's heading sorts by it, a second the other way round), which buffs each casts, saved groups, making a new bot, and the live log, of everyone or of one.
   The log page's Background slider makes only the window's background see-through, not its text (the window menu's
   Alpha fades both). `/bot group save NAME` keeps the bots in your group under a name (`[SinglePlayer] BotGroups`);
   `/bot group recall NAME` logs them in, brings them to you from wherever they are and invites each (you have to be able to

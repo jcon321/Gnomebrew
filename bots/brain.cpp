@@ -27,6 +27,14 @@ namespace
 	constexpr uint64_t TopUpMs = 180000;
 	constexpr uint64_t StandsMs = 2000;      // the player's stopped, and not for a step
 	constexpr int LowMana = 20, FineMana = 50;
+	constexpr uint64_t HealthMs = 15000, HealthLeastMs = 4000; // how fast an enemy loses its health is measured over this
+	constexpr uint64_t ThrownMs = 1800000;   // what's been cast on us in this zone counts for so long
+	constexpr size_t ThrownLeast = 3;        // and from this many on
+	constexpr uint64_t CuredMs = 1500;       // a cure shows by then
+	constexpr uint64_t AnswerMs = 60000;     // someone asked whether they'd be resurrected answers by then
+	constexpr float RaiseWalk = 400;         // the furthest one goes to a corpse
+	constexpr int RegrowthBelow = 90;        // percent of the tank's health
+	constexpr int FightBuffMana = 40;        // percent kept from buffs in a fight, but for the heals over time
 
 	template <class T>
 	const T *Find(const std::vector<T> &list, uint16_t id)
@@ -124,7 +132,16 @@ void ZoneWatch::Event(const ZoneSession::Event &event, const ZoneSession &zone, 
 		break;
 	case Type::SpellAction: {
 		const SpellInfo *spell = spells.Find(cast.spell);
-		if ((cast.flags & 4) == 0 || !spell || spell->good_effect)
+		if (!spell || spell->good_effect)
+			break;
+		// It's told once as it comes and again, flagged, if it lands: one we resist is thrown at us too. And several of us
+		// see the same one.
+		if (members.count(cast.target) != 0 && enemy(cast.caster) && spell->resist_type >= 1 && spell->resist_type <= 5 &&
+			std::none_of(m_throws.begin(), m_throws.end(), [&](const Throw &t) {
+				return t.caster == cast.caster && t.target == cast.target && t.spell == cast.spell && now_ms - t.ms < 1000;
+			}))
+			m_throws.push_back({now_ms, cast.caster, cast.target, cast.spell, spell->resist_type});
+		if ((cast.flags & 4) == 0)
 			break;
 		if (members.count(cast.target) != 0 && enemy(cast.caster)) {
 			BrainEnemy &e = At(cast.caster, now_ms);
@@ -140,7 +157,13 @@ void ZoneWatch::Event(const ZoneSession::Event &event, const ZoneSession &zone, 
 			if (cast.caster == player)
 				e.by_player_ms = use == SpellUse::Mez || use == SpellUse::Root ? e.by_player_ms : now_ms;
 			if (use == SpellUse::Mez)
-				e.mezzed_until = until;
+				e.mezzed_until = e.Dotted(now_ms) ? 0 : until; // it wakes at the next tick
+			else if (use == SpellUse::Dot) {
+				e.dots.erase(std::remove_if(e.dots.begin(), e.dots.end(), [&](const EnemyDot &d) { return d.spell == cast.spell && d.caster == cast.caster; }),
+					e.dots.end());
+				e.dots.push_back({cast.spell, cast.caster, until});
+				e.resisted_dots[cast.spell] = 0;
+			}
 			else if (use == SpellUse::Root)
 				e.rooted_until = until;
 			else if (use == SpellUse::Slow)
@@ -152,18 +175,32 @@ void ZoneWatch::Event(const ZoneSession::Event &event, const ZoneSession &zone, 
 	}
 	case Type::Died:
 		m_enemies.erase(cast.target);
+		m_health.erase(cast.target);
 		break;
 	case Type::SpawnRemoved:
 		m_enemies.erase(event.id);
+		m_health.erase(event.id);
 		break;
 	default:
 		break;
 	}
 }
 
-void ZoneWatch::WentOff(uint16_t target, SpellUse use, uint64_t now_ms)
+void ZoneWatch::WentOff(uint16_t target, SpellUse use, int spell, uint64_t now_ms)
 {
-	m_shots.push_back({target, use, now_ms});
+	m_shots.push_back({target, use, spell, now_ms});
+}
+
+std::array<bool, 5> ZoneWatch::Thrown(uint64_t now_ms) const
+{
+	std::array<size_t, 5> count{};
+	for (const Throw &t : m_throws)
+		if (now_ms - t.ms <= ThrownMs)
+			++count[static_cast<size_t>(t.resist - 1)];
+	std::array<bool, 5> thrown{};
+	for (size_t i = 0; i < thrown.size(); ++i)
+		thrown[i] = count[i] >= ThrownLeast;
+	return thrown;
 }
 
 std::vector<BrainEnemy> ZoneWatch::Enemies(const std::vector<const ZoneSession *> &zones, uint64_t now_ms)
@@ -174,12 +211,20 @@ std::vector<BrainEnemy> ZoneWatch::Enemies(const std::vector<const ZoneSession *
 			continue;
 		}
 		if (auto it = m_enemies.find(shot->target); it != m_enemies.end()) {
-			auto landed = it->second.landed.find(shot->use);
-			if (landed == it->second.landed.end() || landed->second + 2000 < shot->ms)
-				++it->second.resisted[shot->use];
+			BrainEnemy &e = it->second;
+			auto landed = e.landed.find(shot->use);
+			if (shot->use == SpellUse::Dot) { // each by itself: they're resisted in different ways
+				if (std::none_of(e.dots.begin(), e.dots.end(), [&](const EnemyDot &d) { return d.spell == shot->spell; }))
+					++e.resisted_dots[shot->spell];
+			}
+			else if (landed == e.landed.end() || landed->second + 2000 < shot->ms)
+				++e.resisted[shot->use];
 		}
 		shot = m_shots.erase(shot);
 	}
+
+	while (!m_throws.empty() && now_ms - m_throws.front().ms > ThrownMs)
+		m_throws.pop_front();
 
 	std::vector<BrainEnemy> enemies;
 	for (auto it = m_enemies.begin(); it != m_enemies.end();) {
@@ -198,8 +243,22 @@ std::vector<BrainEnemy> ZoneWatch::Enemies(const std::vector<const ZoneSession *
 			seen = true;
 		}
 		if (!seen || now_ms > until) {
+			m_health.erase(it->first);
 			it = m_enemies.erase(it);
 			continue;
+		}
+		e.dots.erase(std::remove_if(e.dots.begin(), e.dots.end(), [&](const EnemyDot &d) { return d.until <= now_ms; }), e.dots.end());
+		// Before it's hurt there's no telling, however long that takes: we wait for the tank.
+		e.lost_per_s = -1;
+		if (std::deque<Health> &health = m_health[it->first]; e.hp >= 100)
+			health.clear();
+		else {
+			if (health.empty() || now_ms - health.back().ms >= 500)
+				health.push_back({now_ms, e.hp});
+			while (health.size() > 2 && now_ms - health[1].ms >= HealthMs)
+				health.pop_front();
+			if (const uint64_t over = now_ms - health.front().ms; over >= HealthLeastMs)
+				e.lost_per_s = std::max(static_cast<float>(health.front().hp - e.hp) * 1000 / static_cast<float>(over), 0.0f);
 		}
 		enemies.push_back(e);
 		++it;
@@ -353,7 +412,7 @@ void Brain::Control(const Picture &p, const BrainEnemy &main, std::map<uint16_t,
 	for (const BrainEnemy *add : adds) {
 		std::string left = add->mezzed_until > p.now_ms ? "it wakes in " + std::to_string((add->mezzed_until - p.now_ms) / 1000) + " s"
 		                                               : "we're on " + main.name;
-		if (Resisted(*add, SpellUse::Mez) < GiveUp && !under_way(add->id, SpellUse::Mez)) {
+		if (Resisted(*add, SpellUse::Mez) < GiveUp && !add->Dotted(p.now_ms) && !under_way(add->id, SpellUse::Mez)) {
 			auto [who, spell] = free_with(SpellUse::Mez, [&](const BrainMember &m, const BrainSpell &s) { return s.power >= add->level && m.CastsOn(*add, s.range); });
 			if (who) {
 				jobs[who->id] = CastJob(*spell, add->id, add->name, left);
@@ -378,6 +437,212 @@ void Brain::Control(const Picture &p, const BrainEnemy &main, std::map<uint16_t,
 		if (who)
 			jobs[who->id] = CastJob(*spell, main.id, main.name, "it isn't slowed");
 	}
+}
+
+void Brain::BuffInFight(const Picture &p, const BrainEnemy &main, std::map<uint16_t, Job> &jobs) const
+{
+	// From the gems only. On the tank, but for what makes blows harder: that's for everyone who fights hand to hand.
+	if (!fit || main.hp <= 15)
+		return;
+	std::vector<const BrainMember *> targets;
+	bool players_job = false;
+	for (const BrainMember &m : p.members) {
+		if (m.up && m.buffs_known)
+			targets.push_back(&m);
+		players_job |= !m.ours && m.able && RoleOf(m.class_id) == Role::Healer;
+	}
+	std::stable_sort(targets.begin(), targets.end(), [&](const BrainMember *a, const BrainMember *b) { return (a->id == m_tank) > (b->id == m_tank); });
+	for (const BrainMember &caster : p.members) {
+		if (!caster.Heals() || !caster.able || caster.casting || jobs.count(caster.id) != 0)
+			continue;
+		const BuffSpell *best = nullptr;
+		const BrainMember *best_on = nullptr;
+		std::string why;
+		for (const BrainMember *on : targets)
+			for (const BuffSpell &s : caster.buff_spells) {
+				if ((s.kind != BuffKind::Regrowth && s.kind != BuffKind::Rune && s.kind != BuffKind::Battle) || s.gem < 0 || !s.ready || s.mana > caster.mana ||
+					(best && best->kind == BuffKind::Regrowth) || !BuffFor(s.kind, on->class_id, on->id == m_tank) || on->level < s.least_level ||
+					Distance(caster.at, on->at) > s.range * 0.8f || !caster.Reaches(on->at, s.range) || GivenUpOn(on->id, s.spell, p.now_ms))
+					continue;
+				if (const auto choice = caster.buff_choices.find(BuffKindName(s.kind)); choice != caster.buff_choices.end() && !choice->second)
+					continue;
+				if (LeavesItTo(p, caster, s.kind, *on, true))
+					continue;
+				const bool heals = s.kind == BuffKind::Regrowth;
+				if (caster.ManaPercent() < (heals ? LowMana : FightBuffMana))
+					continue;
+				// It's to be used up: half of it at the least.
+				if (heals && (players_job || on->hp * 100 >= on->max_hp * RegrowthBelow || on->damage_per_s * 12 < static_cast<float>(s.amount)))
+					continue;
+				if (s.kind == BuffKind::Rune && on->damage_per_s <= 0)
+					continue;
+				if (s.kind == BuffKind::Battle && main.hp < 40)
+					continue;
+				if (!heals && best)
+					continue;
+				if (std::any_of(p.members.begin(), p.members.end(), [&](const BrainMember &m) { return m.casting && m.cast_buff == s.kind && m.cast_target == on->id; }) ||
+					std::any_of(jobs.begin(), jobs.end(), [&](const auto &job) { return job.second.use == SpellUse::Buff && job.second.target == on->id; }))
+					continue;
+				if (const BuffFit f = fit(*on, s, caster); !f.lands || f.have > 0)
+					continue;
+				best = &s;
+				best_on = on;
+				why = heals ? "they're at " + Percent(on->hp, on->max_hp) : "no " + std::string(BuffKindName(s.kind));
+			}
+		if (!best)
+			continue;
+		Job job;
+		job.kind = Job::Kind::Cast;
+		job.use = SpellUse::Buff;
+		job.target = best_on->id;
+		job.target_name = best_on->name;
+		job.spell = best->spell;
+		job.gem = best->gem;
+		job.range = best->range;
+		job.why = best->name + ", " + why;
+		jobs[caster.id] = job;
+	}
+}
+
+void Brain::CureCast(uint16_t target, int spell, bool went_off, uint64_t now_ms)
+{
+	m_cured.push_back({target, spell, went_off, now_ms});
+}
+
+void Brain::Cure(const Picture &p, bool fighting, std::map<uint16_t, Job> &jobs)
+{
+	if (!casts_to_cure)
+		return;
+	for (auto it = m_treatments.begin(); it != m_treatments.end();) { // those that are gone
+		const BrainMember *on = Find(p.members, it->first.first);
+		it = on && std::any_of(on->ailments.begin(), on->ailments.end(), [&](const Ailment &a) { return a.spell == it->first.second; }) ? std::next(it)
+		                                                                                                                             : m_treatments.erase(it);
+	}
+	for (const Cast &cast : m_cured)
+		if (const BrainMember *on = cast.went_off ? Find(p.members, cast.target) : nullptr)
+			for (const Ailment &a : on->ailments)
+				if (casts_to_cure(cast.spell, a) > 0) {
+					Treatment &t = m_treatments[{on->id, a.spell}];
+					++t.casts;
+					t.ms = cast.ms;
+				}
+	m_cured.clear();
+
+	// Whoever it hurts most first.
+	struct Case
+	{
+		const BrainMember *on;
+		const Ailment *ailment;
+	};
+	std::vector<Case> cases;
+	for (const BrainMember &m : p.members) {
+		if (!m.up)
+			continue;
+		for (const Ailment &a : m.ailments) {
+			if (a.ticks >= 0 && a.ticks < 2)
+				continue; // it's as good as over
+			const int left = a.damage * (a.ticks < 0 ? 100 : a.ticks);
+			if (fighting && !a.hinders && left * 10 < m.max_hp)
+				continue;
+			cases.push_back({&m, &a});
+		}
+	}
+	std::stable_sort(cases.begin(), cases.end(), [&](const Case &a, const Case &b) {
+		return std::make_tuple(a.ailment->damage, a.ailment->hinders, a.on->id == m_tank) > std::make_tuple(b.ailment->damage, b.ailment->hinders, b.on->id == m_tank);
+	});
+	std::set<uint16_t> seen_to; // one cure at a time: it may take off more than one thing
+	for (const BrainMember &m : p.members)
+		if (m.casting && m.cast_use == SpellUse::Cure)
+			seen_to.insert(m.cast_target);
+	for (const Case &c : cases) {
+		auto treated = m_treatments.find({c.on->id, c.ailment->spell});
+		if (seen_to.count(c.on->id) != 0 || (treated != m_treatments.end() && (treated->second.given_up || p.now_ms - treated->second.ms < CuredMs)))
+			continue;
+		const BrainMember *by = nullptr;
+		const BrainSpell *with = nullptr;
+		int needs = 0;
+		for (const BrainMember &m : p.members) {
+			if (!m.Heals() || !m.able || m.casting || jobs.count(m.id) != 0 || !m.Reaches(c.on->at, 100) || (fighting && m.ManaPercent() < LowMana))
+				continue;
+			for (const BrainSpell &s : m.cures) {
+				if (s.mana > m.mana || (fighting && (s.gem < 0 || !s.ready)) || (s.gem < 0 && m.id != c.on->id && Distance(m.at, c.on->at) > s.range * 0.8f))
+					continue;
+				const int casts = casts_to_cure(s.spell, *c.ailment);
+				if (casts <= 0)
+					continue;
+				// In a gem before the book, then the fewest casts, then the least mana.
+				auto rank = [](const BrainSpell &spell, int n) { return std::make_tuple(spell.gem < 0, n, n * spell.mana); };
+				if (!by || rank(s, casts) < rank(*with, needs)) {
+					by = &m;
+					with = &s;
+					needs = casts;
+				}
+			}
+		}
+		if (!by)
+			continue;
+		if (treated != m_treatments.end() && treated->second.casts >= needs + 2) {
+			treated->second.given_up = true;
+			if (note)
+				note("no cure for " + c.on->name + "'s " + c.ailment->name, "it's still there after " + std::to_string(treated->second.casts) + " casts");
+			continue;
+		}
+		seen_to.insert(c.on->id);
+		jobs[by->id] = CastJob(*with, c.on->id, c.on->name, "against " + c.ailment->name + (needs > 1 ? ", it takes " + std::to_string(needs) : ""));
+	}
+}
+
+void Brain::RaiseCast(uint16_t corpse, bool went_off, uint64_t now_ms)
+{
+	Raising &r = m_raisings[corpse];
+	r.failures += went_off ? 2 : 1;
+	r.next_ms = now_ms + (went_off ? AnswerMs : 1000);
+}
+
+void Brain::Raise(const Picture &p, std::map<uint16_t, Job> &jobs)
+{
+	for (auto it = m_raisings.begin(); it != m_raisings.end();)
+		it = Find(p.corpses, it->first) ? std::next(it) : m_raisings.erase(it);
+	// Who can help with the others first, then the player; those who are here already after everyone who isn't.
+	std::vector<const BrainCorpse *> corpses;
+	for (const BrainCorpse &c : p.corpses)
+		corpses.push_back(&c);
+	std::stable_sort(corpses.begin(), corpses.end(), [](const BrainCorpse *a, const BrainCorpse *b) {
+		auto rank = [](const BrainCorpse *c) { return (c->here ? 3 : 0) + (c->class_id != 0 && RoleOf(c->class_id) == Role::Healer ? 0 : c->players ? 1 : 2); };
+		return rank(a) < rank(b);
+	});
+	for (const BrainCorpse *corpse : corpses) {
+		Raising &r = m_raisings[corpse->id];
+		if (r.failures >= 4) {
+			if (r.next_ms != 0 && p.now_ms >= r.next_ms) {
+				r.next_ms = 0;
+				if (note)
+					note("leaving " + corpse->name + "'s corpse", "nobody came of it");
+			}
+			continue;
+		}
+		if (!corpse->ready || p.now_ms < r.next_ms)
+			continue;
+		if (std::any_of(p.members.begin(), p.members.end(), [&](const BrainMember &m) { return m.casting && m.cast_use == SpellUse::Raise && m.cast_target == corpse->id; }))
+			continue;
+		const BrainMember *by = nullptr;
+		for (const BrainMember &m : p.members)
+			if (m.Heals() && m.able && !m.casting && !m.raises.empty() && jobs.count(m.id) == 0 && Distance(m.at, corpse->at) <= RaiseWalk &&
+				m.Reaches(corpse->at, m.raises[0].range) &&
+				(!by || m.raises[0].power > by->raises[0].power || (m.raises[0].power == by->raises[0].power && m.mana > by->mana)))
+				by = &m;
+		if (!by)
+			continue;
+		const BrainSpell &spell = by->raises[0];
+		// Until it has the mana it rests, and buffs nobody.
+		jobs[by->id] = by->mana >= spell.mana ? CastJob(spell, corpse->id, corpse->name, std::to_string(spell.power) + "% of the experience back") : Job();
+	}
+}
+
+bool Brain::GivenUpOn(uint16_t target, int buff, uint64_t now_ms) const
+{
+	auto it = m_attempts.find({target, buff});
+	return it != m_attempts.end() && (it->second.pending || it->second.given_up_until > now_ms);
 }
 
 void Brain::BuffCast(uint16_t target, int spell, bool went_off, uint64_t now_ms)
@@ -431,6 +696,20 @@ void Brain::SeeBuffsLand(const Picture &p)
 	}
 }
 
+bool Brain::LeavesItTo(const Picture &p, const BrainMember &caster, BuffKind kind, const BrainMember &on, bool fighting)
+{
+	auto told = [&](const BrainMember &m) {
+		auto it = m.buff_choices.find(BuffKindName(kind));
+		return it != m.buff_choices.end() && it->second;
+	};
+	return !told(caster) && std::any_of(p.members.begin(), p.members.end(), [&](const BrainMember &m) {
+		return m.id != caster.id && told(m) && m.Heals() && m.able && std::any_of(m.buff_spells.begin(), m.buff_spells.end(), [&](const BuffSpell &s) {
+			return s.kind == kind && !s.self && on.level >= s.least_level && Distance(m.at, on.at) <= s.range * 0.8f &&
+				(!s.group || &m == &on || m.group.count(on.name) != 0) && (!fighting || (s.gem >= 0 && s.ready));
+		});
+	});
+}
+
 void Brain::Buff(const Picture &p, std::map<uint16_t, Job> &jobs)
 {
 	struct Offer
@@ -454,15 +733,20 @@ void Brain::Buff(const Picture &p, std::map<uint16_t, Job> &jobs)
 		auto rank = [&](const BrainMember *m) { return m->id == m_tank ? 0 : !m->ours ? 1 : 2; };
 		return rank(a) < rank(b);
 	});
-	auto attempt = [&](uint16_t on, int spell) -> const Attempt * {
-		auto it = m_attempts.find({on, spell});
-		return it != m_attempts.end() ? &it->second : nullptr;
-	};
 	// "" when they've no need of it from them, else why.
 	auto need = [&](const BrainMember &on, const BuffSpell &s, const BrainMember &caster) -> std::string {
-		if (!BuffFor(s.kind, on.class_id, on.id == m_tank) || on.level < s.least_level)
+		// The player's choice for this caster first: never, or always, before anyone else does (and resists and runes for
+		// everyone, not only when they're called for).
+		const auto choice = caster.buff_choices.find(BuffKindName(s.kind));
+		const bool always = choice != caster.buff_choices.end() && choice->second;
+		if ((choice != caster.buff_choices.end() && !always) || on.level < s.least_level || LeavesItTo(p, caster, s.kind, on, false))
 			return {};
-		if (const Attempt *a = attempt(s.group ? caster.id : on.id, s.spell); a && (a->pending || a->given_up_until > p.now_ms))
+		// Resists only against what's cast here, and one by one only for the tank.
+		const bool meant = IsResist(s.kind) ? p.thrown[static_cast<size_t>(s.kind) - static_cast<size_t>(BuffKind::ResistMagic)] && (s.group || on.id == m_tank)
+		                                    : BuffFor(s.kind, on.class_id, on.id == m_tank);
+		if (!meant && !(always && (IsResist(s.kind) || s.kind == BuffKind::Rune)))
+			return {};
+		if (GivenUpOn(s.group ? caster.id : on.id, s.spell, p.now_ms))
 			return {};
 		if (s.kind == BuffKind::Pet)
 			return on.pet == 0 ? "I have none" : "";
@@ -492,7 +776,7 @@ void Brain::Buff(const Picture &p, std::map<uint16_t, Job> &jobs)
 	// One cast for the group, when three or more need it and it isn't much worse than one for each.
 	for (const BrainMember *caster : casters)
 		for (const BuffSpell &s : caster->buff_spells) {
-			if (!s.group)
+			if (!s.group || ForAFight(s.kind))
 				continue;
 			std::vector<const BrainMember *> on;
 			int best_single = 0;
@@ -503,7 +787,8 @@ void Brain::Buff(const Picture &p, std::map<uint16_t, Job> &jobs)
 				on.push_back(t);
 				for (const BrainMember *c : casters)
 					for (const BuffSpell &o : c->buff_spells)
-						if (o.kind == s.kind && !o.group && !o.self && t->level >= o.least_level)
+						if (auto told = c->buff_choices.find(BuffKindName(o.kind)); o.kind == s.kind && !o.group && !o.self && t->level >= o.least_level &&
+							(told == c->buff_choices.end() || told->second) && !LeavesItTo(p, *c, o.kind, *t, false))
 							best_single = std::max(best_single, o.amount);
 			}
 			if (on.size() < 3 || s.amount * 6 < best_single * 5)
@@ -516,7 +801,7 @@ void Brain::Buff(const Picture &p, std::map<uint16_t, Job> &jobs)
 	int order = 0;
 	for (const BrainMember *t : targets) {
 		++order;
-		for (BuffKind kind = BuffKind::Pet; kind <= BuffKind::Speed; kind = static_cast<BuffKind>(static_cast<int>(kind) + 1)) {
+		for (BuffKind kind = BuffKind::Pet; kind <= LastQuietKind; kind = static_cast<BuffKind>(static_cast<int>(kind) + 1)) {
 			if (covered.count({t->id, kind}) != 0 || under_way(*t, kind))
 				continue;
 			const BrainMember *by = nullptr;
@@ -641,6 +926,8 @@ std::map<uint16_t, Job> Brain::Decide(const Picture &all)
 			}
 		}
 		Control(p, *main, jobs);
+		Cure(p, true, jobs);
+		BuffInFight(p, *main, jobs);
 
 		// Damage waits for the tank, but not for ever.
 		const bool main_held = m_begun.count(main->id) != 0 || !tank || (main->hitting == tank->id && p.now_ms - main->hitting_since >= SettledMs) ||
@@ -670,7 +957,7 @@ std::map<uint16_t, Job> Brain::Decide(const Picture &all)
 			bool alone = false;
 			float range = 0;
 			for (const BrainSpell &s : m.spells)
-				if (s.use == SpellUse::Nuke && role != Role::Tank)
+				if ((s.use == SpellUse::Nuke || s.use == SpellUse::Dot) && role != Role::Tank)
 					range = std::max(range, s.range);
 			if (!m.Reaches(main->at, main->id == m.blind ? 0 : range)) {
 				foe = come_to(m);
@@ -689,12 +976,40 @@ std::map<uint16_t, Job> Brain::Decide(const Picture &all)
 				for (const BrainSpell &s : m.spells)
 					if (s.use == SpellUse::Nuke)
 						most = std::max(most, s.power);
-				for (const BrainSpell &s : m.spells)
-					if (s.use == SpellUse::Nuke && s.ready && s.power * 3 >= most && (m.mana - s.mana) * 100 >= m.max_mana * NukeReserve(m.class_id) &&
-						(!best || worth(s) * std::max(best->mana, 1) > worth(*best) * std::max(s.mana, 1)))
+				// What's on it from us, and on its way.
+				std::vector<EnemyDot> dots = foe->dots;
+				for (const BrainMember &other : p.members)
+					if (other.casting && other.cast_use == SpellUse::Dot && other.cast_target == foe->id)
+						dots.push_back({other.cast_spell, other.id, 0});
+				for (const auto &[id, job] : jobs)
+					if (job.kind == Job::Kind::Cast && job.use == SpellUse::Dot && job.target == foe->id)
+						dots.push_back({job.spell, id, 0});
+				const float left = foe->SecondsLeft();
+				// How much of a damage over time it'll live to take; 0 when that isn't half of it, or it's no use.
+				auto dot_ticks = [&](const BrainSpell &s) {
+					const int ticks = std::min(static_cast<int>((left - static_cast<float>(s.cast_ms) / 1000) / 6), s.ticks);
+					auto resisted = foe->resisted_dots.find(s.spell);
+					if (ticks <= 0 || ticks * 2 < s.ticks || (resisted != foe->resisted_dots.end() && resisted->second >= GiveUp))
+						return 0;
+					if (stacks ? !stacks(dots, s.spell, m.id)
+					           : std::any_of(dots.begin(), dots.end(), [&](const EnemyDot &d) { return d.spell == s.spell && d.caster == m.id; }))
+						return 0;
+					return ticks;
+				};
+				int best_worth = 0;
+				for (const BrainSpell &s : m.spells) {
+					if ((s.use != SpellUse::Nuke && s.use != SpellUse::Dot) || !s.ready || (m.mana - s.mana) * 100 < m.max_mana * NukeReserve(m.class_id) ||
+						(s.use == SpellUse::Nuke && s.power * 3 < most))
+						continue;
+					const int does = s.use == SpellUse::Dot ? s.power * dot_ticks(s) : worth(s);
+					if (does > 0 && (!best || does * std::max(best->mana, 1) > best_worth * std::max(s.mana, 1))) {
 						best = &s;
+						best_worth = does;
+					}
+				}
 				if (best) {
-					jobs[m.id] = CastJob(*best, foe->id, foe->name, "it's at " + std::to_string(foe->hp) + "%, my mana " +
+					jobs[m.id] = CastJob(*best, foe->id, foe->name, "it's at " + std::to_string(foe->hp) + "%, " +
+						(best->use == SpellUse::Dot ? "with about " + std::to_string(static_cast<int>(left)) + " s left, " : "") + "my mana " +
 						std::to_string(m.ManaPercent()) + "%");
 					continue;
 				}
@@ -721,6 +1036,10 @@ std::map<uint16_t, Job> Brain::Decide(const Picture &all)
 	for (auto it = m_top_up.begin(); it != m_top_up.end();)
 		it = it->second <= p.now_ms ? m_top_up.erase(it) : std::next(it);
 	SeeBuffsLand(p);
+	if (!main && p.enemies.empty()) {
+		Cure(p, false, jobs);
+		Raise(p, jobs);
+	}
 	if (fit && !main && p.enemies.empty() && (!player || p.now_ms - m_player_moved_ms >= StandsMs))
 		Buff(p, jobs);
 	for (const BrainMember &m : p.members) {

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <string_view>
 
 namespace
@@ -46,6 +47,18 @@ namespace
 						free.insert(free.begin(), Inventory::BagSlot(slot, n)); // a bag's before one a bag could go in
 		}
 		return free.empty() ? int16_t(-1) : free.front();
+	}
+
+	// For one of us, not at an enemy.
+	bool Friendly(SpellUse use)
+	{
+		return use == SpellUse::Heal || use == SpellUse::Buff || use == SpellUse::Cure || use == SpellUse::Raise;
+	}
+
+	// The zone takes a spell for just cast as it's memorized (Client::MemSpell), in whole seconds, and looks as a cast ends.
+	uint64_t ReadyOnceMemorized(const SpellInfo &spell, uint64_t now_ms)
+	{
+		return now_ms + static_cast<uint64_t>(std::max(5000, static_cast<int>(spell.recast_ms) - static_cast<int>(spell.cast_ms) + 1500));
 	}
 
 	bool WisdomCaster(int class_id)
@@ -282,7 +295,7 @@ void Bot::TakeOver(CharacterState state, uint64_t now_ms)
 	if (!m_kept.rez_request.empty()) {
 		m_log("accepting a resurrection");
 		zone.RezzAnswer(m_kept.rez_request, true);
-		m_kept.rez_request.clear();
+		m_rez_request = std::exchange(m_kept.rez_request, {});
 	}
 }
 
@@ -351,10 +364,10 @@ void Bot::Handle(const ZoneSession::Event &event, uint64_t now_ms, const PartyVi
 					++m_heals_landed;
 					++m_record.landed;
 				}
-				else if (m_cast.use == SpellUse::Buff)
-					m_buff_done = {m_cast.target, m_cast.spell, true};
+				else if (Friendly(m_cast.use))
+					m_friendly_done = {m_cast.target, m_cast.spell, true, m_cast.use};
 				else if (m_cast.use != SpellUse::None && m_cast.use != SpellUse::Nuke)
-					m_went_off = {m_cast.target, m_cast.use};
+					m_went_off = {m_cast.target, m_cast.spell, true, m_cast.use};
 				m_failed_casts = 0;
 				m_next_cast_ms = now_ms + static_cast<uint64_t>(spell ? spell->recovery_ms : 1500);
 			}
@@ -524,7 +537,11 @@ void Bot::Handle(const ZoneSession::Event &event, uint64_t now_ms, const PartyVi
 		break;
 	case Type::RezzRequested:
 		m_log("accepting a resurrection");
+		m_rez_request = event.data;
 		zone.RezzAnswer(event.data, true);
+		break;
+	case Type::RezzCompleted:
+		Raised(event.data, now_ms);
 		break;
 	case Type::TranslocateAsked:
 		zone.TranslocateAnswer(true);
@@ -562,6 +579,61 @@ void Bot::Handle(const ZoneSession::Event &event, uint64_t now_ms, const PartyVi
 	default:
 		break;
 	}
+}
+
+void Bot::Raised(const std::vector<uint8_t> &answer, uint64_t now_ms)
+{
+	// FrontEnd::ResurrectComplete's: the zone has done its half, and leaves the rest, the way there too, to us.
+	auto number = [](const std::vector<uint8_t> &from, size_t at) {
+		uint32_t value = 0;
+		std::memcpy(&value, &from[at], sizeof(value));
+		return value;
+	};
+	auto real = [](const std::vector<uint8_t> &from, size_t at) {
+		float value = 0;
+		std::memcpy(&value, &from[at], sizeof(value));
+		return value;
+	};
+	const std::vector<uint8_t> request = std::exchange(m_rez_request, {});
+	if (answer.size() < 228 || number(answer, 224) != 1) {
+		m_log("the resurrection failed");
+		return;
+	}
+	ZoneSession &zone = m_connection.Zone();
+	ZoneProfile &me = zone.EditProfile();
+	m_buffs.Clear();
+	if (static_cast<int32_t>(number(answer, 20)) < 100) {
+		me.mana = 0;
+		zone.ModifyHp(zone.MaxHp() / 3 - zone.BaseHp());
+		ZoneBuff sickness;
+		sickness.type = 2;
+		sickness.level = 52;
+		sickness.spell = me.race == 10 || me.race == 9 || me.race == 2 || me.race == 8 ? 757 : 756;
+		sickness.duration = 40;
+		m_buffs.Put(0, sickness);
+	}
+	else {
+		me.mana = static_cast<int16_t>(MaxMana());
+		zone.ModifyHp(zone.MaxHp() - zone.BaseHp());
+	}
+	const std::vector<uint8_t> &at = request.size() >= 228 ? request : answer;
+	const uint32_t there = number(at, 4);
+	m_home = false;
+	m_cast = Cast();
+	Do("resurrected", there == me.zone_id ? "back at my corpse" : "going back to zone " + std::to_string(there));
+	if (there != me.zone_id) {
+		zone.RequestZoneChange(there, 9);
+		return;
+	}
+	ZoneMovement m;
+	m.y = real(at, 8);
+	m.x = real(at, 12);
+	m.z = real(at, 16);
+	m.heading = me.heading;
+	zone.SetMovement(m);
+	m_trail.Clear();
+	m_route.Clear();
+	m_stopped_ms = now_ms;
 }
 
 // ---- What we do
@@ -859,33 +931,37 @@ BrainMember Bot::Describe(uint64_t now_ms) const
 	m.cast_target = m_cast.target;
 	if (const SpellInfo *spell = m_spells->Find(m_cast.spell)) {
 		m.cast_power = PowerOf(*spell, me.level);
+		m.cast_spell = spell->id;
 		m.cast_buff = BuffKindOf(*spell, me.level);
 		m.cast_group = spell->target_type == 3 || spell->target_type == 41;
 	}
 	m.taunt_ready = Skills::HasSkill(me, TauntSkill) > 0 && now_ms - m_taunt_ms > TauntMs;
+	auto describe = [&](const SpellInfo &spell, int gem) {
+		BrainSpell s;
+		s.use = UseOf(spell, me.level);
+		s.spell = spell.id;
+		s.gem = gem;
+		s.power = PowerOf(spell, me.level);
+		s.ticks = s.use == SpellUse::Dot ? Buffs::Duration(spell, me.level) : 0;
+		s.cast_ms = spell.cast_ms;
+		s.mana = spell.mana;
+		s.range = spell.range;
+		s.ready = gem >= 0 && now_ms >= m_gem_ready_ms[gem];
+		s.taps = Taps(spell);
+		s.name = spell.name;
+		return s;
+	};
 	for (int gem = 0; gem < ZoneProfile::Gems; ++gem) {
 		const SpellInfo *spell = m_spells->Find(me.mem_spells[gem]);
-		if (!spell || spell->ClassLevel(me.class_id) > me.level)
-			continue;
-		BrainSpell s;
-		s.use = UseOf(*spell, me.level);
-		if (s.use == SpellUse::None)
-			continue;
-		s.spell = spell->id;
-		s.gem = gem;
-		s.power = PowerOf(*spell, me.level);
-		s.cast_ms = spell->cast_ms;
-		s.mana = spell->mana;
-		s.range = spell->range;
-		s.ready = now_ms >= m_gem_ready_ms[gem];
-		s.taps = Taps(*spell);
-		s.name = spell->name;
-		m.spells.push_back(s);
+		if (spell && spell->ClassLevel(me.class_id) <= me.level && UseOf(*spell, me.level) != SpellUse::None)
+			m.spells.push_back(describe(*spell, gem));
 	}
 	m.buffs_known = true;
 	m.pet = OurPet();
 	for (int i = 0; i < Buffs::Slots; ++i)
 		m.buffs[i] = m_buffs.Slot(i);
+	m.ailments = AilmentsOf(*m_spells, m.buffs);
+	m.buff_choices = m_orders.buffs;
 	for (const std::string &name : me.group_members)
 		if (!name.empty())
 			m.group.insert(name);
@@ -901,9 +977,28 @@ BrainMember Bot::Describe(uint64_t now_ms) const
 		std::for_each(std::begin(me.mem_spells), std::end(me.mem_spells), add);
 	const uint8_t time = zone.Info().time_type;
 	const bool outdoors = time == 1 || time == 2 || time == 5;
-	m.buff_spells = ChooseBuffs(known, me.class_id, me.level, [&](const SpellInfo &spell) {
+	auto can = [&](const SpellInfo &spell) {
+		if (auto refused = m_refused.find(spell.id); refused != m_refused.end() && now_ms < refused->second.until_ms)
+			return false;
 		return (spell.zone_type != 1 || outdoors) && (spell.zone_type != 2 || !outdoors) && spell.mana <= m.max_mana && HasReagents(spell);
-	});
+	};
+	m.buff_spells = ChooseBuffs(known, me.class_id, me.level, can);
+	auto gem_of = [&](int spell) {
+		auto it = std::find(std::begin(me.mem_spells), std::end(me.mem_spells), spell);
+		return it != std::end(me.mem_spells) ? static_cast<int>(it - std::begin(me.mem_spells)) : -1;
+	};
+	for (const SpellInfo *spell : known) {
+		if (spell->ClassLevel(me.class_id) > me.level)
+			continue;
+		const SpellUse use = UseOf(*spell, me.level);
+		if ((use != SpellUse::Cure && use != SpellUse::Raise) || !can(*spell))
+			continue;
+		const BrainSpell s = describe(*spell, gem_of(spell->id));
+		if (use == SpellUse::Cure)
+			m.cures.push_back(s);
+		else if (m.raises.empty() || s.power > m.raises[0].power)
+			m.raises = {s};
+	}
 	for (BuffSpell &b : m.buff_spells)
 		for (int gem = 0; gem < ZoneProfile::Gems; ++gem)
 			if (me.mem_spells[gem] == b.spell) {
@@ -955,7 +1050,7 @@ bool Bot::KeepCasting(uint64_t now_ms, const PartyView &party)
 		return false;
 	}
 	// Told since to keep out of it.
-	const bool heals = m_cast.use == SpellUse::Heal || m_cast.use == SpellUse::Buff;
+	const bool heals = Friendly(m_cast.use);
 	if ((heals ? m_orders.stance == BotStance::Passive : m_orders.stance != BotStance::Active) && !m_cast.drill && !m_cast.players && !m_cast.stopped &&
 		now_ms + 300 < m_cast.ends_ms) {
 		m_cast.stopped = true;
@@ -963,9 +1058,10 @@ bool Bot::KeepCasting(uint64_t now_ms, const PartyView &party)
 		zone.StopCasting();
 	}
 	// A fight's no time for one.
-	if (m_cast.use == SpellUse::Buff && m_job.fighting && !m_cast.players && !m_cast.stopped && now_ms + 1000 < m_cast.ends_ms) {
+	if (((m_cast.use == SpellUse::Buff && !m_cast.for_fight) || m_cast.use == SpellUse::Raise) && m_job.fighting && !m_cast.players && !m_cast.stopped &&
+		now_ms + 1000 < m_cast.ends_ms) {
 		m_cast.stopped = true;
-		m_log("stopping the buff: there's a fight");
+		m_log(std::string("stopping the ") + SpellUseName(m_cast.use) + ": there's a fight");
 		zone.StopCasting();
 	}
 	// Someone else healed them, or they're gone: keep the mana.
@@ -983,13 +1079,21 @@ bool Bot::KeepCasting(uint64_t now_ms, const PartyView &party)
 
 bool Bot::CastJob(uint64_t now_ms, const PartyView &party)
 {
-	if (m_job.kind != Job::Kind::Cast || m_job.use == SpellUse::Buff)
+	// Out of a fight, what's out of the book waits until we've nothing better to do (Buff).
+	if (m_job.kind != Job::Kind::Cast || (!m_job.fighting && (m_job.use == SpellUse::Buff || (m_job.use == SpellUse::Cure && m_job.gem < 0))))
 		return false;
 	ZoneSession &zone = m_connection.Zone();
-	const bool heal = m_job.use == SpellUse::Heal;
+	const bool heal = Friendly(m_job.use), raise = m_job.use == SpellUse::Raise;
+	if (m_job.fighting && (raise || m_job.gem < 0)) { // for when it's over
+		m_job.kind = Job::Kind::None;
+		return false;
+	}
+	if (raise)
+		if (const GemState state = GetInGem("to raise " + m_job.target_name, now_ms); state != GemState::Ready)
+			return state == GemState::Busy;
 	if (m_job.target != zone.MySpawnId()) {
 		auto it = zone.Spawns().find(m_job.target);
-		if (it == zone.Spawns().end() || it->second.npc != (heal ? 0 : 1)) {
+		if (it == zone.Spawns().end() || (raise ? it->second.npc < 2 : it->second.npc != (heal ? 0 : 1))) {
 			m_job.kind = Job::Kind::None;
 			return false;
 		}
@@ -1044,11 +1148,14 @@ bool Bot::CastJob(uint64_t now_ms, const PartyView &party)
 	if (now_ms < m_next_cast_ms || now_ms - m_stopped_ms < 400)
 		return true;
 	m_doing.clear(); // each cast is a decision of its own in the log
-	const char *doing = m_job.use == SpellUse::Heal ? "healing " : m_job.use == SpellUse::Mez ? "mezzing " : m_job.use == SpellUse::Slow ? "slowing "
+	const char *doing = m_job.use == SpellUse::Heal ? "healing " : m_job.use == SpellUse::Buff ? "buffing " : m_job.use == SpellUse::Cure ? "curing "
+	                  : raise ? "resurrecting " : m_job.use == SpellUse::Dot ? "a damage over time on " : m_job.use == SpellUse::Mez ? "mezzing " : m_job.use == SpellUse::Slow ? "slowing "
 	                  : m_job.use == SpellUse::Root ? "rooting " : "nuking ";
 	Do(doing + m_job.target_name, m_job.why);
+	if (m_job.gem >= 0 && m_job.gem < ZoneProfile::Gems)
+		m_gem_used_ms[m_job.gem] = now_ms;
 	BeginCast(now_ms);
-	if (heal)
+	if (m_cast.use == SpellUse::Heal)
 		++m_record.asked;
 	return true;
 }
@@ -1077,6 +1184,7 @@ void Bot::BeginCast(uint64_t now_ms)
 	m_cast.use = m_job.use;
 	m_cast.gem = m_job.gem;
 	m_cast.target = m_job.target;
+	m_cast.for_fight = m_job.fighting;
 	m_cast.asked_ms = now_ms;
 	m_connection.Zone().CastSpell(m_job.gem, m_job.spell, m_job.target);
 	m_job.kind = Job::Kind::None; // the brain gives the next as this one's done
@@ -1084,8 +1192,8 @@ void Bot::BeginCast(uint64_t now_ms)
 
 void Bot::CastLost()
 {
-	if (m_cast.use == SpellUse::Buff && !m_cast.players && !m_cast.stopped)
-		m_buff_done = {m_cast.target, m_cast.spell, false};
+	if (Friendly(m_cast.use) && m_cast.use != SpellUse::Heal && !m_cast.players && !m_cast.stopped)
+		m_friendly_done = {m_cast.target, m_cast.spell, false, m_cast.use};
 }
 
 bool Bot::HasReagents(const SpellInfo &spell) const
@@ -1104,26 +1212,29 @@ bool Bot::HasReagents(const SpellInfo &spell) const
 	return true;
 }
 
-bool Bot::Buff(uint64_t now_ms)
+Bot::GemState Bot::GetInGem(const std::string &what_for, uint64_t now_ms)
 {
-	if (m_job.kind != Job::Kind::Cast || m_job.use != SpellUse::Buff || m_job.fighting)
-		return false;
 	ZoneSession &zone = m_connection.Zone();
 	const ZoneProfile &me = zone.Profile();
 	const SpellInfo *spell = m_spells->Find(m_job.spell);
 	if (!spell) {
 		m_job.kind = Job::Kind::None;
-		return false;
+		return GemState::Never;
 	}
-	const bool pet = BuffKindOf(*spell, me.level) == BuffKind::Pet;
 	auto in_gem = std::find(std::begin(me.mem_spells), std::end(me.mem_spells), m_job.spell);
 	if (in_gem == std::end(me.mem_spells)) {
 		if (!m_kept.hired)
-			return false;
+			return GemState::Never;
 		Stop(now_ms);
 		Sit();
 		if (now_ms < m_next_memorize_ms)
-			return true;
+			return GemState::Busy;
+		if (Refused &refused = m_refused[m_job.spell]; ++refused.tries > 3) {
+			refused = {0, now_ms + 300000};
+			m_log("the zone won't let me memorize " + spell->name);
+			m_job.kind = Job::Kind::None;
+			return GemState::Never;
+		}
 		// An empty gem, or else the one that a fight has no use for and that's gone unused the longest.
 		const std::vector<int> wanted = WantedSpells();
 		int gem = -1;
@@ -1135,23 +1246,38 @@ bool Bot::Buff(uint64_t now_ms)
 				gem = i;
 		}
 		if (gem < 0)
-			return false;
+			return GemState::Never;
 		m_doing.clear();
-		Do("memorizing " + spell->name, pet ? "for a pet" : "to buff " + m_job.target_name);
+		Do("memorizing " + spell->name, what_for);
 		if (me.mem_spells[gem] != -1)
 			zone.MemorizeSpell(gem, me.mem_spells[gem], 2);
 		zone.MemorizeSpell(gem, m_job.spell, 1);
 		m_gem_used_ms[gem] = now_ms;
 		m_next_memorize_ms = now_ms + 5000; // about a player's time at the book
-		m_gem_ready_ms[gem] = m_next_memorize_ms;
-		return true;
+		m_gem_ready_ms[gem] = ReadyOnceMemorized(*spell, now_ms);
+		return GemState::Busy;
 	}
+	m_refused.erase(m_job.spell);
 	m_job.gem = static_cast<int>(in_gem - std::begin(me.mem_spells));
-	Stop(now_ms);
 	if (now_ms < m_gem_ready_ms[m_job.gem] || now_ms < m_next_memorize_ms) {
+		Stop(now_ms);
 		Sit();
-		return true;
+		return GemState::Busy;
 	}
+	return GemState::Ready;
+}
+
+bool Bot::Buff(uint64_t now_ms)
+{
+	if (m_job.kind != Job::Kind::Cast || (m_job.use != SpellUse::Buff && m_job.use != SpellUse::Cure) || m_job.fighting)
+		return false;
+	ZoneSession &zone = m_connection.Zone();
+	const bool cure = m_job.use == SpellUse::Cure;
+	const SpellInfo *spell = m_spells->Find(m_job.spell);
+	const bool pet = spell && BuffKindOf(*spell, zone.Profile().level) == BuffKind::Pet;
+	if (const GemState state = GetInGem(pet ? "for a pet" : (cure ? "to cure " : "to buff ") + m_job.target_name, now_ms); state != GemState::Ready)
+		return state == GemState::Busy;
+	Stop(now_ms);
 	if (m_job.target != zone.MySpawnId()) {
 		auto it = zone.Spawns().find(m_job.target);
 		if (it == zone.Spawns().end() || it->second.npc != 0) {
@@ -1165,7 +1291,7 @@ bool Bot::Buff(uint64_t now_ms)
 	if (now_ms < m_next_cast_ms || now_ms - m_stopped_ms < 400)
 		return true;
 	m_doing.clear();
-	Do(pet ? "summoning a pet" : "buffing " + m_job.target_name, m_job.why);
+	Do(pet ? "summoning a pet" : (cure ? "curing " : "buffing ") + m_job.target_name, m_job.why);
 	m_gem_used_ms[m_job.gem] = now_ms;
 	BeginCast(now_ms);
 	return true;
@@ -1205,7 +1331,7 @@ std::vector<int> Bot::WantedSpells() const
 	for (int16_t id : me.spell_book)
 		if (const SpellInfo *spell = m_spells->Find(id))
 			known.push_back(spell);
-	return ChooseGems(known, me.class_id, me.level);
+	return ChooseGems(known, me.class_id, me.level, [this](const SpellInfo &spell) { return HasReagents(spell); });
 }
 
 bool Bot::Scribe(uint64_t now_ms)
@@ -1308,6 +1434,8 @@ bool Bot::Memorize(uint64_t now_ms)
 			zone.MemorizeSpell(gem, me.mem_spells[gem], 2);
 		zone.MemorizeSpell(gem, spell, 1);
 		m_next_memorize_ms = now_ms + 5000; // about a player's time at the book
+		if (info)
+			m_gem_ready_ms[gem] = ReadyOnceMemorized(*info, now_ms);
 		return true;
 	}
 	return false;

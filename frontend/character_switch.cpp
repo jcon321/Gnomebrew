@@ -61,6 +61,8 @@ void FrontEnd::BotFrame()
 	m_ui.bots.frame(you);
 	if (std::string roster; m_ui.bots.roster_changed(roster))
 		SaveSetting("SinglePlayer", "Bots", roster);
+	if (std::string choices; m_ui.bots.buff_choices_changed(choices))
+		SaveSetting("SinglePlayer", "BotBuffs", choices);
 	for (const std::string &name : m_ui.bots.deleted())
 		if (m_bot_groups.Forget(name)) {
 			SaveSetting("SinglePlayer", "BotGroups", m_bot_groups.Write());
@@ -117,6 +119,14 @@ void FrontEnd::BotCommand(const std::string &args)
 			ChatOut(one.empty() ? "Your bots cast the buffs they can, once there's no fight and you stand still."
 			                    : "They cast the buffs they can, once there's no fight and you stand still.", ChatType::Default);
 	}
+	else if (what == "buffs" && !name.empty())
+		BotBuffsCommand(name, rest);
+	else if (what == "rez" || what == "raise") {
+		if (std::string why = m_ui.bots.raise(); !why.empty())
+			answer(why);
+		else
+			ChatOut("Your bots resurrect whoever of you has a corpse near them, once there's no fight.", ChatType::Default);
+	}
 	else if (what == "stay" || what == "follow" || what == "active" || what == "permissive" || what == "passive") {
 		std::string why = what == "stay" || what == "follow" ? m_ui.bots.stay(one, what == "stay")
 			: m_ui.bots.stance(one, what == "active" ? BotStance::Active : what == "passive" ? BotStance::Passive : BotStance::Permissive);
@@ -162,8 +172,33 @@ void FrontEnd::BotCommand(const std::string &args)
 	}
 	else
 		ChatOut("Usage: /bot (the window), /bot list, /bot add <name> [<class> [race]], /bot invite, come, sync or camp <name or all>, /bot switch or delete <name>, "
-			"/bot buff [name], /bot stay, follow, active, permissive or passive [name], "
+			"/bot buff [name], /bot buffs <name> [<kind> always, never or auto], /bot rez, /bot stay, follow, active, permissive or passive [name], "
 			"/bot group save, recall or delete <group>, /bot group, /bot log [count]", ChatType::Default);
+}
+
+void FrontEnd::BotBuffsCommand(const std::string &name, const std::string &rest)
+{
+	const bool all = Lower(name) == "all";
+	auto bot = std::find_if(m_bot_infos.begin(), m_bot_infos.end(), [&](const BotHooks::Info &b) { return Lower(b.name) == Lower(name); });
+	if (!rest.empty()) { // "resist fire always"
+		const size_t space = rest.find_last_of(' ');
+		const std::string choice = Lower(space == std::string::npos ? "" : rest.substr(space + 1)), kind = Lower(rest.substr(0, space));
+		if (std::string why = m_ui.bots.choose_buff(all ? "" : name, kind, choice); !why.empty())
+			ChatOut(why, ChatType::Red);
+		else
+			ChatOut((all ? "All your bots" : bot != m_bot_infos.end() ? bot->name : name) + ": " + kind + ", " + choice + ".", ChatType::Default);
+		return;
+	}
+	if (all || bot == m_bot_infos.end() || !bot->online || bot->you) {
+		ChatOut(all ? "Whose buffs?  /bot buffs <name>" : bot == m_bot_infos.end() ? "There's no bot called " + name + "." : bot->you
+			? "You're playing " + bot->name + "." : bot->name + " is offline.", ChatType::Red);
+		return;
+	}
+	const auto rows = BuffChoices(*bot);
+	if (rows.empty())
+		ChatOut(bot->name + " has no buffs to cast.", ChatType::Default);
+	for (const auto &row : rows)
+		ChatOut(row[0] + ": " + row[1] + (row[2].empty() ? "" : ", " + row[2]), ChatType::Default);
 }
 
 BotHooks::Login FrontEnd::BotLogin() const

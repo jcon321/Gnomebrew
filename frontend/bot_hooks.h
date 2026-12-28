@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -26,6 +27,9 @@ struct BotOrders
 {
 	BotStance stance = BotStance::Active;
 	bool stay = false; // where it is, rather than follow
+	// By kind (BuffKindName): true, it casts them before any other bot does, and a resist or a rune on everyone, called for or
+	// not; false, never. The rest as the brain sees fit. Kept, unlike the others.
+	std::map<std::string, bool> buffs;
 };
 
 struct BotHooks
@@ -70,6 +74,7 @@ struct BotHooks
 		bool you = false;    // you play it just now
 		bool deleting = false;
 		BotOrders orders;
+		std::vector<std::pair<std::string, std::string>> buffs; // the kinds it can cast here, and with what
 		uint32_t zone = 0;   // 0 between zones, or not in one yet
 		std::string place, doing;
 		int hp = -1, mana = -1; // percent; -1 no telling, or it has none
@@ -82,6 +87,9 @@ struct BotHooks
 	std::function<std::string(const std::string &name)> come; // to you, from anywhere; "" all of them
 	std::function<std::string(const std::string &name)> sync; // up to your level, skills too; "" all of them
 	std::function<std::string(const std::string &name)> buff; // casts all the buffs it can now; "" all of them
+	std::function<std::string()> raise; // resurrects everyone of yours whose corpse is near
+	// Which buffs one casts: a kind by its name, and "always", "never" or "auto" (as the brain sees fit).
+	std::function<std::string(const std::string &name, const std::string &kind, const std::string &choice)> choose_buff;
 	std::function<std::string(const std::string &name, BotStance)> stance; // "" all of them
 	std::function<std::string(const std::string &name, bool stay)> stay;   // or follow again; "" all of them
 	std::function<std::string(const std::string &name)> dismiss; // "" all of them
@@ -97,6 +105,8 @@ struct BotHooks
 	// The bots there are, as Gnomebrew.ini keeps them: what it had, and what to keep now (false: no change).
 	std::function<void(const std::string &)> set_roster;
 	std::function<bool(std::string &)> roster_changed;
+	std::function<void(const std::string &)> set_buff_choices; // the same for choose_buff's
+	std::function<bool(std::string &)> buff_choices_changed;
 	std::function<std::vector<Note>(uint64_t after)> notes; // the latest there are, after that serial
 	std::function<std::vector<std::string>()> news; // what's happened since the last call
 

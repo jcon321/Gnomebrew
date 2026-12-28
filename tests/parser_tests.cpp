@@ -2962,6 +2962,280 @@ TEST(BrainLeadsPets)
 	CHECK(decide()[Nec].pet_taunts);
 }
 
+// Damage over time: worth its mana only on what lives to take it.
+TEST(BrainCastsDamageOverTime)
+{
+	enum : uint16_t { War = 1, Nec, Shm, Enc, A = 50, B };
+	uint64_t now = 100000;
+	BrainSpell dot = GemOf(SpellUse::Dot, 30, 100), other = GemOf(SpellUse::Dot, 20, 100), nuke = GemOf(SpellUse::Nuke, 150, 100);
+	dot.ticks = other.ticks = 10;
+	auto party = [&](float lost, int hp) {
+		Picture p;
+		p.now_ms = now;
+		p.members = {MemberOf(War, "War", 1), MemberOf(Nec, "Nec", 11, {dot, other, nuke}), MemberOf(Shm, "Shm", 10, {dot}),
+			MemberOf(Enc, "Enc", 14, {GemOf(SpellUse::Mez, 30), GemOf(SpellUse::Root, 60)})};
+		p.enemies = {EnemyOf(A, War, now)};
+		p.enemies[0].hitting_since = 1;
+		p.enemies[0].hp = hp;
+		p.enemies[0].lost_per_s = lost;
+		return p;
+	};
+	// Slowly: the strongest first, and each once from whoever it is.
+	Picture p = party(1, 90);
+	auto jobs = Brain().Decide(p);
+	CHECK(jobs[Nec].use == SpellUse::Dot && jobs[Nec].spell == dot.spell && jobs[Shm].spell == dot.spell);
+	p.enemies[0].dots = {{dot.spell, Nec, now + 50000}};
+	jobs = Brain().Decide(p);
+	CHECK(jobs[Nec].spell == other.spell && jobs[Shm].spell == dot.spell);
+	p.enemies[0].dots.push_back({other.spell, Nec, now + 50000});
+	CHECK(Brain().Decide(p)[Nec].spell == nuke.spell);
+	// One on its way counts as there, with what the spells say of each other.
+	p = party(1, 90);
+	p.members[1].casting = true, p.members[1].cast_use = SpellUse::Dot, p.members[1].cast_target = A, p.members[1].cast_spell = dot.spell;
+	Brain picky;
+	picky.stacks = [](const std::vector<EnemyDot> &there, int, uint16_t) { return there.empty(); };
+	CHECK(picky.Decide(p)[Shm].kind == Job::Kind::None);
+	// It dies too soon, or shrugs it off.
+	CHECK(Brain().Decide(party(4, 60))[Nec].spell == nuke.spell && Brain().Decide(party(4, 60))[Shm].kind == Job::Kind::None);
+	p = party(1, 90);
+	p.enemies[0].resisted_dots[dot.spell] = 3;
+	CHECK(Brain().Decide(p)[Nec].spell == other.spell);
+	// A mez wouldn't hold one that's being hurt.
+	p = party(1, 90);
+	p.enemies.push_back(EnemyOf(B, Enc, now));
+	p.enemies[1].at = {60, 0, 0}; // still on its way
+	CHECK(Brain().Decide(p)[Enc].use == SpellUse::Mez);
+	p.enemies[1].dots = {{dot.spell, Nec, now + 50000}};
+	CHECK(Brain().Decide(p)[Enc].use == SpellUse::Root);
+}
+
+TEST(BrainCures)
+{
+	enum : uint16_t { War = 1, Clr, Enc, A = 50 };
+	uint64_t now = 100000;
+	Picture p;
+	BrainSpell weak = GemOf(SpellUse::Cure, 1001, 20), strong = GemOf(SpellUse::Cure, 1036, 100);
+	weak.gem = 4, strong.gem = -1, strong.ready = false;
+	p.members = {MemberOf(War, "War", 1), MemberOf(Clr, "Clr", 2, {GemOf(SpellUse::Heal, 400)}), MemberOf(Enc, "Enc", 14)};
+	p.members[1].cures = {weak, strong};
+	Ailment poison;
+	poison.spell = 900, poison.ticks = 20, poison.damage = 20, poison.name = "Venom";
+	Brain brain;
+	std::string said;
+	brain.note = [&](const std::string &what, const std::string &) { said += what + "\n"; };
+	brain.casts_to_cure = [&](int cure, const Ailment &a) { return a.spell != 900 ? 0 : cure == weak.spell ? 3 : 1; };
+	auto decide = [&] { p.now_ms = now += 2000; return brain.Decide(p); };
+	CHECK(decide()[Clr].kind == Job::Kind::None);
+	p.members[2].ailments = {poison};
+	Job job = decide()[Clr];
+	CHECK(job.use == SpellUse::Cure && job.target == Enc && job.spell == weak.spell); // it's in a gem
+	poison.damage = 50;
+	p.members[0].ailments = {poison};
+	CHECK(decide()[Clr].target == War);
+	// In a fight only what's worth it, from the gems.
+	p.enemies = {EnemyOf(A, War, now)};
+	CHECK(decide()[Clr].target == War);
+	p.members[0].ailments[0].damage = 2;
+	p.members[2].ailments.clear();
+	CHECK(decide()[Clr].kind == Job::Kind::None);
+	p.members[0].ailments[0].hinders = true;
+	CHECK(decide()[Clr].target == War);
+	p.members[1].cures = {strong};
+	CHECK(decide()[Clr].kind == Job::Kind::None);
+	p.enemies.clear();
+	p.members[1].mana = p.members[1].max_mana / 5;
+	CHECK(decide()[Clr].spell == strong.spell);
+	// A heal is more urgent; and one that never takes is left.
+	p.members[0].hp = 100;
+	CHECK(decide()[Clr].use == SpellUse::Heal);
+	p.members[0].hp = 1000;
+	int casts = 0;
+	for (; casts < 10 && decide()[Clr].use == SpellUse::Cure; ++casts)
+		brain.CureCast(War, strong.spell, true, now);
+	CHECK(casts == 3 && said.find("no cure for War's Venom") != std::string::npos);
+	p.members[0].ailments.clear();
+	decide();
+	p.members[0].ailments = {poison}; // again
+	CHECK(decide()[Clr].use == SpellUse::Cure);
+}
+
+TEST(BrainRaisesTheDead)
+{
+	enum : uint16_t { You = 1, War, Clr, Pal, C1 = 70, C2 };
+	uint64_t now = 100000;
+	Picture p;
+	BrainSpell high = GemOf(SpellUse::Raise, 90, 700), low = GemOf(SpellUse::Raise, 35, 300);
+	high.gem = low.gem = -1;
+	p.members = {MemberOf(War, "War", 1), MemberOf(Clr, "Clr", 2), MemberOf(Pal, "Pal", 3), MemberOf(You, "You", 9, {}, false)};
+	p.members[1].raises = {high}, p.members[2].raises = {low};
+	BrainCorpse wizard, you;
+	wizard.id = C1, wizard.name = "Wiz", wizard.class_id = 12, wizard.ready = true;
+	you.id = C2, you.name = "Gone", you.players = you.ready = true;
+	p.corpses = {wizard, you};
+	Brain brain;
+	auto decide = [&] { p.now_ms = now += 250; return brain.Decide(p); };
+	auto jobs = decide();
+	CHECK(jobs[Clr].use == SpellUse::Raise && jobs[Clr].target == C2 && jobs[Pal].target == C1); // the player first, by the best
+	p.corpses[1].here = true; // walked back already
+	CHECK(decide()[Clr].target == C1);
+	p.corpses[1].here = false;
+	// Not in a fight, nor for one who isn't there to say yes; it saves its mana for it.
+	p.enemies = {EnemyOf(50, War, now)};
+	CHECK(decide()[Clr].use != SpellUse::Raise);
+	p.enemies.clear();
+	p.corpses = {wizard};
+	p.corpses[0].ready = false;
+	CHECK(decide()[Clr].kind == Job::Kind::None);
+	p.corpses[0].ready = true;
+	p.members[1].mana = 600;
+	CHECK(decide()[Clr].kind == Job::Kind::None);
+	p.members[1].mana = 1000;
+	CHECK(decide()[Clr].target == C1);
+	// Asked, they've a minute; twice, and it's left.
+	brain.RaiseCast(C1, true, now);
+	jobs = decide();
+	CHECK(jobs[Clr].kind == Job::Kind::None && jobs[Pal].kind == Job::Kind::None);
+	now += 60000;
+	CHECK(decide()[Clr].target == C1);
+	brain.RaiseCast(C1, true, now);
+	now += 60000;
+	CHECK(decide()[Clr].kind == Job::Kind::None);
+	brain.RaiseAgain();
+	CHECK(decide()[Clr].target == C1);
+	CHECK(CorpseOwner("Fernleaf's corpse12") == "Fernleaf" && CorpseOwner("a_gnoll's_corpse3").empty() && CorpseOwner("Fernleaf").empty());
+}
+
+TEST(BrainBuffsInAFight)
+{
+	enum : uint16_t { War = 1, Clr, Shm, Rog, A = 50 };
+	auto buff = [](int spell, BuffKind kind, int amount) {
+		BuffSpell b;
+		b.spell = spell, b.kind = kind, b.amount = amount, b.gem = 5, b.mana = 50, b.ready = true, b.ticks = 20, b.range = 100, b.name = BuffKindName(kind);
+		return b;
+	};
+	uint64_t now = 100000;
+	Picture p;
+	p.members = {MemberOf(War, "War", 1), MemberOf(Clr, "Clr", 2, {GemOf(SpellUse::Heal, 400)}), MemberOf(Shm, "Shm", 10), MemberOf(Rog, "Rog", 9)};
+	for (BrainMember &m : p.members)
+		m.buffs_known = true;
+	p.members[1].buff_spells = {buff(10, BuffKind::Regrowth, 100)};
+	p.members[2].buff_spells = {buff(11, BuffKind::Battle, 100), buff(12, BuffKind::Rune, 300)};
+	p.enemies = {EnemyOf(A, War, now)};
+	Brain brain;
+	brain.fit = [](const BrainMember &on, const BuffSpell &b, const BrainMember &) {
+		BuffFit f;
+		f.lands = true;
+		for (const ZoneBuff &old : on.buffs)
+			if (old.type != 0 && old.spell == b.spell)
+				f.have = b.amount;
+		return f;
+	};
+	auto decide = [&] { p.now_ms = now += 250; return brain.Decide(p); };
+	auto jobs = decide();
+	CHECK(jobs[Clr].kind == Job::Kind::None && jobs[Shm].use == SpellUse::Buff && jobs[Shm].spell == 11 && jobs[Shm].target == War && jobs[Shm].fighting);
+	p.members[0].buffs[0].type = 2, p.members[0].buffs[0].spell = 11;
+	CHECK(decide()[Shm].target == Rog);
+	p.members[3].buffs[0].type = 2, p.members[3].buffs[0].spell = 11;
+	CHECK(decide()[Shm].kind == Job::Kind::None);
+	p.members[0].damage_per_s = 20;
+	CHECK(decide()[Shm].spell == 12);
+	p.members[2].buff_choices["rune"] = false;
+	CHECK(decide()[Shm].kind == Job::Kind::None);
+	p.members[0].hp = 850; // not enough for a heal
+	CHECK(decide()[Clr].use == SpellUse::Buff && brain.Decide(p)[Clr].spell == 10);
+	p.members[0].hp = 100;
+	CHECK(decide()[Clr].use == SpellUse::Heal);
+	p.members[0].hp = 850;
+	p.enemies[0].hp = 10; // it's as good as over
+	CHECK(decide()[Clr].kind == Job::Kind::None);
+}
+
+// /bot buffs: who casts what, and the resists.
+TEST(BrainMindsWhoCastsWhat)
+{
+	enum : uint16_t { War = 1, Clr, Shm, Wiz };
+	auto buff = [](int spell, BuffKind kind, int amount) {
+		BuffSpell b;
+		b.spell = spell, b.kind = kind, b.amount = amount, b.gem = 5, b.mana = 50, b.ready = true, b.ticks = 100, b.range = 100, b.name = BuffKindName(kind);
+		return b;
+	};
+	uint64_t now = 100000;
+	Picture p;
+	p.members = {MemberOf(War, "War", 1), MemberOf(Clr, "Clr", 2), MemberOf(Shm, "Shm", 10), MemberOf(Wiz, "Wiz", 12)};
+	for (BrainMember &m : p.members)
+		m.buffs_known = true;
+	p.members[1].buff_spells = {buff(10, BuffKind::Health, 200)};
+	p.members[2].buff_spells = {buff(11, BuffKind::Health, 100)};
+	Brain brain;
+	brain.fit = [&](const BrainMember &on, const BuffSpell &b, const BrainMember &) {
+		BuffFit f;
+		f.lands = true;
+		for (const ZoneBuff &old : on.buffs)
+			if (old.type != 0 && old.spell == b.spell)
+				f.have = b.amount, f.left = 100, f.same = true;
+		return f;
+	};
+	auto decide = [&] { p.now_ms = now += 250; return brain.Decide(p); };
+	decide();
+	now += 3000;
+	auto jobs = decide();
+	CHECK(jobs[Clr].spell == 10 && jobs[Shm].kind == Job::Kind::None); // whoever does it best
+	p.members[1].buff_choices["health"] = false;
+	jobs = decide();
+	CHECK(jobs[Clr].kind == Job::Kind::None && jobs[Shm].spell == 11);
+	p.members[1].buff_choices.clear();
+	p.members[2].buff_choices["health"] = true;
+	jobs = decide();
+	CHECK(jobs[Clr].kind == Job::Kind::None && jobs[Shm].spell == 11);
+	// A resist: the tank's once it's called for, or everyone's when they're told.
+	p.members[1].buff_spells = {buff(12, BuffKind::ResistFire, 30)};
+	p.members[2].buff_spells.clear();
+	CHECK(decide()[Clr].kind == Job::Kind::None);
+	p.thrown[1] = true;
+	CHECK(decide()[Clr].spell == 12 && brain.Decide(p)[Clr].target == War);
+	p.members[0].buffs[0].type = 2, p.members[0].buffs[0].spell = 12;
+	CHECK(decide()[Clr].kind == Job::Kind::None);
+	p.thrown[1] = false;
+	p.members[1].buff_choices["resist fire"] = true;
+	CHECK(decide()[Clr].spell == 12);
+
+	std::map<std::string, BotOrders> orders = ReadBuffChoices("Clr:haste=0:resist fire=1,Shm:nonsense=1:rune=2,Enc:rune=1");
+	CHECK(orders.size() == 2 && orders["Clr"].buffs.size() == 2 && !orders["Clr"].buffs["haste"] && orders["Enc"].buffs["rune"]);
+	CHECK(WriteBuffChoices(orders) == "Clr:haste=0:resist fire=1,Enc:rune=1");
+	for (int k = 1; k <= static_cast<int>(LastBuffKind); ++k)
+		CHECK(BuffKindNamed(BuffKindName(static_cast<BuffKind>(k))) == static_cast<BuffKind>(k));
+}
+
+// Cures, damage over time and resurrections as the spell file has them, by the zone's rules.
+TEST(AilmentsFromTheSpellFile)
+{
+	const char *dir = std::getenv("MYCLIENT_EQDIR");
+	SpellFile spells;
+	if (!dir || !spells.Load(std::string(dir) + "/spells_en.txt"))
+		return;
+	auto use = [&](int id) { return UseOf(*spells.Find(id), 60); };
+	CHECK(use(436) == SpellUse::Dot && PowerOf(*spells.Find(436), 60) == 146 && use(392) == SpellUse::Raise && PowerOf(*spells.Find(392), 60) == 90);
+	CHECK(use(203) == SpellUse::Cure && use(98) == SpellUse::Cure && use(13) == SpellUse::Heal && use(1526) == SpellUse::None);
+	CHECK(CuresWhat(*spells.Find(203)) == CuresPoison && CuresWhat(*spells.Find(98)) == CuresDisease);
+	// Envenomed Bolt has 10 counters in its first place: a weak cure can't touch them, Abolish Poison takes them at once.
+	CHECK(CastsToCure(*spells.Find(203), *spells.Find(436), 50) == 0 && CastsToCure(*spells.Find(97), *spells.Find(436), 50) == 1);
+	CHECK(CastsToCure(*spells.Find(98), *spells.Find(436), 50) == 0);
+	ZoneBuff buffs[ZoneProfile::BuffSlots];
+	buffs[3].type = 2, buffs[3].spell = 436, buffs[3].level = 50, buffs[3].duration = 6;
+	buffs[4].type = 2, buffs[4].spell = 278, buffs[4].level = 50, buffs[4].duration = 90;
+	const std::vector<Ailment> ailments = AilmentsOf(spells, buffs);
+	CHECK(ailments.size() == 1 && ailments[0].damage == 146 && ailments[0].ticks == 6 && !ailments[0].hinders);
+	// The same from two of us, not twice from one; and two of the Darkness line slow it down alike.
+	const SpellInfo *bolt = spells.Find(436), *engulfing = nullptr, *dooming = nullptr;
+	for (int id = 1; id < 4000; ++id)
+		if (const SpellInfo *spell = spells.Find(id)) {
+			engulfing = spell->name == "Engulfing Darkness" ? spell : engulfing;
+			dooming = spell->name == "Dooming Darkness" ? spell : dooming;
+		}
+	CHECK(DotsStack(*bolt, *bolt, false) && !DotsStack(*bolt, *bolt, true));
+	CHECK(engulfing && dooming && !DotsStack(*engulfing, *dooming, true) && DotsStack(*bolt, *dooming, true) && !DotsStack(*dooming, *dooming, false));
+}
+
 // The real spells: what each is, what stacks, and that casting for everyone comes to an end.
 TEST(BuffsFromTheSpellFile)
 {
@@ -2973,7 +3247,9 @@ TEST(BuffsFromTheSpellFile)
 	CHECK(kind(312) == BuffKind::Health && kind(488) == BuffKind::Symbol && kind(19) == BuffKind::Armor && kind(174) == BuffKind::Mana);
 	CHECK(kind(171) == BuffKind::Haste && kind(159) == BuffKind::Strength && kind(157) == BuffKind::Dexterity && kind(356) == BuffKind::DamageShield);
 	CHECK(kind(278) == BuffKind::Speed && kind(67) == BuffKind::SelfShield && kind(1447) == BuffKind::Health);
-	for (int id : {582, 42, 261, 86, 484, 210, 1598, 208, 47, 1576, 207, 224}) // illusions, runes, lulls, short ones, resists...
+	CHECK(kind(484) == BuffKind::Rune && kind(1598) == BuffKind::Battle && kind(1444) == BuffKind::Regrowth);
+	CHECK(kind(224) == BuffKind::ResistFire && kind(61) == BuffKind::ResistCold && kind(228) == BuffKind::ResistMagic);
+	for (int id : {582, 42, 261, 86, 210, 208, 47, 1576, 207}) // illusions, lulls, what's for a moment...
 		CHECK(kind(id) == BuffKind::None);
 	for (int id : {338, 443, 316, 1404, 1678, 164, 1475, 2612, 2632})
 		CHECK(kind(id) == BuffKind::Pet);
@@ -3003,11 +3279,13 @@ TEST(BuffsFromTheSpellFile)
 	auto free = [](const SpellInfo &s) { return s.components[0] <= 0; };
 	const bool show = std::getenv("MYCLIENT_SHOW_GEMS") != nullptr;
 	for (int level : {5, 12, 20, 34, 50, 60})
-		for (bool carried : {false, true}) {
+		for (int with : {0, 1, 2}) { // reagents, and every resist called for
+			const bool carried = with != 0;
 			// Every class that buffs, casting on each other until there's nothing left to do.
 			std::vector<int> classes = {1, 2, 14, 10, 6, 13, 12};
 			Picture p;
 			p.now_ms = 100000;
+			p.thrown.fill(with == 2);
 			for (size_t i = 0; i < classes.size(); ++i) {
 				BrainMember m = MemberOf(static_cast<uint16_t>(i + 1), ClassName(static_cast<uint8_t>(classes[i])), classes[i]);
 				m.level = level;
@@ -3050,7 +3328,7 @@ TEST(BuffsFromTheSpellFile)
 							}
 				}
 			}
-			CHECK(!busy && casts > 0 && casts < 90);
+			CHECK(!busy && casts > 0 && casts < (with == 2 ? 130 : 90));
 			if (show)
 				for (const BrainMember &m : p.members) {
 					printf("%d%s %s (%d casts):", level, carried ? " with reagents" : "", m.name.c_str(), casts);
@@ -3076,7 +3354,7 @@ TEST(GemsForEachClass)
 				if (const SpellInfo *spell = spells.Find(id); spell && spell->ClassLevel(cls) <= level)
 					known.push_back(spell);
 			std::vector<int> gems = ChooseGems(known, cls, level);
-			CHECK((!gems.empty() || (cls == 14 && level == 1)) && gems.size() <= 8); // an enchanter starts with none of these
+			CHECK((!gems.empty() || (cls == 14 && level == 1)) && gems.size() <= static_cast<size_t>(MostGems)); // an enchanter starts with none of these
 			if (std::getenv("MYCLIENT_SHOW_GEMS")) {
 				printf("%s %d:", ClassName(static_cast<uint8_t>(cls)), level);
 				for (int id : gems)

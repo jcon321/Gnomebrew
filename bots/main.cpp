@@ -54,6 +54,8 @@ namespace
 			"      died NAME S       fail unless the bot has died since the start, and is in a zone again, in S\n"
 			"      drill on|off      the bots cast their cheapest heal on us over and over\n"
 			"      come, sync, buff  as /bot come all, sync all and buff all\n"
+			"      rez               as /bot rez\n"
+			"      choose KIND C     as /bot buffs all: C is always, never or auto\n"
 			"      stay, follow      as /bot stay and /bot follow\n"
 			"      walls [N]         with --maps: how often each bot has gone through a wall since the last one (over N:\n"
 			"                        fail), and how often it was under the ground\n"
@@ -273,6 +275,27 @@ namespace
 						bot->Sync(zone.Profile().level, leader.Account().character, now_ms);
 					else
 						party.TopUp(*bot, now_ms);
+				}
+				return Done();
+			}
+			if (verb == "rez") {
+				const std::string why = party.RaiseAll(now_ms);
+				return why.empty() ? Done() : Fail(why);
+			}
+			if (verb == "choose") {
+				const std::string text = rest();
+				const size_t space = text.find_last_of(' ');
+				const BuffKind kind = BuffKindNamed(text.substr(0, space));
+				const std::string choice = space == std::string::npos ? "" : text.substr(space + 1);
+				if (kind == BuffKind::None || (choice != "always" && choice != "never" && choice != "auto"))
+					return Fail("a kind of buff, then always, never or auto");
+				for (auto &bot : party.Bots()) {
+					BotOrders orders = bot->Orders();
+					if (choice == "auto")
+						orders.buffs.erase(BuffKindName(kind));
+					else
+						orders.buffs[BuffKindName(kind)] = choice == "always";
+					party.Order(*bot, orders);
 				}
 				return Done();
 			}

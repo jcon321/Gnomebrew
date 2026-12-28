@@ -37,6 +37,17 @@ public:
 	Bot &AddBot(const BotAccount &account);
 	void TopUp(const Bot &bot, uint64_t now_ms); // buffs for everyone here, though there's time left on them
 	void Order(Bot &bot, const BotOrders &orders); // kept by its character
+	const std::map<std::string, BotOrders> &Orders() const { return m_orders; }
+	void SetOrders(std::map<std::string, BotOrders> orders) { m_orders = std::move(orders); } // before there's any bot
+	void Forget(const std::string &name) { m_orders.erase(name); }
+	using BuffKinds = std::vector<std::pair<std::string, std::string>>; // BotHooks::Info's
+	BuffKinds BuffKindsOf(const std::string &name) const
+	{
+		auto it = m_buff_kinds.find(name);
+		return it != m_buff_kinds.end() ? it->second : BuffKinds();
+	}
+	// Everyone of ours whose corpse lies in a zone with a bot who can resurrect, the ones who are here again too; else why not.
+	std::string RaiseAll(uint64_t now_ms);
 
 	bool Start(uint64_t now_ms); // false: one of them wasn't for a local server
 	void Step(uint64_t now_ms);  // call it about every 50 ms
@@ -63,8 +74,20 @@ private:
 		ZoneWatch watch;
 		Brain brain;
 		uint64_t next_ms = 0;
+		uint64_t raise_all_until = 0; // the player's asked
+		std::set<uint16_t> raised;    // corpses that have had one: they stay where they are
 	};
 	std::map<uint32_t, Mind> m_minds;
+	std::vector<BrainCorpse> CorpsesIn(uint32_t zone, const std::vector<const ZoneSession *> &sessions, Mind &mind, uint64_t now_ms);
+
+	// Who's died, and hasn't been back since: they're resurrected without being told. By name, the last time only.
+	struct Fallen
+	{
+		uint32_t zone = 0;
+		uint16_t corpse = 0;
+		uint64_t ms = 0;
+	};
+	std::map<std::string, Fallen> m_fallen;
 
 	const SpellFile *m_spells;
 	Log m_log;
@@ -77,6 +100,7 @@ private:
 	Buffs m_leader_buffs; // of a leader that's run here
 	bool m_leader_dead = false; // going home isn't a way to follow
 	std::map<uint32_t, Crossing> m_crossings;
+	std::map<std::string, BuffKinds> m_buff_kinds; // as of the last look
 	std::map<std::string, BotOrders> m_orders;
 	std::vector<std::unique_ptr<Bot>> m_bots;
 };

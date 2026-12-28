@@ -2,8 +2,8 @@
 
 // The bots' window (ours: HeadlessClientBots.md): /bot. One of eqgame's own kind, so it moves, sizes,
 // minimizes, fades, locks and is kept in the character's layout as the others are; its screen is written here,
-// from the skin's own pieces. Four pages: the bots there are and what they're doing, the groups kept, making a
-// new one, and the brain's log. Each button is a /bot command.
+// from the skin's own pieces. Five pages: the bots there are and what they're doing, which buffs each casts, the
+// groups kept, making a new one, and the brain's log. Each button is a /bot command.
 //
 // Its background can be made see-through by itself, its text left as it is (the window menu's Alpha takes the
 // text along): the log page's slider, kept as [BotsWindow] Background in the character's layout. So are the Bots
@@ -30,6 +30,9 @@ struct BotRow
 };
 // By a column: levels and percents as numbers, blanks last either way round, and by name where they're the same.
 void SortBotRows(std::vector<BotRow> &rows, int column, bool down);
+
+// What one can cast, and what it's been told not to: the kind, always, never or auto, and the spell.
+std::vector<std::vector<std::string>> BuffChoices(const BotHooks::Info &bot);
 
 class BotsWindow
 {
@@ -58,6 +61,8 @@ public:
 private:
 	std::string Selected(const char *list) const; // the row's first column
 	void ShowBots();
+	void ShowBuffs(); // of the one picked on its page
+	const BotHooks::Info *BuffsBot() const;
 	void SortBy(int column); // the other way round if it's by that already
 	void ShowOffline(bool show);
 	void Keep(const char *key, const std::string &value);

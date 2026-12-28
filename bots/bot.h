@@ -77,15 +77,17 @@ public:
 	// A spell of ours at an enemy that went off since the last call, for the watch to see if it lands.
 	const Buffs &OnUs() const { return m_buffs; }
 	uint16_t Fighting() const { return m_enemy; } // whom we swing at, 0 nobody
-	// A buff of ours that's over, for the brain: on whom, and whether it went off.
-	struct BuffDone
+	// A buff, a cure or a resurrection of ours that's over, for the brain: on whom, and whether it went off.
+	struct CastDone
 	{
 		uint16_t target = 0;
 		int spell = 0;
 		bool went_off = false;
+		SpellUse use = SpellUse::None;
 	};
-	std::optional<BuffDone> TakeBuffDone() { return std::exchange(m_buff_done, std::nullopt); }
-	std::optional<std::pair<uint16_t, SpellUse>> TakeWentOff() { return std::exchange(m_went_off, std::nullopt); }
+	std::optional<CastDone> TakeFriendlyDone() { return std::exchange(m_friendly_done, std::nullopt); }
+	std::optional<CastDone> TakeWentOff() { return std::exchange(m_went_off, std::nullopt); }
+	bool Dead() const { return m_dead; }
 	// Each thing we take up, and why: the player's log.
 	std::function<void(const std::string &what, const std::string &why)> on_doing;
 	void Camp();
@@ -142,6 +144,7 @@ private:
 		uint16_t target = 0;
 		bool began = false, went_off = false, stopped = false, drill = false;
 		bool players = false; // begun by the player before a switch: we let it be
+		bool for_fight = false; // a buff that's for the fight we're in
 		uint64_t asked_ms = 0, ends_ms = 0;
 	};
 	struct Hit
@@ -165,6 +168,9 @@ private:
 	void BeginCast(uint64_t now_ms); // the job's
 	void CastLost();                 // it never went off
 	bool Buff(uint64_t now_ms);
+	enum class GemState { Ready, Busy, Never };
+	GemState GetInGem(const std::string &what_for, uint64_t now_ms); // the job's spell, from the book if it has to be
+	void Raised(const std::vector<uint8_t> &answer, uint64_t now_ms); // our own resurrection
 	bool HasReagents(const SpellInfo &spell) const;
 	bool Scribe(uint64_t now_ms);
 	bool Memorize(uint64_t now_ms);
@@ -261,8 +267,14 @@ private:
 	std::map<uint16_t, std::deque<Hit>> m_hits; // damage taken lately, by whom it's done to
 	Job m_job;
 	std::vector<ZoneSession::Event> m_events;
-	std::optional<std::pair<uint16_t, SpellUse>> m_went_off;
-	std::optional<BuffDone> m_buff_done;
+	std::optional<CastDone> m_went_off, m_friendly_done;
+	struct Refused // the zone wouldn't have a spell in a gem
+	{
+		int tries = 0;
+		uint64_t until_ms = 0; // not asked again before
+	};
+	std::map<int, Refused> m_refused;
+	std::vector<uint8_t> m_rez_request; // the question we said yes to: it has the corpse's place
 	uint64_t m_gem_used_ms[ZoneProfile::Gems] = {}; // the last cast from each, for which buff makes room
 	uint16_t m_enemy = 0;    // whom we swing at
 	Flank m_flank;           // the way round behind them

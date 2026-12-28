@@ -57,6 +57,38 @@ std::string WriteRoster(const std::vector<KnownBot> &roster)
 	return text;
 }
 
+std::map<std::string, BotOrders> ReadBuffChoices(const std::string &text)
+{
+	std::map<std::string, BotOrders> orders;
+	std::istringstream in(text);
+	for (std::string entry; std::getline(in, entry, ',');) {
+		std::istringstream fields(entry);
+		std::string name;
+		if (!std::getline(fields >> std::ws, name, ':') || name.empty())
+			continue;
+		for (std::string choice; std::getline(fields, choice, ':');) {
+			const size_t at = choice.find('=');
+			const std::string value = at != std::string::npos ? choice.substr(at + 1) : "";
+			if (const BuffKind kind = BuffKindNamed(choice.substr(0, at)); kind != BuffKind::None && (value == "0" || value == "1"))
+				orders[name].buffs[BuffKindName(kind)] = value == "1";
+		}
+	}
+	return orders;
+}
+
+std::string WriteBuffChoices(const std::map<std::string, BotOrders> &orders)
+{
+	std::string text;
+	for (const auto &[name, order] : orders) {
+		if (order.buffs.empty())
+			continue;
+		text += (text.empty() ? "" : ",") + name;
+		for (const auto &[kind, always] : order.buffs)
+			text += ":" + kind + (always ? "=1" : "=0");
+	}
+	return text;
+}
+
 BotRunner::BotRunner(const SpellFile *spells, Log log)
 	: m_log(std::move(log)), m_party(spells, [this](const std::string &who, const std::string &line) {
 		  m_log("bot " + who + ": " + line);
@@ -126,7 +158,8 @@ void BotRunner::TellNews()
 			if (connection.Deleted()) {
 				m_roster.erase(std::remove_if(m_roster.begin(), m_roster.end(), [&](const KnownBot &k) { return k.name == bot->Name(); }),
 					m_roster.end());
-				m_roster_changed = true;
+				m_roster_changed = m_choices_changed = true;
+				m_party.Forget(bot->Name());
 				std::lock_guard<std::mutex> lock(m_you_mutex);
 				m_deleted.push_back(bot->Name());
 			}
@@ -353,6 +386,36 @@ std::string BotRunner::Order(const std::string &name, const std::function<void(B
 	return {};
 }
 
+std::string BotRunner::ChooseBuff(const std::string &name, const std::string &typed, const std::string &choice)
+{
+	const BuffKind kind = BuffKindNamed(typed);
+	if (kind == BuffKind::None) {
+		std::string all;
+		for (int k = 1; k <= static_cast<int>(LastBuffKind); ++k)
+			all += std::string(all.empty() ? "" : ", ") + BuffKindName(static_cast<BuffKind>(k));
+		return "There's no kind of buff called " + typed + ": " + all + ".";
+	}
+	if (choice != "always" && choice != "never" && choice != "auto")
+		return "Always, never or auto?";
+	std::string why = Order(name, [&](BotOrders &orders) {
+		if (choice == "auto")
+			orders.buffs.erase(BuffKindName(kind));
+		else
+			orders.buffs[BuffKindName(kind)] = choice == "always";
+	});
+	if (why.empty()) {
+		std::lock_guard<std::mutex> lock(m_mutex);
+		m_choices_changed = true;
+	}
+	return why;
+}
+
+std::string BotRunner::RaiseAll()
+{
+	std::lock_guard<std::mutex> lock(m_mutex);
+	return m_party.RaiseAll(NowMs());
+}
+
 std::string BotRunner::Status(const Bot &bot)
 {
 	using State = BotConnection::State;
@@ -418,7 +481,7 @@ std::vector<BotHooks::Info> BotRunner::Infos()
 		you = m_you;
 	}
 	std::vector<BotHooks::Info> infos;
-	auto fill = [](BotHooks::Info &info, const Bot &bot) {
+	auto fill = [this](BotHooks::Info &info, const Bot &bot) {
 		const BotConnection &connection = bot.Connection();
 		using State = BotConnection::State;
 		const State state = connection.GetState();
@@ -426,6 +489,7 @@ std::vector<BotHooks::Info> BotRunner::Infos()
 		info.doing = Status(bot);
 		info.deleting = connection.Deleting();
 		info.orders = bot.Orders();
+		info.buffs = m_party.BuffKindsOf(bot.Name());
 		if (!connection.InZone())
 			return;
 		const ZoneSession &zone = connection.Zone();
@@ -522,6 +586,8 @@ BotHooks BotRunner::Hooks()
 	hooks.come = [this](const std::string &name) { return Come(name); };
 	hooks.sync = [this](const std::string &name) { return Sync(name); };
 	hooks.buff = [this](const std::string &name) { return TopUp(name); };
+	hooks.raise = [this] { return RaiseAll(); };
+	hooks.choose_buff = [this](const std::string &name, const std::string &kind, const std::string &choice) { return ChooseBuff(name, kind, choice); };
 	hooks.dismiss = [this](const std::string &name) { return Dismiss(name); };
 	hooks.stance = [this](const std::string &name, BotStance stance) {
 		return Order(name, [&](BotOrders &orders) { orders.stance = stance; });
@@ -557,6 +623,17 @@ BotHooks BotRunner::Hooks()
 	hooks.set_roster = [this](const std::string &text) {
 		std::lock_guard<std::mutex> lock(m_mutex);
 		m_roster = ReadRoster(text);
+	};
+	hooks.set_buff_choices = [this](const std::string &text) {
+		std::lock_guard<std::mutex> lock(m_mutex);
+		m_party.SetOrders(ReadBuffChoices(text));
+	};
+	hooks.buff_choices_changed = [this](std::string &text) {
+		std::unique_lock<std::mutex> lock(m_mutex, std::try_to_lock);
+		if (!lock || !std::exchange(m_choices_changed, false))
+			return false;
+		text = WriteBuffChoices(m_party.Orders());
+		return true;
 	};
 	hooks.roster_changed = [this](std::string &text) {
 		std::unique_lock<std::mutex> lock(m_mutex, std::try_to_lock); // each frame: never waits for a step

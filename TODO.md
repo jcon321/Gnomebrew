@@ -2123,7 +2123,16 @@ rules of its own.
     - **To do:** the rest of phase 2: camp and crawl, mana breaks, recovering from a wipe.
     - **Done:** buffs out of a fight (`bots/buffing.*`, `Brain::Buff`): health, armor, mana, haste, stats, damage shield, run speed, by what
       stacks, for the group at once when it pays; `/bot buff [NAME]` tops them up.
-    - **To do:** buffs: resists, runes, short ones in a fight, and choosing which each bot casts.
+    - **Done:** buffs: resists against what enemies in the zone cast, runes, and in a fight runes, Avatar's like and heals over time
+      (`Brain::BuffInFight`). Which each bot casts: `/bot buffs NAME KIND always|never|auto` and the window's Buffs page, kept in
+      `[SinglePlayer] BotBuffs`.
+    - **Done:** damage over time (`SpellUse::Dot`): necromancers, shamans and druids, on what lives long enough, by what stacks.
+    - **To do:** damage over time for shadow knights, rangers, beastlords, magicians and enchanters.
+    - **Done:** cures (`bots/curing.*`, `Brain::Cure`): poison, disease, curses and blindness, only with a spell the zone's rule lets work.
+    - **Done:** resurrection (`Brain::Raise`), after a fight or by `/bot rez`; a bot that says yes to one goes back to its corpse (`Bot::Raised`).
+    - **To do:** a resurrected bot loots its corpse and puts its gear on again.
+    - **Not checked:** damage over time from a druid, a shaman or two casters at once; cures of disease, curses and blindness; a paladin's or
+      a necromancer's resurrection, and one after a real wipe; Avatar in a fight; the Buffs page on Windows.
     - **Done:** pets (`BuffKind::Pet`, `Bot::LeadPet`): necromancers, shadow knights, magicians, shamans, druids and beastlords summon their
       best when they carry its reagents, and send it at whom the party fights.
     - **Done:** a bot takes a trade from the player and accepts it by itself, if it has the room.
@@ -2132,7 +2141,7 @@ rules of its own.
     - **Not checked:** pets other than a necromancer's first, one told to taunt or called off a living enemy, and the player's own pet
       bringing the bots into a fight. A trade of a bag, of coins, or of several items.
     - **Not checked:** buffs in a raid (with the game's own player as the leader they're checked).
-    - **To do:** the brain's missing jobs: damage over time, a shadow knight's spells, cures, resurrection, resist debuffs, snares, off-tanks, Lay on Hands, Harm Touch,
+    - **To do:** the brain's missing jobs: a shadow knight's spells, resist debuffs, snares, off-tanks, Lay on Hands, Harm Touch,
       Feign Death, disciplines, bows and throwing. Choosing who tanks: the player does only as a warrior, paladin or shadow knight.
     - **Done:** combat abilities (`frontend/strikes.*`): of those on the one timer (kick, bash, slam, backstab, the monk's), the one worth
       most for its time. A monk's Mend. The player's own character does the same while auto attack's on, Mend aside, with Taunt as a tank
@@ -2142,7 +2151,7 @@ rules of its own.
     - **Done:** the bots' window, Bots page: Show offline, and sorted by a click on a column's heading (the other way round by a second);
       both kept with the character's layout.
     - **Done:** walking bots stay on top of the ground where it bulges between them and where they're going (`Bot::KeepAboveGround`).
-    - **To do:** phase 3's hiring that syncs by itself, a bench, and orders kept from one game to the next.
+    - **To do:** phase 3's hiring that syncs by itself, a bench, and orders other than the buffs kept from one game to the next.
     - **To do:** the later phases.
     - **To do:** the other zone's weather after a switch into it (the bot has had its `OP_Weather`).
     - **To do:** the chat server (UCS) stays logged in as the character first entered with.
@@ -2154,7 +2163,7 @@ rules of its own.
       commands on, and a switch with a pet or
       on a horse.
     - **Left out:** a switch on a boat.
-    - **Not checked:** accepting a resurrection, being charmed or stunned, giving up on an unanswered camp, and `gnomebrew-bots.exe` on
+    - **Not checked:** being charmed or stunned, giving up on an unanswered camp, and `gnomebrew-bots.exe` on
       Windows.
 49. **[UNCHECKED]** **The quest journal** (ours, SINGLE PLAYER only: README's Single player only).
     - **Done:** the quests worked out from the server's scripts and dump (`tools/generate-quest-index.py`, with

@@ -98,6 +98,7 @@ FrontEnd::FrontEnd(FrontEndArt &art, const EqText &strings, TextRenderer &text, 
 {
 	if (IniFile ini; m_ui.bots && !m_config.settings_ini.empty() && ini.Load(m_config.settings_ini)) {
 		m_ui.bots.set_roster(ini.Get("SinglePlayer", "Bots"));
+		m_ui.bots.set_buff_choices(ini.Get("SinglePlayer", "BotBuffs"));
 		m_bot_groups.Read(ini.Get("SinglePlayer", "BotGroups"));
 	}
 	m_skin_name = m_ui.skin;
