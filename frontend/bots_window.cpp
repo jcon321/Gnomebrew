@@ -55,12 +55,12 @@ namespace
 			"BOTW_AllLabel", "BOTW_InviteAll", "BOTW_ComeAll", "BOTW_SyncAll", "BOTW_BuffAll", "BOTW_CampAll",
 			"BOTW_StayAll", "BOTW_FollowAll", "BOTW_ActiveAll", "BOTW_PermissiveAll", "BOTW_PassiveAll"});
 		// Who casts what.
-		x += List(BuffList, 48, {{"Buff", 130}, {"Cast", 60}, {"With", 300}});
+		x += List(BuffList, 48, {{"Buff", 112}, {"Cast", 50}, {"Spell", 190}, {"Group spell", 300}});
 		x += Label("BOTW_BuffLabel", "Bot:", {6, 20, 30, 16});
 		x += Button("BOTW_BuffAlways", "Always", "Casts it before any other bot does; a resist or a rune on everyone, needed or not", {2, 45, 70, 20});
 		x += Button("BOTW_BuffAuto", "Auto", "As the bots see fit: whoever does it best, for whoever needs it", {74, 45, 70, 20});
 		x += Button("BOTW_BuffNever", "Never", "Leaves it to others, or to nobody", {146, 45, 70, 20});
-		x += Combo("BOTW_BuffBot", "Whose buffs to show", {38, 24, 140, 22});
+		x += Combo("BOTW_BuffBot", "Whose buffs to show", {38, 24, 220, 22});
 		x += Page("BOTW_BuffsPage", "Buffs", {BuffList, "BOTW_BuffAlways", "BOTW_BuffAuto", "BOTW_BuffNever", "BOTW_BuffLabel", "BOTW_BuffBot"});
 		// The groups kept.
 		x += List(GroupList, 48, {{"Group", 130}, {"Bots", 500}});
@@ -147,19 +147,27 @@ void SortBotRows(std::vector<BotRow> &rows, int column, bool down)
 	});
 }
 
-std::vector<std::vector<std::string>> BuffChoices(const BotHooks::Info &bot)
+std::string BuffTitle(std::string kind)
 {
-	std::vector<std::vector<std::string>> rows;
+	for (size_t i = 0; i < kind.size(); ++i)
+		if ((i == 0 || kind[i - 1] == ' ') && kind.compare(i, 5, "over ") != 0)
+			kind[i] = static_cast<char>(std::toupper(static_cast<unsigned char>(kind[i])));
+	return kind;
+}
+
+std::vector<BuffRow> BuffChoices(const BotHooks::Info &bot)
+{
+	std::vector<BuffRow> rows;
 	auto choice = [&](const std::string &kind) {
 		auto it = bot.orders.buffs.find(kind);
 		return it == bot.orders.buffs.end() ? "auto" : it->second ? "always" : "never";
 	};
-	for (const auto &[kind, spell] : bot.buffs)
-		rows.push_back({kind, choice(kind), spell});
-	for (const auto &told : bot.orders.buffs) { // that it can't here
+	for (const BotHooks::Buff &buff : bot.buffs)
+		rows.push_back({{BuffTitle(buff.kind), choice(buff.kind), buff.one, buff.group}, buff.can});
+	for (const auto &told : bot.orders.buffs) { // it hasn't the spell
 		const std::string &kind = told.first;
-		if (std::none_of(bot.buffs.begin(), bot.buffs.end(), [&](const auto &b) { return b.first == kind; }))
-			rows.push_back({kind, choice(kind), ""});
+		if (std::none_of(bot.buffs.begin(), bot.buffs.end(), [&](const BotHooks::Buff &b) { return b.kind == kind; }))
+			rows.push_back({{BuffTitle(kind), choice(kind), "", ""}, false});
 	}
 	return rows;
 }
@@ -185,7 +193,7 @@ void BotsWindow::Attach(WindowManager &windows, const BotGroups &groups, const C
 	SidlWindow *wnd = windows.Find(Screen);
 	if (!wnd)
 		return;
-	for (const char *id : {BotList, GroupList})
+	for (const char *id : {BotList, GroupList, BuffList})
 		if (SidlWindow::Control *list = wnd->Find(id)) {
 			list->header_color = 0x8aa3ff; // the raid window's
 			list->select_color = 0x304070; // offline bots are gray
@@ -298,29 +306,48 @@ void BotsWindow::ShowBots()
 		who->choice = static_cast<int>(at - names.begin());
 		who->choices = names;
 	}
-	if (SidlWindow::Control *who = wnd->Find("BOTW_BuffBot"); who && !who->list_open) {
-		const std::string now = who->choice >= 0 && who->choice < static_cast<int>(who->choices.size()) ? who->choices[who->choice] : selected;
-		who->choices.clear();
-		for (const BotHooks::Info &bot : m_bots)
-			if (bot.online && bot.zone != 0 && !bot.you)
-				who->choices.push_back(bot.name);
-		auto at = std::find(who->choices.begin(), who->choices.end(), now);
-		who->choice = who->choices.empty() ? -1 : at == who->choices.end() ? 0 : static_cast<int>(at - who->choices.begin());
-	}
+	ShowBuffBots();
 	ShowBuffs();
 	EnableButtons();
 }
 
+void BotsWindow::ShowBuffBots()
+{
+	SidlWindow *wnd = m_windows ? m_windows->Find(Screen) : nullptr;
+	SidlWindow::Control *who = wnd ? wnd->Find("BOTW_BuffBot") : nullptr;
+	if (!who || who->list_open)
+		return;
+	m_buff_bots.clear();
+	who->choices.clear();
+	for (const BotHooks::Info &bot : m_bots)
+		if (bot.online && !bot.you && !bot.buffs.empty()) {
+			m_buff_bots.push_back(bot.name);
+			who->choices.push_back(bot.name + (bot.class_id > 0 ? std::string(" (") + ClassName(static_cast<uint8_t>(bot.class_id)) + ")" : ""));
+		}
+	auto there = [&](const std::string &name) { return std::find(m_buff_bots.begin(), m_buff_bots.end(), name); };
+	if (there(m_buff_next) != m_buff_bots.end())
+		m_buff_bot = std::exchange(m_buff_next, "");
+	else if (!m_buff_bots.empty() && there(m_buff_bot) == m_buff_bots.end())
+		m_buff_bot = m_buff_bots[0];
+	who->choice = m_buff_bots.empty() ? -1 : static_cast<int>(there(m_buff_bot) - m_buff_bots.begin());
+}
+
 const BotHooks::Info *BotsWindow::BuffsBot() const
 {
-	const SidlWindow *wnd = m_windows ? m_windows->Find(Screen) : nullptr;
-	const SidlWindow::Control *who = wnd ? wnd->Find("BOTW_BuffBot") : nullptr;
-	if (!who || who->choice < 0 || who->choice >= static_cast<int>(who->choices.size()))
+	if (std::find(m_buff_bots.begin(), m_buff_bots.end(), m_buff_bot) == m_buff_bots.end())
 		return nullptr;
 	for (const BotHooks::Info &bot : m_bots)
-		if (bot.name == who->choices[who->choice])
+		if (bot.name == m_buff_bot)
 			return &bot;
 	return nullptr;
+}
+
+std::string BotsWindow::BuffPicked() const
+{
+	std::string kind = Selected(BuffList);
+	for (char &c : kind)
+		c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+	return kind;
 }
 
 void BotsWindow::ShowBuffs()
@@ -334,11 +361,11 @@ void BotsWindow::ShowBuffs()
 	list->row_colors.clear();
 	list->selected_row = -1;
 	if (const BotHooks::Info *bot = BuffsBot())
-		for (std::vector<std::string> &row : BuffChoices(*bot)) {
-			if (row[0] == selected)
+		for (BuffRow &row : BuffChoices(*bot)) {
+			if (row.cells[0] == selected)
 				list->selected_row = static_cast<int>(list->rows.size());
-			list->row_colors.push_back(row[1] == "always" ? Green : row[1] == "never" ? Gray : White);
-			list->rows.push_back(std::move(row));
+			list->row_colors.push_back(!row.can || row.cells[1] == "never" ? Gray : row.cells[1] == "always" ? Green : White);
+			list->rows.push_back(std::move(row.cells));
 		}
 	wnd->UpdateListScroll(*list);
 }
@@ -404,7 +431,7 @@ void BotsWindow::EnableButtons()
 	const bool group = !Selected(GroupList).empty();
 	enable("BOTW_Recall", group);
 	const BotHooks::Info *buffs = BuffsBot();
-	const std::string kind = Selected(BuffList);
+	const std::string kind = BuffPicked();
 	auto told = buffs ? buffs->orders.buffs.find(kind) : std::map<std::string, bool>::const_iterator();
 	const bool pick = buffs && !kind.empty(), any_told = pick && told != buffs->orders.buffs.end();
 	enable("BOTW_BuffAlways", pick && !(any_told && told->second));
@@ -574,12 +601,21 @@ bool BotsWindow::Click(const std::string &window, const std::string &control)
 		     {"BOTW_ActiveAll", "active all"}, {"BOTW_PermissiveAll", "permissive all"}, {"BOTW_PassiveAll", "passive all"}})
 		if (control == c.button)
 			m_host.command(c.command);
-	if (const BotHooks::Info *of = BuffsBot(); of && !Selected(BuffList).empty())
+	if (const BotHooks::Info *of = BuffsBot(); of && !BuffPicked().empty())
 		for (const Command &c : {Command{"BOTW_BuffAlways", "always"}, {"BOTW_BuffAuto", "auto"}, {"BOTW_BuffNever", "never"}})
 			if (control == c.button)
-				m_host.command("buffs " + of->name + " " + Selected(BuffList) + " " + c.command);
-	if (control == "BOTW_BuffBot")
+				m_host.command("buffs " + of->name + " " + BuffPicked() + " " + c.command);
+	if (control == BotList && !bot.empty()) { // the Buffs page goes with it
+		m_buff_next = bot;
+		ShowBuffBots();
 		ShowBuffs();
+	}
+	else if (const SidlWindow::Control *who = control == "BOTW_BuffBot" && wnd ? wnd->Find(control) : nullptr;
+		who && who->choice >= 0 && who->choice < static_cast<int>(m_buff_bots.size())) {
+		m_buff_bot = m_buff_bots[who->choice];
+		m_buff_next.clear();
+		ShowBuffs();
+	}
 	if (control == "BOTW_Recall" && !group.empty())
 		m_host.command("group recall " + group);
 	else if (control == "BOTW_Delete" && !group.empty())

@@ -975,13 +975,8 @@ BrainMember Bot::Describe(uint64_t now_ms) const
 		std::for_each(std::begin(me.spell_book), std::end(me.spell_book), add);
 	else
 		std::for_each(std::begin(me.mem_spells), std::end(me.mem_spells), add);
-	const uint8_t time = zone.Info().time_type;
-	const bool outdoors = time == 1 || time == 2 || time == 5;
-	auto can = [&](const SpellInfo &spell) {
-		if (auto refused = m_refused.find(spell.id); refused != m_refused.end() && now_ms < refused->second.until_ms)
-			return false;
-		return (spell.zone_type != 1 || outdoors) && (spell.zone_type != 2 || !outdoors) && spell.mana <= m.max_mana && HasReagents(spell);
-	};
+	const auto why_not = WhyNot(now_ms);
+	auto can = [&](const SpellInfo &spell) { return why_not(spell).empty(); };
 	m.buff_spells = ChooseBuffs(known, me.class_id, me.level, can);
 	auto gem_of = [&](int spell) {
 		auto it = std::find(std::begin(me.mem_spells), std::end(me.mem_spells), spell);
@@ -1196,7 +1191,35 @@ void Bot::CastLost()
 		m_friendly_done = {m_cast.target, m_cast.spell, false, m_cast.use};
 }
 
-bool Bot::HasReagents(const SpellInfo &spell) const
+std::function<std::string(const SpellInfo &)> Bot::WhyNot(uint64_t now_ms) const
+{
+	const uint8_t time = m_connection.Zone().Info().time_type;
+	return [this, now_ms, outdoors = time == 1 || time == 2 || time == 5, most = MaxMana()](const SpellInfo &spell) -> std::string {
+		const auto &gems = m_connection.Zone().Profile().mem_spells;
+		if (!m_kept.hired && std::find(std::begin(gems), std::end(gems), spell.id) == std::end(gems))
+			return "not memorized"; // the player's own gems are left as they are
+		if (auto refused = m_refused.find(spell.id); refused != m_refused.end() && now_ms < refused->second.until_ms)
+			return "the server refuses it";
+		if ((spell.zone_type == 1 && !outdoors) || (spell.zone_type == 2 && outdoors))
+			return outdoors ? "indoors only" : "outdoors only";
+		if (spell.mana > most)
+			return "needs " + std::to_string(spell.mana) + " mana";
+		const int item = Lacks(spell);
+		return item != 0 ? "needs " + ReagentName(item) : "";
+	};
+}
+
+std::vector<BotHooks::Buff> Bot::KnownBuffs(uint64_t now_ms) const
+{
+	const ZoneProfile &me = m_connection.Zone().Profile();
+	std::vector<const SpellInfo *> known;
+	for (int id : me.spell_book)
+		if (const SpellInfo *spell = m_spells->Find(id))
+			known.push_back(spell);
+	return ListBuffs(known, me.class_id, me.level, WhyNot(now_ms));
+}
+
+int Bot::Lacks(const SpellInfo &spell) const
 {
 	auto have = [&](int id) {
 		int count = 0;
@@ -1205,11 +1228,13 @@ bool Bot::HasReagents(const SpellInfo &spell) const
 				count += item.stackable ? std::max<int>(item.charges, 1) : 1;
 		return count;
 	};
-	for (int i = 0; i < 4; ++i)
-		if ((spell.components[i] > 0 && have(spell.components[i]) < std::max(spell.component_counts[i], 1)) ||
-			(spell.focus_items[i] > 0 && !OnlyHelpsAPet(spell.focus_items[i]) && have(spell.focus_items[i]) < 1))
-			return false;
-	return true;
+	for (int i = 0; i < 4; ++i) {
+		if (spell.components[i] > 0 && have(spell.components[i]) < std::max(spell.component_counts[i], 1))
+			return spell.components[i];
+		if (spell.focus_items[i] > 0 && !OnlyHelpsAPet(spell.focus_items[i]) && have(spell.focus_items[i]) < 1)
+			return spell.focus_items[i];
+	}
+	return 0;
 }
 
 Bot::GemState Bot::GetInGem(const std::string &what_for, uint64_t now_ms)

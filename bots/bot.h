@@ -73,6 +73,7 @@ public:
 	const std::vector<ZoneSession::Event> &Events() const { return m_events; }
 	// Us, as the brain sees us; and what it wants of us, until it says otherwise.
 	BrainMember Describe(uint64_t now_ms) const;
+	std::vector<BotHooks::Buff> KnownBuffs(uint64_t now_ms) const; // it knows, for the player to look at
 	void SetJob(const Job &job);
 	// A spell of ours at an enemy that went off since the last call, for the watch to see if it lands.
 	const Buffs &OnUs() const { return m_buffs; }
@@ -171,7 +172,10 @@ private:
 	enum class GemState { Ready, Busy, Never };
 	GemState GetInGem(const std::string &what_for, uint64_t now_ms); // the job's spell, from the book if it has to be
 	void Raised(const std::vector<uint8_t> &answer, uint64_t now_ms); // our own resurrection
-	bool HasReagents(const SpellInfo &spell) const;
+	bool HasReagents(const SpellInfo &spell) const { return Lacks(spell) == 0; }
+	int Lacks(const SpellInfo &spell) const; // the first item it needs and we haven't enough of; 0 none
+	// What keeps a spell we know from being cast here, "" nothing.
+	std::function<std::string(const SpellInfo &)> WhyNot(uint64_t now_ms) const;
 	bool Scribe(uint64_t now_ms);
 	bool Memorize(uint64_t now_ms);
 	bool FollowOut(uint64_t now_ms, const PartyView &party);

@@ -3276,6 +3276,23 @@ TEST(BuffsFromTheSpellFile)
 				k.push_back(spell);
 		return k;
 	};
+	// What the Buffs page has: one for each and one for the group, and why not the better one, or any.
+	auto listed = [&](int cls, int level, const char *of, const std::function<std::string(const SpellInfo &)> &why_not) {
+		for (const BotHooks::Buff &b : ListBuffs(known(cls, level), cls, level, why_not))
+			if (b.kind == of)
+				return b;
+		return BotHooks::Buff();
+	};
+	auto no_reagents = [](const SpellInfo &s) { return s.components[0] > 0 ? "needs " + ReagentName(s.components[0]) : std::string(); };
+	auto indoors = [](const SpellInfo &s) { return s.zone_type == 1 ? std::string("outdoors only") : std::string(); };
+	const BotHooks::Buff heroism = listed(2, 59, "health", no_reagents), symbol = listed(2, 59, "more health", no_reagents);
+	CHECK(heroism.can && heroism.one == "Heroism (Temperance, needs Peridot)" && heroism.group == "Heroic Bond");
+	CHECK(!symbol.can && symbol.one == "Symbol of Marzin (needs Peridot)");
+	CHECK(listed(2, 60, "health", no_reagents).one == "Heroism (Aegolism, needs Peridot)");
+	const BotHooks::Buff wolf = listed(6, 50, "run speed", indoors);
+	CHECK(!wolf.can && wolf.one == "Spirit of Wolf (outdoors only)" && listed(6, 50, "run speed", no_reagents).can);
+	CHECK(ListBuffs(known(1, 60), 1, 60, no_reagents).empty()); // a warrior isn't on it
+	CHECK(BuffTitle("heal over time") == "Heal over Time" && BuffTitle("resist fire") == "Resist Fire" && BuffTitle("armor") == "Armor");
 	auto free = [](const SpellInfo &s) { return s.components[0] <= 0; };
 	const bool show = std::getenv("MYCLIENT_SHOW_GEMS") != nullptr;
 	for (int level : {5, 12, 20, 34, 50, 60})

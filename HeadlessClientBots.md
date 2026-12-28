@@ -743,6 +743,8 @@ of ailment, a paladin's or a necromancer's resurrection, and one after a real wi
 - **In a fight**, from the gems: a rune on the tank when it's being hit, Avatar and its like on those who fight hand to hand, and a heal
   over time (the Celestial line) on the tank under 90% that's losing enough health to need it. Not once the enemy's nearly dead.
 - **Who casts what:** `/bot buffs NAME KIND always|never|auto`, or the window's Buffs page (`BotOrders::buffs`, kept in `[SinglePlayer] BotBuffs`).
+  The page (`ListBuffs`) has every kind the bot knows, with the best spell for one and for the group, gray with why when it can't cast it here
+  (`Bot::WhyNot`). It shows the bot clicked on the Bots page, or one picked from its list: only those with a buff to cast are there.
   Always: before any other bot, and a resist or a rune on everyone, called for or not. Never: it's left to others.
 - **Whether it takes** is `Buffs::WouldTake`, eqgame's FindAffectSlot on a copy. One that would take the place of a better one isn't
   cast, and one that's less than a fifth better than what's there isn't either, so two bots never undo each other's.

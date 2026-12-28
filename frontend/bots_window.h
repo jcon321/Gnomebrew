@@ -31,8 +31,14 @@ struct BotRow
 // By a column: levels and percents as numbers, blanks last either way round, and by name where they're the same.
 void SortBotRows(std::vector<BotRow> &rows, int column, bool down);
 
-// What one can cast, and what it's been told not to: the kind, always, never or auto, and the spell.
-std::vector<std::vector<std::string>> BuffChoices(const BotHooks::Info &bot);
+// The kinds of buff one knows, and what it's been told about others: the kind, always, never or auto, the spell and the group's.
+struct BuffRow
+{
+	std::vector<std::string> cells;
+	bool can = false; // here and now
+};
+std::vector<BuffRow> BuffChoices(const BotHooks::Info &bot);
+std::string BuffTitle(std::string kind); // "Heal over Time"
 
 class BotsWindow
 {
@@ -62,7 +68,9 @@ private:
 	std::string Selected(const char *list) const; // the row's first column
 	void ShowBots();
 	void ShowBuffs(); // of the one picked on its page
+	void ShowBuffBots(); // whom there is to pick there
 	const BotHooks::Info *BuffsBot() const;
+	std::string BuffPicked() const; // the kind, as /bot buffs has it
 	void SortBy(int column); // the other way round if it's by that already
 	void ShowOffline(bool show);
 	void Keep(const char *key, const std::string &value);
@@ -78,6 +86,8 @@ private:
 	Host m_host;
 	std::vector<BotHooks::Info> m_bots;
 	bool m_offline = true; // those that aren't in the game are listed too
+	std::vector<std::string> m_buff_bots; // whom the Buffs page's list has: Name (Class)
+	std::string m_buff_bot, m_buff_next;  // the one it shows, and the one clicked on the Bots page, until it's there to show
 	int m_sort = -1;       // the column; -1 as they were made
 	bool m_sort_down = false;
 	std::deque<BotHooks::Note> m_notes;

@@ -272,6 +272,53 @@ std::vector<BuffSpell> ChooseBuffs(const std::vector<const SpellInfo *> &known, 
 	return best;
 }
 
+std::vector<BotHooks::Buff> ListBuffs(const std::vector<const SpellInfo *> &known, int class_id, int level,
+	const std::function<std::string(const SpellInfo &)> &why_not)
+{
+	const std::vector<BuffSpell> all = ChooseBuffs(known, class_id, level, [](const SpellInfo &) { return true; });
+	const std::vector<BuffSpell> now = ChooseBuffs(known, class_id, level, [&](const SpellInfo &spell) { return why_not(spell).empty(); });
+	std::vector<BotHooks::Buff> list;
+	for (int k = 1; k <= static_cast<int>(LastBuffKind); ++k) {
+		BotHooks::Buff buff;
+		buff.kind = BuffKindName(static_cast<BuffKind>(k));
+		for (bool group : {false, true}) {
+			auto first = [&](const std::vector<BuffSpell> &from) { // the best (ChooseBuffs)
+				auto it = std::find_if(from.begin(), from.end(), [&](const BuffSpell &s) { return static_cast<int>(s.kind) == k && s.group == group; });
+				return it != from.end() ? &*it : nullptr;
+			};
+			const BuffSpell *best = first(all), *can = first(now);
+			if (!best)
+				continue;
+			std::string &text = group ? buff.group : buff.one;
+			text = can ? can->name : best->name;
+			buff.can |= can != nullptr;
+			if (can && can->spell == best->spell)
+				continue;
+			auto spell = std::find_if(known.begin(), known.end(), [&](const SpellInfo *s) { return s->id == best->spell; });
+			text += " (" + (can ? best->name + ", " : "") + why_not(**spell) + ")";
+		}
+		if (!buff.one.empty() || !buff.group.empty())
+			list.push_back(buff);
+	}
+	return list;
+}
+
+std::string ReagentName(int item)
+{
+	switch (item) {
+	case 10015: return "Malachite";
+	case 10019: return "Bloodstone";
+	case 10020: return "Jasper";
+	case 10024: return "Pearl";
+	case 10026: return "Cat's Eye Agate";
+	case 10028: return "Peridot";
+	case 10029: return "Emerald";
+	case 13070: return "Snake Scales";
+	case 13073: return "Bone Chips";
+	default: return "a reagent";
+	}
+}
+
 BuffFit FitBuff(const SpellFile &spells, const ZoneBuff (&buffs)[BuffSlots], const BuffSpell &buff, int caster_level, int caster_class)
 {
 	BuffFit fit;

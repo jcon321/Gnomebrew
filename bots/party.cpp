@@ -223,15 +223,8 @@ void Party::Think(uint64_t now_ms)
 		for (Bot *bot : bots) {
 			sessions.push_back(&bot->Connection().Zone());
 			picture.members.push_back(bot->Describe(now_ms));
-			// The best of each kind is first (ChooseBuffs), and one for a group says so.
-			BuffKinds &kinds = m_buff_kinds[bot->Name()];
-			kinds.clear();
-			for (int k = 1; k <= static_cast<int>(LastBuffKind); ++k)
-				for (const BuffSpell &s : picture.members.back().buff_spells)
-					if (static_cast<int>(s.kind) == k) {
-						kinds.push_back({BuffKindName(s.kind), s.name + (s.group ? " (group)" : "")});
-						break;
-					}
+			if (BuffList &list = m_buff_lists[bot->Name()]; list.ms == 0 || now_ms - list.ms >= 1000)
+				list = {now_ms, bot->KnownBuffs(now_ms)};
 		}
 		// The player, or a script's leader: their hit points are their own session's, the rest is as we see them.
 		const ZoneSpawn *seen = nullptr;

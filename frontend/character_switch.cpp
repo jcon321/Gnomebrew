@@ -186,7 +186,7 @@ void FrontEnd::BotBuffsCommand(const std::string &name, const std::string &rest)
 		if (std::string why = m_ui.bots.choose_buff(all ? "" : name, kind, choice); !why.empty())
 			ChatOut(why, ChatType::Red);
 		else
-			ChatOut((all ? "All your bots" : bot != m_bot_infos.end() ? bot->name : name) + ": " + kind + ", " + choice + ".", ChatType::Default);
+			ChatOut((all ? "All your bots" : bot != m_bot_infos.end() ? bot->name : name) + ": " + BuffTitle(kind) + ", " + choice + ".", ChatType::Default);
 		return;
 	}
 	if (all || bot == m_bot_infos.end() || !bot->online || bot->you) {
@@ -197,8 +197,9 @@ void FrontEnd::BotBuffsCommand(const std::string &name, const std::string &rest)
 	const auto rows = BuffChoices(*bot);
 	if (rows.empty())
 		ChatOut(bot->name + " has no buffs to cast.", ChatType::Default);
-	for (const auto &row : rows)
-		ChatOut(row[0] + ": " + row[1] + (row[2].empty() ? "" : ", " + row[2]), ChatType::Default);
+	for (const BuffRow &row : rows)
+		ChatOut(row.cells[0] + ": " + row.cells[1] + (row.cells[2].empty() ? "" : ", " + row.cells[2]) + (row.cells[3].empty() ? "" : ", group " + row.cells[3]),
+			ChatType::Default);
 }
 
 BotHooks::Login FrontEnd::BotLogin() const

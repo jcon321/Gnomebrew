@@ -3,6 +3,7 @@
 // Which spells are buffs worth keeping up, for whom, and whether one would take (HeadlessClientBots.md, Buffs).
 // Told from the spells' effects, as in spell_use.h. No sessions, so it's tested on its own.
 
+#include "bot_hooks.h"
 #include "zone_session.h"
 
 #include <cstdint>
@@ -56,6 +57,11 @@ struct BuffSpell
 // reagents, a spell that's only for outdoors).
 std::vector<BuffSpell> ChooseBuffs(const std::vector<const SpellInfo *> &known, int class_id, int level,
 	const std::function<bool(const SpellInfo &)> &can);
+
+// The kinds there are among those spells, for the player to look at. `why_not`: what keeps it from being cast here, "" nothing.
+std::vector<BotHooks::Buff> ListBuffs(const std::vector<const SpellInfo *> &known, int class_id, int level,
+	const std::function<std::string(const SpellInfo &)> &why_not);
+std::string ReagentName(int item); // of the ones buffs take
 
 // How a buff would do on someone with these.
 struct BuffFit

@@ -489,7 +489,7 @@ std::vector<BotHooks::Info> BotRunner::Infos()
 		info.doing = Status(bot);
 		info.deleting = connection.Deleting();
 		info.orders = bot.Orders();
-		info.buffs = m_party.BuffKindsOf(bot.Name());
+		info.buffs = m_party.BuffsOf(bot.Name());
 		if (!connection.InZone())
 			return;
 		const ZoneSession &zone = connection.Zone();

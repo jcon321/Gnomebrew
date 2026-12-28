@@ -64,6 +64,13 @@ struct BotHooks
 		std::string what, why;
 	};
 
+	// A kind of buff a bot knows, and what it casts of it: on one, and on the group. What it can't just now has why with it.
+	struct Buff
+	{
+		std::string kind, one, group; // BuffKindName; "Heroism (Aegolism, needs Peridot)", or "" none
+		bool can = false;             // either of them
+	};
+
 	// A bot there is, in the game or not.
 	struct Info
 	{
@@ -74,7 +81,7 @@ struct BotHooks
 		bool you = false;    // you play it just now
 		bool deleting = false;
 		BotOrders orders;
-		std::vector<std::pair<std::string, std::string>> buffs; // the kinds it can cast here, and with what
+		std::vector<Buff> buffs;
 		uint32_t zone = 0;   // 0 between zones, or not in one yet
 		std::string place, doing;
 		int hp = -1, mana = -1; // percent; -1 no telling, or it has none

@@ -40,11 +40,10 @@ public:
 	const std::map<std::string, BotOrders> &Orders() const { return m_orders; }
 	void SetOrders(std::map<std::string, BotOrders> orders) { m_orders = std::move(orders); } // before there's any bot
 	void Forget(const std::string &name) { m_orders.erase(name); }
-	using BuffKinds = std::vector<std::pair<std::string, std::string>>; // BotHooks::Info's
-	BuffKinds BuffKindsOf(const std::string &name) const
+	std::vector<BotHooks::Buff> BuffsOf(const std::string &name) const // as of the last look, between zones too
 	{
-		auto it = m_buff_kinds.find(name);
-		return it != m_buff_kinds.end() ? it->second : BuffKinds();
+		auto it = m_buff_lists.find(name);
+		return it != m_buff_lists.end() ? it->second.buffs : std::vector<BotHooks::Buff>();
 	}
 	// Everyone of ours whose corpse lies in a zone with a bot who can resurrect, the ones who are here again too; else why not.
 	std::string RaiseAll(uint64_t now_ms);
@@ -100,7 +99,12 @@ private:
 	Buffs m_leader_buffs; // of a leader that's run here
 	bool m_leader_dead = false; // going home isn't a way to follow
 	std::map<uint32_t, Crossing> m_crossings;
-	std::map<std::string, BuffKinds> m_buff_kinds; // as of the last look
+	struct BuffList
+	{
+		uint64_t ms = 0;
+		std::vector<BotHooks::Buff> buffs;
+	};
+	std::map<std::string, BuffList> m_buff_lists;
 	std::map<std::string, BotOrders> m_orders;
 	std::vector<std::unique_ptr<Bot>> m_bots;
 };
