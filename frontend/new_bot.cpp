@@ -86,5 +86,6 @@ std::string ParseNewBot(const std::string &text, const CreationRules &rules, std
 		}
 	}
 	out.gender = static_cast<uint8_t>(random() & 1);
+	out.face = static_cast<uint8_t>(std::uniform_int_distribution<int>(0, 7)(random));
 	return {};
 }

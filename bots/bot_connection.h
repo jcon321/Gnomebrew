@@ -24,6 +24,7 @@ struct BotAccount
 	uint8_t create_class = 0; // over 0: made, with this class, when the account doesn't have it
 	uint16_t create_race = 1;
 	uint8_t create_gender = 0;
+	uint8_t create_face = 0;
 	std::string host = "127.0.0.1";
 	uint16_t login_port = 6000, world_port = 9000;
 };
@@ -109,4 +110,4 @@ private:
 };
 
 // The human of a class whom CreateCharacter takes: the rules' first deity and city, the base stats.
-NewCharacter MakeCharacter(const std::string &name, uint8_t class_id, uint16_t race = 1, uint8_t gender = 0);
+NewCharacter MakeCharacter(const std::string &name, uint8_t class_id, uint16_t race = 1, uint8_t gender = 0, uint8_t face = 0);

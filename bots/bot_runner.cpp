@@ -230,6 +230,7 @@ std::string BotRunner::Add(const NewBot &bot, const BotHooks::Login &login)
 	account.create_class = bot.class_id;
 	account.create_race = bot.race;
 	account.create_gender = bot.gender;
+	account.create_face = bot.face;
 	return Add(account);
 }
 

@@ -2209,6 +2209,11 @@ TEST(NewBotsClassAndRace)
 	CHECK(!parse("warrior half").empty());  // half elf or halfling
 	CHECK(!parse("druid troll").empty());
 	CHECK(!parse("druid hobbit").empty());
+	std::set<int> faces; // 0..7 at random, as character creation rolls them
+	for (int i = 0; i < 200 && parse("cleric").empty(); ++i)
+		faces.insert(bot.face);
+	CHECK(faces.size() == 8 && *faces.begin() == 0 && *faces.rbegin() == 7);
+	CHECK(MakeCharacter("Test", 2, 1, 0, 5).face == 5);
 	std::set<uint16_t> seen;
 	for (int i = 0; i < 200; ++i) {
 		CHECK(parse("druid").empty() && rules.CanBeClass(bot.race, 6));

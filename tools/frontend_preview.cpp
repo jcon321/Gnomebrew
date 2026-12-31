@@ -9390,8 +9390,8 @@ int main(int argc, char **argv)
 				for (; seen < lines.size(); ++seen)
 					printf("[preview] sp: chat: %s\n", lines[seen].text.c_str());
 			};
-			const std::string name = add;
-			command("/bot add " + name, 90000, [&](const std::string &text) {
+			const std::string name = std::string(add).substr(0, std::string(add).find(' ')); // "NAME [CLASS [RACE]]"
+			command(std::string("/bot add ") + add, 90000, [&](const std::string &text) {
 				return text.rfind(name, 0) == 0 && (text.find(" is in ") != std::string::npos || text.find("left") != std::string::npos);
 			});
 			command("/bot list", 2000, [](const std::string &) { return false; });
@@ -9876,6 +9876,7 @@ int main(int argc, char **argv)
 						account.create_class = made.class_id;
 						account.create_race = made.race;
 						account.create_gender = made.gender;
+						account.create_face = made.face;
 					}
 				}
 				if (std::string why = bots.Add(account); !why.empty())

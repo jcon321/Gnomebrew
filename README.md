@@ -709,7 +709,7 @@ the client is eqgame's, with the Custom changes above.
   checkbox, text field, drop-down and slider).
 - **Bots** (`/bot`, only after SINGLE PLAYER's login; anywhere else it isn't a command): headless characters
   that play beside you (`bots/`, HeadlessClientBots.md). `/bot add NAME CLASS [RACE]` makes one, on an account of its own, of a
-  race picked at random if none's given; `/bot add NAME` brings back one that's made. A new one comes to where
+  race picked at random if none's given, with a gender and a face (0..7) at random; `/bot add NAME` brings back one that's made. A new one comes to where
   you are; one brought back stays where it logged out, and so does the character you leave by a switch. One
   you add is invited into your group once it's in your zone, if there's room. `/bot come NAME`
   summons one to you at once, from any zone or from round the corner if it's stuck (the server's `#botcome`: its `quests/lua_modules/gnomebrew-bots`, which SINGLE PLAYER
@@ -1241,7 +1241,7 @@ windows hold. It's for checking layout and flow without Windows.
   picks the player's release or else the last row, snapshots the question (and scrolled), OKs it,
   snapshots the steps, prints and snapshots who to play (the characters' question), presses Play and
   stops at character select, printing its slot. `$GB_SP_PICK` picks a character by name first, or
-  `new` for New character; `$GB_SP_ADD=NAME` then enters the world, sends `/bot add NAME` and `/bot
+  `new` for New character; `$GB_SP_ADD="NAME [CLASS [RACE]]"` then enters the world, sends `/bot add` with it and `/bot
   list`, and camps the bots. ROOT is as `sp_check` uses it (`sp_check.ini` its settings).
 
 #### Against a server

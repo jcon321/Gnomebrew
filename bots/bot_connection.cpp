@@ -208,7 +208,7 @@ void BotConnection::PumpLogin(uint64_t now_ms)
 	}
 }
 
-NewCharacter MakeCharacter(const std::string &name, uint8_t class_id, uint16_t race, uint8_t gender)
+NewCharacter MakeCharacter(const std::string &name, uint8_t class_id, uint16_t race, uint8_t gender, uint8_t face)
 {
 	CreationRules rules;
 	rules.AllowPaineel();
@@ -217,6 +217,7 @@ NewCharacter MakeCharacter(const std::string &name, uint8_t class_id, uint16_t r
 	made.class_id = class_id;
 	made.race = race;
 	made.gender = gender;
+	made.face = face; // the rest of the features stay 0: the model's defaults
 	int deity = 0;
 	while (deity < CreationRules::DeityCount && !rules.CanWorship(race, class_id, deity))
 		++deity;
@@ -244,7 +245,7 @@ bool BotConnection::Create()
 	m_created = true;
 	m_log("making " + m_account.character + ", a " + RaceName(m_account.create_race) + " " + ClassName(m_account.create_class));
 	return m_world->CreateCharacter(MakeCharacter(m_account.character, m_account.create_class, m_account.create_race,
-		m_account.create_gender));
+		m_account.create_gender, m_account.create_face));
 }
 
 void BotConnection::PumpWorld(uint64_t now_ms)

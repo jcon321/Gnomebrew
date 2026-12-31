@@ -2135,6 +2135,10 @@ rules of its own.
     - **To do:** bots' speed in water. The leader's trail runs straight through walls after a teleport of under 250 units
       (`Trail::Jump`).
     - **To do:** the rest of phase 2: camp and crawl, mana breaks, recovering from a wipe.
+    - **Done:** a new bot's gender and face (0..7) are random (`ParseNewBot`, `MakeCharacter`).
+    - **To do:** a new bot's hair, beard and eye colors at random (character creation's
+      `SetDefaultFacialFeaturesByFace(-1, 1, 1)`, `frontend/face_pick.cpp`): they stay 0, the model's
+      defaults. Its deity and home city are the first its race and class allow.
     - **Done:** buffs out of a fight (`bots/buffing.*`, `Brain::Buff`): health, armor, mana, haste, stats, damage shield, run speed, by what
       stacks, for the group at once when it pays; `/bot buff [NAME]` tops them up.
     - **Done:** buffs: resists against what enemies in the zone cast, runes, and in a fight runes, Avatar's like and heals over time

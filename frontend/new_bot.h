@@ -15,6 +15,7 @@ struct NewBot
 	uint8_t class_id = 0; // 0: one that's there already; none is made
 	uint16_t race = 0;
 	uint8_t gender = 0;
+	uint8_t face = 0; // 0..7, as character creation's RandomizeFacialFeatures rolls it
 };
 
 // "cleric", "shadow knight halfling", "war dwarf": names by their first letters, if only one has them.
