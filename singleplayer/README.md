@@ -67,14 +67,21 @@ Then, on OK:
    rule as the server repo's `sql/migrate.sh`).
 5. `config/*` into `runtime/`, with `@BUNDLE@`, `@ZONE_EXE@`, `@DB_PORT@`, `@DB_PASSWORD@` and
    `@WORLD_KEY@` filled in, in the `.json` files. `[SinglePlayer] GM=1` turns `defaultstatus` from 0
-   to 255, for the account the world is about to make; one it has made already gets its `status` set
-   (255, or back to 0 when GM is off and it was 255). The data bucket `gnomebrew-bots` is set to `1`, for the
+   to 255, for the accounts the world makes from then on; those it has made already get their `status`
+   set (255, or back to 0 when GM is off and it was 255): every account is the player's, one for each
+   character. The data bucket `gnomebrew-bots` is set to `1`, for the
    commands `/bot`'s bots send (the server's `quests/lua_modules/gnomebrew-bots`).
 6. `shared_memory` (to the end), `loginserver` (waits for 5998), `world` (waits for 9000),
-   `eqlaunch singleplayer` (its dynamic zones: 30, or 3 up to server v0.4). The local account is made then (`singleplayer`,
-   a random password, kept in Gnomebrew.ini).
-7. Ready: the front end logs in to `127.0.0.1:6000` (a second time if the first only made the
-   account), waits for the world in the server list, and plays it. The world reads DOWN until
+   `eqlaunch singleplayer` (its dynamic zones: 30, or 3 up to server v0.4). The first account's name
+   (`singleplayer`) and the password every local account uses (random) are made then, and kept in
+   Gnomebrew.ini.
+7. Ready: the front end asks who to play. `Launcher::RefreshCharacters` reads, in the background,
+   every login server account (`tblLoginServerAccounts`), the world's row for it (`account`, by
+   `lsaccount_id`) and its character (`character_data`, not `is_deleted`, with its zone's long name),
+   the last played first, and the first of `singleplayer`, `singleplayer2`... with no character, for
+   New character. `UseAccount` keeps the one picked as `[SinglePlayer] Account`. The front end logs
+   in to it on `127.0.0.1:6000` (a second time if the first only made the account; the world makes
+   its row as it first logs in), waits for the world in the server list, and plays it. The world reads DOWN until
    eqlaunch's zones have reached it (world tells the login server every 15 s), so while it waits
    the front end asks for the list every 3 s (not eqmain's 60); after 90 s it says the world didn't
    come up. PLAY pressed by hand, or leaving server select, ends the wait.

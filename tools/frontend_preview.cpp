@@ -9309,21 +9309,94 @@ int main(int argc, char **argv)
 		h.Snapshot("sp-2-question-scrolled");
 		h.Key(InputEvent::Key::Enter); // OK
 		std::string last;
-		bool ok = h.RunUntil([&] {
+		// Then who to play: the list from the database, the one played last picked. $GB_SP_PICK picks
+		// another by its name, or "new" for New character.
+		bool asked = h.RunUntil([&] {
 			if (frontend.NoticeOpen() && frontend.NoticeText() != last) {
 				last = frontend.NoticeText();
 				printf("[preview] sp: dialog \"%s\" (screen %d)\n", last.c_str(), static_cast<int>(frontend.CurrentScreen()));
 				if (last.find("Loading the world") != std::string::npos)
 					h.Snapshot("sp-3-working");
 			}
-			return frontend.CurrentScreen() == Screen::CharacterSelect && !frontend.Characters().empty();
+			return frontend.NoticeOpen() && last.rfind("Pick who to play", 0) == 0 && notice.ButtonEnabled(0);
 		}, 300000);
+		if (!asked) {
+			printf("[preview] sp: the characters' question DIDN'T come\n");
+			launcher->Stop();
+			return 1;
+		}
+		h.Render();
+		auto rows = [&] {
+			for (int i = 0; i < notice.ChoiceCount(); ++i)
+				printf("[preview] sp:   %s %s%s%s\n", i == notice.Selected() ? ">" : " ", notice.Choices()[i].label.c_str(),
+					notice.Choices()[i].badge.empty() ? "" : "  [", notice.Choices()[i].badge.empty() ? "" : (notice.Choices()[i].badge + "]").c_str());
+		};
+		printf("[preview] sp: characters' question, %d rows:\n", notice.ChoiceCount());
+		rows();
+		h.Snapshot("sp-3b-characters");
+		if (const char *pick = std::getenv("GB_SP_PICK")) {
+			for (int i = 0; i < notice.ChoiceCount(); ++i) {
+				const std::string &label = notice.Choices()[i].label;
+				if (std::string(pick) == "new" ? label == "New character" : label.rfind(std::string(pick) + " ", 0) == 0) {
+					Rect row = notice.ChoiceRect(i);
+					frontend.OnEvent({InputEvent::Type::MouseMove, row.x + 40, row.y + row.h / 2});
+					frontend.OnEvent({InputEvent::Type::MouseDown, row.x + 40, row.y + row.h / 2});
+					frontend.OnEvent({InputEvent::Type::MouseUp, row.x + 40, row.y + row.h / 2});
+				}
+			}
+			h.RunUntil([] { return false; }, 300);
+			printf("[preview] sp: picked %s, Play %s:\n", pick, notice.ButtonEnabled(0) ? "on" : "off");
+			rows();
+		}
+		h.Key(InputEvent::Key::Enter); // Play
+		bool ok = h.RunUntil([&] {
+			if (frontend.NoticeOpen() && frontend.NoticeText() != last) {
+				last = frontend.NoticeText();
+				printf("[preview] sp: dialog \"%s\" (screen %d)\n", last.c_str(), static_cast<int>(frontend.CurrentScreen()));
+			}
+			return frontend.CurrentScreen() == Screen::CharacterSelect;
+		}, 120000);
 		h.RunUntil([] { return false; }, 1500);
 		printf("[preview] sp: %s, screen %d, %zu characters\n", ok ? "at character select" : "DIDN'T get to character select",
 			static_cast<int>(frontend.CurrentScreen()), frontend.Characters().size());
 		for (const auto &c : frontend.Characters())
 			printf("[preview] sp:   %s\n", c.name.c_str());
+		for (int i = 1; i <= 8; ++i)
+			if (const SidlWindow::Control *button = frontend.CharacterSelectWindow().Find("Char" + std::to_string(i) + "_Button"))
+				if (button->visible)
+					printf("[preview] sp: slot %d shown: \"%s\"%s\n", i, button->text.c_str(), button->checked ? " (selected)" : "");
 		h.Snapshot("sp-4-charselect");
+		// $GB_SP_ADD: into the world, then /bot add that character (on an account of its own) and /bot list.
+		if (const char *add = std::getenv("GB_SP_ADD"); add && ok && !frontend.Characters().empty()) {
+			h.Key(InputEvent::Key::Enter); // Enter World
+			bool in = h.RunUntil([&] {
+				return frontend.CurrentScreen() == Screen::Zone && frontend.Zone().GetState() == ZoneSession::State::InZone;
+			}, 120000);
+			printf("[preview] sp: %s the zone\n", in ? "in" : "NOT in");
+			h.RunUntil([] { return false; }, 3000);
+			size_t seen = frontend.Chat().Lines().size();
+			auto command = [&](const std::string &line, int wait_ms, const std::function<bool(const std::string &)> &done) {
+				h.Key(InputEvent::Key::Enter);
+				h.Type(line);
+				h.Key(InputEvent::Key::Enter);
+				h.RunUntil([&] {
+					const auto &lines = frontend.Chat().Lines();
+					for (size_t i = seen; i < lines.size(); ++i)
+						if (done(lines[i].text))
+							return true;
+					return false;
+				}, wait_ms);
+				const auto &lines = frontend.Chat().Lines();
+				for (; seen < lines.size(); ++seen)
+					printf("[preview] sp: chat: %s\n", lines[seen].text.c_str());
+			};
+			const std::string name = add;
+			command("/bot add " + name, 90000, [&](const std::string &text) {
+				return text.rfind(name, 0) == 0 && (text.find(" is in ") != std::string::npos || text.find("left") != std::string::npos);
+			});
+			command("/bot list", 2000, [](const std::string &) { return false; });
+			command("/bot camp all", 40000, [&](const std::string &text) { return text.find("has left") != std::string::npos; });
+		}
 		launcher->Stop();
 		return ok ? 0 : 1;
 	}

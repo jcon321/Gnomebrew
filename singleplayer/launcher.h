@@ -82,6 +82,14 @@ namespace sp
 		std::vector<BundleFolder> contents;
 	};
 
+	// A character on the local server and its account (in SINGLE PLAYER, one each).
+	struct Character
+	{
+		std::string account, name;
+		int level = 0, race = 0, class_id = 0;
+		std::string zone; // its long name
+	};
+
 	class Launcher
 	{
 	public:
@@ -127,6 +135,22 @@ namespace sp
 		// The servers stopped (each asked nicely, then killed), MariaDB last. Blocks.
 		void Stop();
 
+		// Every character on the server, from its database (in the background, once Ready), the last played
+		// first; and the first of our accounts that has none, for a new one ("singleplayer", "singleplayer2"...).
+		struct Characters
+		{
+			bool loading = false;
+			std::string error;
+			std::vector<Character> list;
+			std::string free_account;
+			uint64_t revision = 0; // changes whenever any of it does
+		};
+		void RefreshCharacters();
+		Characters GetCharacters() const;
+		// The account picked to play: Settings::account from now (save_settings), and the one picked
+		// first next time.
+		void UseAccount(const std::string &account);
+
 		// The release, the local account and MariaDB password, once made: for Gnomebrew.ini.
 		Settings CurrentSettings() const;
 		// Called (on a launcher thread) when CurrentSettings() changed and should be saved.
@@ -164,7 +188,8 @@ namespace sp
 		bool UpgradeDatabase(std::string &error); // mariadb-upgrade, when the bundle's MariaDB is newer
 		bool Migrate(std::string &error);
 		bool TurnBotsOn(std::string &error); // for the server's quests/lua_modules/gnomebrew-bots
-		bool SetAccountStatus(std::string &error); // Settings::gm, on an account already made
+		bool SetAccountStatus(std::string &error); // Settings::gm, on every account already made
+		void ReadCharacters();
 		bool WriteRuntime(std::string &error);
 		bool StartServers(std::string &error);
 		bool WaitForPort(uint16_t port, int timeout_ms, Running *watch, std::string &error);
@@ -194,6 +219,7 @@ namespace sp
 		std::string m_selected;
 		uint64_t m_revision = 1;
 		std::string m_target; // the tag Start() is working on
+		Characters m_characters; // m_mutex
 		std::mutex m_threads_mutex;
 		std::vector<std::thread> m_threads; // Refresh's and Select's, joined at the end
 	};

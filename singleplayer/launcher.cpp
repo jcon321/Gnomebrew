@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -1133,15 +1134,91 @@ bool sp::Launcher::TurnBotsOn(std::string &error)
 
 bool sp::Launcher::SetAccountStatus(std::string &error)
 {
-	// The world makes the account's row the first time it logs in, with the config's defaultstatus
-	// (WriteRuntime); this is for one it's made already. Off only takes back what GM gave.
-	std::string account = m_settings.account;
-	account.erase(std::remove_if(account.begin(), account.end(), [](char c) { return c == '\'' || c == '\\'; }), account.end());
-	if (account.empty())
-		return true;
-	return Sql("", m_settings.gm ? "UPDATE account SET status=255 WHERE name='" + account + "'"
-	                             : "UPDATE account SET status=0 WHERE name='" + account + "' AND status=255",
-		nullptr, error);
+	// The world makes an account's row the first time it logs in, with the config's defaultstatus
+	// (WriteRuntime); this is for those it's made already. Every account here is the player's: each
+	// character has one, and a switch plays another's. Off only takes back what GM gave.
+	return Sql("", m_settings.gm ? "UPDATE account SET status=255" : "UPDATE account SET status=0 WHERE status=255", nullptr,
+		error);
+}
+
+void sp::Launcher::RefreshCharacters()
+{
+	{
+		std::lock_guard<std::mutex> lock(m_mutex);
+		if (m_characters.loading || m_status.state != State::Ready)
+			return;
+		m_characters.loading = true;
+		++m_characters.revision;
+	}
+	Background([this] { ReadCharacters(); });
+}
+
+void sp::Launcher::ReadCharacters()
+{
+	// The login server's accounts (it makes one the first time it's used), the world's row for each
+	// (made as it first logs in) and a character on it, if there is one.
+	std::string text, error;
+	bool ok = Sql("",
+		"SELECT l.AccountName, IFNULL(c.name, ''), IFNULL(c.level, 0), IFNULL(c.race, 0), IFNULL(c.class, 0), "
+		"IFNULL(z.long_name, '') FROM tblLoginServerAccounts l "
+		"LEFT JOIN account a ON a.lsaccount_id = l.LoginServerID "
+		"LEFT JOIN character_data c ON c.account_id = a.id AND c.is_deleted = 0 "
+		"LEFT JOIN zone z ON z.zoneidnumber = c.zone_id "
+		"ORDER BY IFNULL(c.last_login, 0) DESC, c.name",
+		&text, error);
+	std::vector<Character> list;
+	std::set<std::string> taken; // accounts with a character
+	std::istringstream lines(text);
+	for (std::string line; std::getline(lines, line);) {
+		if (!line.empty() && line.back() == '\r')
+			line.pop_back();
+		std::vector<std::string> fields;
+		std::istringstream cells(line);
+		for (std::string cell; std::getline(cells, cell, '\t');)
+			fields.push_back(cell);
+		if (fields.size() < 6 || fields[0].empty())
+			continue;
+		if (fields[1].empty())
+			continue;
+		taken.insert(fields[0]);
+		Character c;
+		c.account = fields[0];
+		c.name = fields[1];
+		c.level = std::atoi(fields[2].c_str());
+		c.race = std::atoi(fields[3].c_str());
+		c.class_id = std::atoi(fields[4].c_str());
+		c.zone = fields[5];
+		list.push_back(c);
+	}
+	std::string free_account = "singleplayer";
+	for (int n = 2; taken.count(free_account); ++n)
+		free_account = "singleplayer" + std::to_string(n);
+	if (!ok)
+		Log("characters: " + error);
+	std::lock_guard<std::mutex> lock(m_mutex);
+	m_characters.loading = false;
+	m_characters.error = ok ? "" : error;
+	m_characters.list = std::move(list);
+	m_characters.free_account = free_account;
+	++m_characters.revision;
+}
+
+sp::Launcher::Characters sp::Launcher::GetCharacters() const
+{
+	std::lock_guard<std::mutex> lock(m_mutex);
+	return m_characters;
+}
+
+void sp::Launcher::UseAccount(const std::string &account)
+{
+	{
+		std::lock_guard<std::mutex> lock(m_mutex);
+		if (account.empty() || account == m_settings.account)
+			return;
+		m_settings.account = account;
+	}
+	if (save_settings)
+		save_settings(CurrentSettings());
 }
 
 bool sp::Launcher::Migrate(std::string &error)

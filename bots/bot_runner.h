@@ -11,11 +11,13 @@
 #include <mutex>
 #include <thread>
 
-// A bot that's been made. The list as text: "Fernleaf:6:11:4,..." (name, class, race, level).
+// A character the bots can play. The list as text: "Fernleaf:6:11:4:singleplayer2,..." (name, class, race, level,
+// account; no account: "bot" and the name, as /bot add makes it).
 struct KnownBot
 {
 	std::string name;
 	int class_id = 0, race = 0, level = 0;
+	std::string account;
 };
 std::vector<KnownBot> ReadRoster(const std::string &text);
 std::string WriteRoster(const std::vector<KnownBot> &roster);
@@ -54,7 +56,7 @@ private:
 	std::string Absent(const std::string &name) const; // why there's no such bot in the party
 	void Remember(const Bot &bot);
 	std::string Delete(const std::string &name, const BotHooks::Login &login); // /bot delete, once it's confirmed
-	static BotAccount AccountOf(const std::string &name, const BotHooks::Login &login);
+	BotAccount AccountOf(const std::string &name, const BotHooks::Login &login) const; // m_mutex held
 
 	const EqStr *m_strings = nullptr;
 	std::string m_record_dir;

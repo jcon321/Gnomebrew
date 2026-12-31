@@ -328,8 +328,9 @@ What the keys mean, in the file's order. Sections named below ("see Keymap", "un
 - **`[SinglePlayer]`**: SINGLE PLAYER's `Folder` (empty: `singleplayer-data` next to the exe;
   relative paths are from the exe's folder too, so the whole game stays in one folder), `Release`
   (the server release last started from SINGLE PLAYER's question, kept until another is picked
-  there: Gnomebrew writes it, nobody has to), the local `Account`, `Password` and `DbPassword` it
-  makes the first time, `GM` (1 makes that account a GM, status 255, for the server's # commands; it
+  there: Gnomebrew writes it, nobody has to), `Account` (the account of the character last picked
+  to play), `Password` (every local account's, the bots' too) and `DbPassword`, made the first time,
+  `GM` (1 makes every local account a GM, status 255, for the server's # commands; it
   also gets into zones that need a flag and prints `[GM Debug]` kill reports), `AutoAbilities` (the character you play uses its combat abilities by itself),
   `EnhancedItemInfo` (an item's value, a weapon's ratio and what spells and effects
   do, in the item display; `0` keeps eqgame's text), `QuestJournal` (QUEST ITEM in the item display, and
@@ -691,9 +692,16 @@ the client is eqgame's, with the Custom changes above.
   programs started and their ports, and the totals. OK is off until a release is picked and its
   SHA-256 is known. The one started becomes `[SinglePlayer] Release` and stays picked, whatever
   comes out later, until another is picked there. Then it shows each step with Cancel, and
-  once the server's up logs in by itself (`127.0.0.1:6000`, the local account; again if the first
-  try only made the account), picks its world from the server list when it's up and goes on as
-  PLAY does. Closing the GUI stops the server.
+  once the server's up asks who to play, every time: each character on the server (its database:
+  name, level, race, class and zone, the last played first) and New character, with the account
+  picked last time (`[SinglePlayer] Account`) picked already. Each character has an account of its
+  own, since the server lets only one character of an account into the game, so any of the others
+  can be a bot beside it; New character uses the first of `singleplayer`, `singleplayer2`... with
+  no character. One the bots are playing camps out first. Play logs in to that account by itself
+  (`127.0.0.1:6000`; again if the first try only made the account), picks its world from the server
+  list when it's up and goes on as PLAY does, to a character select with one slot: that character,
+  or Create a New Character. Cancel goes back to the start screen with the server still up.
+  Closing the GUI stops the server.
   Its messages are our own panel (`frontend/notice_panel.*`, centered, as tall as the text up to the
   window, then scrolled with the wheel or the arrow keys; 20 px type; a list to pick from), not
   eqmain's dialog, whose `dialogmedium.bmp` holds far less. The setup panel, the OPTIONS screen and
@@ -710,7 +718,8 @@ the client is eqgame's, with the Custom changes above.
   you follow you the way you walked, all to the same place behind you, and through zone lines. Invite them to your group or raid. In a fight one brain gives each a job: tank, heal, mez,
   slow or damage, around the part your own class plays. `/bot log [COUNT]` says what they've been doing and why, the last 10 without a count. `/bot switch NAME` makes
   you that character and leaves the one you were to the bots; `/bot camp NAME` sends one out; `/bot list` lists
-  every bot you've made, online or offline (kept in `[SinglePlayer] Bots`). `/bot invite NAME` invites one that's in your zone.
+  every character there is, online or offline, as SINGLE PLAYER's question read them from the server
+  and with those made since (kept in `[SinglePlayer] Bots`, each with its account). `/bot invite NAME` invites one that's in your zone.
   Bots walk the way you walked, and round the walls by the server's own zone maps when they're off it (to a fight or a heal, or back to you).
   Casters walk to where they see an enemy, if that's near; heals and buffs need no clear line. Bots in melee
   go round to an enemy's back, where it can't dodge, parry, block or riposte, but for the tank and whoever it's hitting.
@@ -730,7 +739,7 @@ the client is eqgame's, with the Custom changes above.
   `/bot permissive` and `/bot passive [NAME]` say how much they do: everything; no part in a fight, but heals and buffs; or neither, only
   following, resting and eating. Those orders last until the game's closed. `/bot delete NAME` asks first, then deletes the bot's character from the
   server, as character select's Delete does, and takes it off the list and out of the saved groups; one in the game camps out first.
-  Your own characters and the one you're playing can't be deleted so.
+  Any but the one you're playing can be deleted so.
   `/bot` by itself opens and closes the bots' window (`frontend/bots_window.*`), one like eqgame's own: it moves, sizes,
   minimizes, fades and keeps its place with the character's layout. Its pages are the bots there are (health, mana,
   what they're doing, where; a button for each command; Show offline lists those that aren't in the game too, and a click on
@@ -1230,8 +1239,10 @@ windows hold. It's for checking layout and flow without Windows.
   server repo's `singleplayer/linux-test-bundle.sh`) or on releases (a singleplayer.ini whose
   `[source] releases_url` is the server repo's `linux-test-release.sh` list): waits for the list,
   picks the player's release or else the last row, snapshots the question (and scrolled), OKs it,
-  snapshots the steps, and stops at character select. ROOT is as `sp_check` uses it (`sp_check.ini`
-  its settings).
+  snapshots the steps, prints and snapshots who to play (the characters' question), presses Play and
+  stops at character select, printing its slot. `$GB_SP_PICK` picks a character by name first, or
+  `new` for New character; `$GB_SP_ADD=NAME` then enters the world, sends `/bot add NAME` and `/bot
+  list`, and camps the bots. ROOT is as `sp_check` uses it (`sp_check.ini` its settings).
 
 #### Against a server
 

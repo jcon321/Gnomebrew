@@ -42,8 +42,11 @@ std::vector<KnownBot> ReadRoster(const std::string &text)
 		KnownBot bot;
 		char c1 = 0, c2 = 0;
 		if (std::getline(fields >> std::ws, bot.name, ':') && fields >> bot.class_id >> c1 >> bot.race >> c2 >> bot.level &&
-			!bot.name.empty() && c1 == ':' && c2 == ':')
+			!bot.name.empty() && c1 == ':' && c2 == ':') {
+			if (fields.peek() == ':')
+				std::getline(fields.ignore(), bot.account);
 			roster.push_back(bot);
+		}
 	}
 	return roster;
 }
@@ -53,7 +56,7 @@ std::string WriteRoster(const std::vector<KnownBot> &roster)
 	std::string text;
 	for (const KnownBot &bot : roster)
 		text += (text.empty() ? "" : ",") + bot.name + ":" + std::to_string(bot.class_id) + ":" + std::to_string(bot.race) + ":" +
-			std::to_string(bot.level);
+			std::to_string(bot.level) + (bot.account.empty() ? "" : ":" + bot.account);
 	return text;
 }
 
@@ -219,17 +222,24 @@ std::string BotRunner::Add(const NewBot &bot, const BotHooks::Login &login)
 	if (name.size() < 4 || name.size() > 15)
 		return "A name is 4 to 15 letters.";
 
-	BotAccount account = AccountOf(name, login);
+	BotAccount account;
+	{
+		std::lock_guard<std::mutex> lock(m_mutex);
+		account = AccountOf(name, login);
+	}
 	account.create_class = bot.class_id;
 	account.create_race = bot.race;
 	account.create_gender = bot.gender;
 	return Add(account);
 }
 
-BotAccount BotRunner::AccountOf(const std::string &name, const BotHooks::Login &login)
+BotAccount BotRunner::AccountOf(const std::string &name, const BotHooks::Login &login) const
 {
 	BotAccount account;
-	account.user = "bot" + Lower(name); // an account each: the server lets one character of an account in
+	// An account each: the server lets one character of an account in. The one it's on, if we know it, else the one
+	// /bot add makes.
+	auto known = std::find_if(m_roster.begin(), m_roster.end(), [&](const KnownBot &k) { return Lower(k.name) == Lower(name); });
+	account.user = known != m_roster.end() && !known->account.empty() ? known->account : "bot" + Lower(name);
 	account.password = login.password;
 	account.character = name;
 	account.host = login.host;
@@ -241,7 +251,7 @@ BotAccount BotRunner::AccountOf(const std::string &name, const BotHooks::Login &
 std::string BotRunner::Delete(const std::string &typed, const BotHooks::Login &login)
 {
 	std::lock_guard<std::mutex> lock(m_mutex);
-	// Only one that's been made as a bot: never the player's own character, left to us by a switch.
+	// Only one on the list: not one only just left to us by a switch.
 	auto known = std::find_if(m_roster.begin(), m_roster.end(), [&](const KnownBot &k) { return Lower(k.name) == Lower(typed); });
 	if (known == m_roster.end())
 		return "There's no bot called " + typed + ".";
@@ -252,8 +262,6 @@ std::string BotRunner::Delete(const std::string &typed, const BotHooks::Login &l
 			return "You're playing " + name + ": switch to another character first.";
 	}
 	if (Bot *here = m_party.Find(name)) {
-		if (here->Connection().Account().user != "bot" + Lower(name))
-			return name + " isn't on a bot's account.";
 		if (!here->Connection().Deleting())
 			here->Delete();
 		return {};
@@ -441,16 +449,18 @@ std::string BotRunner::Status(const Bot &bot)
 
 void BotRunner::Remember(const Bot &bot)
 {
-	// Not the player's own character, left to us by a switch: its account isn't a bot's.
+	// Any that's in the game, with its account: one made by /bot add, or a character of the player's left to us by a
+	// switch (each has an account of its own in SINGLE PLAYER).
 	const BotConnection &connection = bot.Connection();
-	if (!connection.InZone() || connection.Account().user != "bot" + Lower(bot.Name()))
+	if (!connection.InZone())
 		return;
 	const ZoneProfile &me = connection.Zone().Profile();
-	KnownBot now{bot.Name(), me.class_id, me.race, me.level};
+	const std::string &user = connection.Account().user;
+	KnownBot now{bot.Name(), me.class_id, me.race, me.level, user == "bot" + Lower(bot.Name()) ? "" : user};
 	auto known = std::find_if(m_roster.begin(), m_roster.end(), [&](const KnownBot &k) { return k.name == now.name; });
 	if (known == m_roster.end())
 		known = m_roster.insert(m_roster.end(), KnownBot{now.name});
-	if (known->class_id == now.class_id && known->race == now.race && known->level == now.level)
+	if (known->class_id == now.class_id && known->race == now.race && known->level == now.level && known->account == now.account)
 		return;
 	*known = now;
 	m_roster_changed = true;
@@ -623,6 +633,17 @@ BotHooks BotRunner::Hooks()
 	hooks.set_roster = [this](const std::string &text) {
 		std::lock_guard<std::mutex> lock(m_mutex);
 		m_roster = ReadRoster(text);
+	};
+	hooks.set_characters = [this](const std::vector<BotHooks::Character> &characters) {
+		std::lock_guard<std::mutex> lock(m_mutex);
+		std::vector<KnownBot> roster;
+		for (const BotHooks::Character &c : characters)
+			roster.push_back({c.name, c.class_id, c.race, c.level, c.account == "bot" + Lower(c.name) ? "" : c.account});
+		std::sort(roster.begin(), roster.end(), [](const KnownBot &a, const KnownBot &b) { return a.name < b.name; });
+		if (WriteRoster(roster) != WriteRoster(m_roster)) {
+			m_roster = std::move(roster);
+			m_roster_changed = true;
+		}
 	};
 	hooks.set_buff_choices = [this](const std::string &text) {
 		std::lock_guard<std::mutex> lock(m_mutex);

@@ -2056,8 +2056,8 @@ rules of its own.
       SIDL loaders' internals (`XMLDocument`, `CParseTokenXML`, `UIElement` and the generated
       `*Control` and `UI*` classes), the C runtime.
 
-45. **[PARTLY]** **Single player** (`singleplayer/`, the start screen's SINGLE PLAYER,
-    `frontend/setup_panel.*`, `frontend/notice_panel.*`).
+45. **[UNCHECKED]** **Single player** (`singleplayer/`, the start screen's SINGLE PLAYER,
+    `frontend/setup_panel.*`, `frontend/notice_panel.*`, `FrontEnd::AskSinglePlayerCharacter`).
     - **Done:** its question lists the Gnomebrew-SinglePlayer-Server releases (GitHub's API, plus
       what's downloaded), keeps the player's release (`[SinglePlayer] Release`) picked until they
       pick another, and spells out every download, file and folder change with sizes (each release's
@@ -2068,19 +2068,33 @@ rules of its own.
       Linux end to end (`sp_check`, `frontend_preview --singleplayer`, fake releases from the native
       server build). A download that stopped goes on from its `.part` (an HTTP range). A `db/` an older
       MariaDB made gets `mariadb-upgrade` (`db/gnomebrew-mariadb`: the version it's at). `[SinglePlayer]
-      GM` (OPTIONS' Gnomebrew page, off) makes the local account a GM. The plan's database and
+      GM` (OPTIONS' Gnomebrew page, off) makes every local account a GM. The plan's database and
       `runtime/` sizes are the release's `[installed]`, or about 400 and 20 MB without it. Quitting from
       the zone without camping saves: the server's `eqlaunch` waits for its zones to stop, which is
       when they save (it killed them at once on Windows).
-    - **To do:** a server release with `eqlaunch`'s wait, `mariadb-upgrade` and `[installed]`: v0.1 has
-      none of them.
-    - **Not checked:** the published release (v0.1) downloaded and run from the start screen.
-    - **Not checked:** everything Windows-only is untested on Windows: `platform_win32.cpp` (WinHTTP
-      for GitHub's API and the downloads, resumed ones too; the job object, Ctrl+C through
-      `AttachConsole`), `mariadb-install-db.exe`'s flags and its `my.ini`,
-      `mariadb-upgrade.exe`, the zones saving as Gnomebrew quits, the folder picker, the restart on a new
-      TAKP folder, and the server's MSVC build and bundle (the server repo's `windows/build.ps1`,
-      `singleplayer/package.ps1` and `measure-install.ps1`).
+    - **Done:** every server release from v0.2 has `eqlaunch`'s wait, `mariadb-upgrade` and
+      `[installed]`. GitHub lists v0.4 to v0.7 (v0.1 to v0.3 are gone), each with its zip and
+      `bundle-info.ini`, built by the server repo's MSVC build and bundle (`windows/build.ps1`,
+      `singleplayer/package.ps1`, `measure-install.ps1`).
+    - **Done:** checked on Windows, in regular use there since v0.4: releases picked from
+      SINGLE PLAYER's list (GitHub's API through WinHTTP), downloaded, set up (`mariadb-install-db.exe`
+      and its `my.ini`) and played (the 3-zone limit was found that way, now 30). Also seen working
+      there: a resumed download (WinHTTP's range), quitting from a zone without camping and finding it
+      saved (Ctrl+C through `AttachConsole`, `eqlaunch`'s wait), the servers stopping as Gnomebrew
+      closes (the job object), and the folder picker with the restart on a new TAKP folder.
+    - **Done:** once the server's up, who to play: every character on it (`Launcher::RefreshCharacters`
+      reads the login server's accounts, the world's rows and their characters), the account picked
+      last (`[SinglePlayer] Account`) picked already, and New character on the first of
+      `singleplayer`, `singleplayer2`... with none. Each character has an account of its own, so any
+      of the others can be a bot (`BotHooks::set_characters` makes them the roster, each with its
+      account); one the bots are playing camps out first. Character select has one slot, that
+      character or Create a New Character (`FrontEnd::SinglePlayerSlot`). Checked on Linux:
+      `frontend_preview --singleplayer` with `$GB_SP_PICK` (a character, `new`) and `$GB_SP_ADD`
+      (`/bot add` of another character on its own account, which joined the group).
+    - **Not checked:** the characters' question and the one-slot character select on Windows, and a
+      `/bot switch` between two characters on `singleplayerN` accounts.
+    - **Not checked:** `mariadb-upgrade.exe` on an older `db/`: every release so far ships MariaDB
+      11.8.10, so it has never run. The first release with a newer MariaDB will be the test.
     - **Left out:** UCS isn't started: single player has no chat channels.
     - **Left out:** QueryServ isn't started: it only logs, its rules are off by default, and world keeps
       the player event logs itself.

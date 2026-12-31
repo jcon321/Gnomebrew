@@ -36,6 +36,8 @@ public:
 	bool IsOpen() const { return m_open; }
 	const std::string &Text() const { return m_text; }
 	int ChoiceCount() const { return static_cast<int>(m_choices.size()); }
+	const std::vector<Choice> &Choices() const { return m_choices; }
+	int Selected() const { return m_selected; }
 	Rect ChoiceRect(int index) const; // last drawn, window pixels (the preview tool clicks it)
 	bool ButtonEnabled(int index) const;
 

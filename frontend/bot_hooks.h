@@ -76,7 +76,7 @@ struct BotHooks
 	{
 		std::string name;
 		int class_id = 0, race = 0, level = 0;
-		bool made = false;   // with /bot add; else your own character, left to us by a switch
+		bool made = false;   // on the list of those there are; else one only just left to us by a switch
 		bool online = false; // in the game, or on its way in
 		bool you = false;    // you play it just now
 		bool deleting = false;
@@ -111,6 +111,14 @@ struct BotHooks
 	std::function<std::vector<std::string>()> deleted;
 	// The bots there are, as Gnomebrew.ini keeps them: what it had, and what to keep now (false: no change).
 	std::function<void(const std::string &)> set_roster;
+	// SINGLE PLAYER: every character on the server, each on an account of its own, as its database has them. They're
+	// the bots there are from now (set_roster's list, which roster_changed then gives back).
+	struct Character
+	{
+		std::string name, account;
+		int class_id = 0, race = 0, level = 0;
+	};
+	std::function<void(const std::vector<Character> &)> set_characters;
 	std::function<bool(std::string &)> roster_changed;
 	std::function<void(const std::string &)> set_buff_choices; // the same for choose_buff's
 	std::function<bool(std::string &)> buff_choices_changed;

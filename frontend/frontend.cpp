@@ -1084,7 +1084,7 @@ void FrontEnd::StartSinglePlayer()
 		return;
 	SinglePlayerHooks::Status status = hooks.status();
 	if (status.state == SinglePlayerHooks::Status::State::Ready) {
-		SinglePlayerLogin(); // already up (back from server select)
+		AskSinglePlayerCharacter(); // already up (back from server select)
 		return;
 	}
 	if (status.state == SinglePlayerHooks::Status::State::Working) {
@@ -1137,6 +1137,118 @@ void FrontEnd::UpdateSinglePlayerQuestion()
 	m_sp_notice.EnableButton(0, catalog.startable);
 }
 
+void FrontEnd::AskSinglePlayerCharacter()
+{
+	// Who to play, every time, the one played last picked already. Each character has an account of
+	// its own (the server lets one character of an account in), so any of the others can be a bot.
+	const SinglePlayerHooks &hooks = m_ui.single_player;
+	if (!hooks.characters) {
+		SinglePlayerLogin();
+		return;
+	}
+	m_sp_notice.Open("SINGLE PLAYER",
+		"Pick who to play. Each character has an account of its own, so any of the others can join you "
+		"as a bot (/bot add NAME).\n\nNew character makes one on an account of its own.",
+		{"Play", "Cancel"}, [this](int button) {
+			m_sp.picking = false;
+			if (button == 0)
+				PlaySinglePlayerCharacter();
+		});
+	m_sp.picking = true;
+	m_sp.picked_any = false;
+	m_sp.characters_revision = 0;
+	if (hooks.refresh_characters)
+		hooks.refresh_characters();
+	UpdateSinglePlayerCharacters(true);
+	// A row picked shows at once (the panel marks it); the button follows it.
+	m_sp_notice.on_choose = [this](int row) {
+		const auto &list = m_sp.characters.list;
+		m_sp.picked = row >= 0 && row < static_cast<int>(list.size()) ? list[row].name : "";
+		m_sp.picked_any = true;
+		m_sp_notice.EnableButton(0, !m_sp.characters.loading && (!m_sp.picked.empty() || !m_sp.characters.free_account.empty()));
+	};
+}
+
+void FrontEnd::UpdateSinglePlayerCharacters(bool force)
+{
+	if (!m_sp.picking || !m_sp_notice.IsOpen()) {
+		m_sp.picking = false;
+		return;
+	}
+	SinglePlayerHooks::Characters characters = m_ui.single_player.characters();
+	if (!force && characters.revision == m_sp.characters_revision)
+		return;
+	m_sp.characters_revision = characters.revision;
+	m_sp.characters = characters;
+	const auto &list = characters.list;
+	auto has = [&](const std::string &name) {
+		return std::any_of(list.begin(), list.end(), [&](const SinglePlayerHooks::Character &c) { return c.name == name; });
+	};
+	if (!m_sp.picked_any || (!m_sp.picked.empty() && !has(m_sp.picked))) {
+		// The account played last's character; else the one played most lately, unless it was a new one.
+		m_sp.picked.clear();
+		auto last = std::find_if(list.begin(), list.end(),
+			[&](const SinglePlayerHooks::Character &c) { return c.account == characters.last_account; });
+		if (last != list.end())
+			m_sp.picked = last->name;
+		else if (!list.empty() && characters.last_account != characters.free_account)
+			m_sp.picked = list.front().name;
+	}
+	std::vector<NoticePanel::Choice> choices;
+	int selected = -1;
+	for (const auto &c : list) {
+		std::string label = c.name + "     level " + std::to_string(c.level) + " " +
+			RaceName(static_cast<uint16_t>(c.race)) + " " + ClassName(static_cast<uint8_t>(c.class_id));
+		if (!c.zone.empty())
+			label += "     " + c.zone;
+		if (c.name == m_sp.picked)
+			selected = static_cast<int>(choices.size());
+		choices.push_back({label, c.account == characters.last_account ? "last played" : ""});
+	}
+	if (!characters.loading) {
+		if (m_sp.picked.empty())
+			selected = static_cast<int>(choices.size());
+		choices.push_back({"New character", ""});
+	}
+	m_sp_notice.SetChoices("Character", std::move(choices), selected, characters.note);
+	m_sp_notice.EnableButton(0, !characters.loading && selected >= 0 &&
+		(!m_sp.picked.empty() || !characters.free_account.empty()));
+}
+
+void FrontEnd::PlaySinglePlayerCharacter()
+{
+	const SinglePlayerHooks::Characters &characters = m_sp.characters;
+	std::string account = characters.free_account;
+	for (const auto &c : characters.list)
+		if (c.name == m_sp.picked)
+			account = c.account;
+	if (account.empty()) {
+		ShowSinglePlayerMessage("There's no account to make a character on.");
+		return;
+	}
+	// One the bots are playing just now has to camp out first: its account can only have one of us in.
+	std::vector<BotHooks::Info> infos;
+	if (!m_sp.picked.empty() && m_ui.bots.info && m_ui.bots.info(infos))
+		for (const auto &bot : infos)
+			if (bot.name == m_sp.picked && bot.online && !bot.you) {
+				if (m_ui.bots.dismiss)
+					m_ui.bots.dismiss(bot.name);
+				ShowSinglePlayerMessage(bot.name + " is in the game as a bot, and is camping out now. Pick " + bot.name +
+					" again in half a minute.");
+				return;
+			}
+	// The characters there are are the bots there are; the one played is "you" among them.
+	if (m_ui.bots.set_characters && !characters.loading && characters.note.empty()) {
+		std::vector<BotHooks::Character> bots;
+		for (const auto &c : characters.list)
+			bots.push_back({c.name, c.account, c.class_id, c.race, c.level});
+		m_ui.bots.set_characters(bots);
+	}
+	m_sp.playing = m_sp.picked;
+	m_ui.single_player.use_account(account);
+	SinglePlayerLogin();
+}
+
 void FrontEnd::ShowSinglePlayerProgress(const std::string &text)
 {
 	// Its text follows the launcher (SinglePlayerFrame); Cancel stops it, or our login.
@@ -1176,6 +1288,8 @@ void FrontEnd::SinglePlayerFrame()
 {
 	if (m_sp.asking)
 		UpdateSinglePlayerQuestion();
+	if (m_sp.picking)
+		UpdateSinglePlayerCharacters();
 	if (m_sp.step == SinglePlayerFlow::Step::LoggingIn && m_sp.retry_at_ms && m_now_ms >= m_sp.retry_at_ms) {
 		m_sp.retry_at_ms = 0;
 		m_session.Close();
@@ -1214,7 +1328,7 @@ void FrontEnd::SinglePlayerFrame()
 	m_sp.step = SinglePlayerFlow::Step::None;
 	m_sp_notice.Close();
 	if (status.state == State::Ready)
-		SinglePlayerLogin();
+		AskSinglePlayerCharacter();
 	else if (status.state == State::Failed)
 		ShowSinglePlayerMessage("Single Player couldn't start.\n\n" + status.text);
 }
@@ -2019,8 +2133,10 @@ void FrontEnd::HandleWorldEvents(const std::vector<WorldSession::Event> &events)
 			CloseConfirmation(false);
 			const auto &slots = m_world.Characters();
 			for (int i = 0; i < static_cast<int>(slots.size()); ++i)
-				if (slots[i].name == event.text)
+				if (slots[i].name == event.text && !m_single_player)
 					m_config.last_character = i;
+			if (m_single_player)
+				m_sp.playing = event.text;
 			break;
 		}
 		case Type::CreateFailed:
@@ -2188,13 +2304,31 @@ void FrontEnd::EnterCharacterSelect()
 	const auto &slots = m_world.Characters();
 	auto filled = [&](int i) { return i >= 0 && i < CharacterButtons && i < static_cast<int>(slots.size()) && !slots[i].Empty(); };
 	int last = m_config.last_character;
-	if (filled(last))
+	if (m_single_player)
+		m_selected_slot = SinglePlayerSlot(); // ours: its one slot, and LastCharSel left as it was
+	else if (filled(last))
 		m_selected_slot = last;
 	else if (filled(0))
 		m_selected_slot = 0;
-	if (m_selected_slot >= 0)
+	if (m_selected_slot >= 0 && !m_single_player)
 		m_config.last_character = m_selected_slot;
 	RefreshCharacterButtons();
+}
+
+int FrontEnd::SinglePlayerSlot() const
+{
+	// The character picked to play (or just made), else the account's first; -1: none yet.
+	const auto &slots = m_world.Characters();
+	int first = -1;
+	for (int i = 0; i < static_cast<int>(slots.size()) && i < CharacterButtons; ++i) {
+		if (slots[i].Empty())
+			continue;
+		if (slots[i].name == m_sp.playing)
+			return i;
+		if (first < 0)
+			first = i;
+	}
+	return first;
 }
 
 void FrontEnd::RefreshCharacterButtons()
@@ -2202,6 +2336,10 @@ void FrontEnd::RefreshCharacterButtons()
 	const auto &slots = m_world.Characters();
 	if (m_selected_slot >= 0 && (m_selected_slot >= static_cast<int>(slots.size()) || slots[m_selected_slot].Empty()))
 		m_selected_slot = -1;
+	// Ours: SINGLE PLAYER has one slot, the first button, for the character picked to play.
+	const int sp_slot = m_single_player ? SinglePlayerSlot() : -1;
+	if (m_single_player && m_selected_slot != sp_slot)
+		m_selected_slot = sp_slot;
 
 	// UpdateButtonNames: a character's name, or eqstr 1947 for an empty slot.
 	std::string create = EqString(1947, "Create a New Character");
@@ -2209,9 +2347,11 @@ void FrontEnd::RefreshCharacterButtons()
 		SidlWindow::Control *button = m_charselect.Find(SlotButton(i));
 		if (!button)
 			continue;
-		bool filled = i < static_cast<int>(slots.size()) && !slots[i].Empty();
-		button->text = filled ? slots[i].name : create;
-		button->checked = i == m_selected_slot;
+		const int slot = m_single_player ? sp_slot : i;
+		bool filled = slot >= 0 && slot < static_cast<int>(slots.size()) && !slots[slot].Empty();
+		button->visible = !m_single_player || i == 0;
+		button->text = filled ? slots[slot].name : create;
+		button->checked = filled && slot == m_selected_slot;
 		button->enabled = m_buttons_enabled && !m_entering_world;
 	}
 
@@ -2276,6 +2416,13 @@ void FrontEnd::SelectSlot(int slot)
 	const auto &slots = m_world.Characters();
 	if (slot < 0 || slot >= CharacterButtons || !m_buttons_enabled)
 		return;
+	if (m_single_player) { // its one slot: the character picked to play
+		if (slot != 0)
+			return;
+		slot = SinglePlayerSlot();
+		if (slot < 0)
+			slot = static_cast<int>(slots.size()); // none yet: make one
+	}
 	if (slot >= static_cast<int>(slots.size()) || slots[slot].Empty()) {
 		// An empty slot is "Create New Character" (WndNotification).
 		if (m_exploring)
@@ -2288,7 +2435,8 @@ void FrontEnd::SelectSlot(int slot)
 	if (exploring)
 		LeaveExplorationMode();
 	m_selected_slot = slot;
-	m_config.last_character = slot; // DoCharacterSelection writes LastCharSel when the selection changes
+	if (!m_single_player)
+		m_config.last_character = slot; // DoCharacterSelection writes LastCharSel when the selection changes
 	RefreshCharacterButtons();
 	if (exploring)
 		EnterExplorationMode();
@@ -2565,6 +2713,8 @@ void FrontEnd::CharacterSelectEvent(const InputEvent &event)
 		switch (event.key) {
 		case InputEvent::Key::Up:
 		case InputEvent::Key::Down: {
+			if (m_single_player)
+				break; // ours: one slot
 			// 1001: the one before; from the first, the last filled slot (else 0). 1000: the one
 			// after, or the first past the last or an empty one. Then none if the first is empty.
 			int slot;

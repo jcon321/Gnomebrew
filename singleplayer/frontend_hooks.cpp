@@ -76,6 +76,23 @@ SinglePlayerHooks sp::MakeHooks(Launcher &launcher)
 		login.maps = launcher.MapsDir();
 		return login;
 	};
+	hooks.refresh_characters = [&launcher] { launcher.RefreshCharacters(); };
+	hooks.characters = [&launcher] {
+		Launcher::Characters characters = launcher.GetCharacters();
+		SinglePlayerHooks::Characters out;
+		out.revision = characters.revision;
+		out.loading = characters.loading;
+		out.free_account = characters.free_account;
+		out.last_account = launcher.CurrentSettings().account;
+		if (characters.loading)
+			out.note = "Reading your characters...";
+		else if (!characters.error.empty())
+			out.note = "Your characters couldn't be read (" + characters.error + ").";
+		for (const Character &c : characters.list)
+			out.list.push_back({c.account, c.name, c.level, c.race, c.class_id, c.zone});
+		return out;
+	};
+	hooks.use_account = [&launcher](const std::string &account) { launcher.UseAccount(account); };
 	return hooks;
 }
 

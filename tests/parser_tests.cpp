@@ -2178,6 +2178,18 @@ TEST(BotRoster)
 	hooks.frame(you);
 	CHECK(hooks.sync("fernleaf").find("offline") != std::string::npos && hooks.sync("").find("None") != std::string::npos);
 	CHECK(hooks.come("fernleaf").find("offline") != std::string::npos);
+
+	// With the account each is on (SINGLE PLAYER's): none for one /bot add made, on "bot" and its name.
+	auto accounts = ReadRoster("Fernleaf:6:11:4:singleplayer2,Grim:1:9:3");
+	CHECK(accounts.size() == 2 && accounts[0].account == "singleplayer2" && accounts[0].level == 4 && accounts[1].account.empty());
+	CHECK(WriteRoster(accounts) == "Fernleaf:6:11:4:singleplayer2,Grim:1:9:3");
+	// The server's characters are the list from then on, in name order.
+	hooks.set_characters({{"Zed", "singleplayer", 1, 1, 7}, {"Druid", "singleplayer2", 2, 1, 10}, {"Grim", "botgrim", 1, 9, 3}});
+	CHECK(hooks.roster_changed(kept) && kept == "Druid:2:1:10:singleplayer2,Grim:1:9:3,Zed:1:1:7:singleplayer");
+	hooks.set_characters({{"Zed", "singleplayer", 1, 1, 7}, {"Druid", "singleplayer2", 2, 1, 10}, {"Grim", "botgrim", 1, 9, 3}});
+	CHECK(!hooks.roster_changed(kept));
+	lines = hooks.list();
+	CHECK(lines.size() == 3 && lines[0] == "Druid, level 10 Human Cleric: online, played by you" && lines[2] == "Zed, level 7 Human Warrior: offline");
 }
 
 // /bot add's class and race, and a character for each that can be.

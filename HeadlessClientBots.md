@@ -517,8 +517,11 @@ server. No other install has it set, so the commands are off everywhere else.
 alone, which is ambiguous when two characters share an account.
 
 - The Single Player login server creates an account at first login. That first login is rejected; try again.
-- `[SinglePlayer] GM=1` sets the status for new accounts, so bots made then would be GMs too. The launcher should set
-  bot accounts to 0.
+- In SINGLE PLAYER every character has an account of its own: the question after the server starts lists them all from
+  its database and makes a new character on the first free `singleplayerN`, and character select has one slot. So any
+  character can be a bot, and a switch plays another account.
+- `[SinglePlayer] GM=1` makes every local account a GM, the bots' too (they're all the player's, and a switch plays
+  a bot's).
 - The roster, roles, spell switches and boss plans are saved in `Gnomebrew.ini`, like all settings.
 
 ## Switching
@@ -635,8 +638,11 @@ How it works:
   (`frontend/bot_hooks.h`), and tells it each frame how you are. The swap runs between two steps, under the lock.
 - In the game, after a SINGLE PLAYER login: `/bot add NAME CLASS [RACE]`, `/bot switch NAME`, `/bot come NAME`, `/bot sync [NAME]`, `/bot log [COUNT]`, `/bot camp NAME`, `/bot list`,
   `/bot invite NAME`, `/bot group`, and `/bot`, the window (phase 3). A bot's
-  account is `bot` and its name, with your password. Bots camp when you do, and stop if you do.
-- `/bot list` lists every bot made on this PC, online or offline: `[SinglePlayer] Bots` keeps them, from the first time each is in.
+  account is the one its character is on (the roster keeps it), or for one `/bot add` makes, `bot` and its name; all
+  have your password. Bots camp when you do, and stop if you do.
+- `/bot list` lists every character on the server, online or offline: SINGLE PLAYER's question gives the bots its list
+  (`BotHooks::set_characters`), and `[SinglePlayer] Bots` keeps it with each one's account, and those made or switched
+  out of since.
 - Refused: between zones, dead, camping, on a boat. A boat isn't worth the work.
 - In a raid it works as in a group. `RaidState` (`frontend/raid_state.h`) is what the raid module knows of a raid; a bot keeps
   its own up to date, and takes a raid invitation from whoever it follows. Checked on 2026-12-23 on the local server, two

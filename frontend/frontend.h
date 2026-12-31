@@ -268,6 +268,7 @@ public:
 	bool NoticeOpen() const { return m_sp_notice.IsOpen(); }     // ours: SINGLE PLAYER's message
 	const std::string &NoticeText() const { return m_sp_notice.Text(); }
 	NoticePanel &NoticeForTests() { return m_sp_notice; }
+	const SidlWindow &CharacterSelectWindow() const { return m_charselect; } // for the preview tool
 	bool StartButtonEnabled(int i) const { return i >= 0 && i < static_cast<int>(m_start_buttons.size()) && m_start_buttons[i].enabled; }
 	std::string ConfirmationText() const
 	{
@@ -1000,9 +1001,11 @@ private:
 	void UpdateStartButtons(); // CONNECT on with a login server, SINGLE PLAYER with the launcher
 
 	// Ours: SINGLE PLAYER's way in. Asked (the launcher's plan, OK or CANCEL), then the launcher at
-	// work behind a dialog that follows it, then our own login to the local server (twice the first
-	// time: the login server makes the account on the first try and turns it down), then its world
-	// picked from the server list as soon as it's up, and on to character select as PLAY does.
+	// work behind a dialog that follows it, then which character to play (each has an account of its
+	// own, so any of the others can be a bot beside it), then our own login to its account (twice the
+	// first time: the login server makes the account on the first try and turns it down), then its
+	// world picked from the server list as soon as it's up, and on to character select as PLAY does,
+	// with one slot: that character, or the one to make it in.
 	struct SinglePlayerFlow
 	{
 		enum class Step { None, Working, LoggingIn, ServerList };
@@ -1012,6 +1015,12 @@ private:
 		uint64_t revision = 0;      // the catalog's, last shown
 		std::vector<std::string> tags; // the list's rows' releases
 		std::string shown;          // the release the plan was last shown for
+		bool picking = false;       // the characters' question is up: its list follows the launcher's
+		uint64_t characters_revision = 0;
+		SinglePlayerHooks::Characters characters; // as last shown
+		std::string picked;         // the row picked: a character's name, "" a new one
+		bool picked_any = false;    // the player's picked one (else the account last played's)
+		std::string playing;        // the character picked to play, "" a new one: character select's slot
 		int retries = 0;
 		uint64_t retry_at_ms = 0;
 		uint64_t list_since_ms = 0;
@@ -1019,6 +1028,10 @@ private:
 	NoticePanel m_sp_notice; // its messages, larger than eqmain's dialog holds
 	void StartSinglePlayer();
 	void UpdateSinglePlayerQuestion(); // the question's list and plan, when the catalog changed
+	void AskSinglePlayerCharacter();   // once the server's up
+	void UpdateSinglePlayerCharacters(bool force = false); // the list, when the launcher's changed
+	void PlaySinglePlayerCharacter();
+	int SinglePlayerSlot() const;      // character select's one slot in SINGLE PLAYER: the character in it, or -1
 	void ShowSinglePlayerProgress(const std::string &text);
 	void ShowSinglePlayerMessage(const std::string &text);
 	void SinglePlayerLogin();
