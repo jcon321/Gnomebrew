@@ -15,10 +15,15 @@
 //     (faster with the velocity), swimming or treading water, jumping and falling. The stance
 //     plays its transition (EQPlayer::ChangeStance: sitting down, standing back up, ducking,
 //     lying down), corpses lie dead, and the server's OP_Animation plays attacks, casting and
-//     emotes once. PlayAnimationTrack2 (@004d938f) makes do with what the model has.
+//     emotes once. PlayAnimationTrack2 (@004d938f) makes do with what the model has, lets an
+//     attack, a cast or a jump play out before what comes after it (render::TakesOverTrack: a
+//     swing refused waits for the next idle, render::DeferAnimation), and fades each new track in
+//     over 100 ms from the pose the last one was in (Layers).
 //
 // World space is the WLD frame (x = the server's y, y = the server's x).
 
+#include "animations.h"
+#include "character_model.h"
 #include "math3d.h"
 #include "vehicle.h"
 #include "zone_regions.h"
@@ -29,7 +34,6 @@
 
 namespace render
 {
-	class CharacterModel;
 	class ZoneScene;
 }
 
@@ -46,10 +50,9 @@ class SpawnActor
 {
 public:
 	bool auto_attack = false; // __Attack, ours: ProcessAnimation picks no fidget while it's on
-	// pinstLocalPlayer (character select's explore mode): a jump plays on in the air, as ZoneView
-	// has ours, until it drops fast enough to fall (PlayAnimationTrack2 keeps a track that's still
-	// going where ProcessAnimation's next pick, past the rise, is the idle or the walk).
-	bool ours = false;
+	// The next action (ZoneSpawn's) plays whatever plays now, not as PlayAnimationTrack2 would have
+	// it: character select's animation list (ours).
+	bool force_next_action = false;
 	// Every frame, with the spawn as the server last sent it, before Step. `height` is its size,
 	// `gravity` the zone's (per tick, squared).
 	void Update(const ZoneSpawn &spawn, float height, float gravity, uint64_t now_ms);
@@ -108,6 +111,8 @@ public:
 	// The legs' own animation, walking or running under a cast or a swing (0: the whole body plays one).
 	int Legs() const { return m_legs; }
 	uint64_t LegsTime(const render::CharacterModel &model) const;
+	// The legs, and the track it's fading from, for CharacterModel::Draw with AnimationTime's.
+	render::PoseLayers Layers(const render::CharacterModel &model) const;
 	render::Environment BodyEnvironment() const { return m_body_environment; }
 	render::Environment FeetEnvironment() const { return m_feet_environment; }
 	bool InArena() const { return m_arena; } // SwimmingUnknown2: the feet's region is an arena's
@@ -140,10 +145,18 @@ private:
 	void UpdateEnvironment(const render::ZoneScene &scene);
 	void ProcessAnimation(const ZoneSpawn &spawn, const render::CharacterModel &model, uint64_t now_ms);
 	void MoveLegs(const ZoneSpawn &spawn, const render::CharacterModel &model);
-	// PlayAnimationTrack2: false when the spawn's state or the model doesn't allow it.
+	// PlayAnimationTrack2: false when the spawn's state or the model doesn't allow it, or (`priority` 0
+	// or more, ProcessAnimation's picks) render::TakesOverTrack refuses it. `Forced` starts it over
+	// whatever plays (the stances, an action already let through); `Ungated` keeps it going if it plays.
+	static constexpr int Forced = -1, Ungated = -2;
 	bool Play(const ZoneSpawn &spawn, const render::CharacterModel &model, int id, Kind kind, End end, bool reversed,
-		float rate, bool restart);
+		float rate, int priority);
+	// An action (OP_Animation's, at priority 1): played, or left waiting (m_deferred) when what plays
+	// mustn't be cut short.
+	void Act(const ZoneSpawn &spawn, const render::CharacterModel &model, int id, float rate);
 	bool Finished(const render::CharacterModel &model) const;
+	// t3dGetDagNumCycles: the track has gone round once since it started.
+	bool PlayedThrough(const render::CharacterModel &model) const;
 
 	// Motion.
 	uint64_t m_updated_ms = 0; // the update we last took (ZoneSpawn::updated_ms)
@@ -193,16 +206,16 @@ private:
 	float m_legs_rate = 1;
 	bool m_legs_reversed = false;
 	uint64_t m_fidget_ms = 0; // the last fidget roll (0: moving)
-	// The idle has played through since it was last asked for and taken. PlayAnimationTrack2 drops an
-	// idle or a fidget asked for (isKeyEventValid's 0) till the track playing has gone round once
-	// (t3dGetDagNumCycles), and each frame asks for the idle again, which starts the count over. So a
-	// fidget starts only when its roll, one frame a second, is the frame a round ends on.
-	bool IdleCycled(const render::CharacterModel &model) const;
-	int m_idle_cycles = 0; // the rounds behind the last idle taken
 	uint32_t m_random = 0;
 	uint8_t m_stance = 100;
 	bool m_dead = false;
 	uint32_t m_action_serial = 0;
+	int m_deferred = render::Anim::Idle; // ActorInfo+0x19c+8: what the next idle asked for plays
+	// The track it's fading from (t3dDagFadeToNewTrack), as it was when this one started, and how
+	// long ago that was (TrackFadeMs or more: over). None for its first.
+	render::TrackFade m_fade;
+	float m_fade_ms = render::TrackFadeMs;
+	bool m_has_track = false;
 	std::vector<int> m_played;
 	float m_landing = 0;
 	bool m_landing_wet = false;

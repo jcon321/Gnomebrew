@@ -101,16 +101,25 @@ namespace render
 	}
 
 	std::vector<Transform> PoseSkeleton(const WldSkeleton &skeleton, const SkeletonAnimation *animation, uint64_t time_ms,
-		bool loop, const SkeletonAnimation *legs, uint64_t legs_ms, const std::vector<bool> *upper)
+		bool loop, const SkeletonAnimation *legs, uint64_t legs_ms, const std::vector<bool> *upper, const SkeletonFade *fade)
 	{
 		const FrameAt body(animation, time_ms, loop), lower(legs, legs_ms, true);
+		const bool fading = fade && fade->weight > 0;
+		const FrameAt old_body(fading ? fade->animation : nullptr, fading ? fade->time_ms : 0, !fading || fade->loop);
+		const FrameAt old_lower(fading ? fade->legs : nullptr, fading ? fade->legs_ms : 0, true);
 		std::vector<Transform> world(skeleton.bones.size());
 		for (size_t i = 0; i < skeleton.bones.size(); ++i) {
 			const auto &bone = skeleton.bones[i];
 			WldBoneTransform pose = bone.pose;
 			size_t track = bone.animation_bone >= 0 ? static_cast<size_t>(bone.animation_bone) : i;
-			bool leg = legs && upper && !(track < upper->size() && (*upper)[track]);
+			bool upper_bone = upper && track < upper->size() && (*upper)[track];
+			bool leg = legs && upper && !upper_bone;
 			(leg ? lower : body).Pose(track, pose);
+			if (fading) {
+				WldBoneTransform was = bone.pose;
+				(fade->legs && upper && !upper_bone ? old_lower : old_body).Pose(track, was);
+				pose = Blend(was, pose, 1 - std::min(fade->weight, 1.0f));
+			}
 			Transform local;
 			local.rotation = {pose.w, pose.x, pose.y, pose.z};
 			local.translation = {pose.shift.x, pose.shift.y, pose.shift.z};

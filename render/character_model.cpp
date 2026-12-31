@@ -1517,14 +1517,28 @@ namespace render
 	}
 
 	std::vector<Transform> CharacterModel::Pose(uint64_t time_ms, const std::string &animation, bool loop,
-		const LegPose &legs) const
+		const PoseLayers &layers) const
 	{
 		auto it = m_animations->find(animation);
 		if (it == m_animations->end())
 			it = m_animations->find("P01");
-		auto lower = legs.animation.empty() ? m_animations->end() : m_animations->find(legs.animation);
-		return PoseSkeleton(m_skeleton, it == m_animations->end() ? nullptr : &it->second, time_ms, loop,
-			lower == m_animations->end() ? nullptr : &lower->second, legs.time_ms, &m_upper);
+		auto find = [&](const std::string &code) {
+			auto found = code.empty() ? m_animations->end() : m_animations->find(code);
+			return found == m_animations->end() ? nullptr : &found->second;
+		};
+		SkeletonFade fade;
+		if (!layers.fade.animation.empty() && layers.fade.weight > 0) {
+			fade.animation = find(layers.fade.animation);
+			if (!fade.animation)
+				fade.animation = find("P01");
+			fade.time_ms = layers.fade.time_ms;
+			fade.loop = layers.fade.loop;
+			fade.legs = find(layers.fade.legs);
+			fade.legs_ms = layers.fade.legs_ms;
+			fade.weight = layers.fade.weight;
+		}
+		return PoseSkeleton(m_skeleton, it == m_animations->end() ? nullptr : &it->second, time_ms, loop, find(layers.legs),
+			layers.legs_ms, &m_upper, fade.weight > 0 ? &fade : nullptr);
 	}
 
 	int CharacterModel::FindBone(const std::string &name) const
@@ -1539,7 +1553,7 @@ namespace render
 	}
 
 	void CharacterModel::PlaceBones(const Transform &placement, uint64_t time_ms, const std::string &animation, bool loop,
-		const std::vector<int> &bones, std::vector<Transform> &out, const LegPose &legs) const
+		const std::vector<int> &bones, std::vector<Transform> &out, const PoseLayers &legs) const
 	{
 		out.clear();
 		std::vector<Transform> posed = Pose(time_ms, animation, loop, legs);
@@ -1550,7 +1564,7 @@ namespace render
 	}
 
 	void CharacterModel::PlaceEmitters(const Transform &placement, uint64_t time_ms, const std::string &animation, bool loop,
-		std::vector<EmitterPlace> &out, const LegPose &legs) const
+		std::vector<EmitterPlace> &out, const PoseLayers &legs) const
 	{
 		out.clear();
 		if (m_emitters.empty())
@@ -1568,7 +1582,7 @@ namespace render
 	}
 
 	void HeldParticles::Draw(Renderer &renderer, const CharacterModel &model, const Transform &placement, uint64_t time_ms,
-		const std::string &animation, bool loop, uint64_t now_ms, const Vec3 &ambient, const LegPose &legs)
+		const std::string &animation, bool loop, uint64_t now_ms, const Vec3 &ambient, const PoseLayers &legs)
 	{
 		const std::vector<CharacterModel::Emitter> &emitters = model.Emitters();
 		bool same = m_keys.size() == emitters.size();
@@ -1614,7 +1628,7 @@ namespace render
 	}
 
 	void CharacterModel::Draw(Renderer &renderer, const Transform &placement, const ModelLighting &lighting,
-		uint64_t time_ms, const std::string &animation, bool loop, const LegPose &legs) const
+		uint64_t time_ms, const std::string &animation, bool loop, const PoseLayers &legs) const
 	{
 		const std::vector<PointLight> *lights = lighting.lights;
 		std::vector<Transform> bones = Pose(time_ms, animation, loop, legs);
@@ -1701,7 +1715,7 @@ namespace render
 	}
 
 	std::vector<Vec3> CharacterModel::Posed(const Transform &placement, uint64_t time_ms, const std::string &animation,
-		bool loop, const LegPose &legs) const
+		bool loop, const PoseLayers &legs) const
 	{
 		std::vector<Transform> bones = Pose(time_ms, animation, loop, legs);
 		Transform scaled = placement;
@@ -1727,7 +1741,7 @@ namespace render
 	}
 
 	bool CharacterModel::RayHit(const Transform &placement, uint64_t time_ms, const std::string &animation, bool loop,
-		const Vec3 &from, const Vec3 &direction, float range, float &distance, const LegPose &legs) const
+		const Vec3 &from, const Vec3 &direction, float range, float &distance, const PoseLayers &legs) const
 	{
 		std::vector<Vec3> posed = Posed(placement, time_ms, animation, loop, legs);
 		// Möller-Trumbore on each triangle.

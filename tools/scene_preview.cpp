@@ -502,7 +502,7 @@ namespace
 				view.Move(controls, now, false);
 				total += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 				g_sound.Frame(view, now, 16);
-				if (g_stand || g_duck || g_act || g_mouse_turn != 0) {
+				if (g_stand || g_duck || g_act || g_mouse_turn != 0 || jump_ms >= 0 || g_release_ms >= 0) {
 					static std::string last;
 					std::string animation = view.Stats().animation;
 					if (animation != last)
@@ -541,8 +541,7 @@ namespace
 				spawn_clock += 16;
 				auto start = std::chrono::steady_clock::now();
 				if (g_act && ms >= g_act_ms && ms < g_act_ms + 16 && !spawns.empty()) {
-					acting.rbegin()->second.action = static_cast<uint8_t>(g_act);
-					++acting.rbegin()->second.action_serial;
+					acting.rbegin()->second.PushAction(static_cast<uint8_t>(g_act), 1);
 				}
 				view.UpdateSpawns(acting, PreviewMyId, spawn_clock);
 				if (g_act) {

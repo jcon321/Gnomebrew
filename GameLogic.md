@@ -238,7 +238,7 @@ do:
   no picks (`Render_MinWorld`) and walks under `ProcessControls`. Ours is
   `ProcessAnimation`'s, as in a zone (`SpawnActor`, driven by our movement): shuffling (`P03`,
   backwards turning the other way) while the keys or the mouse turn it on the spot, crouching (`L08`) as a standing jump winds up (`ChangeStance`
-  111), the jump held in the air till it lands or falls, walking and running at `1 + velocity / 2`,
+  111), the jump played out (see Animations), walking and running at `1 + velocity / 2`,
   backwards backing up, swimming and treading water, and a fidget one time in four each second
   standing. Its `PlayAnimationTrack2` sounds go with it (`CDisplay_PlayAnimationSound`: footsteps
   at most every 500 ms, the jump's), and `CheckForUnderFloor`'s landing thump and the feet's and
@@ -1317,7 +1317,8 @@ the rejection).
   round once (`t3dGetDagNumCycles`), and the idle, asked for each frame, starts that count again on the
   first frame after. So the once-a-second roll makes a fidget only on the very frame a round of the
   idle ends: dragons and giants, whose idles run 2 to 3.5 s, seldom fidget, and with them their fidget
-  loop sounds (`SpawnActor::IdleCycled`, `ZoneView::ChooseAnimation`). It depends on the frame rate.
+  loop sounds (`render::TakesOverTrack` in `SpawnActor::Play` and `ZoneView::ChooseAnimation`). It
+  depends on the frame rate.
 - **The second idle and fidget:** `PlayAnimationTrack2` turns an idle (32, `P01`) into 71, `P08`, and a
   fidget (26, `O01`) into 72, `O02`, unless the animation before was one `isMovementAnimation`
   (@004d92ff) has: 1..17, 32, 34, 42..47, 75, 254. So `P01` follows a walk or a swing and stays till
@@ -1330,6 +1331,58 @@ the rejection).
   `EQPlayer::ChangeStance`'s transitions (sitting down is `P02`, standing up the same backwards, `L08`
   ducks, `D05` lies down), corpses lie dead, and `OP_Animation` plays the server's attacks, casting and
   emotes once (its ids are the same numbers).
+- **Who takes over a track** (`isKeyEventValid` @004db2ba, then `PlayAnimationTrack2`'s
+  `t3dGetDagNumCycles` and `t3dGetDagPendingNumCycles`): every request carries a priority, the last
+  argument of `PlayAnimationTrack`. `ProcessAnimation` asks for its idles, fidgets, slow walks and
+  the like at 0 and its other picks at 1; everything that plays an action asks at 1
+  (`OP_Animation` in `HandleWorldMessage`, `ReportSuccessfulHit`, `StartCasting`, `ChangeStance`,
+  `UseSkill`, emotes, `DoClassRandomAnimation`, `do_change_form`'s P08). Until what plays has gone
+  round once, a priority 0 request never replaces it, and a priority 1 one only replaces what +0x2d0d
+  marks (walking, running, falling, the idles, the shuffle, the emotes) and never itself. So a swing,
+  a cast, a kneel and the jumps (19, 20) play out: landing doesn't cut a jump short, nor does the
+  fall, the water or the walk, and a second swing doesn't cut the first. Dying (16), sitting down or
+  getting up (33) and 44 always replace it; at priority 1 so do the fidgets (26, 72, 73) and riding
+  (74, 78). A one-cycle track (`t3dSetDagOneCycle`) has gone round on its last frame. Ours:
+  `render::TakesOverTrack`, in `SpawnActor::Play` and `ZoneView::PlayAnimation`, `ChooseAnimation`.
+- **What `ProcessAnimation` asks for, and how:** priority 0 for the idle standing still, the fidget,
+  treading water and a walk while rising or sinking (`MovementSpeedZ` not 0); priority 1 for the rest:
+  walking, running, backing up, crouch walking, swimming, the jumps, falling, the shuffle (and race
+  49's spin), and the idle in the air. The jumps, the shuffle, the fidget and the crouch's `L08` play
+  once (`t3dSetDagOneCycle`); the rest loop. Ducked and still, and turning with no turn speed, it asks
+  for nothing. So everything of its own waits too: the idle doesn't replace a run, a walk or a shuffle
+  till that has gone round once since it started, nor a fidget or sitting down till it ends, and a
+  walk or a run asked for again in its first round is refused. Taken, the same looping track only
+  changes its speed and way (`t3dSetDagSpeed`, `t3dSetDagReverse`); an idle (`isStandingAnimation`),
+  the crouch walk (22) and what plays once start over, faded, so the idle starts over each round and
+  the shuffle each turn's round, and turning the other way waits for the round to end.
+  `CDisplay_PlayAnimationSound` runs only for what's taken, so a walk makes its first step as it
+  starts and the next once its first round is over. Ours: `ZoneView::ChooseAnimation`'s `priority` and
+  `once`, `SpawnActor::ProcessAnimation`'s `priority`. The horse's riding animations are ours, taken
+  at once.
+- **A refused swing waits** (`ActorInfo`+0x19c+8): a refused request for a swing or kick (1..11) or
+  45..47 is kept there, replacing the last; a refused walk, run, jump or fall (17..25), 33, 36, 75 or
+  76 forgets it. The next time `ProcessAnimation` asks for the idle (standing still) it plays the
+  one kept instead, once, at speed 1, as soon as what plays has gone round, and the slot becomes P08
+  (71) when what played before it isn't a movement animation, so the idle after a swing taken over a
+  jump is P08. Two swings in one frame (double attack, both hands) play one after the other this
+  way, standing; on the move the second is lost. `ZoneSpawn::actions` keeps the last four
+  `OP_Animation`s for it. Ours: `render::DeferAnimation`.
+- **Tracks fade into each other** (`t3dDagFadeToNewTrack` @100190e0, called with 100): every track
+  `PlayAnimationTrack2` starts on an actor that already has one, the same one started over included,
+  fades in over 100 ms of `World`+8's clock. Each bone's old transform is held where it was (the old
+  track stops advancing) and mixed toward the new track's, which plays from its start
+  (`processTransformationNode` @10016730: positions and scale lerped, rotations slerped). A new
+  fade while one is on starts from the pending track as it is, dropping the mix. The first track an
+  actor gets is set outright (`t3dSetDagTrack`). Ours: `render::SkeletonFade` in `PoseSkeleton`,
+  fed by `SpawnActor::Layers` and `ZoneView::MyLayers`. Reversing a track (`t3dSetDagReverse`)
+  only negates its speed, so the frame drawn jumps from f to n - 1 - f, unfaded.
+- **Stopping slides into a walk:** `MovePlayer` calls an actor standing still only with no
+  `MovementSpeed` and under 0.2 moved on every axis that frame. Let go of the run and the speed is 0
+  at once, but the velocity takes a frame or two to fall under that at 60 frames a second, and
+  `ProcessAnimation` walks them (`L01`, at priority 1, over the run). That walk is fresh, so the idle
+  waits for its first round (the feet walk on the spot, half a second for a dwarf), and the idle
+  after it is `P01`, not the run's `P08`. Ours: `ZoneView::ChooseAnimation`'s `sliding`, the velocity
+  a third of a tick.
 - **Legs under a cast:** `CDisplay`'s constructor (@0049ecac) marks the animations by three tables.
   +0x2d5c, 2..9 (swings, bashes) and 39..44 (casting): on a humanoid (`TargetType`, the body type, 1)
   that's moving, `PlayAnimationTrack2` leaves the lower bones be as one starts, and while it plays
@@ -4923,6 +4976,8 @@ objects, `MusicManager`, the emitters), on our own mix (`audio/mixer.cpp`) inste
   `PlayAnimationTrack2` won't cut a jump's animation short for it (`isKeyEventValid`: 19 and 20 aren't
   interruptible, till `t3dGetDagNumCycles` says it played through), so no steps till then: 0.7 to 1.7
   seconds, where a jump on the level is about 0.5. Off a ledge the steps go on until we fall at 3.2.
+  Ours: `ZoneView::Move` plays a walk's or run's steps only on a frame `ChooseAnimation`'s pick was
+  taken.
 
 - **Water** (`EQPlayer::feetEnvironmentChange`, `headEnvironmentChange`): anyone's feet coming out of water
   or lava (`WaterOut`), or going into water at 1 a tick up or down or faster (`WaterIn`); our head going

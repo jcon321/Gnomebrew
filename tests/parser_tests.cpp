@@ -1424,6 +1424,31 @@ TEST(LegsWalkUnderACast)
 	CHECK(bones[2].translation.x == 3 && bones[3].translation.x == 12 && bones[5].translation.x == 32);
 	bones = render::PoseSkeleton(skeleton, &cast, 0);
 	CHECK(bones[2].translation.x == 30);
+
+	// t3dDagFadeToNewTrack: a quarter of the walk still shows, the cast's legs included.
+	render::SkeletonFade fade;
+	fade.animation = &walk;
+	fade.weight = 0.25f;
+	bones = render::PoseSkeleton(skeleton, &cast, 0, true, nullptr, 0, &upper, &fade);
+	CHECK(std::fabs(bones[0].translation.x - 7.75f) < 1e-4f);
+	fade.weight = 0;
+	bones = render::PoseSkeleton(skeleton, &cast, 0, true, nullptr, 0, &upper, &fade);
+	CHECK(bones[0].translation.x == 10);
+
+	// isKeyEventValid: a priority 1 action over a walk, the idle or an emote at once; over a swing, a
+	// cast, a jump or itself only once that has played through. Priority 0 waits for anything.
+	using render::TakesOverTrack;
+	CHECK(TakesOverTrack(17, false, 2, 1) && TakesOverTrack(32, false, 2, 1) && TakesOverTrack(50, false, 2, 1));
+	CHECK(!TakesOverTrack(2, false, 3, 1) && !TakesOverTrack(42, false, 2, 1) && !TakesOverTrack(19, false, 18, 1));
+	CHECK(!TakesOverTrack(2, false, 2, 1) && TakesOverTrack(2, true, 3, 1) && TakesOverTrack(19, true, 18, 0));
+	CHECK(!TakesOverTrack(17, false, 32, 0) && !TakesOverTrack(19, false, 26, 0) && TakesOverTrack(19, false, 26, 1));
+	CHECK(TakesOverTrack(2, false, 16, 1) && TakesOverTrack(19, false, 33, 0) && TakesOverTrack(42, false, 44, 1));
+	CHECK(TakesOverTrack(2, false, 74, 1) && !TakesOverTrack(2, false, 74, 0) && TakesOverTrack(2, false, 3, 2));
+	CHECK(TakesOverTrack(254, false, 2, 1)); // a new actor's nothing
+	// What waits for the next idle: a swing (the last one), dropped by a refused walk.
+	using render::DeferAnimation;
+	CHECK(DeferAnimation(3, 32) == 3 && DeferAnimation(5, 3) == 5 && DeferAnimation(46, 32) == 46);
+	CHECK(DeferAnimation(17, 3) == 32 && DeferAnimation(33, 3) == 32 && DeferAnimation(42, 3) == 3);
 }
 
 TEST(CorpseNamesAsIDiedMakesThem)

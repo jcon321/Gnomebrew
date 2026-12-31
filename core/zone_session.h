@@ -212,10 +212,27 @@ struct ZoneSpawn
 	// defaults on a Luclin model whatever its eye colors.
 	bool default_features = false;
 	uint32_t look_serial = 0; // counts OP_WearChanges and OP_Illusions: the look changed
-	// The last OP_Animation (attacks, casting, emotes): a client animation id, played once.
+	// OP_Animation (attacks, casting, emotes): a client animation id, played once. `action_serial`
+	// counts them; the last few are in `actions` by serial % ActionHistory (two swings can come in
+	// one frame, and the client plays the second after the first).
+	struct Action
+	{
+		uint32_t serial = 0;
+		int32_t id = 0;
+		float speed = 1;
+	};
+	static constexpr uint32_t ActionHistory = 4;
 	uint32_t action_serial = 0;
 	int32_t action = 0;
 	float action_speed = 1;
+	Action actions[ActionHistory];
+	void PushAction(int32_t id, float speed)
+	{
+		action = id;
+		action_speed = speed;
+		++action_serial;
+		actions[action_serial % ActionHistory] = {action_serial, id, speed};
+	}
 
 	std::string DisplayName() const; // "a rat", like the client's CleanName
 };

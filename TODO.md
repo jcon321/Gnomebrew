@@ -476,6 +476,25 @@ rules of its own.
        for other humanoids), and moving cuts an emote short (`isKeyEventValid`).
      - **Not checked:** those three and crouch walking, live on Windows, and our mouse turn seen from
        a second client.
+     - **Done:** `PlayAnimationTrack2`'s say over what plays, for us and every spawn
+       (`render::TakesOverTrack`, `isKeyEventValid`): a jump plays out on landing (a dwarf's roll
+       whole), and a swing, a cast or a jump isn't cut by the next action; a swing refused waits for
+       the next idle (`ActorInfo`+0x19c+8, `render::DeferAnimation`; `ZoneSpawn::actions` keeps two
+       that come in one frame). Every new track fades in over 100 ms (`t3dDagFadeToNewTrack`:
+       `render::SkeletonFade`, `SpawnActor::Layers`, `ZoneView::MyLayers`). Stopping a run slides a
+       frame into the walk, so the idle after it is `P01` (`MovePlayer`'s 0.2). Checked with
+       `scene_preview --player 8 0 ... --walk --jump / --release / --stand --act`.
+     - **Not checked:** those live on Windows, and spawns' double attacks against a server.
+     - **Done:** `ProcessAnimation`'s own picks at its priorities through the same test
+       (`ZoneView::ChooseAnimation`, `SpawnActor::ProcessAnimation` and `Play`): the idle waits for a
+       run, a walk, a shuffle, a fidget or sitting down to go round; idles, the shuffle and the crouch
+       walk start over each round, faded; a walk's or run's steps only when its pick is taken.
+       Checked with `scene_preview --player 8 0 ... --walk --release / --stand --turn`, and
+       `--char ... --idle` for fidgets.
+     - **Not checked:** that, live on Windows.
+     - **To do:** the fade's legs: under a cast eqgame leaves the leg bones' walk alone, where ours
+       mixes them from the held pose too. The horse's riding animations (74, 78) go through
+       `TakesOverTrack` in eqgame (priority 0 waits); ours are taken at once.
    - **[UNCHECKED]** **Hotbuttons** (`frontend/game_windows.*`).
      - **Done:** the Actions window's buttons and socials go on them and come off by holding them,
        and they're kept in `<char>_<server>.ini`. Clicked or by key (Hot1..10) they do what their
@@ -752,8 +771,8 @@ rules of its own.
       eyes and woad (`CFacePick::CycleThroughFHEB`), sent in `OP_CharacterCreate`, and the random
       features are rolled for the new race (ours).
     - **Done:** explore mode's character runs `CDisplay::ProcessAnimation` as `MovePlayer` calls it
-      (`SpawnActor` driven by `PlayerMovement`, `SpawnActor::ours` holding a jump in the air as
-      `ZoneView` holds ours): the shuffle turning on the spot, a standing jump's crouch, swimming,
+      (`SpawnActor` driven by `PlayerMovement`, a jump played out as `ZoneView` plays ours): the
+      shuffle turning on the spot, a standing jump's crouch, swimming,
       fidgets, walking backwards; its `CDisplay_PlayAnimationSound` sounds (footsteps), landings and
       water sounds (`ActorSound`), heard from the camera; a click on a door with nobody there uses it
       (`CEverQuest_ClickedSwitch`, `EQSwitch::UseSwitch` with `GameState` 1: `ZoneDoors::UseHere`),

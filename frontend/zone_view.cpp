@@ -249,12 +249,15 @@ void ZoneView::ChangePlayer(uint16_t id)
 	m_animation = "P01";
 	m_animation_ms = m_legs_ms = m_idle_ms = m_fidget_ms = 0;
 	m_animation_rate = 1;
-	m_animation_reversed = m_legs_reversed = m_shuffling = m_standing_up = m_jump_pressed = false;
+	m_animation_reversed = m_legs_reversed = m_standing_up = m_jump_pressed = m_pick_taken = false;
 	m_action.clear();
 	m_legs.clear();
 	m_pose.clear();
+	m_deferred = render::Anim::Idle;
+	m_jump_taken = m_track_drawn = false;
+	m_fade = {};
 	m_stance = 100;
-	m_eye_drop = m_jump_track_ms = m_mouse_heading_speed = m_mouse_turn = m_frame_mouse_turn = 0;
+	m_eye_drop = m_mouse_heading_speed = m_mouse_turn = m_frame_mouse_turn = 0;
 	m_last_move_ms = 0;
 	m_touch_probed = false; // or what lies between the two of us would be touched
 	m_doors_under.clear();
@@ -1228,14 +1231,11 @@ bool ZoneView::Move(const MoveControls &controls, uint64_t now_ms, bool looking)
 			ActorSound::HeadChanged(*m_sound, m_sound_head, head);
 			m_sound_head = head;
 		}
-		// PlayAnimationTrack2 (isKeyEventValid): walking and running don't cut a jump's animation short,
-		// so no step sounds till it has played out, which is longer than a jump on the level.
+		// CDisplay_PlayAnimationSound runs only for what PlayAnimationTrack2 takes: a walk or a run it
+		// refuses (over a jump that hasn't played out, which is longer than a jump on the level, or over
+		// itself in its first round) makes no steps.
 		const int playing = SoundAnimation(jumped);
-		if (jumped)
-			m_jump_track_ms = m_model ? static_cast<float>(m_model->AnimationMs(render::AnimationCode(playing))) : 0;
-		else
-			m_jump_track_ms = m_movement.OnGround() ? 0 : std::max(m_jump_track_ms - ms, 0.0f);
-		if (jumped || m_jump_track_ms == 0 || (playing != render::Anim::Walk && playing != render::Anim::Run))
+		if (jumped || m_pick_taken || (playing != render::Anim::Walk && playing != render::Anim::Run))
 			m_my_sound.Animation(*m_sound, me, playing, now_ms);
 	}
 	return jumped;
@@ -1434,10 +1434,22 @@ void ZoneView::PlayAnimation(int id, float speed)
 		code = render::AnimationCode(render::FallbackAnimation(id, m_appearance->race));
 	if (code.empty() || !m_model->HasAnimation(code))
 		return;
+	// PlayAnimationTrack(us, id, 1, 0, speed, 1): not over a swing, a cast or a jump still playing.
+	// A swing then waits for our next idle (ChooseAnimation).
+	if (!render::TakesOverTrack(render::AnimationNumber(m_animation), MyTrackPlayedThrough(), id, 1)) {
+		m_deferred = render::DeferAnimation(id, m_deferred);
+		return;
+	}
+	StartAction(code, id, speed);
+}
+
+void ZoneView::StartAction(const std::string &code, int id, float speed)
+{
 	if (m_animation == "L01" || m_animation == "L02") { // in mid-stride: the legs go on from there
 		m_legs = m_animation;
 		m_legs_ms = m_animation_ms;
 	}
+	++m_track_serial; // the same one again starts over
 	m_action = code;
 	m_action_rate = speed > 0 ? speed : 1;
 	// PlayAnimationTrack2's speed for the model (a Luclin one's socials at three quarters...).
@@ -1475,17 +1487,27 @@ void ZoneView::MoveLegs(float ms)
 		m_model->Luclin(), m_model->Variation(), m_appearance->race, m_appearance->gender);
 }
 
-render::LegPose ZoneView::MyLegs() const
+render::PoseLayers ZoneView::MyLayers() const
 {
-	render::LegPose legs;
+	render::PoseLayers layers;
+	if (m_fade.weight > 0)
+		layers.fade = m_fade;
 	uint32_t length = m_model && !m_legs.empty() ? m_model->AnimationMs(m_legs) : 0;
 	if (length == 0)
-		return legs;
+		return layers;
 	uint64_t time = static_cast<uint64_t>(m_legs_ms) % length;
-	legs.animation = m_legs;
-	legs.time_ms = m_legs_reversed ? length - 1 - time : time;
-	return legs;
+	layers.legs = m_legs;
+	layers.legs_ms = m_legs_reversed ? length - 1 - time : time;
+	return layers;
 }
+
+bool ZoneView::MyTrackPlayedThrough() const
+{
+	// Held ones (sitting down, kneeling) stop a millisecond short of their end.
+	uint32_t length = m_model ? m_model->AnimationMs(m_animation) : 0;
+	return m_animation_ms + 1 >= length;
+}
+
 
 void ZoneView::ChooseAnimation(float ms)
 {
@@ -1504,6 +1526,10 @@ void ZoneView::ChooseAnimation(float ms)
 		m_eye_drop = 0;
 		return;
 	}
+	// What plays has gone round once (t3dGetDagNumCycles): PlayAnimationTrack2 lets what's asked for
+	// at a low priority wait for that (render::TakesOverTrack).
+	bool played_through = MyTrackPlayedThrough();
+	m_pick_taken = false;
 	if (!m_action.empty()) {
 		// Moving off or leaving the ground cuts an emote short; an attack or a cast plays out
 		// (isKeyEventValid), over our legs' walk for the ones that leave them free.
@@ -1516,9 +1542,13 @@ void ZoneView::ChooseAnimation(float ms)
 			m_animation_rate = m_action_rate;
 			m_animation_ms += ms * m_action_rate;
 			m_eye_drop = 0;
+			if (moving) // the walk asked for and refused: a swing waiting is dropped
+				m_deferred = render::DeferAnimation(render::Anim::Walk, m_deferred);
 			MoveLegs(ms);
+			m_pick_taken = !m_legs.empty(); // the legs take the walk, and its steps
 			return;
 		}
+		played_through = played_through || !cut; // over: it went round
 		m_action.clear(); // over, or cut short: the usual pick from here
 		if (!m_legs.empty()) { // and the walk goes on from where the legs are
 			m_animation = m_legs;
@@ -1529,42 +1559,63 @@ void ZoneView::ChooseAnimation(float ms)
 
 	m_legs.clear();
 
-	// What the character is doing picks the animation, as EQPlayer's animation tracks do:
-	// L01 walk (backwards for back), L02 run, L03/L04 jump running/standing, L05 falling, L08
-	// crouching (a standing jump winding up), P01 idle.
+	// What the character is doing picks the animation, as CDisplay::ProcessAnimation does, each pick
+	// at its priority (`priority`, PlayAnimationTrack's last argument) and played once or looping
+	// (`once`, t3dSetDagOneCycle): L01 walk (backwards for back), L02 run, L03/L04 jump running/standing,
+	// L05 falling, L08 crouching (a standing jump winding up), P01 idle. Asked for nothing (`Hold`), what
+	// plays goes on; a stance's transition (`Forced`) isn't ProcessAnimation's and plays at once.
+	constexpr int Hold = -2, Forced = -1;
 	std::string animation;
 	bool reversed = false;
 	float rate = 1;
+	int priority = 1;
+	bool once = false;
 	float speed = m_movement.Speed();
 	const render::Vec3 &velocity = m_movement.Velocity();
 	if (!m_movement.OnGround()) {
 		// ProcessAnimation only falls once we're dropping fast: below -3.2 a tick while moving,
-		// -2.25 standing still, more than a jump ever gets to. Until then a jump plays on, and
-		// stepping off a ledge keeps walking or running.
+		// -2.25 standing still, more than a jump ever gets to. The jump starts as we leave the ground
+		// going up, once, and plays out; stepping off a ledge, and once the jump's over, we walk, run or
+		// stand on.
 		bool moving = std::fabs(velocity.x) >= 0.001f || std::fabs(velocity.y) >= 0.001f;
 		if (velocity.z < (moving ? -3.2f : -2.25f))
 			animation = "L05";
-		else if (m_animation == "L03" || m_animation == "L04")
-			animation = m_animation;
-		else if (velocity.z > 0)
+		else if (velocity.z > 0 && !m_jump_taken) {
 			animation = moving ? "L03" : "L04";
+			once = true;
+		}
 	}
-	else if (m_movement.Crouching())
+	else if (m_movement.Crouching()) {
+		// Ducked and still: ProcessAnimation asks for nothing (its L08 at 10000 is ChangeStance's
+		// duck, or done crouch walking: straight to its end, below).
 		animation = "L08";
+		once = true;
+		if (m_animation == "L08")
+			priority = Hold;
+	}
+	if (m_movement.OnGround() || m_movement.Swimming())
+		m_jump_taken = false;
+	else if (animation == "L03" || animation == "L04")
+		m_jump_taken = true;
 	// ProcessAnimation in water: P06 swimming while we move (faster with the speed), L09 treading water.
 	float across = std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y);
 	if (m_movement.Swimming()) {
 		bool moving = std::fabs(velocity.x) >= 0.001f || std::fabs(velocity.y) >= 0.001f;
 		animation = moving ? "P06" : "L09";
 		rate = moving ? across * 0.5f + 1 : 1;
+		priority = moving ? 1 : 0;
+		once = false;
 	}
 	// Sitting: getting down, held; standing up: the same backwards, played out even as we move off
-	// (a jump, a fall or the water cut it short).
-	if (animation.empty() && !m_pose.empty() && m_model && m_model->HasAnimation(m_pose))
+	// (a jump, a fall or the water cut it short). EQPlayer::ChangeStance's, not ProcessAnimation's.
+	if (animation.empty() && !m_pose.empty() && m_model && m_model->HasAnimation(m_pose)) {
 		animation = m_pose;
+		priority = m_animation == m_pose ? Hold : Forced;
+	}
 	else if (animation.empty() && m_standing_up) {
 		animation = m_stand_animation;
 		reversed = true;
+		priority = m_animation == animation && m_animation_reversed ? Hold : Forced;
 	}
 	else
 		m_standing_up = false;
@@ -1574,6 +1625,8 @@ void ZoneView::ChooseAnimation(float ms)
 		if (m_model && !m_model->HasAnimation(animation))
 			animation = m_model->HasAnimation("P09") ? "P09" : "P01";
 		m_standing_up = false;
+		priority = Forced;
+		once = false;
 	}
 	// PlayAnimationTrack2's idle or fidget: P01 and O01, or P08 and O02 after what isn't a movement.
 	auto standing = [&](int id) {
@@ -1581,17 +1634,24 @@ void ZoneView::ChooseAnimation(float ms)
 		return render::AnimationCode(m_model && m_model->HasAnimation(render::AnimationCode(variant)) ? variant : id);
 	};
 	// CDisplay::ProcessAnimation standing (or sat down) still: the idle (P07 sitting), and once
-	// a second, number_percent over 75, a fidget played out once (O03 sitting); none while
-	// auto attack's on (__Attack) or while what plays isn't a standing animation (isStandingAnimation),
-	// as sitting down plays out. Moving starts the second over (+0x180 = 0).
+	// a second, number_percent over 75, a fidget played out once (O03 sitting); nothing that second
+	// while auto attack's on (__Attack) or while what plays isn't a standing animation
+	// (isStandingAnimation). Moving starts the second over (+0x180 = 0).
 	m_idle_ms += ms;
+	// MovePlayer's standing still: no speed, and under 0.2 moved on each axis this frame (ours as at 60
+	// frames a second, a third of a tick, like PlayerMovement). Stopping from a run we slide that far
+	// for a frame, and ProcessAnimation walks it: the idle after that is P01, not a run's P08.
+	const bool sliding = speed == 0 && m_movement.Strafe() == 0 && !m_horse && m_movement.OnGround() &&
+	                     !m_movement.Swimming() && !m_movement.Crouching() &&
+	                     (std::fabs(velocity.x) / 3 >= 0.2f || std::fabs(velocity.y) / 3 >= 0.2f);
 	const bool still = speed == 0 && m_movement.Strafe() == 0 && !m_horse && m_movement.OnGround() &&
-	                   !m_movement.Swimming() && !m_movement.Crouching() && !m_standing_up;
+	                   !m_movement.Swimming() && !m_movement.Crouching() && !m_standing_up && !sliding;
 	// ProcessAnimation standing still and turning (MovePlayer: the heading changed, or
-	// MovementSpeedHeading isn't 0): shuffling on the spot, P03, backwards for a positive turn speed;
-	// ducked (stance 111), crouch walking, L06; race 49 L03 at 1.5. The mouse's turn is a turn speed
-	// too (procMouse). Either plays out before the idle (PlayAnimationTrack2). A turn with no turn
-	// speed leaves what plays. Sitting or kneeling, PlayAnimationTrack2 plays no P03.
+	// MovementSpeedHeading isn't 0): shuffling on the spot, P03 once, backwards for a positive turn
+	// speed; ducked (stance 111), crouch walking, L06; race 49 L03 at 1.5. The mouse's turn is a turn
+	// speed too (procMouse). Each plays out before the idle or the other way's takes over (they wait
+	// till it has gone round). A turn with no turn speed asks for nothing. Sitting or kneeling,
+	// PlayAnimationTrack2 plays no P03.
 	const bool turning = m_movement.HeadingSpeed() != 0 || m_heading != m_turn_heading;
 	m_turn_heading = m_heading;
 	const bool ducked = m_movement.Crouching() && !m_movement.Swimming();
@@ -1603,14 +1663,18 @@ void ZoneView::ChooseAnimation(float ms)
 		animation = "L06";
 		reversed = speed < 0;
 		rate = MoveAnimationRate(across);
+		priority = 1;
+		once = false;
 	}
-	if (turning && speed == 0 && m_movement.Strafe() == 0 && !m_horse && m_movement.OnGround() && !m_movement.Swimming() &&
-		!m_standing_up && m_pose.empty() && m_model && (animation.empty() || ducked)) {
+	if (turning && speed == 0 && m_movement.Strafe() == 0 && !sliding && !m_horse && m_movement.OnGround() &&
+		!m_movement.Swimming() && !m_standing_up && m_pose.empty() && m_model && (animation.empty() || ducked)) {
 		const float turn = m_movement.HeadingSpeed() != 0 ? m_movement.HeadingSpeed() : mouse_turn;
 		if (m_appearance && m_appearance->race == 49) {
 			animation = "L03";
 			rate = 1.5f;
 			shuffling = true;
+			priority = 1;
+			once = true;
 		}
 		else if (turn != 0) {
 			int id = ducked ? render::Anim::CrouchWalk : render::Anim::Shuffle;
@@ -1620,52 +1684,35 @@ void ZoneView::ChooseAnimation(float ms)
 				animation = render::AnimationCode(id);
 				reversed = turn > 0;
 				shuffling = true;
+				priority = 1;
+				once = true;
 			}
 		}
-		else if (m_animation == "P01" || m_animation == "O01" || m_animation == "P08" || m_animation == "O02" ||
-				 m_animation == "P03" || m_animation == "L06") {
+		else {
 			animation = m_animation;
-			reversed = m_animation_reversed;
 			shuffling = true;
+			priority = Hold;
 		}
 	}
-	// The turn's over: its shuffle plays out.
-	if (!shuffling && !crouch_walking && m_shuffling && speed == 0 && m_movement.Strafe() == 0 && m_model && !m_horse &&
-		m_movement.OnGround() && !m_movement.Swimming() && !m_standing_up && m_pose.empty() &&
-		m_animation == (ducked ? "L06" : "P03")) {
-		const double length = m_model->AnimationMs(m_animation);
-		if (length > 0 && std::fmod(m_animation_ms, length) + ms < length) {
-			animation = m_animation;
-			reversed = m_animation_reversed;
-			shuffling = true;
-		}
-	}
-	m_shuffling = shuffling;
 	if (!shuffling && still && (animation.empty() || animation == "P02") && m_model) {
 		const bool sitting = animation == "P02";
 		const char *idle = sitting ? "P07" : standing(render::Anim::Idle);
 		const char *fidget = sitting ? "O03" : standing(render::Anim::Fidget);
-		const bool fidgeting = sitting ? m_animation == "O03" : m_animation == "O01" || m_animation == "O02";
-		const bool sat_down = !sitting || m_animation == "P07" || m_animation == "O03" ||
-		                      (m_animation == "P02" && m_animation_ms >= m_model->AnimationMs("P02") - 1);
-		if (sat_down && m_model->HasAnimation(idle)) {
-			if (fidgeting && m_animation_ms + ms < m_model->AnimationMs(m_animation))
-				animation = m_animation;
-			else {
-				animation = idle;
-				// Only on the frame a round of the idle ends: SpawnActor::IdleCycled.
-				const double round = m_model->AnimationMs(idle);
-				if (m_animation != idle || m_animation_ms < m_idle_cycles * round)
-					m_idle_cycles = 0;
-				const bool cycled = m_animation == idle && round > 0 && m_animation_ms >= (m_idle_cycles + 1) * round;
-				if (cycled)
-					m_idle_cycles = static_cast<int>(m_animation_ms / round);
-				if (m_idle_ms - m_fidget_ms > 1000) {
-					m_fidget_ms = m_idle_ms;
-					m_fidget_random = m_fidget_random * 1664525u + 1013904223u;
-					int roll = static_cast<int>((m_fidget_random >> 8) % 100) + 1;
-					if (roll > 75 && !m_auto_attack && cycled && m_model->HasAnimation(fidget))
-						animation = fidget;
+		if (m_model->HasAnimation(idle)) {
+			// Sitting down plays out first, as does a fidget: the idle waits for them (priority 0).
+			animation = idle;
+			priority = 0;
+			once = false;
+			if (m_idle_ms - m_fidget_ms > 1000) {
+				m_fidget_ms = m_idle_ms;
+				m_fidget_random = m_fidget_random * 1664525u + 1013904223u;
+				int roll = static_cast<int>((m_fidget_random >> 8) % 100) + 1;
+				if (!render::IsStandingAnimation(render::AnimationNumber(m_animation)) || m_auto_attack)
+					priority = Hold;
+				else if (roll > 75 && m_model->HasAnimation(fidget)) {
+					// Taken only on the frame a round of the idle ends (it starts over the frame after).
+					animation = fidget;
+					once = true;
 				}
 			}
 		}
@@ -1679,30 +1726,77 @@ void ZoneView::ChooseAnimation(float ms)
 			animation = "L01";
 			reversed = true;
 		}
-		else if (m_movement.Strafe() != 0)
+		else if (m_movement.Strafe() != 0 || sliding)
 			animation = "L01"; // ProcessAnimation walks while we're moving but not running
 		else
 			animation = standing(render::Anim::Idle);
+		priority = 1;
+		once = false;
 	}
-	if ((animation == "L01" || animation == "L02") && !m_horse)
-		rate = MoveAnimationRate(across);
 	if (m_model && !m_model->HasAnimation(animation))
 		animation = animation == "L01" || animation == "L02" ? animation : standing(render::Anim::Idle);
-	if (animation != m_animation || (animation == "P02" && reversed != m_animation_reversed)) {
-		// Ducked and done turning: ProcessAnimation's L08 at a rate of 10000, straight to its end.
-		m_animation_ms = animation == "L08" && m_animation == "L06" && m_model ? m_model->AnimationMs("L08") : 0;
-		m_animation = animation;
+
+	// PlayAnimationTrack2 (render::TakesOverTrack): refused, what plays goes on as it was (a swing
+	// waiting is dropped by a walk refused); taken, the same looping track just changes its speed and
+	// way, and any other starts over: an idle, the crouch walk and what plays once each time round.
+	bool keep = priority == Hold;
+	bool restart = false;
+	if (priority >= 0 && m_model) {
+		const int playing = render::AnimationNumber(m_animation);
+		int asked = render::AnimationNumber(animation);
+		if ((asked == render::Anim::Idle || asked == render::Anim::Stand2) && m_deferred != render::Anim::Idle) {
+			// The idle asked for with a swing waiting: that plays, once, at speed 1. The idle after it is
+			// P08 when what played before it wasn't a movement animation.
+			const int waiting = m_deferred;
+			m_deferred = render::IsMovementAnimation(playing) ? render::Anim::Idle : render::Anim::Stand2;
+			std::string code = render::AnimationCode(waiting);
+			if (!m_model->HasAnimation(code) && m_appearance)
+				code = render::AnimationCode(render::FallbackAnimation(waiting, m_appearance->race));
+			if (waiting != render::Anim::Stand2 && m_model->HasAnimation(code)) {
+				if (render::TakesOverTrack(playing, played_through, waiting, priority)) {
+					StartAction(code, waiting, 1);
+					m_animation_reversed = false;
+					m_animation_rate = m_action_rate;
+					m_eye_drop = 0;
+					m_pick_taken = true;
+					return;
+				}
+				m_deferred = render::DeferAnimation(waiting, m_deferred);
+			}
+			else if (waiting == render::Anim::Stand2 && m_model->HasAnimation("P08")) {
+				animation = "P08";
+				asked = render::Anim::Stand2;
+				once = true;
+			}
+		}
+		if (!render::TakesOverTrack(playing, played_through, asked, priority)) {
+			m_deferred = render::DeferAnimation(asked, m_deferred);
+			keep = true;
+		}
+		else if (animation == m_animation)
+			restart = once || render::IsStandingAnimation(asked) || asked == render::Anim::CrouchWalk;
 	}
-	else if ((animation == "P03" || animation == "L06") && reversed != m_animation_reversed && m_model) {
-		// Turning the other way: back from the frame it's at.
-		const double length = m_model->AnimationMs(animation);
-		if (length > 0)
-			m_animation_ms = std::max(length - 1 - std::fmod(m_animation_ms, length), 0.0);
+	if (keep) {
+		animation = m_animation;
+		reversed = m_animation_reversed;
+		rate = m_animation_rate;
 	}
-	// PlayAnimationTrack2's speed for the model (a Luclin one's idles at half...).
-	if (m_model && m_appearance)
-		rate = render::AnimationRate(render::AnimationNumber(animation), rate, m_model->Luclin(), m_model->Variation(),
-			m_appearance->race, m_appearance->gender);
+	else {
+		m_pick_taken = true;
+		if ((animation == "L01" || animation == "L02") && !m_horse)
+			rate = MoveAnimationRate(across);
+		if (animation != m_animation || restart || (animation == "P02" && reversed != m_animation_reversed)) {
+			// Ducked and done crouch walking: ProcessAnimation's L08 at a rate of 10000, straight to its end.
+			m_animation_ms = animation == "L08" && m_animation == "L06" && m_model ? m_model->AnimationMs("L08") : 0;
+			if (animation == m_animation)
+				++m_track_serial; // started over: it fades in from where it was
+			m_animation = animation;
+		}
+		// PlayAnimationTrack2's speed for the model (a Luclin one's idles at half...).
+		if (m_model && m_appearance)
+			rate = render::AnimationRate(render::AnimationNumber(animation), rate, m_model->Luclin(), m_model->Variation(),
+				m_appearance->race, m_appearance->gender);
+	}
 	m_animation_reversed = reversed;
 	m_animation_rate = rate;
 	m_animation_ms += ms * rate;
@@ -2040,7 +2134,7 @@ ZoneView::Picked ZoneView::Pick(int x, int y, uint16_t me) const
 	}
 	if (me != 0 && m_model_shown) {
 		render::Transform placement = MyPlacement();
-		if (m_model->RayHit(placement, m_player_time_ms, m_animation, m_player_loops, from, direction, best, distance, MyLegs())) {
+		if (m_model->RayHit(placement, m_player_time_ms, m_animation, m_player_loops, from, direction, best, distance, MyLayers())) {
 			best = distance;
 			picked = Picked{me, false, 0};
 		}
@@ -2267,7 +2361,7 @@ void ZoneView::PlaceHeadCamera()
 		return;
 	m_head_camera = true;
 	std::vector<render::Transform> placed;
-	m_model->PlaceBones(MyDrawnPlacement(), m_player_time_ms, m_animation, m_player_loops, {bone}, placed, MyLegs());
+	m_model->PlaceBones(MyDrawnPlacement(), m_player_time_ms, m_animation, m_player_loops, {bone}, placed, MyLayers());
 	float ahead = m_horse ? 1.0f : 0.0f;
 	switch (m_appearance ? m_appearance->race : 0) {
 	case 1: case 2: case 128: ahead += 0.5f; break;
@@ -2517,6 +2611,25 @@ void ZoneView::Render(Canvas &canvas, uint64_t now_ms)
 		// frame would blend back into the first, standing).
 		m_player_loops = !(m_animation == "L03" || m_animation == "L04" || m_animation == "L05" || m_animation == "L08" ||
 		                   m_animation == "P02" || m_animation == "P05" || m_animation == "D05");
+		// t3dDagFadeToNewTrack: a new track, or one started over, fades in from the pose we were last
+		// drawn in, held there.
+		if (m_track_drawn && (m_animation != m_drawn_animation || m_track_serial != m_drawn_serial)) {
+			m_fade.animation = m_drawn_animation;
+			m_fade.time_ms = m_drawn_time;
+			m_fade.loop = m_drawn_loops;
+			m_fade.legs = m_drawn_legs.legs;
+			m_fade.legs_ms = m_drawn_legs.legs_ms;
+			m_fade_start_ms = now_ms;
+		}
+		m_fade.weight = !m_fade.animation.empty() && now_ms < m_fade_start_ms + render::TrackFadeMs
+		                    ? 1 - static_cast<float>(now_ms - m_fade_start_ms) / static_cast<float>(render::TrackFadeMs)
+		                    : 0;
+		m_track_drawn = true;
+		m_drawn_animation = m_animation;
+		m_drawn_serial = m_track_serial;
+		m_drawn_time = m_player_time_ms;
+		m_drawn_loops = m_player_loops;
+		m_drawn_legs = MyLayers();
 	}
 	PlaceHeadCamera();
 	render::Camera camera = MakeCamera(distance);
@@ -2562,8 +2675,8 @@ void ZoneView::Render(Canvas &canvas, uint64_t now_ms)
 		uint64_t time = m_player_time_ms;
 		bool held = !m_player_loops;
 		m_model->Draw(*m_renderer, placement, ModelLightingAt(MyFeet() + render::Vec3{0, 0, MyCenter()}), time,
-			m_animation, !held, MyLegs());
-		m_held.Draw(*m_renderer, *m_model, placement, time, m_animation, !held, now_ms, light.ambient, MyLegs());
+			m_animation, !held, MyLayers());
+		m_held.Draw(*m_renderer, *m_model, placement, time, m_animation, !held, now_ms, light.ambient, MyLayers());
 	}
 	m_camera_position = camera.position;
 	if (m_show_grass)
@@ -3017,7 +3130,7 @@ bool ZoneView::FindActor(uint16_t id, SpellEffects::Actor &actor) const
 		actor.time_ms = m_player_time_ms;
 		actor.animation = m_animation;
 		actor.loop = m_player_loops;
-		actor.legs = MyLegs();
+		actor.legs = MyLayers();
 		actor.race = m_appearance->race;
 		actor.player = true;
 		actor.level = m_my_level;
@@ -3034,8 +3147,7 @@ bool ZoneView::FindActor(uint16_t id, SpellEffects::Actor &actor) const
 	actor.time_ms = view.actor.AnimationTime(model);
 	actor.animation = render::AnimationCode(view.actor.Animation());
 	actor.loop = view.actor.AnimationLoops();
-	if (view.actor.Legs())
-		actor.legs = {render::AnimationCode(view.actor.Legs()), view.actor.LegsTime(model)};
+	actor.legs = view.actor.Layers(model);
 	actor.race = view.race;
 	actor.player = view.player;
 	actor.level = view.level;
@@ -3384,9 +3496,7 @@ void ZoneView::DrawSpawns(uint64_t now_ms)
 			placement = view.attach;
 		uint64_t time = view.actor.AnimationTime(model);
 		std::string animation = render::AnimationCode(view.actor.Animation());
-		render::LegPose legs;
-		if (view.actor.Legs())
-			legs = {render::AnimationCode(view.actor.Legs()), view.actor.LegsTime(model)};
+		render::PoseLayers legs = view.actor.Layers(model);
 		model.Draw(*m_renderer, placement, ModelLightingAt(view.Feet() + render::Vec3{0, 0, view.center_height}, view.warm),
 			time, animation, view.actor.AnimationLoops(), legs);
 		view.held.Draw(*m_renderer, model, placement, time, animation, view.actor.AnimationLoops(), now_ms, m_daylight.ambient, legs);
@@ -3487,7 +3597,7 @@ void ZoneView::DrawNameSprites(const render::Camera &camera)
 		uint64_t time = 0;
 		std::string animation;
 		bool loops = true;
-		render::LegPose legs;
+		render::PoseLayers legs;
 		if (sprite.id == 0) {
 			if (!m_model_shown)
 				continue;
@@ -3496,7 +3606,7 @@ void ZoneView::DrawNameSprites(const render::Camera &camera)
 			time = m_player_time_ms;
 			animation = m_animation;
 			loops = m_player_loops;
-			legs = MyLegs();
+			legs = MyLayers();
 		}
 		else {
 			auto it = m_actors.find(sprite.id);

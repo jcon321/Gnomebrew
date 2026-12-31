@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 using namespace render;
 
@@ -287,14 +288,14 @@ void SpawnActor::Animate(const ZoneSpawn &spawn, const CharacterModel &model, fl
 		       : spawn.stance == 111        ? Anim::Crouch
 		       : spawn.stance == 105        ? Anim::Kneel
 		                                    : 0;
-		if (id && Play(spawn, model, id, dead ? Kind::Dead : Kind::Transition, End::Hold, false, 1, true))
+		if (id && Play(spawn, model, id, dead ? Kind::Dead : Kind::Transition, End::Hold, false, 1, Forced))
 			m_ms = model.AnimationMs(AnimationCode(m_animation));
 	}
 	if (dead != m_dead) {
 		// OP_Death: they fall over (EQPlayer::IDied); a corpse that isn't one any more gets up.
 		m_dead = dead;
 		if (dead)
-			Play(spawn, model, Anim::Death, Kind::Dead, End::Hold, false, 1, true);
+			Play(spawn, model, Anim::Death, Kind::Dead, End::Hold, false, 1, Forced);
 		else
 			m_kind = Kind::Base;
 	}
@@ -305,35 +306,46 @@ void SpawnActor::Animate(const ZoneSpawn &spawn, const CharacterModel &model, fl
 		switch (spawn.stance) {
 		case 100:
 			if (from == 111)
-				Play(spawn, model, Anim::Crouch, Kind::Transition, End::Once, true, 1, true);
+				Play(spawn, model, Anim::Crouch, Kind::Transition, End::Once, true, 1, Forced);
 			else if (from == 105 || m_animation == Anim::Kneel)
-				Play(spawn, model, Anim::Kneel, Kind::Transition, End::Once, true, 1, true);
+				Play(spawn, model, Anim::Kneel, Kind::Transition, End::Once, true, 1, Forced);
 			else if (from != 102)
-				Play(spawn, model, Anim::SitDown, Kind::Transition, End::Once, true, 1, true);
+				Play(spawn, model, Anim::SitDown, Kind::Transition, End::Once, true, 1, Forced);
 			break;
-		case 105: Play(spawn, model, Anim::Kneel, Kind::Transition, End::Hold, false, 1, true); break;
-		case 110: Play(spawn, model, Anim::SitDown, Kind::Transition, End::Hold, false, 1, true); break;
+		case 105: Play(spawn, model, Anim::Kneel, Kind::Transition, End::Hold, false, 1, Forced); break;
+		case 110: Play(spawn, model, Anim::SitDown, Kind::Transition, End::Hold, false, 1, Forced); break;
 		case 111:
 			if (m_animation != Anim::Crouch && m_animation != Anim::CrouchWalk)
-				Play(spawn, model, Anim::Crouch, Kind::Transition, End::Hold, false, 1, true);
+				Play(spawn, model, Anim::Crouch, Kind::Transition, End::Hold, false, 1, Forced);
 			break;
 		case 115:
 			if (m_animation != Anim::Death)
-				Play(spawn, model, Anim::Death, Kind::Transition, End::Hold, false, 1, true);
+				Play(spawn, model, Anim::Death, Kind::Transition, End::Hold, false, 1, Forced);
 			break;
 		}
 	}
 	if (spawn.action_serial != m_action_serial) {
-		// OP_Animation: PlayAnimationTrack(spawn, id, ..., speed).
+		// OP_Animation: PlayAnimationTrack(spawn, id, 1, 0, speed, 1), each that came in turn (two
+		// swings in a frame: the second waits for the first). One no longer in the history has gone.
+		const uint32_t count = std::min(spawn.action_serial - m_action_serial, ZoneSpawn::ActionHistory);
+		for (uint32_t serial = spawn.action_serial - count + 1; count && serial != spawn.action_serial + 1; ++serial) {
+			const ZoneSpawn::Action &action = spawn.actions[serial % ZoneSpawn::ActionHistory];
+			const bool kept = action.serial == serial;
+			if (!kept && serial != spawn.action_serial)
+				continue;
+			int id = kept ? action.id : spawn.action;
+			float speed = kept ? action.speed : spawn.action_speed;
+			if (!m_dead)
+				Act(spawn, model, id, speed > 0 ? speed : 1);
+		}
 		m_action_serial = spawn.action_serial;
-		if (!m_dead)
-			Play(spawn, model, spawn.action, Kind::Action, End::Once, false, spawn.action_speed > 0 ? spawn.action_speed : 1, true);
 	}
 
 	ProcessAnimation(spawn, model, now_ms);
 
 	m_ms += ms * m_rate;
 	m_legs_ms += ms * m_legs_rate;
+	m_fade_ms += ms;
 	if (m_end == End::Once && m_kind != Kind::Base && Finished(model))
 		m_kind = Kind::Base; // done: the next pick replaces it
 }
@@ -351,6 +363,8 @@ void SpawnActor::ProcessAnimation(const ZoneSpawn &spawn, const CharacterModel &
 		              (std::fabs(m_velocity.x) >= 0.001f || std::fabs(m_velocity.y) >= 0.001f);
 		if (!moving || !IsInterruptibleAnimation(m_animation)) {
 			if (moving) {
+				// The walk asked for and refused: a swing waiting is dropped (DeferAnimation).
+				m_deferred = DeferAnimation(Anim::Walk, m_deferred);
 				m_legs = legs;
 				MoveLegs(spawn, model);
 			}
@@ -358,29 +372,34 @@ void SpawnActor::ProcessAnimation(const ZoneSpawn &spawn, const CharacterModel &
 		}
 	}
 	if (m_riding) {
-		Play(spawn, model, m_riding, Kind::Base, End::Loop, false, 1, false);
+		Play(spawn, model, m_riding, Kind::Base, End::Loop, false, 1, Ungated);
 		return;
 	}
 	bool body_wet = Swimming(m_body_environment);
 	bool feet_wet = Swimming(m_feet_environment);
 	bool crouching = spawn.stance == 111;
 	float across = std::sqrt(m_velocity.x * m_velocity.x + m_velocity.y * m_velocity.y);
-	if (ours && !m_on_ground && !body_wet && (m_animation == Anim::RunJump || m_animation == Anim::StandJump) &&
-		m_velocity.z >= (across >= 0.001f ? -3.2f : -2.25f))
-		return;
+	// Each pick at ProcessAnimation's priority (PlayAnimationTrack's last argument): Play's
+	// TakesOverTrack lets what plays go round first where it says, so a jump, a shuffle, a fidget and
+	// a stance's transition play out, and a run started goes round once before the idle takes over.
 	int id = -1;
 	Kind kind = Kind::Base;
 	End end = End::Loop;
 	bool reversed = false;
 	float rate = 1;
+	int priority = 1;
 	if (m_stationary) {
+		priority = 0;
 		if (body_wet && spawn.race != 24 && spawn.race != 61 && spawn.race != 74)
 			id = Anim::TreadWater;
 		else if (m_turning) {
 			// Turning on the spot shuffles, one way or the other.
+			priority = 1;
 			if (spawn.race == 49) {
 				id = Anim::RunJump;
 				rate = 1.5f;
+				kind = Kind::Transition;
+				end = End::Once;
 			}
 			else {
 				if (m_heading_speed == 0)
@@ -394,7 +413,7 @@ void SpawnActor::ProcessAnimation(const ZoneSpawn &spawn, const CharacterModel &
 		}
 		else if (crouching && m_animation == Anim::CrouchWalk && (m_kind == Kind::Base || Finished(model))) {
 			// Done walking or turning, ducked: L08 at a rate of 10000, straight to its end.
-			if (Play(spawn, model, Anim::Crouch, Kind::Base, End::Hold, false, 1, true))
+			if (Play(spawn, model, Anim::Crouch, Kind::Base, End::Hold, false, 1, Forced))
 				m_ms = model.AnimationMs(AnimationCode(m_animation));
 			return;
 		}
@@ -410,8 +429,7 @@ void SpawnActor::ProcessAnimation(const ZoneSpawn &spawn, const CharacterModel &
 			if (roll <= (spawn.pet_owner != 0 ? 99 : 75))
 				id = Anim::Idle;
 			else {
-				if (!IdleCycled(model))
-					return;
+				// Taken only on the frame a round of the idle ends (it starts over the frame after).
 				id = Anim::Fidget;
 				kind = Kind::Fidget;
 				end = End::Once;
@@ -445,6 +463,8 @@ void SpawnActor::ProcessAnimation(const ZoneSpawn &spawn, const CharacterModel &
 					}
 					else if (walk < m_speed)
 						id = Anim::Run;
+					else if (m_velocity.z != 0)
+						priority = 0; // the walk, rising or sinking
 				}
 				else if (m_animation != Anim::TreadWater && m_animation != Anim::Swim)
 					id = walk < m_speed ? Anim::Run : Anim::Walk;
@@ -470,16 +490,36 @@ void SpawnActor::ProcessAnimation(const ZoneSpawn &spawn, const CharacterModel &
 			else
 				id = spawn.race == 49 && m_turning ? Anim::RunJump : Anim::Idle;
 		}
-		else
+		else {
 			id = Anim::TreadWater;
+			priority = 0;
+		}
 	}
-	if (id == Anim::Idle && IdleCycled(model))
-		m_idle_cycles = static_cast<int>(m_ms / model.AnimationMs(AnimationCode(m_animation)));
-	// A fidget or a stance's transition plays out while standing about.
-	if ((m_kind == Kind::Fidget || m_kind == Kind::Transition) && !Finished(model) && IsStandingAnimation(id))
-		return;
-	if (Play(spawn, model, id, kind, end, reversed, rate, false) && legs && m_animation == legs)
+	if (id == Anim::Idle && m_deferred != Anim::Idle && spawn.stance == 100) {
+		// PlayAnimationTrack2 asked for the idle with something waiting: that plays, once, at speed 1, as
+		// soon as what plays now has gone round. The next idle after it is P08 when what played before
+		// it wasn't a movement animation.
+		int waiting = m_deferred;
+		m_deferred = IsMovementAnimation(m_animation) ? Anim::Idle : Anim::Stand2;
+		if (waiting != Anim::Stand2) {
+			if (TakesOverTrack(m_animation, PlayedThrough(model), waiting, priority))
+				Play(spawn, model, waiting, Kind::Action, End::Once, false, 1, Forced);
+			else
+				m_deferred = DeferAnimation(waiting, m_deferred);
+			return;
+		}
+		id = Anim::Stand2;
+	}
+	if (Play(spawn, model, id, kind, end, reversed, rate, priority) && legs && m_animation == legs)
 		m_ms = m_legs_ms; // the action's over: the walk goes on from where the legs are
+}
+
+void SpawnActor::Act(const ZoneSpawn &spawn, const CharacterModel &model, int id, float rate)
+{
+	if (std::exchange(force_next_action, false) || TakesOverTrack(m_animation, PlayedThrough(model), id, 1))
+		Play(spawn, model, id, Kind::Action, End::Once, false, rate, Forced);
+	else
+		m_deferred = DeferAnimation(id, m_deferred);
 }
 
 void SpawnActor::MoveLegs(const ZoneSpawn &spawn, const CharacterModel &model)
@@ -515,7 +555,7 @@ uint64_t SpawnActor::LegsTime(const CharacterModel &model) const
 }
 
 bool SpawnActor::Play(const ZoneSpawn &spawn, const CharacterModel &model, int id, Kind kind, End end, bool reversed,
-	float rate, bool restart)
+	float rate, int priority)
 {
 	// The dead, the feigning and the unconscious only fall over.
 	if ((spawn.hp < 1 || spawn.stance == 115 || spawn.stance == 120) && id != Anim::Death && spawn.hp < 10)
@@ -546,12 +586,40 @@ bool SpawnActor::Play(const ZoneSpawn &spawn, const CharacterModel &model, int i
 		return false;
 	// PlayAnimationTrack2's speeds (a Luclin model's, and a few old models play slower).
 	rate = render::AnimationRate(id, rate, model.Luclin(), model.Variation(), spawn.race, spawn.gender);
-	m_played.push_back(id); // CDisplay_PlayAnimationSound, for every track played
-	if (!restart && id == m_animation && reversed == m_reversed && !(m_end == End::Once && Finished(model))) {
-		m_rate = rate;
-		m_kind = kind;
-		return true;
+	if (priority >= 0) {
+		// isKeyEventValid and the cycle count: refused, what plays goes on (a swing waiting is dropped
+		// by a walk refused). Taken, the same looping track only changes speed and way (t3dSetDagSpeed,
+		// t3dSetDagReverse); an idle, the crouch walk and what plays once start over.
+		if (!TakesOverTrack(m_animation, PlayedThrough(model), id, priority)) {
+			m_deferred = DeferAnimation(id, m_deferred);
+			return false;
+		}
+		m_played.push_back(id); // CDisplay_PlayAnimationSound, for every track taken
+		if (id == m_animation && end == End::Loop && !IsStandingAnimation(id) && id != Anim::CrouchWalk) {
+			m_rate = rate;
+			m_reversed = reversed;
+			m_kind = kind;
+			return true;
+		}
 	}
+	else {
+		m_played.push_back(id);
+		if (priority == Ungated && id == m_animation && reversed == m_reversed && !(m_end == End::Once && Finished(model))) {
+			m_rate = rate;
+			m_kind = kind;
+			return true;
+		}
+	}
+	if (m_has_track) {
+		// t3dDagFadeToNewTrack: from the pose it's in now, held, over the next 100 ms.
+		m_fade.animation = AnimationCode(m_animation);
+		m_fade.time_ms = AnimationTime(model);
+		m_fade.loop = AnimationLoops();
+		m_fade.legs = m_legs ? AnimationCode(m_legs) : "";
+		m_fade.legs_ms = LegsTime(model);
+		m_fade_ms = 0;
+	}
+	m_has_track = true;
 	if (kind == Kind::Action) {
 		// Taken up in mid-stride: the legs go on from there (MoveLegs).
 		if (m_animation == Anim::Walk || m_animation == Anim::Run) {
@@ -565,19 +633,31 @@ bool SpawnActor::Play(const ZoneSpawn &spawn, const CharacterModel &model, int i
 	m_reversed = reversed;
 	m_rate = rate;
 	m_ms = 0;
-	m_idle_cycles = 0;
 	return true;
-}
-
-bool SpawnActor::IdleCycled(const CharacterModel &model) const
-{
-	double length = model.AnimationMs(AnimationCode(m_animation));
-	return IsStandingAnimation(m_animation) && length > 0 && m_ms >= (m_idle_cycles + 1) * length;
 }
 
 bool SpawnActor::Finished(const CharacterModel &model) const
 {
 	return m_end != End::Loop && m_ms >= model.AnimationMs(AnimationCode(m_animation));
+}
+
+bool SpawnActor::PlayedThrough(const CharacterModel &model) const
+{
+	return m_ms >= model.AnimationMs(AnimationCode(m_animation));
+}
+
+render::PoseLayers SpawnActor::Layers(const CharacterModel &model) const
+{
+	render::PoseLayers layers;
+	if (m_legs) {
+		layers.legs = AnimationCode(m_legs);
+		layers.legs_ms = LegsTime(model);
+	}
+	if (m_fade_ms < static_cast<float>(TrackFadeMs) && !m_fade.animation.empty()) {
+		layers.fade = m_fade;
+		layers.fade.weight = 1 - m_fade_ms / static_cast<float>(TrackFadeMs);
+	}
+	return layers;
 }
 
 uint64_t SpawnActor::AnimationTime(const CharacterModel &model) const

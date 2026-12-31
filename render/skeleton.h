@@ -31,13 +31,27 @@ namespace render
 	// One track of an animation at time_ms, looping: its frames blended, the last back into the first.
 	WldBoneTransform PoseTrack(const SkeletonAnimation &animation, size_t track, uint64_t time_ms);
 
+	// The track a new one fades in over (t3dDagFadeToNewTrack, @100190e0): held where it was as the
+	// new one started, `weight` of it still showing. processTransformationNode (@10016730) mixes each
+	// bone's own transform, the old one's toward the new one's.
+	struct SkeletonFade
+	{
+		const SkeletonAnimation *animation = nullptr; // nullptr: the base pose
+		uint64_t time_ms = 0;
+		bool loop = true;
+		const SkeletonAnimation *legs = nullptr;
+		uint64_t legs_ms = 0;
+		float weight = 0;
+	};
+
 	// Model-space transform of every bone, at time_ms into the animation (nullptr: the base pose).
 	// Frames are interpolated; a looping one blends its last frame back into the first, one that
 	// doesn't loop stops on its last frame.
 	// With `legs` the bones not in `upper` (UpperBodyBones') play that one instead, looping, at legs_ms.
+	// With a `fade` whose weight is over 0, that much of its pose is mixed in.
 	std::vector<Transform> PoseSkeleton(const WldSkeleton &skeleton, const SkeletonAnimation *animation, uint64_t time_ms,
 		bool loop = true, const SkeletonAnimation *legs = nullptr, uint64_t legs_ms = 0,
-		const std::vector<bool> *upper = nullptr);
+		const std::vector<bool> *upper = nullptr, const SkeletonFade *fade = nullptr);
 
 	// CDisplay_InitAnimationTracks (@004d8cab): the bones that keep a swing or a cast going while the
 	// rest walk: <code> then CH, NE, HE, FA, BI, FO, FI or HI, but not a Luclin model's CHCHEST, which

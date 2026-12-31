@@ -67,6 +67,37 @@ namespace render
 		       (id >= 48 && id <= 78);
 	}
 
+	bool TakesOverTrack(int playing, bool played_through, int asked, int priority)
+	{
+		// isKeyEventValid's 1: taken whatever's playing.
+		bool checked = priority == 0 || (priority < 2 && asked != 74 && asked != 78 && !IsSitOrStandAnimation(asked));
+		bool forced = !checked;
+		if (checked && asked != 74 && asked != 78) {
+			if (asked == Anim::Death || asked == Anim::SitDown || asked == 44)
+				forced = true;
+			else if (IsStandingAnimation(asked) && IsSitOrStandAnimation(playing))
+				forced = false;
+			else if (priority == 0 && playing < Anim::Count)
+				forced = false;
+			else if (playing == asked)
+				forced = false;
+			else
+				forced = !(playing >= 0 && playing < Anim::Count && !IsInterruptibleAnimation(playing));
+		}
+		// Its 0: only once what plays has gone round (t3dGetDagNumCycles, and the pending track's
+		// while a fade is on, which is the same track).
+		return forced || played_through;
+	}
+
+	int DeferAnimation(int asked, int waiting)
+	{
+		if ((asked >= 1 && asked <= 11) || (asked >= 45 && asked <= 47))
+			return asked;
+		if ((asked >= 17 && asked <= 25) || asked == Anim::SitDown || asked == Anim::Kneel || asked == 75 || asked == 76)
+			return Anim::Idle;
+		return waiting;
+	}
+
 	int AnimationNumber(const std::string &code)
 	{
 		for (int id = 1; id < Anim::Count; ++id)

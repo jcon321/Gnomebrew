@@ -57,6 +57,22 @@ namespace render
 	int StandingVariant(int id, int last);
 	// isAnimationSitOrStand (@004d92e3): 26, 72 and 73, sitting down and getting up.
 	bool IsSitOrStandAnimation(int id);
+	// isKeyEventValid (@004db2ba) and the test PlayAnimationTrack2 (@004d938f) makes after it: whether
+	// `asked` takes over from `playing` (ActorInfo's Animation; 254 for a new actor's none), which
+	// `played_through` says has gone round once (t3dGetDagNumCycles). `priority` is the caller's: 0
+	// ProcessAnimation's idles, fidgets, slow walks and the like, 1 its other picks and everything that
+	// plays an action (OP_Animation, swings, casting, emotes, stances), 2 or more always. Before it's
+	// played through, a priority 0 request never takes over, and a priority 1 one only over what
+	// IsInterruptibleAnimation has (walking, running, the idles, the emotes) and not over itself: an
+	// attack, a cast, a jump or kneeling plays out. Dying (16), sitting down or up (33) and 44 always
+	// take over, and at priority 1 the fidgets (26, 72, 73) and riding (74, 78) do too.
+	bool TakesOverTrack(int playing, bool played_through, int asked, int priority);
+	// ActorInfo+0x19c+8, what PlayAnimationTrack2 plays the next time ProcessAnimation asks for the idle
+	// (Anim::Idle: nothing waiting): on a request it refuses (TakesOverTrack), a swing or a kick (1..11)
+	// or 45..47 waits there in place of the last, and walking, running, jumping, falling (17..25),
+	// sitting (33) and kneeling (36), 75 and 76 drop it. Returns what waits after `asked` is refused.
+	int DeferAnimation(int asked, int waiting);
+
 	// The animation number for a track code ("L01" -> 17), -1 for none.
 	int AnimationNumber(const std::string &code);
 	// PlayAnimationTrack2's speed for animation `id` asked for at `rate`. A Luclin model (`luclin`,

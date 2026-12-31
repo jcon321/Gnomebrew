@@ -253,7 +253,6 @@ void CharacterSelectView::PlaceCharacter()
 	// The character afresh (CreatePlayerActor): standing, ProcessAnimation's idle.
 	m_animation = render::Anim::Idle;
 	m_actor = SpawnActor{};
-	m_actor.ours = true;
 	m_actor.Seed(static_cast<uint32_t>(m_random()));
 	m_actor_ms = 0;
 
@@ -395,6 +394,7 @@ void CharacterSelectView::Animate(uint64_t now_ms)
 			// Ours: one asked for plays now, and the next pick comes 5 to 15 seconds after it ends.
 			m_action = m_requested;
 			++m_action_serial;
+			m_actor.force_next_action = true;
 			m_next_animation_ms = now_ms + m_model->AnimationMs(render::AnimationCode(m_requested)) + (m_random() % 11 + 5) * 1000;
 			m_requested = -1;
 		}
@@ -536,7 +536,6 @@ void CharacterSelectView::EnterExplore(const std::vector<ExploreCharacter> &othe
 	m_pitch = 0;
 	m_last_move_ms = 0;
 	m_actor = SpawnActor{};
-	m_actor.ours = true;
 	m_actor_ms = 0;
 	m_dirty = true; // placed afresh, the movement with it
 }
@@ -990,8 +989,9 @@ void CharacterSelectView::Render(Canvas &canvas, uint64_t now_ms)
 		std::string animation = render::AnimationCode(other.animation);
 		bool loop = other.actor.AnimationLoops();
 		uint64_t time_ms = other.actor.AnimationTime(*other.model);
-		other.model->Draw(*m_renderer, other.placement, lighting, time_ms, animation, loop);
-		other.held.Draw(*m_renderer, *other.model, other.placement, time_ms, animation, loop, now_ms, lighting.ambient);
+		render::PoseLayers layers = other.actor.Layers(*other.model);
+		other.model->Draw(*m_renderer, other.placement, lighting, time_ms, animation, loop, layers);
+		other.held.Draw(*m_renderer, *other.model, other.placement, time_ms, animation, loop, now_ms, lighting.ambient, layers);
 		AddNameTag(other.character.slot, *other.model, other.placement, time_ms, animation, loop);
 	}
 	// In first person our own model isn't drawn.
@@ -1004,8 +1004,9 @@ void CharacterSelectView::Render(Canvas &canvas, uint64_t now_ms)
 		std::string animation = render::AnimationCode(m_animation);
 		bool loop = m_actor.AnimationLoops();
 		uint64_t time_ms = m_actor.AnimationTime(*m_model);
-		m_model->Draw(*m_renderer, placement, lighting, time_ms, animation, loop);
-		m_held.Draw(*m_renderer, *m_model, placement, time_ms, animation, loop, now_ms, lighting.ambient);
+		render::PoseLayers layers = m_actor.Layers(*m_model);
+		m_model->Draw(*m_renderer, placement, lighting, time_ms, animation, loop, layers);
+		m_held.Draw(*m_renderer, *m_model, placement, time_ms, animation, loop, now_ms, lighting.ambient, layers);
 		AddNameTag(-1, *m_model, placement, time_ms, animation, loop);
 	}
 	DrawNameSprites(camera);

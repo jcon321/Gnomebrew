@@ -355,9 +355,7 @@ void ZoneSession::PlayAnimation(uint16_t spawn, int animation, float speed)
 	auto it = m_spawns.find(spawn);
 	if (it == m_spawns.end())
 		return;
-	it->second.action = animation;
-	it->second.action_speed = speed;
-	++it->second.action_serial;
+	it->second.PushAction(animation, speed);
 }
 
 uint16_t ZoneSession::PlayerByPartialName(const std::string &name) const
@@ -4617,9 +4615,7 @@ void ZoneSession::HandlePacket(uint16_t opcode, std::vector<uint8_t> &data, std:
 		uint16_t id = Read<uint16_t>(data, 0);
 		auto it = m_spawns.find(id);
 		if (it != m_spawns.end()) {
-			it->second.action = Read<int32_t>(data, 4);
-			it->second.action_speed = Read<float>(data, 8);
-			++it->second.action_serial;
+			it->second.PushAction(Read<int32_t>(data, 4), Read<float>(data, 8));
 		}
 		else if (id != 0 && id == m_my_id) {
 			Event e(Event::Type::OwnAnimation);
