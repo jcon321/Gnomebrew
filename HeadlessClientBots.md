@@ -6,14 +6,13 @@ design. "Checked" means read in the source, not run.
 
 ## Where it was left
 
-The last thing done is damage over time, cures, resurrection, and the rest of the buffs with a choice of who casts what (all under The
-brain, as built), tried on the local server. Nothing is half done in the code. Next, in the order suggested:
+The last thing done is a resurrected bot looting its corpse and putting its gear back on (Resurrection, as built), tried on the local
+server. Nothing is half done in the code. Next, in the order suggested:
 
-1. **After a wipe:** a resurrected bot doesn't loot its corpse, so it fights on without its gear until you switch to it.
-2. **The rest of the brain:** resist debuffs, snares, off-tanks, enchanters' animations, healing pets; camp and crawl, mana breaks, recovering from a wipe. With those:
+1. **The rest of the brain:** resist debuffs, snares, off-tanks, enchanters' animations, healing pets; camp and crawl, mana breaks, recovering from a wipe. With those:
    Lay on Hands, Harm Touch, Feign Death, disciplines, bows and throwing.
-3. **The roster:** hiring that syncs by itself, a bench, and orders and stances kept from one game to the next.
-4. **Swimming:** bots go at their running speed in water, and others see them jump. It's looks for the most part: they still get
+2. **The roster:** hiring that syncs by itself, a bench, and orders and stances kept from one game to the next.
+3. **Swimming:** bots go at their running speed in water, and others see them jump. It's looks for the most part: they still get
    there. The `.wtr` files say where water is; the damping is in `frontend/spawn_actor.cpp`.
 
 Left out on purpose: spreading melee out round an enemy. All of them behind it is what counts (Movement, 5).
@@ -726,11 +725,19 @@ with a warrior and a cleric. Not yet: you as the tank or the healer in a full gr
   that, for the experience, once for each corpse.
 - A bot says yes to one by itself and goes back. Before this it said yes and never went: the zone leaves the way there to the client
   (`FrontEnd::ResurrectComplete`).
+- Back at the corpse it gets its gear back (`Bot::Recover`, `Bot::Dress`). As it dies it notes what it wears in each slot (the zone
+  moves it all to the corpse without a word). Raised, it finds its corpse by name nearest where the resurrection put it, walks within
+  20 (the zone loots from 33), opens it (the zone puts the coins in its purse), and takes each item with the right button's auto loot,
+  what it wore first: the zone puts each in the first worn slot it fits, else the bags, a bag with what's in it. Then it swaps each item
+  into the slot it wore it in, and what the zone put on it that it didn't wear goes back in the bags. A corpse that showed all 30 is
+  opened again; one the zone stops (a lore item it has) is opened again without that item. The brain gives it no job meanwhile.
 
 Checked on 2026-12-27 on the local server: a level 50 necromancer's Cascading Darkness and Asystole beside its nukes, cast again when resisted;
 a cleric's Antidote on Envenomed Bolt, in the fight; a warrior, a necromancer and an enchanter raised from other zones, by themselves
 and by `/bot rez`; and the player, in the game's own front end. Not checked: a druid's and a shaman's damage over time, two casters' on one enemy, the other kinds
 of ailment, a paladin's or a necromancer's resurrection, and one after a real wipe.
+Checked on 2026-12-30: a warrior raised by a cleric from North Qeynos back to South Qeynos looted its corpse (7 loots, a backpack with
+what was in it) and wore its 5 items in their slots again, Ear2 and Wrist2 among them; a spare ring the zone put on it went back in the bags.
 
 **Buffs, as built** (`bots/buffing.*`, `Brain::Buff`, `Brain::BuffInFight`):
 

@@ -725,7 +725,7 @@ the client is eqgame's, with the Custom changes above.
   (`all` for everyone): always is before any other bot, and for resists and runes on everybody (`[SinglePlayer] BotBuffs`).
   Bots cast damage over time on what lives long enough for it, cure poison, disease, curses and blindness when the spell is strong enough
   to work, and after a fight resurrect whoever has died, you too; `/bot rez` does it for those already back at their corpses.
-  A resurrected bot doesn't loot its corpse: switch to it for that. `/bot stay [NAME]` keeps one, or all of them, where they are: they go no
+  A resurrected bot loots its corpse and puts its gear back on where it wore it. `/bot stay [NAME]` keeps one, or all of them, where they are: they go no
   further than 75 from there for a fight or a heal, and back again after; `/bot follow [NAME]` or `/bot come NAME` ends it. `/bot active`,
   `/bot permissive` and `/bot passive [NAME]` say how much they do: everything; no part in a fight, but heals and buffs; or neither, only
   following, resting and eating. Those orders last until the game's closed. `/bot delete NAME` asks first, then deletes the bot's character from the

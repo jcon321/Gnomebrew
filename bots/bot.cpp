@@ -1,6 +1,7 @@
 #include "bot.h"
 
 #include "chat_text.h"
+#include "curing.h"
 #include "inventory.h"
 #include "opcodes.h"
 #include "skills.h"
@@ -128,6 +129,7 @@ void Bot::EnterZone(uint64_t now_ms)
 	m_come_if_made = false;
 	m_post = Here();
 	Settle(now_ms);
+	m_recovery.step_ms = now_ms; // Find's wait for the corpse from here
 }
 
 void Bot::SetOrders(const BotOrders &orders)
@@ -248,6 +250,7 @@ void Bot::TakeOver(CharacterState state, uint64_t now_ms)
 	ZoneSession &zone = m_connection.Zone();
 	m_kept = std::move(state);
 	m_dead = m_home = false;
+	m_recovery = Recovery(); // the player loots it, if they want to
 	m_buffs.Attach(zone, m_spells, nullptr, [](const std::string &, int) {});
 	m_buffs.Restore(m_kept.buffs);
 	Settle(now_ms);
@@ -402,6 +405,15 @@ void Bot::Handle(const ZoneSession::Event &event, uint64_t now_ms, const PartyVi
 		}
 		if (event.cast.target == me && !m_dead) {
 			m_dead = true;
+			// What we wore, for when we're raised: the zone moves it to the corpse without a word to us. Dead with
+			// nothing on, it's still on the corpse before.
+			std::map<int16_t, uint32_t> gear;
+			for (const auto &[slot, item] : zone.Items())
+				if (slot >= Inventory::FirstWorn && slot <= Inventory::Ammo)
+					gear[slot] = item.id;
+			if (!gear.empty() && !m_recovery.on) // not halfway into what we had on before
+				m_gear = std::move(gear);
+			m_recovery = Recovery();
 			m_attacking = false;
 			m_cast = Cast();
 			++m_deaths;
@@ -543,6 +555,54 @@ void Bot::Handle(const ZoneSession::Event &event, uint64_t now_ms, const PartyVi
 	case Type::RezzCompleted:
 		Raised(event.data, now_ms);
 		break;
+	case Type::LootOpened:
+		if (!m_recovery.on || m_recovery.step != Recovery::Step::Open)
+			break;
+		if (event.loot.response == 1 || event.loot.response == 3) {
+			// LootWindow's: the zone has put the coins in our purse already, and doesn't say so again.
+			ZoneProfile &me = zone.EditProfile();
+			me.platinum += event.loot.platinum;
+			me.gold += event.loot.gold;
+			me.silver += event.loot.silver;
+			me.copper += event.loot.copper;
+			m_recovery.step = Recovery::Step::Loot;
+			m_recovery.next_ms = now_ms + 500; // its items come after
+		}
+		else {
+			m_log(event.loot.response == 0 ? "someone else is looting my corpse" : "my corpse can't be looted just now");
+			m_recovery.step = Recovery::Step::Find;
+			m_recovery.next_ms = now_ms + 3000;
+		}
+		m_recovery.step_ms = now_ms;
+		break;
+	case Type::LootTaken:
+		if (m_recovery.on && m_recovery.step == Recovery::Step::Loot && m_recovery.asked) {
+			m_recovery.asked = false;
+			m_recovery.step_ms = now_ms;
+			m_recovery.next_ms = now_ms + 250; // the item itself comes after
+			++m_recovery.taken;
+		}
+		break;
+	case Type::LootEnded:
+		if (!m_recovery.on)
+			break;
+		if (m_recovery.step == Recovery::Step::Loot) { // the zone stopped it (a lore item we have, full bags): open it again
+			m_log("the zone closed my corpse");
+			if (m_recovery.asked_id != 0) { // what it said no to, after its answer to the ask
+				m_recovery.refused.insert(m_recovery.asked_id);
+				m_recovery.taken -= !m_recovery.asked;
+			}
+			m_recovery.step = Recovery::Step::Find;
+			m_recovery.asked = false;
+			m_recovery.next_ms = now_ms + 1000;
+		}
+		else if (m_recovery.step == Recovery::Step::Close) {
+			// All 30 shown: there may be more in it (Corpse::MakeLootRequestPackets), so again.
+			m_recovery.step = m_recovery.shown >= 30 ? Recovery::Step::Find : Recovery::Step::Dress;
+			m_recovery.next_ms = now_ms + 1000;
+		}
+		m_recovery.step_ms = now_ms;
+		break;
 	case Type::TranslocateAsked:
 		zone.TranslocateAnswer(true);
 		break;
@@ -621,6 +681,12 @@ void Bot::Raised(const std::vector<uint8_t> &answer, uint64_t now_ms)
 	m_home = false;
 	m_cast = Cast();
 	Do("resurrected", there == me.zone_id ? "back at my corpse" : "going back to zone " + std::to_string(there));
+	m_recovery = Recovery();
+	m_recovery.on = true;
+	m_recovery.zone = there;
+	m_recovery.at = {real(at, 12), real(at, 8), real(at, 16)};
+	m_recovery.until_ms = now_ms + 180000;
+	m_recovery.step_ms = now_ms;
 	if (there != me.zone_id) {
 		zone.RequestZoneChange(there, 9);
 		return;
@@ -634,6 +700,204 @@ void Bot::Raised(const std::vector<uint8_t> &answer, uint64_t now_ms)
 	m_trail.Clear();
 	m_route.Clear();
 	m_stopped_ms = now_ms;
+}
+
+// ---- Our gear back
+
+void Bot::EndRecovery(const std::string &why)
+{
+	ZoneSession &zone = m_connection.Zone();
+	if (m_recovery.step == Recovery::Step::Loot || m_recovery.step == Recovery::Step::Close || m_recovery.step == Recovery::Step::Open)
+		zone.EndLoot(m_recovery.corpse);
+	int worn = 0, back = 0;
+	for (const auto &[slot, id] : m_gear) {
+		++worn;
+		auto it = zone.Items().find(slot);
+		back += it != zone.Items().end() && it->second.id == id;
+	}
+	m_log(why + " (" + std::to_string(m_recovery.taken) + " items looted, " + std::to_string(back) + " of " +
+		std::to_string(worn) + " worn again)");
+	if (back == worn)
+		m_gear.clear();
+	m_recovery = Recovery();
+}
+
+bool Bot::Recover(uint64_t now_ms)
+{
+	constexpr float Reach = 20;            // the zone loots from 33 across (Client::Handle_OP_LootRequest)
+	constexpr float FarthestCorpse = 200;  // from where the resurrection put us
+	constexpr uint64_t AnswerMs = 5000;
+	constexpr int MostOpens = 6;
+	constexpr int MostMoves = 60;
+	if (!Recovering())
+		return false;
+	Recovery &r = m_recovery;
+	ZoneSession &zone = m_connection.Zone();
+	if (now_ms >= r.until_ms) {
+		EndRecovery("gave up on my corpse");
+		return false;
+	}
+	if (now_ms < r.next_ms)
+		return true;
+	switch (r.step) {
+	case Recovery::Step::Find: {
+		// Ours by its name, the one nearest where we were raised.
+		const ZoneSpawn *corpse = nullptr;
+		uint16_t id = 0;
+		float nearest = FarthestCorpse;
+		for (const auto &[spawn_id, spawn] : zone.Spawns())
+			if (spawn.npc >= 2 && CorpseOwner(spawn.name) == Name())
+				if (const float d = Distance(PlaceOf(spawn), r.at); d < nearest) {
+					nearest = d;
+					corpse = &spawn;
+					id = spawn_id;
+				}
+		if (!corpse) {
+			if (r.corpse != 0) { // gone: emptied, and the zone took it away
+				Stop(now_ms);
+				r.step = Recovery::Step::Dress;
+				return true;
+			}
+			if (now_ms - r.step_ms > 15000) {
+				EndRecovery("found no corpse of mine here");
+				return false;
+			}
+			Do("looking for my corpse");
+			return true;
+		}
+		r.corpse = id;
+		const Place there = PlaceOf(*corpse);
+		if (FlatDistance(Here(), there) > Reach) {
+			Do("going to my corpse");
+			Walk(WayTo(there, "my corpse", now_ms), now_ms, Easing(there));
+			return true;
+		}
+		Stop(now_ms);
+		StowCursor(); // the zone won't loot with something on it (Character:CheckCursorEmptyWhenLooting)
+		if (zone.Items().count(Inventory::Cursor) != 0) {
+			Do("can't loot my corpse", "nowhere to put what's on my cursor");
+			return true;
+		}
+		if (r.opens >= MostOpens) {
+			EndRecovery("couldn't loot my corpse");
+			return false;
+		}
+		++r.opens;
+		Do("looting my corpse");
+		Target(id);
+		zone.LootRequest(id);
+		r.step = Recovery::Step::Open;
+		r.step_ms = now_ms;
+		r.shown = 0;
+		r.asked_id = 0;
+		return true;
+	}
+	case Recovery::Step::Open:
+		if (now_ms - r.step_ms > AnswerMs) {
+			r.step = Recovery::Step::Find;
+			r.step_ms = now_ms;
+		}
+		return true;
+	case Recovery::Step::Loot: {
+		if (r.asked) {
+			if (now_ms - r.step_ms > AnswerMs) { // no answer: open it again
+				zone.EndLoot(r.corpse);
+				r.asked = false;
+				r.step = Recovery::Step::Find;
+				r.step_ms = now_ms;
+			}
+			return true;
+		}
+		// What we wore first, so it gets its own slots back before anything else takes them.
+		int index = -1, shown = 0;
+		bool worn = false;
+		for (int i = 0; i < 30; ++i) {
+			auto it = zone.Items().find(static_cast<int16_t>(Inventory::FirstLoot + i));
+			if (it == zone.Items().end())
+				continue;
+			++shown;
+			if (r.refused.count(it->second.id) != 0)
+				continue;
+			const bool was_worn = std::any_of(m_gear.begin(), m_gear.end(), [&](const auto &g) { return g.second == it->second.id; });
+			if (index < 0 || (was_worn && !worn)) {
+				index = i;
+				worn = was_worn;
+			}
+		}
+		if (r.shown == 0)
+			r.shown = shown; // as it opened
+		if (index < 0) {
+			zone.EndLoot(r.corpse);
+			r.step = Recovery::Step::Close;
+			r.step_ms = now_ms;
+			return true;
+		}
+		if (zone.Items().count(Inventory::Cursor) != 0) { // the last one found no room
+			StowCursor();
+			if (zone.Items().count(Inventory::Cursor) != 0) {
+				EndRecovery("my bags are full");
+				return false;
+			}
+			return true;
+		}
+		r.asked_id = zone.Items().at(static_cast<int16_t>(Inventory::FirstLoot + index)).id;
+		zone.LootItem(r.corpse, index, true);
+		r.asked = true;
+		r.step_ms = now_ms;
+		return true;
+	}
+	case Recovery::Step::Close:
+		if (now_ms - r.step_ms > AnswerMs) {
+			r.step = r.shown >= 30 ? Recovery::Step::Find : Recovery::Step::Dress;
+			r.step_ms = now_ms;
+		}
+		return true;
+	case Recovery::Step::Dress:
+		Do("putting my gear back on");
+		StowCursor();
+		if (r.moves < MostMoves && Dress()) {
+			++r.moves;
+			r.next_ms = now_ms + 100;
+			return true;
+		}
+		EndRecovery("back in my gear");
+		return false;
+	}
+	return false;
+}
+
+bool Bot::Dress()
+{
+	ZoneSession &zone = m_connection.Zone();
+	const std::map<int16_t, ZoneItem> &items = zone.Items();
+	auto holds = [&](int16_t slot, uint32_t id) {
+		auto it = items.find(slot);
+		return it != items.end() && it->second.id == id;
+	};
+	auto settled = [&](int16_t slot) {
+		auto g = m_gear.find(slot);
+		return g != m_gear.end() && holds(slot, g->second);
+	};
+	uint32_t message = 0;
+	// Each worn slot its own item, from wherever the zone put it: a swap, so what was there goes where that was.
+	for (const auto &[slot, id] : m_gear) {
+		if (holds(slot, id))
+			continue;
+		for (const auto &[from, item] : items)
+			if (item.id == id && from != slot && from != Inventory::Cursor && from < Inventory::FirstBank && !settled(from)) {
+				if (Inventory::Move(zone, from, slot, message))
+					return true;
+				break;
+			}
+	}
+	// What the zone put on us that we didn't wear: back in the bags.
+	for (const auto &[slot, item] : items) {
+		if (slot < Inventory::FirstWorn || slot > Inventory::Ammo || m_gear.count(slot) != 0)
+			continue;
+		if (const int16_t to = PlaceFor(items, item); to >= 0 && Inventory::Move(zone, slot, to, message))
+			return true;
+	}
+	return false;
 }
 
 // ---- What we do
@@ -692,7 +956,7 @@ void Bot::Act(uint64_t now_ms, const PartyView &party)
 		Do("helpless");
 		return;
 	}
-	if (ComeToLeader(now_ms, party))
+	if (ComeToLeader(now_ms, party) || Recover(now_ms))
 		return;
 	Eat(now_ms);
 	Mend(now_ms);
@@ -925,7 +1189,7 @@ BrainMember Bot::Describe(uint64_t now_ms) const
 	m.post = m_post;
 	if (auto it = zone.Spawns().find(m_blind); now_ms < m_blind_until_ms && it != zone.Spawns().end() && !Sees(Here(), PlaceOf(it->second)))
 		m.blind = m_blind;
-	m.able = m.up && !m_frozen && now_ms >= m_helpless_until_ms;
+	m.able = m.up && !m_frozen && now_ms >= m_helpless_until_ms && !Recovering(); // not at our corpse, naked
 	m.casting = m_cast.spell != 0 && !m_cast.stopped;
 	m.cast_use = m_cast.use;
 	m.cast_target = m_cast.target;

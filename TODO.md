@@ -2130,7 +2130,12 @@ rules of its own.
     - **To do:** damage over time for shadow knights, rangers, beastlords, magicians and enchanters.
     - **Done:** cures (`bots/curing.*`, `Brain::Cure`): poison, disease, curses and blindness, only with a spell the zone's rule lets work.
     - **Done:** resurrection (`Brain::Raise`), after a fight or by `/bot rez`; a bot that says yes to one goes back to its corpse (`Bot::Raised`).
-    - **To do:** a resurrected bot loots its corpse and puts its gear on again.
+    - **Done:** a resurrected bot loots its corpse and puts its gear on again (`Bot::Recover`, `Bot::Dress`): what it wore as it died,
+      the corpse nearest where it was raised, each item with auto loot (what it wore first), then a swap into each worn slot it had and
+      what it didn't wear back in the bags. Checked live in South Qeynos: Ear2, Wrist2, both hands and a ring back where they were,
+      a spare ring out of the worn slot the zone put it in, a backpack with what was in it.
+    - **Not checked:** a corpse with more than 30 items, a lore item it already has, full bags, and a bot raised again before it's done.
+    - **To do:** a bot that dies with nothing on (its gear still on an earlier corpse) has only the corpse it's raised from looted.
     - **Not checked:** damage over time from a druid, a shaman or two casters at once; cures of disease, curses and blindness; a paladin's or
       a necromancer's resurrection, and one after a real wipe; Avatar in a fight; the Buffs page on Windows.
     - **Done:** pets (`BuffKind::Pet`, `Bot::LeadPet`): necromancers, shadow knights, magicians, shamans, druids and beastlords summon their

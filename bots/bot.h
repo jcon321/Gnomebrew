@@ -19,6 +19,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -302,6 +303,36 @@ private:
 	int m_deaths = 0;
 	uint64_t m_next_home_ms = 0;
 	uint64_t m_eat_ms = 0;
+
+	// Our gear back off our corpse after a resurrection (HeadlessClientBots.md, After a wipe): the corpse
+	// found by its name near where the resurrection put us, walked to, opened (the zone gives us its coins),
+	// each item taken with the right button's auto loot (the zone puts it in a worn slot it fits, else the
+	// bags), then what went in the wrong slot moved back to where it was worn.
+	struct Recovery
+	{
+		enum class Step { Find, Open, Loot, Close, Dress };
+		bool on = false;
+		uint32_t zone = 0; // the corpse's
+		Place at;          // where it lay
+		uint16_t corpse = 0;
+		Step step = Step::Find;
+		uint64_t until_ms = 0; // the whole of it, else we give up
+		uint64_t step_ms = 0;  // the step's start, or its last packet
+		uint64_t next_ms = 0;  // not before
+		bool asked = false;    // a loot slot asked for, its answer not in
+		int opens = 0;         // loot requests
+		int taken = 0;
+		int shown = 0;         // what the corpse showed when it opened: all 30, and there may be more
+		int moves = 0;         // in the Dress step
+		uint32_t asked_id = 0; // the item last asked for
+		std::set<uint32_t> refused; // items the zone wouldn't give us (a lore one we have): passed over
+	};
+	std::map<int16_t, uint32_t> m_gear; // what we wore as we died, by worn slot
+	Recovery m_recovery;
+	bool Recovering() const { return m_recovery.on && m_connection.InZone() && m_connection.Zone().Profile().zone_id == m_recovery.zone; }
+	bool Recover(uint64_t now_ms);
+	bool Dress(); // one move toward m_gear; false when there's none left
+	void EndRecovery(const std::string &why);
 
 	Place m_leader_seen;          // where the leader last was in this zone
 	uint64_t m_leader_seen_ms = 0;
