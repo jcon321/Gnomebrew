@@ -118,6 +118,10 @@ namespace render
 		void DrawParticles(Renderer &renderer, uint64_t now_ms, const Vec3 &ambient);
 		size_t AnimatedDrawn() const { return m_animated_drawn; } // the last Draw's moving objects
 		size_t CloudsDrawn() const { return m_clouds_drawn; }     // the last DrawParticles'
+		// The zone's particle emitters (objects' and doors'), and where one is at `now_ms` (on an object
+		// that moves, where its bone has gone then). False past the last.
+		size_t EmitterCount() const { return m_emitters.size(); }
+		bool EmitterAt(size_t index, uint64_t now_ms, Vec3 &at);
 		void SetOcclusionCulling(bool on) { m_occlusion_culling = on; }
 		// The options' Level of Detail (s3dSetDynamicLOD): placed objects and doors past
 		// OutsideLodDistance aren't drawn.
@@ -294,11 +298,22 @@ namespace render
 			Transform place; // in the world, or on a door in its space
 			Transform made;  // ParticleCloud::SetEmitter's
 			int door = -1;
+			// On an object that moves (m_animated's, -1 none): its bone (and the bone's parent for a
+			// ParentLocal one) go where the object's tracks have them each frame, from `base`, the
+			// object's transform (the door's space for a door).
+			int animated = -1;
+			uint16_t bone = 0;
+			int parent = -1;
+			Transform base;
 			std::unique_ptr<ParticleCloud> cloud; // made the first time it's in view
 			uint64_t drawn_ms = 0;
 		};
 		std::vector<Emitter> m_emitters;
-		void AddEmitters(const WldFile &wld, int actor, const Transform &transform, int door);
+		// `animated`: the m_animated object the actor is, when it moves (its emitters go with its bones).
+		void AddEmitters(const WldFile &wld, int actor, const Transform &transform, int door, int animated = -1);
+		// An emitter on an object that moves onto its bone as the object's tracks have it at `now_ms`;
+		// `poses` keeps each model's pose for the rest of the frame.
+		void FollowBones(Emitter &emitter, uint64_t now_ms, std::map<size_t, std::vector<Transform>> &poses) const;
 		// A triangle's details by its material (renderStaticMesh @10051cf0).
 		void AddDetails(const WldMaterial &material, const uint16_t (&v)[3], StaticMesh &mesh);
 		void DrawDetails(Renderer &renderer, const std::vector<PointLight> &lights, bool sun) const;

@@ -383,8 +383,6 @@ namespace render
 					AddMesh(m, transform, !skeletal || models->ActorCollides(actor), lights, lighting, moves ? rest : m_meshes,
 						m_collision, m_collision_exposure, skeletal);
 				++m_object_count;
-				if (skeletal)
-					AddEmitters(*models, actor, transform, -1);
 
 				// SpriteCallBack's type for it: SetActorBoundingRadius(actor, 1, 0) is the definition's
 				// bounding radius, each sprite's offset out plus its radius at the most (a mesh's
@@ -402,6 +400,10 @@ namespace render
 				if (moves)
 					AddAnimated(*models, actor, transform, known->second * transform.scale, rest,
 						!placement.colors.empty() && placement.colors.size() == vertices, -1);
+				// Its particle clouds, where its bones are: each frame, as the bones go, for one that moves
+				// (poeartha's wandering dirt mounds, POEDMND500, carry their dust).
+				if (skeletal)
+					AddEmitters(*models, actor, transform, -1, moves ? static_cast<int>(m_animated.size()) - 1 : -1);
 				for (size_t m = first_mesh; m < m_meshes.size(); ++m) {
 					m_meshes[m].actor_position = transform.translation;
 					m_meshes[m].actor_radius = known->second * transform.scale;
@@ -759,7 +761,7 @@ namespace render
 		}
 	}
 
-	void ZoneScene::AddEmitters(const WldFile &wld, int actor, const Transform &transform, int door)
+	void ZoneScene::AddEmitters(const WldFile &wld, int actor, const Transform &transform, int door, int animated)
 	{
 		int index = wld.ActorSkeleton(actor);
 		WldSkeleton skeleton;
@@ -779,8 +781,43 @@ namespace render
 				emitter.made = pose[parent].Within(pose[b]);
 			}
 			emitter.door = door;
+			emitter.animated = animated;
+			emitter.bone = static_cast<uint16_t>(b);
+			emitter.parent = (emitter.def.flags & ParticleCloudDef::ParentLocal) ? skeleton.bones[b].parent : -1;
+			emitter.base = transform;
 			m_emitters.push_back(std::move(emitter));
 		}
+	}
+
+	void ZoneScene::FollowBones(Emitter &emitter, uint64_t now_ms, std::map<size_t, std::vector<Transform>> &poses) const
+	{
+		if (emitter.animated < 0 || static_cast<size_t>(emitter.animated) >= m_animated.size())
+			return;
+		const size_t model = m_animated[emitter.animated].model;
+		auto found = poses.find(model);
+		if (found == poses.end())
+			found = poses.emplace(model, m_animated_models[model].Pose(now_ms)).first;
+		const std::vector<Transform> &pose = found->second;
+		if (emitter.bone >= pose.size())
+			return;
+		if (emitter.parent >= 0 && static_cast<size_t>(emitter.parent) < pose.size()) {
+			emitter.place = emitter.base * pose[emitter.parent];
+			emitter.made = pose[emitter.parent].Within(pose[emitter.bone]);
+		}
+		else
+			emitter.place = emitter.base * pose[emitter.bone];
+	}
+
+	bool ZoneScene::EmitterAt(size_t index, uint64_t now_ms, Vec3 &at)
+	{
+		if (index >= m_emitters.size())
+			return false;
+		Emitter &emitter = m_emitters[index];
+		std::map<size_t, std::vector<Transform>> poses;
+		FollowBones(emitter, now_ms, poses);
+		const Transform place = emitter.door >= 0 ? m_doors[emitter.door].placement * emitter.place : emitter.place;
+		at = place.Apply(emitter.made.translation);
+		return true;
 	}
 
 	void ZoneScene::DrawParticles(Renderer &renderer, uint64_t now_ms, const Vec3 &ambient)
@@ -789,9 +826,12 @@ namespace render
 		static const ParticleCloud::Collide no_collision;
 		constexpr uint64_t Forget = 5000; // out of view this long, it starts afresh
 		const Vec3 camera = renderer.CurrentCamera().position;
+		// The bones of the models that move, where they are now (DrawAnimated's pose), once a model.
+		std::map<size_t, std::vector<Transform>> poses;
 		for (Emitter &emitter : m_emitters) {
 			if (emitter.door >= 0 && m_doors[emitter.door].hidden)
 				continue;
+			FollowBones(emitter, now_ms, poses);
 			const Transform place = emitter.door >= 0 ? m_doors[emitter.door].placement * emitter.place : emitter.place;
 			// How far its particles get: where they're made, and their speed and fall over their life.
 			const float life = emitter.def.lifespan_ms / 1000.0f;
@@ -1417,7 +1457,7 @@ namespace render
 		int index = static_cast<int>(m_doors.size()) - 1;
 		if (m_doors[index].moves)
 			AddAnimated(*models, actor, placement, m_doors[index].radius, m_doors[index].meshes, false, index);
-		AddEmitters(*models, actor, Transform{}, index);
+		AddEmitters(*models, actor, Transform{}, index, m_doors[index].moves ? static_cast<int>(m_animated.size()) - 1 : -1);
 		PlaceDoor(index, placement);
 		return index;
 	}

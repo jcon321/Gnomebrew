@@ -484,6 +484,11 @@ Things learned about the files:
   grow with the actor: Rallos Zek's axe (`L500_PCD`, 0x28500) is all flame. Any other's are made in
   the world along the bone's axes, which have the scale too (a missile's, an actor's, don't), and
   only 0x10000 sizes its sprites.
+  A zone object's bones move by their own tracks when those have more than one frame
+  (`t3dUpdateAnimationCycle`), and its clouds go with them: Plane of Earth A's dirt mounds
+  (`POEDMND500`, 28 placed) wander on 1281-frame tracks with four dust clouds on their bones, and
+  the invisible `TrapMan` NPCs (race 127) that spawn a trap's creature wait on their paths. Ours:
+  `ZoneScene::FollowBones`, each frame from `AnimatedModel::Pose`, what `DrawAnimated` draws them by.
 - **Materials are shared by name:** `createMaterialDefinitionFromFileContext` (@1002fc90) keeps the
   first one of a name in the world, and `InitWorld` loads the `GEquip` files before any zone. The
   Overthere's braziers and torches name `FIRE1_MDF`, opaque (0x80000001) in `overthere_obj`, and burn

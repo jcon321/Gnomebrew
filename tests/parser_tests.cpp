@@ -1510,6 +1510,28 @@ TEST(SharVahlRoyalGuardsAnimateWithLuclinModelsOff)
 	CHECK(vah_shir != nullptr && vah_shir->Code() == "KEM" && !vah_shir->Luclin());
 }
 
+TEST(PoEarthDirtMoundsCarryTheirDust)
+{
+	const char *eq_dir = std::getenv("MYCLIENT_EQDIR");
+	if (!eq_dir) {
+		printf("  (MYCLIENT_EQDIR not set: skipped)\n");
+		return;
+	}
+	// poeartha's POEDMND500 (28 of them) wander by their bones' tracks, four dust clouds on those
+	// bones: the clouds go with them, where the rest of the zone's stay put.
+	std::string error;
+	render::ZoneScene scene;
+	CHECK(scene.Load(eq_dir, "poeartha", error));
+	size_t moved = 0;
+	for (size_t i = 0; i < scene.EmitterCount(); ++i) {
+		render::Vec3 a, b;
+		CHECK(scene.EmitterAt(i, 1000, a) && scene.EmitterAt(i, 9000, b));
+		if (render::Length(a - b) > 1)
+			++moved;
+	}
+	CHECK(moved == 28 * 4);
+}
+
 TEST(CorpseNamesAsIDiedMakesThem)
 {
 	// A player's: "%s's corpse%u", the name whole. An NPC's (MakeNPCCorpseName): any of its last
