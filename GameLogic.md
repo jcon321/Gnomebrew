@@ -1304,6 +1304,12 @@ the rejection).
   `mapCharacterPrefixToRaceCode` names (`HUM` and `QCM` play `ELM`'s, `GNM` `DWM`'s, a minotaur the gnoll's), from
   any loaded archive (the elves' sitting idle is in `global3_chr.s3d`), and a missing animation falls back
   as `getFallbackAnimationId` says, then to the idle.
+  Only loaded archives: Shar Vahl's royal guards (race 239, `VSG` in `sharvahl_chr2.s3d`) are built on
+  the Luclin Vah Shir's bones with no tracks of their own, and take `KEM`'s, which only
+  `globalkem_chr.s3d` has, loaded with the Luclin Vah Shir. With those models off, eqgame leaves them
+  in their base pose, a T-pose (`global7_chr`'s `KEM`, the old Vah Shir, has other bones). Ours opens a
+  Luclin player model's file for its animations alone then (`CharacterModels::AnimationOnlySources`;
+  README's Custom changes).
 - **How they move:** `unpack_physics` puts a spawn where its update says, with its speed (the update's
   animation byte / 10), turn and velocity. The server sends a walking NPC with no velocity at all, so
   `process_physics` moves it: each frame the speed pushes along the heading against friction (0.625, halved

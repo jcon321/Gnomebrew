@@ -497,6 +497,11 @@ additions of ours, or ones taken from TAKP's eqgame.dll or Zeal rather than stoc
 server (what SINGLE PLAYER alone has is in Single player only, below). Sections named in them ("see The
 ground", "see Keymap") are GameLogic.md's:
 
+- **Luclin-built NPCs animate with Luclin models off** (`CharacterModels::AnimationOnlySources` in
+  `render/character_model.cpp`): an NPC model built on a Luclin player model's bones with no tracks of its own (Shar
+  Vahl's royal guards, race 239, `VSG`, which takes `KEM`'s) gets them from that player model's file, opened for its
+  animations alone when its models aren't loaded. eqgame only looks in what's loaded, so with the Luclin Vah Shir off
+  it leaves them in a T-pose. The player race itself keeps its old model.
 - **Two shields eqgame holds in the hand** (`IsShieldModel` in `render/character_model.cpp`): IT229 and IT230, the
   same meshes as IT11002 and IT11001, go on the forearm (`SHIELD_POINT_DAG`) as shields do. eqgame's list leaves them
   out, so it holds them in the left hand, flipped: IT230 is the Shar Vahl Garrison Shield, and the shield of many Shar

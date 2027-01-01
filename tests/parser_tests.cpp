@@ -1483,6 +1483,33 @@ TEST(RebuiltModelGetsItsOwnHeadPoint)
 	CHECK(human_head >= 0 && dwarf_head >= 0 && human_head != dwarf_head);
 }
 
+TEST(SharVahlRoyalGuardsAnimateWithLuclinModelsOff)
+{
+	const char *eq_dir = std::getenv("MYCLIENT_EQDIR");
+	if (!eq_dir) {
+		printf("  (MYCLIENT_EQDIR not set: skipped)\n");
+		return;
+	}
+	// VSG (race 239) is built on the Luclin Vah Shir's bones and takes KEM's tracks, which only
+	// globalkem_chr has: opened for its animations alone, the Vah Shir themselves keep the old model.
+	std::string error;
+	render::CharacterModels models;
+	CHECK(models.Open(eq_dir, error, true));
+	CHECK(models.AddZone(eq_dir, "sharvahl"));
+	render::CharacterAppearance look;
+	look.race = 239;
+	look.gender = 2;
+	look.texture = 0;
+	auto guard = models.Build(look, error);
+	CHECK(guard != nullptr && guard->Code() == "VSG" && guard->Luclin());
+	CHECK(guard && guard->HasAnimation("P01") && guard->HasAnimation("L01") && guard->HasAnimation("C01"));
+	look.race = 130;
+	look.gender = 0;
+	look.texture = 0xff;
+	auto vah_shir = models.Build(look, error);
+	CHECK(vah_shir != nullptr && vah_shir->Code() == "KEM" && !vah_shir->Luclin());
+}
+
 TEST(CorpseNamesAsIDiedMakesThem)
 {
 	// A player's: "%s's corpse%u", the name whole. An NPC's (MakeNPCCorpseName): any of its last

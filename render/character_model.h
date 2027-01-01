@@ -351,5 +351,11 @@ namespace render
 		// The race's skeleton as Build finds it (HUF's or HUM's when it has none); false for none.
 		bool FindSkeleton(uint16_t race, uint8_t gender, std::string &code, WldSkeleton &skeleton);
 		std::map<std::string, std::shared_ptr<const std::map<std::string, SkeletonAnimation>>> m_animation_sets; // by model code and variant ("KEMD")
+		// Ours: a Luclin player model's files (global<tag>_chr2, global<tag>_chr) opened for their
+		// animations alone, when its models aren't loaded, for the Luclin-built NPC models that take
+		// their tracks (Shar Vahl's royal guards, VSG, from KEM): eqgame has none then, and leaves them
+		// in their base pose. Never searched for a model. By the source model's code, opened once.
+		std::map<std::string, std::vector<std::unique_ptr<Source>>> m_animation_only;
+		const std::vector<std::unique_ptr<Source>> &AnimationOnlySources(const std::string &code);
 	};
 }

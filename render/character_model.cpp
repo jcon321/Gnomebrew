@@ -293,6 +293,25 @@ namespace render
 			m_objects->textures.ForEach(fn);
 	}
 
+	const std::vector<std::unique_ptr<CharacterModels::Source>> &CharacterModels::AnimationOnlySources(const std::string &code)
+	{
+		auto it = m_animation_only.find(code);
+		if (it != m_animation_only.end())
+			return it->second;
+		std::vector<std::unique_ptr<Source>> &found = m_animation_only[code];
+		std::string lower = code;
+		for (char &c : lower)
+			c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+		// Only a Luclin player model's own file, and only when it isn't loaded already.
+		const std::string name = "global" + lower + "_chr";
+		bool loaded = std::any_of(m_sources.begin(), m_sources.end(), [&](const auto &source) { return source->name == name; });
+		if (!loaded && !m_eq_dir.empty()) {
+			AddSource(found, m_eq_dir, name + "2");
+			AddSource(found, m_eq_dir, name);
+		}
+		return found;
+	}
+
 	bool CharacterModels::Skipped(const Source &source, const std::string &code) const
 	{
 		return m_old_skeletons && code == "SKE" && (source.name == "global6_chr" || source.name == "global6_chr2");
@@ -388,6 +407,8 @@ namespace render
 		m_items.clear();
 		m_armor.clear();
 		m_animation_sets.clear();
+		m_animation_only.clear();
+		m_eq_dir = eq_dir;
 		m_zone_sources = 0;
 		m_opened = false;
 		m_velious_textures = velious_textures;
@@ -672,6 +693,11 @@ namespace render
 					wlds.push_back(&other->wld);
 			auto set = std::make_shared<std::map<std::string, SkeletonAnimation>>();
 			std::string from = AnimationSource(code, luclin);
+			// Ours: a Luclin-built model whose source is a Luclin player model that isn't loaded takes its
+			// tracks from that model's file all the same (AnimationOnlySources), after everything loaded.
+			if (luclin && from != code)
+				for (const auto &other : AnimationOnlySources(from))
+					wlds.push_back(&other->wld);
 			for (int id = 1; id < Anim::Count; ++id) {
 				const char *name = AnimationCode(id);
 				SkeletonAnimation animation;
