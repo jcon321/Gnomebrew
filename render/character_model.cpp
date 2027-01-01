@@ -419,7 +419,13 @@ namespace render
 				progress(percent, what);
 		};
 		// CDisplay::InitWorld's order; the first model, track or material of a name loaded is the one
-		// used. The weapons and shields first.
+		// used. Before anything, the creatures every zone may have: GlobalFroglok_chr (FRO and FRG, a
+		// froglok like Ralthazor in hohonorb, whose zone has none), GlobalSKE_chr2 (more skeleton
+		// animations), GlobalDRK_chr (the drake) and GlobalONT_chr (not in TAKP's files).
+		if (creatures)
+			for (const char *name : {"globalfroglok_chr", "globalske_chr2", "globaldrk_chr", "globalont_chr"})
+				AddSource(m_sources, eq_dir, name);
+		// The weapons and shields.
 		const char *equipment = "Character Equipment Files";
 		const int equipment_percent[] = {2, 4, 4, 7, 10, 12};
 		int part = 0;

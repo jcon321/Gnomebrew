@@ -515,7 +515,10 @@ functions):
   Human's model loads for the Erudite's,
   the Wood Elf's for the High, Dark and Half Elf's of that sex: their Luclin models have no tracks of
   their own. So an Erudite's makes the Human of that sex Luclin too.
-- **Loading order** (InitWorld): GEquip, GEquip8, GEquip2, GEquip5, GEquip4, GEquip3; for races 1..12,
+- **Loading order** (InitWorld): first GlobalFroglok_chr (`FRO` and `FRG`, the frogloks any zone may
+  have: Ralthazor, Champion of Marr in hohonorb, whose own file has none), GlobalSKE_chr2 (more skeleton
+  animations), GlobalDRK_chr (the drake) and GlobalONT_chr (not in TAKP's files), and Global_obj; then
+  GEquip, GEquip8, GEquip2, GEquip5, GEquip4, GEquip3; for races 1..12,
   128 and 130 and each sex that loads, `global<tag>_chr2.s3d` then `global<tag>_chr.s3d`, and VEquip with
   a Luclin Vah Shir; Global5_chr2 and Global5_chr (the Luclin elementals, races 209..212) with
   `UseLuclinElementals`; LGEquip_amr2, LGEquip_amr, LGEquip2 and LGEquip with any other Luclin model;
@@ -5028,7 +5031,10 @@ objects, `MusicManager`, the emitters), on our own mix (`audio/mixer.cpp`) inste
   each tried against the world as it's made: one that meets a solid surface (or lava, slime) leaves a
   dot there for a fifth of a second (`RAINS_CLOUD`), one that meets water a ring (`RAINRING.BMP`)
   spreading to 3 over half a second (`RAINW_CLOUD`). Snow is up to 1500 flakes (`SNOWFLAKE.BMP`, half a
-  unit across, wobbling) falling 50 a second over a 600 square, leaving dots where they land. When it
+  unit across, wobbling) falling 50 a second over a 600 square, leaving dots where they land. The rings
+  and flakes are additive (user method 0x17) and drawn clear of the fog like every additive surface;
+  fogged, each would add the fog's color over its whole dark square, which the thick near fog of
+  Luclin and the Planes shows on every ring (ours: `MakeWeatherDefs`' `fog`). When it
   stops, those falling finish. A thunder clap flashes for its frame (the ambient light at 0.99, the fog no
   darker than our floor's exposure). The debug menu's RENDER section has **No weather effects**, which
   draws none of it (the sound stays on its own switch), and a row with the weather's fog and its

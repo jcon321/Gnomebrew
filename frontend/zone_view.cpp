@@ -2797,6 +2797,10 @@ namespace
 		box.high = {reach, reach, 250};
 		box.max_particles = 1000;
 		box.speed = 100;
+		// Their sprites are additive (I_RAINRINGSPRITE and I_SNOWFLAKESPRITE, user method 0x17):
+		// flushSpecialEffects draws them clear of the fog, or each ring or flake adds the fog's color
+		// over its whole dark square (the thick near fog of Luclin and the Planes shows every one).
+		box.fog = false;
 		// Where they hit the ground, a dot fading out: rain's for a fifth of a second, snow's half.
 		ground = box;
 		ground.kind = Def::Kind::Points;
