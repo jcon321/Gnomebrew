@@ -65,7 +65,8 @@ namespace render
 	// played through, a priority 0 request never takes over, and a priority 1 one only over what
 	// IsInterruptibleAnimation has (walking, running, the idles, the emotes) and not over itself: an
 	// attack, a cast, a jump or kneeling plays out. Dying (16), sitting down or up (33) and 44 always
-	// take over, and at priority 1 the fidgets (26, 72, 73) and riding (74, 78) do too.
+	// take over, and at priority 1 the fidgets (26, 72, 73) and riding (74, 78) do too. Ours (as the real
+	// client is seen to): an idle takes over a walk or a run at once.
 	bool TakesOverTrack(int playing, bool played_through, int asked, int priority);
 	// ActorInfo+0x19c+8, what PlayAnimationTrack2 plays the next time ProcessAnimation asks for the idle
 	// (Anim::Idle: nothing waiting): on a request it refuses (TakesOverTrack), a swing or a kick (1..11)

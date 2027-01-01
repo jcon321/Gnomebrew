@@ -638,12 +638,15 @@ bool SpawnActor::Play(const ZoneSpawn &spawn, const CharacterModel &model, int i
 
 bool SpawnActor::Finished(const CharacterModel &model) const
 {
-	return m_end != End::Loop && m_ms >= model.AnimationMs(AnimationCode(m_animation));
+	return m_end != End::Loop && PlayedThrough(model);
 }
 
 bool SpawnActor::PlayedThrough(const CharacterModel &model) const
 {
-	return m_ms >= model.AnimationMs(AnimationCode(m_animation));
+	// t3dGetDagNumCycles: a looping track's round is done as it wraps, one played once (or held) as it
+	// reaches its last frame.
+	const std::string code = AnimationCode(m_animation);
+	return m_ms >= (m_end == End::Loop ? model.AnimationMs(code) : model.AnimationOnceMs(code));
 }
 
 render::PoseLayers SpawnActor::Layers(const CharacterModel &model) const
@@ -665,10 +668,16 @@ uint64_t SpawnActor::AnimationTime(const CharacterModel &model) const
 	double length = model.AnimationMs(AnimationCode(m_animation));
 	if (length <= 0)
 		return 0;
-	// One that doesn't loop stops on its last frame (and a reversed one on its first).
-	double t = m_end == End::Loop ? std::fmod(m_ms, length) : std::min(m_ms, length);
+	// One that doesn't loop stops on its last frame (and a reversed one on its first: frame f drawn as
+	// n - 1 - f, t3dSetDagReverse).
+	if (m_end != End::Loop) {
+		double last = model.AnimationOnceMs(AnimationCode(m_animation));
+		double t = std::min(m_ms, last);
+		return static_cast<uint64_t>(m_reversed ? last - t : t);
+	}
+	double t = std::fmod(m_ms, length);
 	if (m_reversed)
-		t = std::max(length - (m_end == End::Loop ? 1 : 0) - t, 0.0);
+		t = std::max(length - 1 - t, 0.0);
 	return static_cast<uint64_t>(t);
 }
 

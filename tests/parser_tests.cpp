@@ -1436,12 +1436,15 @@ TEST(LegsWalkUnderACast)
 	CHECK(bones[0].translation.x == 10);
 
 	// isKeyEventValid: a priority 1 action over a walk, the idle or an emote at once; over a swing, a
-	// cast, a jump or itself only once that has played through. Priority 0 waits for anything.
+	// cast, a jump or itself only once that has played through. Priority 0 waits for anything but an
+	// idle over a walk or a run (ours, as the real client does: no walk on the spot as we stop).
 	using render::TakesOverTrack;
 	CHECK(TakesOverTrack(17, false, 2, 1) && TakesOverTrack(32, false, 2, 1) && TakesOverTrack(50, false, 2, 1));
 	CHECK(!TakesOverTrack(2, false, 3, 1) && !TakesOverTrack(42, false, 2, 1) && !TakesOverTrack(19, false, 18, 1));
 	CHECK(!TakesOverTrack(2, false, 2, 1) && TakesOverTrack(2, true, 3, 1) && TakesOverTrack(19, true, 18, 0));
-	CHECK(!TakesOverTrack(17, false, 32, 0) && !TakesOverTrack(19, false, 26, 0) && TakesOverTrack(19, false, 26, 1));
+	CHECK(TakesOverTrack(17, false, 32, 0) && TakesOverTrack(18, false, 71, 0) && !TakesOverTrack(34, false, 32, 0));
+	CHECK(!TakesOverTrack(19, false, 32, 0) && !TakesOverTrack(19, false, 26, 0) && TakesOverTrack(19, false, 26, 1));
+	CHECK(!TakesOverTrack(17, false, 26, 0) && !TakesOverTrack(26, false, 32, 0));
 	CHECK(TakesOverTrack(2, false, 16, 1) && TakesOverTrack(19, false, 33, 0) && TakesOverTrack(42, false, 44, 1));
 	CHECK(TakesOverTrack(2, false, 74, 1) && !TakesOverTrack(2, false, 74, 0) && TakesOverTrack(2, false, 3, 2));
 	CHECK(TakesOverTrack(254, false, 2, 1)); // a new actor's nothing

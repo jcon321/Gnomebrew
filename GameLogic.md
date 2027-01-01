@@ -1376,13 +1376,25 @@ the rejection).
   actor gets is set outright (`t3dSetDagTrack`). Ours: `render::SkeletonFade` in `PoseSkeleton`,
   fed by `SpawnActor::Layers` and `ZoneView::MyLayers`. Reversing a track (`t3dSetDagReverse`)
   only negates its speed, so the frame drawn jumps from f to n - 1 - f, unfaded.
-- **Stopping slides into a walk:** `MovePlayer` calls an actor standing still only with no
-  `MovementSpeed` and under 0.2 moved on every axis that frame. Let go of the run and the speed is 0
-  at once, but the velocity takes a frame or two to fall under that at 60 frames a second, and
-  `ProcessAnimation` walks them (`L01`, at priority 1, over the run). That walk is fresh, so the idle
-  waits for its first round (the feet walk on the spot, half a second for a dwarf), and the idle
-  after it is `P01`, not the run's `P08`. Ours: `ZoneView::ChooseAnimation`'s `sliding`, the velocity
-  a third of a tick.
+- **Stopping: a frame's walk, then the idle arms up:** `MovePlayer` calls an actor standing still
+  only with no `MovementSpeed` and under 0.2 moved on every axis that frame. Let go of the run and the
+  speed is 0 at once, but the velocity takes a frame or two to fall under that at 60 frames a second,
+  and `ProcessAnimation` walks them (`L01`, at priority 1, over the run). The idle after a walk is
+  `P01`, arms up; straight after a run it would be `P08`, arms down, which the real client doesn't
+  show. Seen on the real client (at 60 frames a second and uncapped): the idle takes over that walk,
+  and a run however short, at once, standing within the fade; what lets it (the decompile's
+  priority 0 waits for `t3dGetDagNumCycles`, on the chest's dag, `loadSpriteTrack`'s +0x1220) isn't
+  found yet. Ours: `ZoneView::ChooseAnimation`'s `sliding`, the velocity a third of a tick, and
+  `render::TakesOverTrack` lets an idle take over a walk or a run at priority 0.
+- **Which idle is arms up:** `P01` (a human male's hands about 1.5 over the origin), `P08` the arms
+  down one (about 0.6), the same for the other player races that have both.
+- **A track played once ends on its last frame** (`t3dUpdateAnimationCycle` @10024b20): with
+  `t3dSetDagOneCycle`'s flag its round is counted done (`t3dGetDagNumCycles` 1) as the frame reaches
+  n - 1, and it's held there, the frame and the next both n - 1. So a swing, a jump or a fidget is over
+  `(frames - 1) x frame time` in, not a whole loop's length, and never blends its last frame back into
+  its first; a looping one's round is done as it wraps, `frames x frame time` in. Ours:
+  `CharacterModel::AnimationOnceMs`, in `SpawnActor::PlayedThrough` and `ZoneView::MyTrackPlayedThrough`,
+  and both draw what plays once held (`ZoneView::m_once`).
 - **Legs under a cast:** `CDisplay`'s constructor (@0049ecac) marks the animations by three tables.
   +0x2d5c, 2..9 (swings, bashes) and 39..44 (casting): on a humanoid (`TargetType`, the body type, 1)
   that's moving, `PlayAnimationTrack2` leaves the lower bones be as one starts, and while it plays

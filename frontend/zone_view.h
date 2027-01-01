@@ -838,6 +838,9 @@ private:
 	bool MyTrackPlayedThrough() const; // t3dGetDagNumCycles: what we play has gone round once
 	bool m_pick_taken = false;         // ChooseAnimation's pick taken this frame: its sounds play
 	bool m_jump_taken = false;         // off the ground this time, the jump's animation has started
+	// What we play goes once or is held (t3dSetDagOneCycle): it's done, and stops, at its last frame.
+	bool m_once = false;
+	static bool HeldAnimation(const std::string &code); // the ones of ours held whatever they're asked as
 	void StartAction(const std::string &code, int id, float speed);
 	// t3dDagFadeToNewTrack: each new track of ours (or one started over, m_track_serial) fades in
 	// over TrackFadeMs from the pose we were last drawn in, held.

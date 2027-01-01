@@ -84,6 +84,10 @@ namespace render
 			else
 				forced = !(playing >= 0 && playing < Anim::Count && !IsInterruptibleAnimation(playing));
 		}
+		// Seen on the real client, not found in the decompile: the idle takes over a walk or a run at
+		// once, gone round or not (let go of the run, and we stand within the fade).
+		if (priority == 0 && (playing == Anim::Walk || playing == Anim::Run) && IsStandingAnimation(asked))
+			forced = true;
 		// Its 0: only once what plays has gone round (t3dGetDagNumCycles, and the pending track's
 		// while a fade is on, which is the same track).
 		return forced || played_through;

@@ -120,6 +120,9 @@ namespace render
 			const std::string &animation = "P01", bool loop = true, const PoseLayers &legs = {}) const;
 		bool HasAnimation(const std::string &animation) const { return m_animations->count(animation) != 0; }
 		uint32_t AnimationMs(const std::string &animation) const; // one loop
+		// Played once (t3dSetDagOneCycle), when it reaches its last frame: t3dUpdateAnimationCycle counts
+		// a one-cycle track's round done there and holds it, (frames - 1) frames in (one at least).
+		uint32_t AnimationOnceMs(const std::string &animation) const;
 		// A Luclin model (ActorInfo's model, +0x3b0) and the variant of its tracks it plays
 		// (EQPlayer+0x150, SetAnimVariation's): PlayAnimationTrack2's speeds go by them.
 		bool Luclin() const { return m_luclin; }

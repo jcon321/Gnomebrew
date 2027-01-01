@@ -1627,6 +1627,14 @@ namespace render
 		return it == m_animations->end() ? 0 : static_cast<uint32_t>(it->second.length * it->second.frame_ms);
 	}
 
+	uint32_t CharacterModel::AnimationOnceMs(const std::string &animation) const
+	{
+		auto it = m_animations->find(animation);
+		if (it == m_animations->end() || it->second.length == 0)
+			return 0;
+		return static_cast<uint32_t>(std::max<size_t>(it->second.length - 1, 1) * it->second.frame_ms);
+	}
+
 	void CharacterModel::Draw(Renderer &renderer, const Transform &placement, const ModelLighting &lighting,
 		uint64_t time_ms, const std::string &animation, bool loop, const PoseLayers &legs) const
 	{

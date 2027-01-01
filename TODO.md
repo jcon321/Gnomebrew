@@ -481,9 +481,11 @@ rules of its own.
        whole), and a swing, a cast or a jump isn't cut by the next action; a swing refused waits for
        the next idle (`ActorInfo`+0x19c+8, `render::DeferAnimation`; `ZoneSpawn::actions` keeps two
        that come in one frame). Every new track fades in over 100 ms (`t3dDagFadeToNewTrack`:
-       `render::SkeletonFade`, `SpawnActor::Layers`, `ZoneView::MyLayers`). Stopping a run slides a
-       frame into the walk, so the idle after it is `P01` (`MovePlayer`'s 0.2). Checked with
-       `scene_preview --player 8 0 ... --walk --jump / --release / --stand --act`.
+       `render::SkeletonFade`, `SpawnActor::Layers`, `ZoneView::MyLayers`). What plays once ends,
+       and is held, on its last frame (`t3dUpdateAnimationCycle`: `CharacterModel::AnimationOnceMs`),
+       sitting down plays out before the sitting idle, and stopping a run walks a frame (`MovePlayer`'s
+       0.2) and the idle, arms up (`P01`), takes over at once, as the real client does. Checked with `scene_preview --player 1 0 ... --walk --jump /
+       --release / --sit / --stand --act`.
      - **Not checked:** those live on Windows, and spawns' double attacks against a server.
      - **Done:** `ProcessAnimation`'s own picks at its priorities through the same test
        (`ZoneView::ChooseAnimation`, `SpawnActor::ProcessAnimation` and `Play`): the idle waits for a
@@ -493,7 +495,9 @@ rules of its own.
        `--char ... --idle` for fidgets.
      - **Not checked:** that, live on Windows.
      - **To do:** the fade's legs: under a cast eqgame leaves the leg bones' walk alone, where ours
-       mixes them from the held pose too. The horse's riding animations (74, 78) go through
+       mixes them from the held pose too. Why the real client's idle takes over a walk or a run at once
+       where the decompile's priority 0 waits for the track to go round (`t3dGetDagNumCycles`): ours
+       lets it (`render::TakesOverTrack`) without knowing what does. The horse's riding animations (74, 78) go through
        `TakesOverTrack` in eqgame (priority 0 waits); ours are taken at once.
    - **[UNCHECKED]** **Hotbuttons** (`frontend/game_windows.*`).
      - **Done:** the Actions window's buttons and socials go on them and come off by holding them,

@@ -18,7 +18,8 @@
 // --walk runs forward that long first (turning left -1 or right 1 with --turn; with --stand it
 // only turns, printing each animation taken up). During it --duck ducks first, --mouse-turn N turns N 512ths a
 // frame as the mouse does, --act ID MS plays an animation (casting is 42..44) MS in, the last --npc too (in
-// --spawn-ms), and --release MS lets go of the keys and the mouse; each prints the animations taken up,
+// --spawn-ms), --release MS lets go of the keys and the mouse, and --sit MS sits down (SetStance 110); each
+// prints the animations taken up,
 // "T04/L02" for legs running under a cast. --npc RACE GENDER
 // SIZE X Y Z HEADING (repeatable) stands a spawn there; after it, --npc-look TEXTURE HELM gives it an
 // NPC's body texture and helm (255 0: dressed per slot), --npc-equip M,M,... its equipment as the server sends it
@@ -124,6 +125,7 @@ namespace
 	float g_mouse_turn = 0;        // --mouse-turn
 	int g_act = 0, g_act_ms = 0;   // --act
 	int g_release_ms = -1;         // --release
+	int g_sit_ms = -1;             // --sit
 	bool g_stand = false;          // --stand: --walk without going forward
 	std::string g_name;            // --name: character select's name sprite
 	bool g_grass = true; // --grass
@@ -499,10 +501,12 @@ namespace
 					view.Turn(g_mouse_turn);
 				if (g_act && ms >= g_act_ms && ms < g_act_ms + 16)
 					view.PlayAnimation(g_act);
+				if (g_sit_ms >= 0 && ms >= g_sit_ms && ms < g_sit_ms + 16)
+					view.SetStance(110);
 				view.Move(controls, now, false);
 				total += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 				g_sound.Frame(view, now, 16);
-				if (g_stand || g_duck || g_act || g_mouse_turn != 0 || jump_ms >= 0 || g_release_ms >= 0) {
+				if (g_stand || g_duck || g_act || g_mouse_turn != 0 || jump_ms >= 0 || g_release_ms >= 0 || g_sit_ms >= 0) {
 					static std::string last;
 					std::string animation = view.Stats().animation;
 					if (animation != last)
@@ -990,6 +994,8 @@ int main(int argc, char **argv)
 			g_mouse_turn = static_cast<float>(atof(argv[++i]));
 		else if (arg == "--release" && i + 1 < argc)
 			g_release_ms = atoi(argv[++i]);
+		else if (arg == "--sit" && i + 1 < argc)
+			g_sit_ms = atoi(argv[++i]);
 		else if (arg == "--act" && i + 2 < argc) {
 			g_act = atoi(argv[++i]);
 			g_act_ms = atoi(argv[++i]);

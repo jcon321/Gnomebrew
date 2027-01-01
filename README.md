@@ -1513,7 +1513,7 @@ build/scene_preview EQDIR OUT.png --player RACE GENDER --zone NAME --at X Y Z [-
                     [--orbit H] [--pitch P] [--first-person] [--view 0..4] [--zoom N] [--walk MS [--turn -1|1]] [--npc ...]
                     [--time HOUR MINUTE] [--time-type T] [--fog START END RRGGBB] [--sky N] [--frames N] [--size WxH]
                     [--debug-draw wireframe,nofog,walls,floor,noculling,noclip] [--door NAME TYPE X Y Z HEADING INCLINE SIZE PARAM]
-                    [--door-open MS] [--click X Y] [--click-map] [--pick-count] [--jump MS] [--stand] [--sound OUT.wav] [--weather rain|snow MS]
+                    [--door-open MS] [--click X Y] [--click-map] [--pick-count] [--jump MS] [--release MS] [--sit MS] [--stand] [--sound OUT.wav] [--weather rain|snow MS]
                     [--vision none|infra|ultra] [--spell-effect STAGE EFFECT CASTER TARGET MS [CAST_MS ANIM]]
                     [--missile SOURCE TARGET KIND OBJECT MODEL MS] [--blood TARGET MS] [--grass 0|1] [--details 0|1]
 ```
@@ -1542,7 +1542,8 @@ build/scene_preview EQDIR OUT.png --player RACE GENDER --zone NAME --at X Y Z [-
   `--sky` stand in for the zone's `OP_NewZone`, and `--view` picks F9's view (the chase camera
   without it).
   - **Moving:** `--walk MS` runs forward first (and `--turn`; with `--stand` it only turns, printing
-    each animation); `--jump MS` jumps that far into the walk.
+    each animation); `--jump MS` jumps that far into the walk, `--release MS` lets go of the keys and
+    `--sit MS` sits down (stance 110) that far in.
   - **Spawns:** `--npc RACE GENDER SIZE X Y Z HEADING` stands spawns around, each followed by any of
     `--npc-look TEXTURE HELM`, `--npc-equip M,M,...` (the nine equipment slots as the server sends
     them), `--npc-move SPEED TURN`, `--npc-stance S`, `--npc-light L` and `--npc-fly F`.
