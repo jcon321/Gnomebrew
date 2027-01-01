@@ -497,6 +497,10 @@ additions of ours, or ones taken from TAKP's eqgame.dll or Zeal rather than stoc
 server (what SINGLE PLAYER alone has is in Single player only, below). Sections named in them ("see The
 ground", "see Keymap") are GameLogic.md's:
 
+- **Two shields eqgame holds in the hand** (`IsShieldModel` in `render/character_model.cpp`): IT229 and IT230, the
+  same meshes as IT11002 and IT11001, go on the forearm (`SHIELD_POINT_DAG`) as shields do. eqgame's list leaves them
+  out, so it holds them in the left hand, flipped: IT230 is the Shar Vahl Garrison Shield, and the shield of many Shar
+  Vahl guards (Khala Dun Larg's; Khala Dun Bokh's IT11001 was right already).
 - **The window layout new characters start with** (`frontend/default_ui.ini`, `FrontEnd::StartUiLayout`): eqgame puts
   the windows where the skin has them. Ours writes that file, built into the exe, as the `UI_<character>_<server>.ini` of a
   character who has none, on any server; from then on it's the character's own, and those who have one keep it. Its places are scaled to the

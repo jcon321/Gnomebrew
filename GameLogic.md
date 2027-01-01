@@ -302,7 +302,11 @@ does the same, from these decompiled functions:
   (`EQPlayer::EQPlayer`), which is how a priest in texture 11 gets his robe. The primary and secondary
   are IT model numbers (`gequip*.s3d`): the primary hangs from the right hand's `R_POINT` bone, and the
   secondary from `L_POINT`, or from `SHIELD_POINT` on the forearm when it's a shield
-  (`CDisplay_UpdateItemSlot2`, `IsShieldModel`). Models are scaled to their race's default height / 5 (`EQPlayer::SetHeights`), standing 3.125 x that over the floor.
+  (`CDisplay_UpdateItemSlot2`, `IsShieldModel` @004a9e6b: IT200..228, 10530..10544, 10664..10671 and
+  11001..11020). IT229 and IT230 are the same meshes as IT11002 and IT11001 but not in that list, so
+  eqgame holds them in the hand, flipped: IT230 is the Shar Vahl Garrison Shield (item 31274) and 20
+  NPCs' secondary, the Shar Vahl guards' among them (ours counts both as shields, see README's Custom
+  changes). Models are scaled to their race's default height / 5 (`EQPlayer::SetHeights`), standing 3.125 x that over the floor.
 - **Fog:** `DoCharacterSelection` sets the load zone's fog to 150..250 in grey 200, pushed out by
   `SetLocationByClass`'s clip plane (1.2; a druid's room 2.2), and darker in the rooms set at 23:00.
   The yon is the fog's end, so the other class rooms don't show through the sky.

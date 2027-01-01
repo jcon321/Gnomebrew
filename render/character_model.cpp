@@ -140,10 +140,12 @@ namespace render
 			return true;
 		}
 
-		// IsShieldModel (@004a9e6b): the IT numbers that are shields.
+		// IsShieldModel (@004a9e6b): the IT numbers that are shields. Ours adds IT229 and IT230, the
+		// same meshes as IT11002 and IT11001 under numbers eqgame's list leaves out (IT230 is the Shar
+		// Vahl Garrison Shield, and many Shar Vahl guards'): eqgame holds them in the hand, flipped.
 		bool IsShieldModel(unsigned it)
 		{
-			return (it >= 200 && it <= 228) || (it >= 10530 && it <= 10544) || (it >= 10664 && it <= 10671) ||
+			return (it >= 200 && it <= 230) || (it >= 10530 && it <= 10544) || (it >= 10664 && it <= 10671) ||
 			       (it >= 11001 && it <= 11020);
 		}
 
