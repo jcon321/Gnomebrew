@@ -3599,13 +3599,15 @@ std::vector<ZoneView::NameTag> ZoneView::NameTags(float yon) const
 
 int ZoneView::HeadPoint(const render::CharacterModel &model, float &lift)
 {
-	auto it = m_head_points.find(&model);
+	// By the model's Id, not its address: one rebuilt (an illusion, armor put on) can be made where the
+	// last one was, with another skeleton.
+	auto it = m_head_points.find(model.Id());
 	if (it == m_head_points.end()) {
 		if (m_head_points.size() > 512)
 			m_head_points.clear(); // models come and go
 		float factor = 0;
 		int bone = NameSpriteHeadPoint(model, factor);
-		it = m_head_points.emplace(&model, std::make_pair(bone, factor)).first;
+		it = m_head_points.emplace(model.Id(), std::make_pair(bone, factor)).first;
 	}
 	lift = it->second.second * model.Scale() + 1.0f;
 	return it->second.first;

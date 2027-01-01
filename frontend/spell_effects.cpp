@@ -259,7 +259,7 @@ size_t SpellEffects::ParticleCount() const
 
 int SpellEffects::Bone(const render::CharacterModel &model, int attach)
 {
-	auto key = std::make_pair(&model, attach);
+	auto key = std::make_pair(model.Id(), attach); // not its address: a rebuilt model can be made there
 	auto it = m_bones.find(key);
 	if (it != m_bones.end())
 		return it->second;

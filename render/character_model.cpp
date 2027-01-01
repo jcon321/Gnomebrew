@@ -5,6 +5,7 @@
 #include "skeleton.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstdint>
 #include <cstdlib>
@@ -1619,6 +1620,12 @@ namespace render
 	{
 		m_keys.clear();
 		m_clouds.clear();
+	}
+
+	uint64_t CharacterModel::NextModelId()
+	{
+		static std::atomic<uint64_t> next{1};
+		return next++;
 	}
 
 	uint32_t CharacterModel::AnimationMs(const std::string &animation) const

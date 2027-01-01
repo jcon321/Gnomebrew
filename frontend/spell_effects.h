@@ -277,7 +277,7 @@ private:
 	float m_density = 1, m_opacity = 1;
 	bool m_show_old = true; // SetShowOld
 	bool m_new_effects = true;
-	std::map<std::pair<const render::CharacterModel *, int>, int> m_bones; // by model and attach point
+	std::map<std::pair<uint64_t, int>, int> m_bones; // by model (CharacterModel::Id) and attach point
 
 	std::vector<OldRecord> m_old;
 	PfsArchive m_equipment; // gequip.s3d: the old effects' sprites

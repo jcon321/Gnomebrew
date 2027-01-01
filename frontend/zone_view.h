@@ -913,7 +913,7 @@ private:
 	std::vector<NameSprite> m_name_sprites;
 	float m_name_yon = 0;
 	std::vector<NameTag> m_name_tags; // drawn last Render
-	std::map<const render::CharacterModel *, std::pair<int, float>> m_head_points; // HeadPoint's, by model
+	std::map<uint64_t, std::pair<int, float>> m_head_points; // HeadPoint's, by model (CharacterModel::Id)
 	std::vector<render::Vertex> m_name_vertices;
 	std::map<uint16_t, SpawnView> m_actors;
 	std::set<uint16_t> m_hidden; // SetHiddenSpawns'

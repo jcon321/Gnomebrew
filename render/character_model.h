@@ -137,6 +137,9 @@ namespace render
 		// How far the model's origin sits over its feet: placement = feet + (0, 0, OriginOverFeet()).
 		float OriginOverFeet() const { return m_origin_over_feet; }
 		const std::string &Code() const { return m_code; }
+		// This model's own number, none other's: a cache keyed by it can't mistake a model built later for
+		// one gone (an address can be the new one's).
+		uint64_t Id() const { return m_id; }
 		float Scale() const { return m_scale; } // model units -> world
 		// t3dGetScaledActorBoundingRadius: the skeleton's bounding radius, scaled (0 without one).
 		float BoundingRadius() const { return m_skeleton.bounding_radius * m_scale; }
@@ -198,6 +201,8 @@ namespace render
 		};
 
 		std::string m_code;
+		uint64_t m_id = NextModelId();
+		static uint64_t NextModelId();
 		WldSkeleton m_skeleton;
 		std::shared_ptr<const std::map<std::string, SkeletonAnimation>> m_animations; // by code ("L01"), shared
 		std::vector<bool> m_upper; // UpperBodyBones

@@ -51,6 +51,7 @@
 #include "zone_scene.h"
 #include "character_model.h"
 #include "spell_effects.h"
+#include "name_sprites.h"
 #include "player_movement.h"
 #include "window_manager.h"
 #include "animations.h"
@@ -1452,6 +1453,34 @@ TEST(LegsWalkUnderACast)
 	using render::DeferAnimation;
 	CHECK(DeferAnimation(3, 32) == 3 && DeferAnimation(5, 3) == 5 && DeferAnimation(46, 32) == 46);
 	CHECK(DeferAnimation(17, 3) == 32 && DeferAnimation(33, 3) == 32 && DeferAnimation(42, 3) == 3);
+}
+
+TEST(RebuiltModelGetsItsOwnHeadPoint)
+{
+	const char *eq_dir = std::getenv("MYCLIENT_EQDIR");
+	if (!eq_dir) {
+		printf("  (MYCLIENT_EQDIR not set: skipped)\n");
+		return;
+	}
+	// An illusion (#race) rebuilds our model, maybe where the last one was: caches of a model's bones go
+	// by CharacterModel::Id, which no model built later has.
+	std::string error;
+	render::CharacterModels models;
+	CHECK(models.Open(eq_dir, error));
+	render::CharacterAppearance look;
+	look.race = 1;
+	auto model = models.Build(look, error);
+	CHECK(model != nullptr);
+	float factor = 0;
+	const uint64_t human = model->Id();
+	const int human_head = NameSpriteHeadPoint(*model, factor);
+	model.reset();
+	look.race = 8;
+	model = models.Build(look, error);
+	CHECK(model != nullptr);
+	CHECK(model->Id() != human);
+	const int dwarf_head = NameSpriteHeadPoint(*model, factor);
+	CHECK(human_head >= 0 && dwarf_head >= 0 && human_head != dwarf_head);
 }
 
 TEST(CorpseNamesAsIDiedMakesThem)
