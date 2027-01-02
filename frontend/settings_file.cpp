@@ -48,6 +48,8 @@ namespace
 
 	// Over the keys of a page that eqgame's Options window has no control for.
 	constexpr const char *NotOnWindow = "Not on eqgame's Options window: slash commands and ini keys";
+	// Over the Gnomebrew page's SINGLE PLAYER keys, all of them together at its end.
+	constexpr const char *SinglePlayer = "Single Player";
 	constexpr Ui Under(const char *heading, Ui ui)
 	{
 		ui.heading = heading;
@@ -407,58 +409,6 @@ namespace
 		{"Login", "User", "",
 			"The account name the login screen fills in: the one you last logged in with. Default: empty",
 			Hidden()},
-		{"SinglePlayer", "Folder", "",
-			"Where SINGLE PLAYER keeps its files: the server it downloads, its database (your characters)\n"
-			"and its logs. Empty = a singleplayer-data folder next to Gnomebrew.exe; a relative path is\n"
-			"taken from there too. Read as Gnomebrew starts. Default: empty",
-			Field(Page::Gnomebrew, Kind::Folder, "Single Player folder", true)},
-		{"SinglePlayer", "GM", "0",
-			"1 = your SINGLE PLAYER account is a GM (status 255), so the server's # commands work. It also\n"
-			"gets you into zones that need a flag (most Planes of Power) and prints [GM Debug] kill reports.\n"
-			"0 = an ordinary player. Read as Gnomebrew starts, for the next time the server does. Default: 0",
-			Check(Page::Gnomebrew, "Single Player GM", true)},
-		{"SinglePlayer", "AutoAbilities", "1",
-			"1 = while auto attack is on, the character you play uses its combat abilities by itself, as its\n"
-			"bots do: the best of kick, bash, slam, backstab and the monk strikes, and Taunt as a warrior,\n"
-			"paladin or shadow knight when your target is on somebody else. 0 = only when you click them.\n"
-			"SINGLE PLAYER only. Default: 1",
-			Check(Page::Gnomebrew, "Automatic combat abilities")},
-		{"SinglePlayer", "EnhancedItemInfo", "1",
-			"1 = the item display also says an item's value, a weapon's ratio (damage / delay), the level\n"
-			"each class gets a scroll at, and what a spell or an item's effect does, as Zeal shows; 0 =\n"
-			"eqgame's own text alone. SINGLE PLAYER only: any other server has eqgame's text. Default: 1",
-			Check(Page::Gnomebrew, "Enhanced item and spell info")},
-		{"SinglePlayer", "QuestJournal", "1",
-			"1 = the item display says QUEST ITEM for what somebody wants handed in and Quest reward for what\n"
-			"is only given, and a click on that opens the quest journal, as /journal does: who wants what, what\n"
-			"to say, and where it all comes from. 0 = neither. SINGLE PLAYER only. Default: 1",
-			Check(Page::Gnomebrew, "Quest journal")},
-		{"SinglePlayer", "HideQuestSpoilers", "0",
-			"1 = the quest journal only tells the phrases to say and the rewards when you ask it to, a page at a\n"
-			"time. Its own Hide spoilers sets this too. Default: 0",
-			Check(Page::Gnomebrew, "Hide quest spoilers")},
-		{"SinglePlayer", "Release", "",
-			"The server release SINGLE PLAYER runs: the one you last picked from its question, kept until\n"
-			"you pick another (Gnomebrew writes it). Default: empty",
-			Hidden()},
-		{"SinglePlayer", "Account", "",
-			"The local login SINGLE PLAYER made for you, its password and the database's, made the first\n"
-			"time (the database won't open without DbPassword). Gnomebrew writes them. Default: empty",
-			Hidden()},
-		{"SinglePlayer", "Password", "", "", Hidden()},
-		{"SinglePlayer", "Bots", "",
-			"The bots you've made (/bot add), for /bot to list the ones that aren't in the game: name, class,\n"
-			"race and last level seen. Gnomebrew writes it. Default: empty",
-			Hidden()},
-		{"SinglePlayer", "BotBuffs", "",
-			"Which buffs you've told your bots to cast always or never (/bot buffs). Gnomebrew writes it.\n"
-			"Default: empty",
-			Hidden()},
-		{"SinglePlayer", "BotGroups", "",
-			"The groups of bots you've saved (/bot group save), each a name and its bots. Gnomebrew writes it.\n"
-			"Default: empty",
-			Hidden()},
-		{"SinglePlayer", "DbPassword", "", "", Hidden()},
 		{"Display", "Renderer", "d3d11",
 			"What draws the game. d3d11 = the graphics card (Direct3D 11); software = the CPU, about 60 fps\n"
 			"at best. d3d11 falls back to software when Direct3D 11 or d3dcompiler_47.dll is missing\n"
@@ -511,6 +461,72 @@ namespace
 			"1 = skeletons (race 60 and the like) use the old model from global_chr.s3d; 0 = the later one\n"
 			"from global6_chr.s3d, as eqgame shows them. Ours, not eqgame's. Default: 1",
 			Check(Page::Gnomebrew, "Old skeletons")},
+		{"SinglePlayer", "Folder", "",
+			"Where SINGLE PLAYER keeps its files: the server it downloads, its database (your characters)\n"
+			"and its logs. Empty = a singleplayer-data folder next to Gnomebrew.exe; a relative path is\n"
+			"taken from there too. Read as Gnomebrew starts. Default: empty",
+			Under(SinglePlayer, Field(Page::Gnomebrew, Kind::Folder, "Folder", true))},
+		{"SinglePlayer", "GM", "0",
+			"1 = your SINGLE PLAYER account is a GM (status 255), so the server's # commands work. It also\n"
+			"gets you into zones that need a flag (most Planes of Power) and prints [GM Debug] kill reports.\n"
+			"0 = an ordinary player. Read as Gnomebrew starts, for the next time the server does. Default: 0",
+			Check(Page::Gnomebrew, "GM (status 255)", true)},
+		{"SinglePlayer", "KeepItemsOnDeath", "1",
+			"1 = dying doesn't take your items and coin: you get up at your bind point with them, and the\n"
+			"corpse left behind is empty, there to be resurrected for the experience (as under level 10).\n"
+			"0 = from level 10 they go on the corpse, to run back for. SINGLE PLAYER only. Read as Gnomebrew\n"
+			"starts, for the next time the server does. Default: 1",
+			Check(Page::Gnomebrew, "Keep items on death", true)},
+		{"SinglePlayer", "AutoAbilities", "1",
+			"1 = while auto attack is on, the character you play uses its combat abilities by itself, as its\n"
+			"bots do: the best of kick, bash, slam, backstab and the monk strikes, and Taunt as a warrior,\n"
+			"paladin or shadow knight when your target is on somebody else. 0 = only when you click them.\n"
+			"SINGLE PLAYER only. Default: 1",
+			Check(Page::Gnomebrew, "Automatic combat abilities")},
+		{"SinglePlayer", "EnhancedItemInfo", "1",
+			"1 = the item display also says an item's value, a weapon's ratio (damage / delay), the level\n"
+			"each class gets a scroll at, and what a spell or an item's effect does, as Zeal shows; 0 =\n"
+			"eqgame's own text alone. SINGLE PLAYER only: any other server has eqgame's text. Default: 1",
+			Check(Page::Gnomebrew, "Enhanced item and spell info")},
+		{"SinglePlayer", "QuestJournal", "1",
+			"1 = the item display says QUEST ITEM for what somebody wants handed in and Quest reward for what\n"
+			"is only given, and a click on that opens the quest journal, as /journal does: who wants what, what\n"
+			"to say, and where it all comes from. 0 = neither. SINGLE PLAYER only. Default: 1",
+			Check(Page::Gnomebrew, "Quest journal")},
+		{"SinglePlayer", "HideQuestSpoilers", "0",
+			"1 = the quest journal only tells the phrases to say and the rewards when you ask it to, a page at a\n"
+			"time. Its own Hide spoilers sets this too. Default: 0",
+			Check(Page::Gnomebrew, "Hide quest spoilers")},
+		{"SinglePlayer", "BundleFile", "",
+			"A server bundle zip already on disk for SINGLE PLAYER to use instead of downloading one (for\n"
+			"testing). Read as Gnomebrew starts. Default: empty",
+			Field(Page::Gnomebrew, Kind::File, "Server bundle zip (testing)", true)},
+		{"SinglePlayer", "BundleDir", "",
+			"An unpacked server bundle for SINGLE PLAYER to use as it is (for testing). Read as Gnomebrew\n"
+			"starts. Default: empty",
+			Field(Page::Gnomebrew, Kind::Folder, "Server bundle folder (testing)", true)},
+		{"SinglePlayer", "Release", "",
+			"The server release SINGLE PLAYER runs: the one you last picked from its question, kept until\n"
+			"you pick another (Gnomebrew writes it). Default: empty",
+			Hidden()},
+		{"SinglePlayer", "Account", "",
+			"The local login SINGLE PLAYER made for you, its password and the database's, made the first\n"
+			"time (the database won't open without DbPassword). Gnomebrew writes them. Default: empty",
+			Hidden()},
+		{"SinglePlayer", "Password", "", "", Hidden()},
+		{"SinglePlayer", "Bots", "",
+			"The bots you've made (/bot add), for /bot to list the ones that aren't in the game: name, class,\n"
+			"race and last level seen. Gnomebrew writes it. Default: empty",
+			Hidden()},
+		{"SinglePlayer", "BotBuffs", "",
+			"Which buffs you've told your bots to cast always or never (/bot buffs). Gnomebrew writes it.\n"
+			"Default: empty",
+			Hidden()},
+		{"SinglePlayer", "BotGroups", "",
+			"The groups of bots you've saved (/bot group save), each a name and its bots. Gnomebrew writes it.\n"
+			"Default: empty",
+			Hidden()},
+		{"SinglePlayer", "DbPassword", "", "", Hidden()},
 
 		// ------------------------------------------------------------ Debug
 		{"Debug", "RecordPackets", "0",
@@ -518,14 +534,6 @@ namespace
 			"Gnomebrew.exe, to play back with --replay; 0 = nothing saved. Read as Gnomebrew starts.\n"
 			"Default: 0",
 			Check(Page::Debug, "Record packets", true)},
-		{"SinglePlayer", "BundleFile", "",
-			"A server bundle zip already on disk for SINGLE PLAYER to use instead of downloading one (for\n"
-			"testing). Read as Gnomebrew starts. Default: empty",
-			Field(Page::Debug, Kind::File, "Single Player bundle zip", true)},
-		{"SinglePlayer", "BundleDir", "",
-			"An unpacked server bundle for SINGLE PLAYER to use as it is (for testing). Read as Gnomebrew\n"
-			"starts. Default: empty",
-			Field(Page::Debug, Kind::Folder, "Single Player bundle folder", true)},
 		// The debug menu's (/debug): kept as they change in it; these defaults are DebugMenu's own.
 		{"Debug", "MenuOpen", "1",
 			"1 = the debug menu (/debug) is open: its stat card and radar over the zone; 0 = closed.\n"

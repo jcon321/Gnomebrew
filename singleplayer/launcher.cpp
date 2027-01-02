@@ -677,6 +677,8 @@ std::string sp::Launcher::Plan() const
 
 	if (m_settings.gm)
 		plan << "- GM is on ([SinglePlayer] GM): the local account is a GM.\n";
+	if (m_settings.keep_items)
+		plan << "- Keep items on death is on ([SinglePlayer] KeepItemsOnDeath): dying leaves a naked corpse.\n";
 
 	plan << "\n# Programs, on 127.0.0.1 only (nothing reachable from the network), stopped when you close Gnomebrew\n";
 	plan << "- MariaDB (port " << m_pins.db_port << "), shared_memory (runs once), the login server (ports " << m_pins.login_port
@@ -760,6 +762,8 @@ void sp::Launcher::Work()
 	if (!Migrate(error) || Cancelled())
 		return fail(error);
 	if (!SetAccountStatus(error) || Cancelled())
+		return fail(error);
+	if (!SetDeathItemLoss(error) || Cancelled())
 		return fail(error);
 	if (!TurnBotsOn(error) || Cancelled())
 		return fail(error);
@@ -1139,6 +1143,22 @@ bool sp::Launcher::SetAccountStatus(std::string &error)
 	// character has one, and a switch plays another's. Off only takes back what GM gave.
 	return Sql("", m_settings.gm ? "UPDATE account SET status=255" : "UPDATE account SET status=0 WHERE status=255", nullptr,
 		error);
+}
+
+bool sp::Launcher::SetDeathItemLoss(std::string &error)
+{
+	// The zone moves a dead player's items and coin to the corpse from level DeathItemLossLevel up (10:
+	// under it they stay on you and the corpse is naked, still there to resurrect for the experience;
+	// LeaveNakedCorpses). 255 is that at every level. Each ruleset that has the rule gets it (a zone's
+	// own ruleset loads over the default one) and the default one gets it if it had none. Off only
+	// takes back what this gave.
+	const char *rule = "'Character:DeathItemLossLevel'";
+	std::string sql = m_settings.keep_items
+		? std::string("UPDATE rule_values SET rule_value='255' WHERE rule_name=") + rule +
+		      "; INSERT IGNORE INTO rule_values (ruleset_id, rule_name, rule_value, notes) SELECT ruleset_id, " + rule +
+		      ", '255', '' FROM rule_sets WHERE name='default'"
+		: std::string("UPDATE rule_values SET rule_value='10' WHERE rule_value='255' AND rule_name=") + rule;
+	return Sql("", sql, nullptr, error);
 }
 
 void sp::Launcher::RefreshCharacters()

@@ -69,7 +69,10 @@ Then, on OK:
    `@WORLD_KEY@` filled in, in the `.json` files. `[SinglePlayer] GM=1` turns `defaultstatus` from 0
    to 255, for the accounts the world makes from then on; those it has made already get their `status`
    set (255, or back to 0 when GM is off and it was 255): every account is the player's, one for each
-   character. The data bucket `gnomebrew-bots` is set to `1`, for the
+   character. `[SinglePlayer] KeepItemsOnDeath=1` (the default) sets the rule
+   `Character:DeathItemLossLevel` to 255 in each ruleset that has it, and adds it to `default` if
+   missing: items and coin stay on you at any level, the corpse is naked (back to 10 when it's off
+   and it was 255). The data bucket `gnomebrew-bots` is set to `1`, for the
    commands `/bot`'s bots send (the server's `quests/lua_modules/gnomebrew-bots`).
 6. `shared_memory` (to the end), `loginserver` (waits for 5998), `world` (waits for 9000),
    `eqlaunch singleplayer` (its dynamic zones: 30, or 3 up to server v0.4). The first account's name

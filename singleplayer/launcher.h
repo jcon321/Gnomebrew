@@ -58,6 +58,7 @@ namespace sp
 		std::string account, password; // the local login (made the first time)
 		std::string db_password;        // MariaDB's root password (made with the database)
 		bool gm = false;                // GM: the local account is a GM (status 255), else a player (0)
+		bool keep_items = true;         // KeepItemsOnDeath: dying leaves a naked corpse, the items stay on you
 	};
 
 	// One folder of a release ([contents] in its bundle-info.ini).
@@ -189,6 +190,7 @@ namespace sp
 		bool Migrate(std::string &error);
 		bool TurnBotsOn(std::string &error); // for the server's quests/lua_modules/gnomebrew-bots
 		bool SetAccountStatus(std::string &error); // Settings::gm, on every account already made
+		bool SetDeathItemLoss(std::string &error); // Settings::keep_items, as the rule Character:DeathItemLossLevel
 		void ReadCharacters();
 		bool WriteRuntime(std::string &error);
 		bool StartServers(std::string &error);

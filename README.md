@@ -165,6 +165,7 @@ Account=
 Password=
 DbPassword=
 GM=0
+KeepItemsOnDeath=1
 AutoAbilities=1
 EnhancedItemInfo=1
 QuestJournal=1
@@ -331,7 +332,8 @@ What the keys mean, in the file's order. Sections named below ("see Keymap", "un
   there: Gnomebrew writes it, nobody has to), `Account` (the account of the character last picked
   to play), `Password` (every local account's, the bots' too) and `DbPassword`, made the first time,
   `GM` (1 makes every local account a GM, status 255, for the server's # commands; it
-  also gets into zones that need a flag and prints `[GM Debug]` kill reports), `AutoAbilities` (the character you play uses its combat abilities by itself),
+  also gets into zones that need a flag and prints `[GM Debug]` kill reports), `KeepItemsOnDeath`
+  (dying leaves your items and coin on you and an empty corpse to resurrect; see Single player only), `AutoAbilities` (the character you play uses its combat abilities by itself),
   `EnhancedItemInfo` (an item's value, a weapon's ratio and what spells and effects
   do, in the item display; `0` keeps eqgame's text), `QuestJournal` (QUEST ITEM in the item display, and
   `/journal`) and `HideQuestSpoilers` (it only tells phrases and rewards when asked), all in Single player only, and `BundleFile` / `BundleDir` (a server bundle on disk instead of a
@@ -550,9 +552,11 @@ ground", "see Keymap") are GameLogic.md's:
   the right; the labels and combo choices are the tab's), then, under a "Not on eqgame's Options
   window" heading, eqgame's keys it has no control for (slash commands, eqclient.ini keys, eqw's
   FullScreenMode; on Display also the Luclin models as a race by Male and Female grid with All
-  Luclin and All classic). Then Gnomebrew (ours: the TAKP folder, login server, Single Player's
-  folder, renderer, VSync, anisotropic filtering, anti-aliasing, extended nameplate distance, buff timers, enhanced item and spell info, the music synth and SoundFont, character select's Animations window,
-  old skeletons) and Debug. Each key's control, page, label and heading come from the table, so a
+  Luclin and All classic). Then Gnomebrew (ours: the TAKP folder, login server, renderer, VSync,
+  anisotropic filtering, anti-aliasing, extended nameplate distance, buff timers, the music synth and
+  SoundFont, character select's Animations window, old skeletons, then every SINGLE PLAYER key under
+  a "Single Player" heading: its folder, GM, keep items on death, automatic combat abilities, enhanced item and spell
+  info, quest journal, hide quest spoilers and the test bundle zip and folder) and Debug. Each key's control, page, label and heading come from the table, so a
   key added there shows up here (`parser_tests` checks every key is placed or hidden, and that
   each placed key's comment gives its `Default:`); the hidden ones are state Gnomebrew writes itself
   (`LastCharSel`, `[Login] User`, Single Player's release and passwords, `TrackFilterType`,
@@ -761,6 +765,14 @@ the client is eqgame's, with the Custom changes above.
   character's too (`autoscribe.lua`), and raise its skills to the most for its level, but for trade skills, fishing, begging and
   alcohol tolerance (`autoskill.lua`). A spell the zone puts in the book by itself goes in quietly here
   (`ZoneSession::Event::asked`), where eqgame says "You have finished scribing" for each and clears the cursor.
+- **Keep items on death** (`[SinglePlayer] KeepItemsOnDeath=1`, on by default; `sp::Launcher::SetDeathItemLoss`):
+  no corpse runs. As the server starts, the rule `Character:DeathItemLossLevel` goes from 10 to 255
+  (in each ruleset that has it, and the default one), so dying at any level does what it does under
+  10: you get up at your bind point with your items and coin, and the corpse left behind is empty,
+  still there to be resurrected for the experience (`LeaveNakedCorpses`). Experience is lost as
+  before (`DeathExpLossLevel`). Only the server changes: the client drops its temporary items alone
+  either way (`ClearOutRentables`) and gets the rest back with the inventory as it zones in. `0`
+  puts the rule back to 10 (only where it's 255).
 - **Automatic combat abilities** (`[SinglePlayer] AutoAbilities=1`, `frontend/auto_abilities.cpp`): the
   character you're playing, your own or a bot you've switched to, uses its combat abilities by itself
   while auto attack is on, chosen as the bots' are: the best of kick, bash, slam, backstab and the monk

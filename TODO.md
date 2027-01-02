@@ -1452,8 +1452,8 @@ rules of its own.
       - **To do:** the same screen from the game (a button on the in-game Options window, or a
         command), where the restart keys and the keys the game writes as they change (the Display
         page's, /filter's) need the zone's state applied too, not only `LoadSettings`.
-      - **To do:** decide on the Debug page (the debug menu's keys, RecordPackets and Single
-        Player's test bundle): keep it, hide it behind a flag such as `--dev`, or drop it.
+      - **To do:** decide on the Debug page (the debug menu's keys and RecordPackets; Single
+        Player's test bundle moved to the Gnomebrew page's Single Player group): keep it, hide it behind a flag such as `--dev`, or drop it.
       - **Not checked:** on Windows: the Browse pickers (`PickPath`), the resolution switch through
         the host, and Save's restart.
     - **[UNCHECKED]** **Server select's banner** (`BannerTicker` in `frontend/widgets.*`).
@@ -2091,7 +2091,9 @@ rules of its own.
       Linux end to end (`sp_check`, `frontend_preview --singleplayer`, fake releases from the native
       server build). A download that stopped goes on from its `.part` (an HTTP range). A `db/` an older
       MariaDB made gets `mariadb-upgrade` (`db/gnomebrew-mariadb`: the version it's at). `[SinglePlayer]
-      GM` (OPTIONS' Gnomebrew page, off) makes every local account a GM. The plan's database and
+      GM` (OPTIONS' Gnomebrew page, Single Player group, off) makes every local account a GM;
+      `KeepItemsOnDeath` (on) sets the rule `Character:DeathItemLossLevel` to 255 as the server starts
+      (`Launcher::SetDeathItemLoss`), so items and coin stay on the player and the corpse is naked. The plan's database and
       `runtime/` sizes are the release's `[installed]`, or about 400 and 20 MB without it. Quitting from
       the zone without camping saves: the server's `eqlaunch` waits for its zones to stop, which is
       when they save (it killed them at once on Windows).
@@ -2116,6 +2118,8 @@ rules of its own.
       (`/bot add` of another character on its own account, which joined the group).
     - **Not checked:** the characters' question and the one-slot character select on Windows, and a
       `/bot switch` between two characters on `singleplayerN` accounts.
+    - **Not checked:** `KeepItemsOnDeath` live: a death past level 10 with it on (up at the bind
+      point with everything, a naked corpse to resurrect) and with it off (back to 10).
     - **Not checked:** `mariadb-upgrade.exe` on an older `db/`: every release so far ships MariaDB
       11.8.10, so it has never run. The first release with a newer MariaDB will be the test.
     - **Left out:** UCS isn't started: single player has no chat channels.
